@@ -21,10 +21,32 @@ let _kpiGlUploadingPhotoKey = '';
  * 1. HELPER PARSING & FORMATTING (DURASI, JAM, TANGGAL, WARNA)
  * --------------------------------------------------------------------- */
 
+function kpiGetOpsLiftingRows() {
+    if (typeof initOperasionalSeState === 'function') initOperasionalSeState();
+    if (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) {
+        window.opsLiftingState = opsLiftingState;
+        return opsLiftingState;
+    }
+    return Array.isArray(window.opsLiftingState) ? window.opsLiftingState : [];
+}
+
+function kpiGetOpsLtWtRows() {
+    if (typeof initOperasionalSeState === 'function') initOperasionalSeState();
+    if (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) {
+        window.opsLtWtState = opsLtWtState;
+        return opsLtWtState;
+    }
+    return Array.isArray(window.opsLtWtState) ? window.opsLtWtState : [];
+}
+
 function kpiGetSelectedWeekContext() {
     const allWeeks = typeof getAvailableCalendarWeeks === 'function' ? getAvailableCalendarWeeks() : [];
     const currInfo = typeof getCurrentCalendarWeekInfo === 'function' ? getCurrentCalendarWeekInfo() : null;
-    const weekKey = document.getElementById('filter-kpi-se-week')?.value || '';
+    const weekSel = document.getElementById('filter-kpi-se-week');
+    if (weekSel && weekSel.options.length === 0 && typeof populateKpiWeekFilters === 'function') {
+        populateKpiWeekFilters();
+    }
+    const weekKey = weekSel?.value || '';
     let idx = allWeeks.findIndex(w => w.key === weekKey);
     if (idx < 0) idx = allWeeks.length - 1;
     const selectedWeek = allWeeks[idx] || currInfo || {
@@ -41,38 +63,224 @@ function kpiGetSelectedWeekContext() {
     return { allWeeks, idx, selectedWeek, prevWeek };
 }
 
+function kpiFormatDateObjToIso(d) {
+    if (!(d instanceof Date) || isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function kpiParseDateIso(raw) {
-    if (typeof parseLooseDateIsoForKpi === 'function') {
-        const res = parseLooseDateIsoForKpi(raw);
-        if (res) return res;
+    if (raw === null || raw === undefined || raw === '') return '';
+    if (raw instanceof Date) return kpiFormatDateObjToIso(raw);
+
+    // Excel serial date
+    if (typeof raw === 'number' && raw > 25000 && raw < 80000) {
+        const dt = new Date(Math.round((Math.floor(raw) - 25569) * 86400 * 1000));
+        if (!isNaN(dt.getTime())) {
+            return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+        }
     }
-    const s = String(raw || '').trim();
-    if (!s) return '';
-    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+
+    const s = String(raw).trim();
+    if (!s || s === '-') return '';
+
+    // 1. YYYY-MM-DD atau YYYY/MM/DD (dengan atau tanpa jam)
+    const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (iso) {
+        const y = Number(iso[1]);
+        const m = Number(iso[2]);
+        const d = Number(iso[3]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+    }
+
+    // 2. DD/MM/YYYY atau DD-MM-YYYY (juga tangani MM/DD/YYYY bila angka kedua > 12)
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (dmy) {
+        let p1 = Number(dmy[1]);
+        let p2 = Number(dmy[2]);
+        let y = Number(dmy[3]);
+        if (y < 100) y += 2000;
+        let d = p1;
+        let m = p2;
+        if (p2 > 12 && p1 <= 12) {
+            m = p1;
+            d = p2;
+        }
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+    }
+
+    // 3. Format teks bulan Indonesia & Inggris (mis. "28 Nov 2026", "28 Des 2026", "28-Mei-26")
+    const monthNames = {
+        jan: 1, januari: 1, january: 1,
+        feb: 2, februari: 2, february: 2,
+        mar: 3, maret: 3, march: 3,
+        apr: 4, april: 4,
+        mei: 5, may: 5,
+        jun: 6, juni: 6, june: 6,
+        jul: 7, juli: 7, july: 7,
+        agu: 8, agt: 8, agustus: 8, aug: 8, august: 8,
+        sep: 9, sept: 9, september: 9,
+        okt: 10, oktober: 10, oct: 10, october: 10,
+        nov: 11, nop: 11, november: 11,
+        des: 12, desember: 12, dec: 12, december: 12
+    };
+    const named = s.match(/^(\d{1,2})[\s\-\/]+([a-zA-Z]+)[\s\-\/,]+(\d{2,4})/);
+    if (named) {
+        const d = Number(named[1]);
+        const m = monthNames[named[2].toLowerCase()];
+        let y = Number(named[3]);
+        if (y < 100) y += 2000;
+        if (m && d >= 1 && d <= 31) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+    }
+
+    // 4. Fallback parseLooseDateIsoForKpi -> konversi Date menjadi string YYYY-MM-DD
+    if (typeof parseLooseDateIsoForKpi === 'function') {
+        const res = parseLooseDateIsoForKpi(s);
+        if (res instanceof Date) return kpiFormatDateObjToIso(res);
+        if (typeof res === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(res)) return res;
+    }
+
     return '';
 }
 
-function kpiIsInWeek(dateIso, weekObj) {
-    if (typeof isDateWithinWeekObj === 'function') {
-        return isDateWithinWeekObj(dateIso, weekObj);
-    }
-    if (!dateIso || !weekObj || !weekObj.startDate || !weekObj.endDate) return false;
-    const d = new Date(dateIso + 'T00:00:00');
-    if (isNaN(d.getTime())) return false;
-    return d >= weekObj.startDate && d <= weekObj.endDate;
+function kpiGetLiftingRowDateIso(r) {
+    if (!r) return '';
+    return kpiParseDateIso(r.tglPelaksanaan) || kpiParseDateIso(r.timestamp);
 }
 
-function kpiIsInMonthUpToWeek(dateIso, weekObj) {
-    if (!dateIso || !weekObj) return false;
-    const d = new Date(dateIso + 'T00:00:00');
-    if (isNaN(d.getTime())) return false;
-    const refEnd = weekObj.endDate ? new Date(weekObj.endDate) : new Date();
-    return d.getFullYear() === refEnd.getFullYear()
-        && d.getMonth() === refEnd.getMonth()
-        && d <= refEnd;
+function kpiGetLtWtRowDateIso(r) {
+    if (!r) return '';
+    return kpiParseDateIso(r.tglAction) || kpiParseDateIso(r.plan) || kpiParseDateIso(r.timestamp);
+}
+
+function kpiToDateObj(dateVal) {
+    if (!dateVal) return null;
+    if (dateVal instanceof Date) return isNaN(dateVal.getTime()) ? null : dateVal;
+    const iso = kpiParseDateIso(dateVal);
+    if (!iso) return null;
+    const d = new Date(iso + 'T00:00:00');
+    return isNaN(d.getTime()) ? null : d;
+}
+
+function kpiIsInWeek(dateVal, weekObj) {
+    const d = kpiToDateObj(dateVal);
+    if (!d || !weekObj || !weekObj.startDate || !weekObj.endDate) return false;
+    if (typeof isDateWithinWeekObj === 'function') {
+        return isDateWithinWeekObj(d, weekObj);
+    }
+    const t = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const s = new Date(weekObj.startDate.getFullYear(), weekObj.startDate.getMonth(), weekObj.startDate.getDate()).getTime();
+    const e = new Date(weekObj.endDate.getFullYear(), weekObj.endDate.getMonth(), weekObj.endDate.getDate()).getTime();
+    return t >= s && t <= e;
+}
+
+function kpiGetMtdTargetYearMonth(weekObj) {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const start = weekObj?.startDate ? new Date(weekObj.startDate.getFullYear(), weekObj.startDate.getMonth(), weekObj.startDate.getDate()) : today;
+    const end = weekObj?.endDate ? new Date(weekObj.endDate.getFullYear(), weekObj.endDate.getMonth(), weekObj.endDate.getDate()) : today;
+
+    // Jika minggu lintas bulan sedang berjalan hari ini (mis. 29 Nov - 05 Des pada tanggal 29 Nov),
+    // gunakan bulan hari ini (November) sebagai acuan MTD agar tidak kosong mencari Desember.
+    if (today >= start && today <= end) {
+        return { year: today.getFullYear(), month: today.getMonth(), cutoffDate: end };
+    }
+    if (start.getMonth() === end.getMonth()) {
+        return { year: end.getFullYear(), month: end.getMonth(), cutoffDate: end };
+    }
+    // Minggu lintas bulan (masa lalu/depan): pilih bulan dengan jumlah hari terbanyak dalam minggu tersebut
+    let startMonthDays = 0;
+    let endMonthDays = 0;
+    for (let cur = new Date(start); cur <= end; cur.setDate(cur.getDate() + 1)) {
+        if (cur.getMonth() === start.getMonth()) startMonthDays++;
+        else endMonthDays++;
+    }
+    if (startMonthDays > endMonthDays) {
+        return { year: start.getFullYear(), month: start.getMonth(), cutoffDate: end };
+    }
+    return { year: end.getFullYear(), month: end.getMonth(), cutoffDate: end };
+}
+
+function kpiIsInMonthUpToWeek(dateVal, weekObj) {
+    const d = kpiToDateObj(dateVal);
+    if (!d || !weekObj) return false;
+    const { year, month, cutoffDate } = kpiGetMtdTargetYearMonth(weekObj);
+    const dTime = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    return d.getFullYear() === year
+        && d.getMonth() === month
+        && dTime <= cutoffDate.getTime();
+}
+
+function kpiFindLatestWeekWithData(rows, dateExtractorFn, allWeeks) {
+    if (!Array.isArray(rows) || !rows.length || !Array.isArray(allWeeks) || !allWeeks.length) return null;
+    const validIsos = [];
+    for (let i = 0; i < rows.length; i++) {
+        const iso = dateExtractorFn(rows[i]);
+        if (iso) validIsos.push(iso);
+    }
+    if (!validIsos.length) return null;
+    for (let wIdx = allWeeks.length - 1; wIdx >= 0; wIdx--) {
+        const wk = allWeeks[wIdx];
+        if (validIsos.some(iso => kpiIsInWeek(iso, wk))) {
+            return wk;
+        }
+    }
+    return null;
+}
+
+function kpiJumpToWeekKey(weekKey) {
+    const weekSel = document.getElementById('filter-kpi-se-week');
+    if (!weekSel || !weekKey) return;
+    if (Array.from(weekSel.options).some(o => o.value === weekKey)) {
+        weekSel.value = weekKey;
+        window.__kpiSeWeekManualPick = true;
+        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        else renderAllKpiSeSubDashboards();
+    }
+}
+
+function kpiAutoSelectLatestDataWeekIfNeeded() {
+    if (window.__kpiSeWeekManualPick) return false;
+    const weekSel = document.getElementById('filter-kpi-se-week');
+    if (!weekSel) return false;
+    const { allWeeks, selectedWeek } = kpiGetSelectedWeekContext();
+    if (!allWeeks.length || !selectedWeek) return false;
+
+    const liftRows = kpiGetOpsLiftingRows();
+    const ltwtRows = kpiGetOpsLtWtRows();
+    const hasLiftInSel = liftRows.some(r => kpiIsInWeek(kpiGetLiftingRowDateIso(r), selectedWeek));
+    const hasLtWtInSel = ltwtRows.some(r => kpiIsInWeek(kpiGetLtWtRowDateIso(r), selectedWeek));
+
+    // Jika minggu aktif (mis. Week 49 baru berganti hari Minggu) belum punya data sama sekali,
+    // otomatis arahkan ke minggu terbaru yang memiliki data Operasional agar dashboard langsung sinkron.
+    const activeEmpty = (activeKpiSeTab === 'lifting')
+        ? !hasLiftInSel
+        : (activeKpiSeTab === 'ltwt' ? !hasLtWtInSel : (!hasLiftInSel && !hasLtWtInSel));
+    if (!activeEmpty) return false;
+
+    let candidateWeek = null;
+    if (activeKpiSeTab === 'ltwt') {
+        candidateWeek = kpiFindLatestWeekWithData(ltwtRows, kpiGetLtWtRowDateIso, allWeeks)
+            || kpiFindLatestWeekWithData(liftRows, kpiGetLiftingRowDateIso, allWeeks);
+    } else {
+        candidateWeek = kpiFindLatestWeekWithData(liftRows, kpiGetLiftingRowDateIso, allWeeks)
+            || kpiFindLatestWeekWithData(ltwtRows, kpiGetLtWtRowDateIso, allWeeks);
+    }
+
+    if (candidateWeek && candidateWeek.key && candidateWeek.key !== selectedWeek.key) {
+        if (Array.from(weekSel.options).some(o => o.value === candidateWeek.key)) {
+            weekSel.value = candidateWeek.key;
+            const badgeEl = document.getElementById('kpi-se-live-badge');
+            if (badgeEl) badgeEl.textContent = `W${candidateWeek.weekNum}`;
+            return true;
+        }
+    }
+    return false;
 }
 
 function kpiParseTimeToMinutes(raw) {
@@ -215,6 +423,7 @@ function switchKpiSeTab(tabKey) {
 }
 
 function renderAllKpiSeSubDashboards() {
+    kpiAutoSelectLatestDataWeekIfNeeded();
     if (activeKpiSeTab === 'lifting') {
         renderKpiSeLiftingDashboard();
     } else if (activeKpiSeTab === 'ltwt') {
@@ -301,12 +510,15 @@ function renderKpiSeLiftingDashboard() {
     const host = document.getElementById('kpi-se-panel-lifting');
     if (!host) return;
 
-    const { selectedWeek, prevWeek } = kpiGetSelectedWeekContext();
-    const allRows = Array.isArray(window.opsLiftingState) ? window.opsLiftingState : (typeof opsLiftingState !== 'undefined' ? opsLiftingState : []);
+    const { allWeeks, selectedWeek, prevWeek } = kpiGetSelectedWeekContext();
+    const allRows = kpiGetOpsLiftingRows();
 
-    const weekRows = allRows.filter(r => kpiIsInWeek(kpiParseDateIso(r.tglPelaksanaan || r.timestamp), selectedWeek));
-    const prevRows = prevWeek ? allRows.filter(r => kpiIsInWeek(kpiParseDateIso(r.tglPelaksanaan || r.timestamp), prevWeek)) : [];
-    const mtdRows = allRows.filter(r => kpiIsInMonthUpToWeek(kpiParseDateIso(r.tglPelaksanaan || r.timestamp), selectedWeek));
+    const weekRows = allRows.filter(r => kpiIsInWeek(kpiGetLiftingRowDateIso(r), selectedWeek));
+    const prevRows = prevWeek ? allRows.filter(r => kpiIsInWeek(kpiGetLiftingRowDateIso(r), prevWeek)) : [];
+    const mtdRows = allRows.filter(r => kpiIsInMonthUpToWeek(kpiGetLiftingRowDateIso(r), selectedWeek));
+    const latestDataWeek = (weekRows.length === 0 && allRows.length > 0)
+        ? kpiFindLatestWeekWithData(allRows, kpiGetLiftingRowDateIso, allWeeks)
+        : null;
 
     // 1. 5 Status Cards
     const stCounts = { total: weekRows.length, progress: 0, pending: 0, completed: 0, canceled: 0 };
@@ -345,13 +557,13 @@ function renderKpiSeLiftingDashboard() {
     const currDayCounts = [0, 0, 0, 0, 0, 0, 0];
     const prevDayCounts = [0, 0, 0, 0, 0, 0, 0];
     weekRows.forEach(r => {
-        const iso = kpiParseDateIso(r.tglPelaksanaan || r.timestamp);
+        const iso = kpiGetLiftingRowDateIso(r);
         if (!iso) return;
         const dow = new Date(iso + 'T00:00:00').getDay();
         if (dow >= 0 && dow <= 6) currDayCounts[dow]++;
     });
     prevRows.forEach(r => {
-        const iso = kpiParseDateIso(r.tglPelaksanaan || r.timestamp);
+        const iso = kpiGetLiftingRowDateIso(r);
         if (!iso) return;
         const dow = new Date(iso + 'T00:00:00').getDay();
         if (dow >= 0 && dow <= 6) prevDayCounts[dow]++;
@@ -426,7 +638,10 @@ function renderKpiSeLiftingDashboard() {
                     <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard Lifting</span>
                     <span class="text-[11px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
                 </div>
-                <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE • Lifting (${weekRows.length} Order)</span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE &bull; Lifting (${weekRows.length} Order${allRows.length > weekRows.length ? ` • Total ${allRows.length}` : ''})</span>
+                    ${latestDataWeek && latestDataWeek.key !== selectedWeek.key ? `<button type="button" onclick="kpiJumpToWeekKey('${escapeHtml(latestDataWeek.key)}')" class="px-2 py-0.5 rounded-full bg-red-50 hover:bg-red-100 text-[#B91C1C] border border-red-200 text-[9.5px] font-bold transition-colors">Lihat Data Terbaru (${escapeHtml(latestDataWeek.label)})</button>` : ''}
+                </div>
             </div>
 
             <!-- LAYOUT SIDE-BY-SIDE 1 LAYAR (KIRI 8 KOLOM + KANAN 4 KOLOM SIMETRIS SEPERTI FOTO 6) -->
@@ -878,20 +1093,23 @@ function renderKpiSeLiftingDashboard() {
  * --------------------------------------------------------------------- */
 
 function classifyLtWtJobCategory(row) {
-    const s = `${row.jenisJob || ''} ${row.plan || ''} ${row.lokasi || ''}`.toLowerCase();
-    if (s.includes('wash') || s.includes('cuci')) {
-        if (s.includes('non coal') || s.includes('non-coal') || s.includes('noncoal')) return 'WASHING NON COAL';
+    const primary = `${row.jenisJob || ''} ${row.plan || ''} ${row.lokasi || ''}`.toLowerCase();
+    if (primary.includes('wash') || primary.includes('cuci')) {
+        if (primary.includes('non coal') || primary.includes('non-coal') || primary.includes('noncoal') || primary.includes('non_coal')) return 'WASHING NON COAL';
         return 'WASHING COAL';
     }
-    if (s.includes('grease') || s.includes('greasing')) return 'GREASING';
-    if (s.includes('air cleaner') || s.includes('cleaner') || s.includes('filter')) return 'AIR CLEANER';
-    if (s.includes('top up') || s.includes('add oil') || s.includes('oli') || s.includes('oil')) return 'TOP UP OIL';
+    if (primary.includes('grease') || primary.includes('greasing') || primary.includes('gemuk')) return 'GREASING';
+    if (primary.includes('air cleaner') || primary.includes('cleaner') || primary.includes('filter')) return 'AIR CLEANER';
+    if (primary.includes('top up') || primary.includes('topup') || primary.includes('add oil') || primary.includes('oli') || primary.includes('oil')) return 'TOP UP OIL';
+
+    const fallback = `${row.sourceSheet || ''} ${row.armada || ''}`.toLowerCase();
+    if (fallback.includes('water') || /\bwt\b|^wt[\s\-0-9]/i.test(fallback)) return 'WASHING COAL';
     return 'GREASING';
 }
 
 function isLtWtUnscheduleRow(row) {
     const s = `${row.plan || ''} ${row.jenisJob || ''} ${row.status || ''}`.toLowerCase();
-    return s.includes('unsch') || s.includes('request') || s.includes('dadak') || s.includes('breakdown') || s.includes('add oil');
+    return s.includes('unsch') || s.includes('unplan') || s.includes('non plan') || s.includes('non-plan') || s.includes('request') || s.includes('dadak') || s.includes('breakdown') || s.includes('add oil');
 }
 
 function isLtWtDoneRow(row) {
@@ -924,9 +1142,12 @@ function renderKpiSeLtWtDashboard() {
     const host = document.getElementById('kpi-se-panel-ltwt');
     if (!host) return;
 
-    const { selectedWeek } = kpiGetSelectedWeekContext();
-    const allRows = Array.isArray(window.opsLtWtState) ? window.opsLtWtState : (typeof opsLtWtState !== 'undefined' ? opsLtWtState : []);
-    const weekRows = allRows.filter(r => kpiIsInWeek(kpiParseDateIso(r.tglAction || r.timestamp), selectedWeek));
+    const { allWeeks, selectedWeek } = kpiGetSelectedWeekContext();
+    const allRows = kpiGetOpsLtWtRows();
+    const weekRows = allRows.filter(r => kpiIsInWeek(kpiGetLtWtRowDateIso(r), selectedWeek));
+    const latestDataWeek = (weekRows.length === 0 && allRows.length > 0)
+        ? kpiFindLatestWeekWithData(allRows, kpiGetLtWtRowDateIso, allWeeks)
+        : null;
 
     const catKeys = ['WASHING COAL', 'WASHING NON COAL', 'GREASING', 'AIR CLEANER', 'TOP UP OIL'];
     const catMatrixMeta = [
@@ -972,7 +1193,7 @@ function renderKpiSeLtWtDashboard() {
             const compliant = isWithinOpportunityWindow(r.start, r.end);
             const kendalaLow = String(r.temuanKendala || '').toLowerCase();
             oppRows.push({
-                tanggal: kpiParseDateIso(r.tglAction || r.timestamp),
+                tanggal: kpiGetLtWtRowDateIso(r),
                 cluster: r.cluster || r.lokasi || '-',
                 unitWt: r.armada || '-',
                 unitCoal: r.noUnit || '-',
@@ -1024,7 +1245,10 @@ function renderKpiSeLtWtDashboard() {
                     <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard LT / WT</span>
                     <span class="text-[11px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
                 </div>
-                <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE • LT/WT (${weekRows.length} Event)</span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE &bull; LT/WT (${weekRows.length} Event${allRows.length > weekRows.length ? ` • Total ${allRows.length}` : ''})</span>
+                    ${latestDataWeek && latestDataWeek.key !== selectedWeek.key ? `<button type="button" onclick="kpiJumpToWeekKey('${escapeHtml(latestDataWeek.key)}')" class="px-2 py-0.5 rounded-full bg-red-50 hover:bg-red-100 text-[#B91C1C] border border-red-200 text-[9.5px] font-bold transition-colors">Lihat Data Terbaru (${escapeHtml(latestDataWeek.label)})</button>` : ''}
+                </div>
             </div>
 
             <!-- BAGIAN A: ACH. KPI SCHEDULE + MATRIX + 3 DONUT KANAN (SEJAJAR & SIMETRIS PENUH) -->
@@ -1422,9 +1646,10 @@ function renderKpiSeUaHmDashboard() {
 
     const { selectedWeek } = kpiGetSelectedWeekContext();
     const weekNum = selectedWeek.weekNum || 1;
-    const refEnd = selectedWeek.endDate ? new Date(selectedWeek.endDate) : new Date();
-    const targetYear = refEnd.getFullYear();
-    const targetMonth = refEnd.getMonth();
+    const mtdTarget = kpiGetMtdTargetYearMonth(selectedWeek);
+    const targetYear = mtdTarget.year;
+    const targetMonth = mtdTarget.month;
+    const refEnd = mtdTarget.cutoffDate || new Date();
 
     const allKom = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
     const liftingUnits = allKom.filter(u => {
@@ -1437,7 +1662,10 @@ function renderKpiSeUaHmDashboard() {
     const hmMap = typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : {};
     const wkUploadMap = typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {};
     const mtdUploadMap = typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {};
-    const daysElapsedInMonth = Math.max(1, refEnd.getDate());
+    const nowDt = new Date();
+    const daysElapsedInMonth = (nowDt.getFullYear() === targetYear && nowDt.getMonth() === targetMonth)
+        ? Math.max(1, nowDt.getDate())
+        : (refEnd.getMonth() === targetMonth ? Math.max(1, refEnd.getDate()) : new Date(targetYear, targetMonth + 1, 0).getDate());
 
     const rows = liftingUnits.map(unit => {
         const uKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(unit.no_unit) : String(unit.no_unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');

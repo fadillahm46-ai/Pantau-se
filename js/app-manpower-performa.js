@@ -1740,7 +1740,7 @@ function resetAtrUploadState() {
     renderAtrUploadPreview();
 }
 
-function applyPendingAtrUpload() {
+async function applyPendingAtrUpload() {
     if (!pendingAtrUpload.length) return;
     seedInitialPerformaHistory();
     const mode = document.getElementById('atr-upload-mode')?.value || 'weekly';
@@ -1750,47 +1750,93 @@ function applyPendingAtrUpload() {
     const weekKey = document.getElementById('atr-upload-week')?.value || '';
     const weekMeta = getWeeksInYearSunSat(year).find(w => w.key === weekKey);
 
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const rowsToSync = [];
+        const updatedMps = [];
 
-    pendingAtrUpload.forEach(item => {
-        if (mode === 'weekly' && weekKey) {
-            const key = `${item.mpId}::${weekKey}`;
-            const hasExisting = Boolean(atrWeeklyState[key]);
-            if (saveMode === 'append' && hasExisting) { skipped++; return; }
-            if (hasExisting) updated++; else added++;
-            atrWeeklyState[key] = {
-                atr: item.atr,
-                nc: item.nc,
-                s: item.s,
-                i: item.i,
-                a: item.a,
-                periode: weekMeta?.fullLabel || weekKey
-            };
-        } else {
-            const key = `${item.mpId}::${year}-${monthIdx}`;
-            const hasExisting = Boolean(atrMonthlyState[key]);
-            if (saveMode === 'append' && hasExisting) { skipped++; return; }
-            if (hasExisting) updated++; else added++;
-            atrMonthlyState[key] = {
-                atr: item.atr,
-                nc: item.nc,
-                s: item.s,
-                i: item.i,
-                a: item.a
-            };
+        pendingAtrUpload.forEach(item => {
+            const mp = manpowerState.find(m => Number(m.id) === Number(item.mpId));
+            if (mode === 'weekly' && weekKey) {
+                const key = `${item.mpId}::${weekKey}`;
+                const hasExisting = Boolean(atrWeeklyState[key]);
+                if (saveMode === 'append' && hasExisting) { skipped++; return; }
+                if (hasExisting) updated++; else added++;
+                const rec = {
+                    atr: item.atr,
+                    nc: item.nc,
+                    s: item.s,
+                    i: item.i,
+                    a: item.a,
+                    periode: weekMeta?.fullLabel || weekKey
+                };
+                atrWeeklyState[key] = rec;
+                rowsToSync.push({
+                    recordKey: key,
+                    mpId: item.mpId,
+                    nrp: item.nrp || mp?.nrp || '',
+                    weekKey,
+                    ...rec
+                });
+            } else {
+                const key = `${item.mpId}::${year}-${monthIdx}`;
+                const hasExisting = Boolean(atrMonthlyState[key]);
+                if (saveMode === 'append' && hasExisting) { skipped++; return; }
+                if (hasExisting) updated++; else added++;
+                const rec = {
+                    atr: item.atr,
+                    nc: item.nc,
+                    s: item.s,
+                    i: item.i,
+                    a: item.a
+                };
+                atrMonthlyState[key] = rec;
+                rowsToSync.push({
+                    recordKey: key,
+                    mpId: item.mpId,
+                    nrp: item.nrp || mp?.nrp || '',
+                    year,
+                    monthIdx,
+                    ...rec
+                });
+            }
+
+            if (mp) {
+                mp.atr = item.atr;
+                updatedMps.push(mp);
+            }
+        });
+
+        if (rowsToSync.length > 0) {
+            let ok = true;
+            if (mode === 'weekly' && weekKey && typeof pushAtrWeeklyToSupabase === 'function') {
+                ok = await pushAtrWeeklyToSupabase(rowsToSync);
+            } else if (typeof pushAtrMonthlyToSupabase === 'function') {
+                ok = await pushAtrMonthlyToSupabase(rowsToSync);
+            }
+            if (updatedMps.length > 0 && typeof pushManpowerRowsToSupabase === 'function') {
+                await pushManpowerRowsToSupabase(updatedMps).catch(() => { });
+            }
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert(`Peringatan: Data ${mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly'} gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.`);
+            }
         }
 
-        const mp = manpowerState.find(m => Number(m.id) === Number(item.mpId));
-        if (mp) mp.atr = item.atr;
-    });
+        resetAtrUploadState();
+        closeAtrUploadModal();
+        renderPerformaManpower();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
+        showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
 
-    resetAtrUploadState();
-    closeAtrUploadModal();
-    renderPerformaManpower();
-    switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
-    showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-atr-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
 }
 
 function toggleAbsensiMonthlySort(column) {
@@ -2241,57 +2287,66 @@ function resetAbsensiUploadState() {
 
 async function applyPendingAbsensiUpload() {
     if (!pendingAbsensiUpload.length) return;
-    const applyBtn = document.getElementById('btn-apply-absensi-upload');
-    if (applyBtn) applyBtn.disabled = true;
-
     const saveMode = document.getElementById('absensi-upload-save-mode')?.value || 'overwrite';
-    let latestDate = '';
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
-    const rowsToSync = [];
 
-    pendingAbsensiUpload.forEach(item => {
-        const key = `${item.mpId}::${item.dateIso}`;
-        const existing = absensiRecordsState[key];
-        const hasExisting = Boolean(existing && existing.status && existing.status !== '-');
+    const task = async () => {
+        let latestDate = '';
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const rowsToSync = [];
 
-        if (saveMode === 'append' && hasExisting) {
-            skipped++;
-            return;
+        pendingAbsensiUpload.forEach(item => {
+            const key = `${item.mpId}::${item.dateIso}`;
+            const existing = absensiRecordsState[key];
+            const hasExisting = Boolean(existing && existing.status && existing.status !== '-');
+
+            if (saveMode === 'append' && hasExisting) {
+                skipped++;
+                return;
+            }
+            if (hasExisting) updated++;
+            else added++;
+
+            const rec = {
+                mpId: item.mpId,
+                nrp: item.nrp,
+                date: item.dateIso,
+                code: item.code,
+                shift: item.shift,
+                cekin: item.cekin,
+                status: item.status,
+                note: existing?.note || ''
+            };
+            absensiRecordsState[key] = rec;
+            rowsToSync.push({ recordKey: key, ...rec });
+            if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
+        });
+
+        if (latestDate) {
+            const dateInput = document.getElementById('absensi-monitoring-date');
+            if (dateInput) dateInput.value = latestDate;
         }
-        if (hasExisting) updated++;
-        else added++;
 
-        const rec = {
-            mpId: item.mpId,
-            nrp: item.nrp,
-            date: item.dateIso,
-            code: item.code,
-            shift: item.shift,
-            cekin: item.cekin,
-            status: item.status,
-            note: existing?.note || ''
-        };
-        absensiRecordsState[key] = rec;
-        rowsToSync.push({ recordKey: key, ...rec });
-        if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
-    });
+        if (rowsToSync.length > 0 && typeof pushAbsensiRecordsToSupabase === 'function') {
+            const ok = await pushAbsensiRecordsToSupabase(rowsToSync);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Absensi gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
 
-    if (latestDate) {
-        const dateInput = document.getElementById('absensi-monitoring-date');
-        if (dateInput) dateInput.value = latestDate;
+        resetAbsensiUploadState();
+        closeAbsensiUploadModal();
+        renderPerformaManpower();
+        switchAbsensiSubView('monitoring');
+        showToast(formatUploadResultToast('Data Absensi', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-absensi-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
     }
-
-    if (rowsToSync.length > 0 && typeof pushAbsensiRecordsToSupabase === 'function') {
-        await pushAbsensiRecordsToSupabase(rowsToSync).catch(() => { });
-    }
-
-    resetAbsensiUploadState();
-    closeAbsensiUploadModal();
-    renderPerformaManpower();
-    switchAbsensiSubView('monitoring');
-    showToast(formatUploadResultToast('Data Absensi', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
 }
 
 /* ----- MODAL VALIDASI / EDIT ABSENSI ----- */
@@ -3341,6 +3396,9 @@ function deleteManpowerFromModal() {
         confirmText: 'Ya, Hapus Data',
         onConfirm: () => {
             manpowerState = manpowerState.filter(m => Number(m.id) !== Number(editId));
+            if (typeof deleteManpowerRowsFromSupabase === 'function' && mp.nrp) {
+                deleteManpowerRowsFromSupabase([mp.nrp]);
+            }
             closeManpowerModal();
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             else renderManpowerTable();
@@ -3523,37 +3581,51 @@ function handleManpowerExcelFileChange(event) {
     reader.readAsArrayBuffer(file);
 }
 
-function handleManpowerExcelImport() {
+async function handleManpowerExcelImport() {
     if (!pendingExcelManpower.length) return;
     const saveMode = document.getElementById('mp-excel-save-mode')?.value || 'overwrite';
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
 
-    pendingExcelManpower.forEach(item => {
-        const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
-        if (existingIdx !== -1) {
-            if (saveMode === 'append') {
-                skipped++;
-                return;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+
+        pendingExcelManpower.forEach(item => {
+            const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
+            if (existingIdx !== -1) {
+                if (saveMode === 'append') {
+                    skipped++;
+                    return;
+                }
+                manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
+                updated++;
+            } else {
+                const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+                manpowerState.push({ id: nextId, atr: 100.0, ...item });
+                added++;
             }
-            manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
-            updated++;
-        } else {
-            const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
-            manpowerState.push({ id: nextId, atr: 100.0, ...item });
-            added++;
-        }
-    });
+        });
 
-    const importedNrps = new Set(pendingExcelManpower.map(i => String(i.nrp || '').trim().toLowerCase()));
-    pendingExcelManpower = [];
-    if (typeof pushManpowerRowsToSupabase === 'function') {
-        const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
-        if (affected.length) pushManpowerRowsToSupabase(affected);
+        const importedNrps = new Set(pendingExcelManpower.map(i => String(i.nrp || '').trim().toLowerCase()));
+        pendingExcelManpower = [];
+        if (typeof pushManpowerRowsToSupabase === 'function') {
+            const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
+            if (affected.length) {
+                const ok = await pushManpowerRowsToSupabase(affected);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+        }
+        closeManpowerModal();
+        if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+        else renderManpowerTable();
+        showToast(formatUploadResultToast('Data Manpower', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-import-excel', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
     }
-    closeManpowerModal();
-    if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
-    else renderManpowerTable();
-    showToast(formatUploadResultToast('Data Manpower', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
 }

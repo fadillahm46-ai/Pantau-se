@@ -284,25 +284,64 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
         }
     }
 
-    // 2. Jika Supabase aktif, cari HANYA 1 baris yang cocok (Mode Hemat Egress & Log Query)
+    // 2. Jika Supabase aktif, cari akun langsung di tabel public.manpower
+    //    (langsung berhasil di perangkat baru tanpa perlu login Admin terlebih dahulu)
     let matchedMp = null;
     if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseSelect === 'function') {
+        const selectCols = 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password';
+        const overrides = readPasswordOverrides();
+        const toMpObj = (r) => {
+            if (!r) return null;
+            const nrpStr = String(r.nrp ?? '').trim();
+            const nrpKey = nrpStr.toLowerCase();
+            const overridePwd = overrides[nrpKey];
+            const remotePwd = String(r.password ?? '').trim();
+            return {
+                id: r.id,
+                nrp: nrpStr,
+                nama: String(r.nama || nrpStr).trim(),
+                jabatan: String(r.jabatan || '').trim(),
+                perusahaan: String(r.perusahaan || 'PPA').trim(),
+                domisili: String(r.domisili || 'Mess').trim(),
+                kontak: String(r.kontak || '').trim(),
+                email: String(r.email || '').trim(),
+                password: overridePwd || remotePwd || nrpStr
+            };
+        };
+
         try {
-            const safeVal = cleanIdentity.replace(/["\\]/g, '').trim();
-            const orFilter = `or=(nrp.ilike."${safeVal}",nama.ilike."${safeVal}",email.ilike."${safeVal}")`;
-            const remoteRows = await supabaseSelect(
+            // 2a. Pencarian langsung berdasarkan NRP (paling cepat & akurat)
+            let remoteRows = await supabaseSelect(
                 'manpower',
-                `select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password&${encodeURI(orFilter)}&limit=1`
+                `${selectCols}&nrp=ilike.${encodeURIComponent(identity)}&limit=1`
             );
+
+            // 2b. Jika tidak cocok exact NRP (mis. input Nama atau Email), cari via filter OR
+            if (!Array.isArray(remoteRows) || remoteRows.length === 0) {
+                const safeVal = identity.replace(/["\\,()]/g, '').trim();
+                if (safeVal) {
+                    const enc = encodeURIComponent(safeVal);
+                    remoteRows = await supabaseSelect(
+                        'manpower',
+                        `${selectCols}&or=(nrp.ilike.%22${enc}%22,nama.ilike.%22${enc}%22,email.ilike.%22${enc}%22)&limit=1`
+                    );
+                }
+            }
+
+            // 2c. Antisipasi spasi ekstra pada data NRP di database (mis. "24001234 ")
+            if (!Array.isArray(remoteRows) || remoteRows.length === 0) {
+                const fuzzyRows = await supabaseSelect(
+                    'manpower',
+                    `${selectCols}&nrp=ilike.${encodeURIComponent(`*${identity}*`)}&limit=5`
+                );
+                if (Array.isArray(fuzzyRows) && fuzzyRows.length > 0) {
+                    const exactTrim = fuzzyRows.find(r => String(r.nrp || '').trim().toLowerCase() === identityLower);
+                    if (exactTrim) remoteRows = [exactTrim];
+                }
+            }
+
             if (Array.isArray(remoteRows) && remoteRows.length > 0) {
-                const r = remoteRows[0];
-                const overridePwd = getPasswordOverridesMap()[String(r.nrp || '').trim().toLowerCase()];
-                matchedMp = {
-                    id: r.id, nrp: r.nrp, nama: r.nama, jabatan: r.jabatan || '',
-                    perusahaan: r.perusahaan || 'PPA', domisili: r.domisili || 'Mess',
-                    kontak: r.kontak || '', email: r.email || '',
-                    password: overridePwd || r.password || r.nrp || ''
-                };
+                matchedMp = toMpObj(remoteRows[0]);
             }
         } catch (err) {
             console.warn('Cek login ke Supabase gagal, menggunakan data manpower lokal:', err);
@@ -924,6 +963,9 @@ async function handlePantauLoginSubmit(event) {
         // Selalu simpan permanen secara otomatis (localStorage + IndexedDB)
         await persistAuthSession(res.session);
         applyAuthenticatedSessionToApp(res.session);
+        if (typeof navigateTo === 'function') {
+            navigateTo('informasi');
+        }
 
         // Bersihkan input form
         const form = document.getElementById('pantau-login-form');

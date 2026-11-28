@@ -212,26 +212,40 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
 
     switch (tbodyId) {
         case 'ops-ltwt-tbody': {
+            const removed = opsLtWtState.filter(r => keySet.has(String(r.id)));
             const before = opsLtWtState.length;
             opsLtWtState = opsLtWtState.filter(r => !keySet.has(String(r.id)));
             deletedCount = before - opsLtWtState.length;
             persistOpsLtWtState();
+            if (removed.length && typeof deleteOpsLtWtFromSupabase === 'function') {
+                deleteOpsLtWtFromSupabase(removed);
+            }
             renderOpsLtWtTable();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
             break;
         }
         case 'ops-lifting-tbody': {
+            const removed = opsLiftingState.filter(r => keySet.has(String(r.id)));
             const before = opsLiftingState.length;
             opsLiftingState = opsLiftingState.filter(r => !keySet.has(String(r.id)));
             deletedCount = before - opsLiftingState.length;
             persistOpsLiftingState();
+            if (removed.length && typeof deleteOpsLiftingFromSupabase === 'function') {
+                deleteOpsLiftingFromSupabase(removed);
+            }
             renderOpsLiftingTable();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
             break;
         }
         case 'manpower-table-body':
         case 'master-manpower-tbody': {
+            const removedNrps = manpowerState.filter(m => numSet.has(Number(m.id))).map(m => m.nrp).filter(Boolean);
             const before = manpowerState.length;
             manpowerState = manpowerState.filter(m => !numSet.has(Number(m.id)));
             deletedCount = before - manpowerState.length;
+            if (removedNrps.length && typeof deleteManpowerRowsFromSupabase === 'function') {
+                deleteManpowerRowsFromSupabase(removedNrps);
+            }
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             else {
                 renderManpowerTable();
@@ -242,9 +256,13 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'komisioning-table-body':
         case 'master-unit-tbody': {
+            const removedUnits = komisioningState.filter(u => numSet.has(Number(u.id))).map(u => u.no_unit).filter(Boolean);
             const before = komisioningState.length;
             komisioningState = komisioningState.filter(u => !numSet.has(Number(u.id)));
             deletedCount = before - komisioningState.length;
+            if (removedUnits.length && typeof deleteKomisioningRowsFromSupabase === 'function') {
+                deleteKomisioningRowsFromSupabase(removedUnits);
+            }
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             else renderKomisioningTable();
             break;
@@ -264,9 +282,13 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'punishment-history-tbody': {
+            const removedIds = punishmentHistoryState.filter(p => numSet.has(Number(p.id))).map(p => Number(p.id));
             const before = punishmentHistoryState.length;
             punishmentHistoryState = punishmentHistoryState.filter(p => !numSet.has(Number(p.id)));
             deletedCount = before - punishmentHistoryState.length;
+            if (removedIds.length && typeof deletePunishmentRecordFromSupabase === 'function') {
+                removedIds.forEach(id => deletePunishmentRecordFromSupabase(id));
+            }
             renderPunishmentHistoryTable();
             renderAtrMonthlyTable();
             renderPerformaManpower();
@@ -320,20 +342,24 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'performa-atr-tbody': {
             const mode = document.getElementById('atr-monitoring-mode')?.value || 'weekly';
+            const delWeeklyKeys = [];
+            const delMonthlyKeys = [];
             if (mode === 'monthly') {
                 const mIdx = parseInt(document.getElementById('atr-monitoring-month')?.value ?? String(new Date().getMonth()), 10);
                 const yr = parseInt(document.getElementById('atr-monitoring-year')?.value || String(new Date().getFullYear()), 10);
                 numSet.forEach(mpId => {
                     const k = `${mpId}::${yr}-${mIdx}`;
-                    if (atrMonthlyState[k]) { delete atrMonthlyState[k]; deletedCount++; }
+                    if (atrMonthlyState[k]) { delete atrMonthlyState[k]; delMonthlyKeys.push(k); deletedCount++; }
                 });
             } else {
                 const wkKey = document.getElementById('atr-monitoring-week')?.value || getCurrentCalendarWeekInfo().key;
                 numSet.forEach(mpId => {
                     const k = `${mpId}::${wkKey}`;
-                    if (atrWeeklyState[k]) { delete atrWeeklyState[k]; deletedCount++; }
+                    if (atrWeeklyState[k]) { delete atrWeeklyState[k]; delWeeklyKeys.push(k); deletedCount++; }
                 });
             }
+            if (delWeeklyKeys.length && typeof deleteAtrWeeklyFromSupabase === 'function') deleteAtrWeeklyFromSupabase(delWeeklyKeys);
+            if (delMonthlyKeys.length && typeof deleteAtrMonthlyFromSupabase === 'function') deleteAtrMonthlyFromSupabase(delMonthlyKeys);
             if (deletedCount === 0) deletedCount = numSet.size;
             renderPerformaManpower();
             renderAtrWeeklyTable();
@@ -345,12 +371,14 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             const mFilter = document.getElementById('atr-weekly-month')?.value ?? 'all';
             const allWks = getWeeksInYearSunSat(yr);
             const targetWks = mFilter === 'all' ? allWks : allWks.filter(w => w.months.includes(parseInt(mFilter, 10)));
+            const delWeeklyKeys = [];
             numSet.forEach(mpId => {
                 targetWks.forEach(w => {
                     const k = `${mpId}::${w.key}`;
-                    if (atrWeeklyState[k]) { delete atrWeeklyState[k]; deletedCount++; }
+                    if (atrWeeklyState[k]) { delete atrWeeklyState[k]; delWeeklyKeys.push(k); deletedCount++; }
                 });
             });
+            if (delWeeklyKeys.length && typeof deleteAtrWeeklyFromSupabase === 'function') deleteAtrWeeklyFromSupabase(delWeeklyKeys);
             if (deletedCount === 0) deletedCount = numSet.size;
             renderAtrWeeklyTable();
             renderPerformaManpower();
@@ -358,12 +386,14 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'atr-monthly-tbody': {
             const yr = parseInt(document.getElementById('atr-monthly-year')?.value || '2026', 10);
+            const delMonthlyKeys = [];
             numSet.forEach(mpId => {
                 for (let m = 0; m < 12; m++) {
                     const k = `${mpId}::${yr}-${m}`;
-                    if (atrMonthlyState[k]) { delete atrMonthlyState[k]; deletedCount++; }
+                    if (atrMonthlyState[k]) { delete atrMonthlyState[k]; delMonthlyKeys.push(k); deletedCount++; }
                 }
             });
+            if (delMonthlyKeys.length && typeof deleteAtrMonthlyFromSupabase === 'function') deleteAtrMonthlyFromSupabase(delMonthlyKeys);
             if (deletedCount === 0) deletedCount = numSet.size;
             renderAtrMonthlyTable();
             renderPerformaManpower();
@@ -435,9 +465,11 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'hm-unit-tbody': {
             const activeDate = document.getElementById('hmua-filter-date')?.value || getTodayISO();
+            const delDailyKeys = [];
             keySet.forEach(k => {
                 if (hmUaRecordsState[k]) {
                     delete hmUaRecordsState[k];
+                    delDailyKeys.push(k);
                     deletedCount++;
                 } else if (k.startsWith('unit::')) {
                     const uKey = normalizeUnitKey(k.slice(6));
@@ -445,27 +477,32 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
                         const rec = hmUaRecordsState[rk];
                         if (rec && normalizeUnitKey(rec.unit) === uKey && rec.date === activeDate) {
                             delete hmUaRecordsState[rk];
+                            delDailyKeys.push(rk);
                             deletedCount++;
                         }
                     });
                 }
             });
+            if (delDailyKeys.length && typeof deleteHmUaDailyFromSupabase === 'function') deleteHmUaDailyFromSupabase(delDailyKeys);
             if (deletedCount === 0) deletedCount = keySet.size;
             renderHmUaTables();
             break;
         }
         case 'ua-unit-tbody': {
             const activeDate = document.getElementById('hmua-filter-date')?.value || getTodayISO();
+            const delDailyKeys = [];
             keySet.forEach(unitStr => {
                 const uKey = normalizeUnitKey(unitStr);
                 Object.keys(hmUaRecordsState).forEach(rk => {
                     const rec = hmUaRecordsState[rk];
                     if (rec && normalizeUnitKey(rec.unit) === uKey && rec.date === activeDate) {
                         delete hmUaRecordsState[rk];
+                        delDailyKeys.push(rk);
                         deletedCount++;
                     }
                 });
             });
+            if (delDailyKeys.length && typeof deleteHmUaDailyFromSupabase === 'function') deleteHmUaDailyFromSupabase(delDailyKeys);
             if (deletedCount === 0) deletedCount = keySet.size;
             renderHmUaTables();
             break;
@@ -476,11 +513,13 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             const allWks = getWeeksInYearSunSat(yr);
             const targetWks = mFilter === 'all' ? allWks : allWks.filter(w => w.months.includes(parseInt(mFilter, 10)));
             const wkKeys = new Set(targetWks.map(w => w.key));
+            const delWeeklyKeys = [];
+            const delDailyKeys = [];
             keySet.forEach(unitStr => {
                 const uKey = normalizeUnitKey(unitStr);
                 wkKeys.forEach(wk => {
                     const aggKey = `${uKey}::${wk}`;
-                    if (uaWeeklyUploadState[aggKey]) { delete uaWeeklyUploadState[aggKey]; deletedCount++; }
+                    if (uaWeeklyUploadState[aggKey]) { delete uaWeeklyUploadState[aggKey]; delWeeklyKeys.push(aggKey); deletedCount++; }
                 });
                 Object.keys(hmUaRecordsState).forEach(rk => {
                     const rec = hmUaRecordsState[rk];
@@ -488,10 +527,13 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
                     const dt = new Date(rec.date + 'T00:00:00');
                     if (!isNaN(dt.getTime()) && targetWks.some(w => dt >= w.startDate && dt <= w.endDate)) {
                         delete hmUaRecordsState[rk];
+                        delDailyKeys.push(rk);
                         deletedCount++;
                     }
                 });
             });
+            if (delWeeklyKeys.length && typeof deleteUaWeeklyUploadFromSupabase === 'function') deleteUaWeeklyUploadFromSupabase(delWeeklyKeys);
+            if (delDailyKeys.length && typeof deleteHmUaDailyFromSupabase === 'function') deleteHmUaDailyFromSupabase(delDailyKeys);
             if (deletedCount === 0) deletedCount = keySet.size;
             renderUaWeeklyTable();
             renderHmUaTables();
@@ -501,18 +543,23 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             const yr = parseInt(document.getElementById('ua-mtd-year')?.value || '2026', 10);
             const mIdx = parseInt(document.getElementById('ua-mtd-month')?.value ?? '10', 10);
             const ymPrefix = `${yr}-${String(mIdx + 1).padStart(2, '0')}-`;
+            const delMtdKeys = [];
+            const delDailyKeys = [];
             keySet.forEach(unitStr => {
                 const uKey = normalizeUnitKey(unitStr);
                 const mtdKey = `${uKey}::${yr}-${mIdx}`;
-                if (uaMtdUploadState[mtdKey]) { delete uaMtdUploadState[mtdKey]; deletedCount++; }
+                if (uaMtdUploadState[mtdKey]) { delete uaMtdUploadState[mtdKey]; delMtdKeys.push(mtdKey); deletedCount++; }
                 Object.keys(hmUaRecordsState).forEach(rk => {
                     const rec = hmUaRecordsState[rk];
                     if (rec && normalizeUnitKey(rec.unit) === uKey && String(rec.date || '').startsWith(ymPrefix)) {
                         delete hmUaRecordsState[rk];
+                        delDailyKeys.push(rk);
                         deletedCount++;
                     }
                 });
             });
+            if (delMtdKeys.length && typeof deleteUaMtdUploadFromSupabase === 'function') deleteUaMtdUploadFromSupabase(delMtdKeys);
+            if (delDailyKeys.length && typeof deleteHmUaDailyFromSupabase === 'function') deleteHmUaDailyFromSupabase(delDailyKeys);
             if (deletedCount === 0) deletedCount = keySet.size;
             renderUaMtdTable();
             renderHmUaTables();

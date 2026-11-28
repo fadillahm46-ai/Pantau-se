@@ -338,7 +338,7 @@ async function deleteMediaFromGas({ fileId = '', mediaCode = '' } = {}) {
     if (json?.ok && mediaCode && isSupabaseConfigured()) {
         supabasePatch('media_registry', `media_code=eq.${encodeURIComponent(mediaCode)}`, {
             status: 'DELETED'
-        }).catch(() => {});
+        }).catch(() => { });
     }
     return json;
 }
@@ -561,11 +561,47 @@ async function pushRosterPicToSupabase(entries = null) {
     }
 }
 
+function dedupSupabaseRowsByKey(rows, keyField) {
+    if (!Array.isArray(rows) || !keyField) return Array.isArray(rows) ? rows : [];
+    const map = new Map();
+    rows.forEach((row) => {
+        if (!row || typeof row !== 'object') return;
+        const k = String(row[keyField] ?? '').trim();
+        if (!k) return;
+        map.set(k, row);
+    });
+    return Array.from(map.values());
+}
+
+async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Menyimpan ke Supabase...') {
+    const btn = btnId ? document.getElementById(btnId) : null;
+    const prevHtml = btn ? btn.innerHTML : null;
+    const prevDisabled = btn ? btn.disabled : false;
+    let succeeded = false;
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>${loadingLabel}</span>`;
+    }
+    try {
+        const res = await asyncTask();
+        succeeded = true;
+        return res;
+    } finally {
+        if (btn && prevHtml !== null) {
+            btn.innerHTML = prevHtml;
+            if (!succeeded) btn.disabled = prevDisabled;
+        }
+    }
+}
+
 async function pushRosterRowsToSupabase(rows = null) {
     if (!isSupabaseConfigured()) return null;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof rosterState !== 'undefined' ? rosterState : []));
-        const payload = src.map(mapRosterRowToSupabase).filter(x => x.nrp && x.nrp !== '-');
+        const payload = dedupSupabaseRowsByKey(
+            src.map(mapRosterRowToSupabase).filter(x => x.nrp && x.nrp !== '-'),
+            'nrp'
+        );
         if (!payload.length) return [];
         // Chunk per 100 baris agar payload hemat & tidak timeout
         for (let i = 0; i < payload.length; i += 100) {
@@ -587,12 +623,18 @@ async function pushRosterRowsToSupabase(rows = null) {
 async function deleteRosterRowsFromSupabase(nrpList = []) {
     if (!isSupabaseConfigured() || !Array.isArray(nrpList) || !nrpList.length) return null;
     try {
-        const cleanNrps = nrpList.map(n => String(n || '').trim()).filter(n => n && n !== '-');
+        const cleanNrps = Array.from(new Set(nrpList.map(n => String(n || '').trim()).filter(n => n && n !== '-')));
         if (!cleanNrps.length) return null;
-        // 1 batch DELETE query menggunakan PostgREST `in.(...)` (hemat Log Query!)
-        const inExpr = cleanNrps.map(n => `"${n.replace(/"/g, '')}"`).join(',');
-        await supabaseDelete('roster_bulanan', `nrp=in.(${encodeURIComponent(inExpr)})`);
-        cleanNrps.forEach((nrp) => emitPantauRealtimeBroadcast('roster_bulanan', 'DELETE', { nrp }));
+        for (let i = 0; i < cleanNrps.length; i += 50) {
+            const chunk = cleanNrps.slice(i, i + 50);
+            const inExpr = chunk.map(n => `"${n.replace(/"/g, '')}"`).join(',');
+            await supabaseDelete('roster_bulanan', `nrp=in.(${encodeURIComponent(inExpr)})`);
+        }
+        if (cleanNrps.length <= 20) {
+            cleanNrps.forEach((nrp) => emitPantauRealtimeBroadcast('roster_bulanan', 'DELETE', { nrp }));
+        } else {
+            emitPantauRealtimeBroadcast('roster_bulanan', 'REFRESH', { count: cleanNrps.length });
+        }
         schedulePersistLocalCache();
         return true;
     } catch (err) {
@@ -605,10 +647,25 @@ async function pushManpowerRowsToSupabase(rows = null) {
     if (!isSupabaseConfigured()) return null;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof manpowerState !== 'undefined' ? manpowerState : []));
-        const payload = src.map(mapManpowerRowToSupabase).filter(x => x.nrp);
+        const payload = dedupSupabaseRowsByKey(
+            src.map(mapManpowerRowToSupabase).filter(x => x.nrp),
+            'nrp'
+        );
         if (!payload.length) return [];
+        const idByNrp = new Map();
         for (let i = 0; i < payload.length; i += 100) {
-            await supabaseUpsert('manpower', payload.slice(i, i + 100), 'nrp', { returnData: false });
+            const saved = await supabaseUpsert('manpower', payload.slice(i, i + 100), 'nrp', { returnData: true });
+            if (Array.isArray(saved)) {
+                saved.forEach((r) => {
+                    if (r && r.nrp && r.id) idByNrp.set(String(r.nrp).trim().toLowerCase(), Number(r.id));
+                });
+            }
+        }
+        if (idByNrp.size > 0 && typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
+            manpowerState.forEach((mp) => {
+                const dbId = idByNrp.get(String(mp.nrp || '').trim().toLowerCase());
+                if (dbId) mp.id = dbId;
+            });
         }
         if (payload.length <= 15) {
             payload.forEach((row) => emitPantauRealtimeBroadcast('manpower', 'UPSERT', row));
@@ -619,6 +676,31 @@ async function pushManpowerRowsToSupabase(rows = null) {
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan manpower ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteManpowerRowsFromSupabase(nrpList = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanNrps = Array.from(new Set(
+        (Array.isArray(nrpList) ? nrpList : [nrpList]).map(n => String(n || '').trim()).filter(Boolean)
+    ));
+    if (!cleanNrps.length) return true;
+    try {
+        for (let i = 0; i < cleanNrps.length; i += 50) {
+            const chunk = cleanNrps.slice(i, i + 50);
+            const inExpr = chunk.map(n => `"${n.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('manpower', `nrp=in.(${encodeURIComponent(inExpr)})`);
+        }
+        if (cleanNrps.length <= 15) {
+            cleanNrps.forEach((nrp) => emitPantauRealtimeBroadcast('manpower', 'DELETE', { nrp }));
+        } else {
+            emitPantauRealtimeBroadcast('manpower', 'REFRESH', { count: cleanNrps.length });
+        }
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus manpower di Supabase:', err);
         return null;
     }
 }
@@ -635,6 +717,77 @@ async function patchManpowerMediaLinksToSupabase(nrp, mediaLinks) {
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan link dokumen manpower ke Supabase:', err);
+        return null;
+    }
+}
+
+function mapKomisioningRowToSupabase(u) {
+    const cleanDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : null);
+    return {
+        no_unit: String(u.no_unit || '').trim().toUpperCase(),
+        model_tipe: String(u.model_tipe || '').trim(),
+        kategori_unit: String(u.kategori_unit || 'lifting').trim() || 'lifting',
+        hm_rate: Number.isFinite(Number(u.hm_rate)) ? Number(u.hm_rate) : 10,
+        rental_rate: Number.isFinite(Number(u.rental_rate)) ? Number(u.rental_rate) : 0,
+        komisioning_bib: cleanDate(u.KOMISIONING_BIB),
+        komisioning_tia: cleanDate(u.KOMISIONING_TIA),
+        komisioning_tma: cleanDate(u.KOMISIONING_TMA),
+        media_links: sanitizeMediaLinksMap(u.media_links || {})
+    };
+}
+
+async function pushKomisioningRowsToSupabase(rows = null) {
+    if (!isSupabaseConfigured()) return null;
+    try {
+        const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof komisioningState !== 'undefined' ? komisioningState : []));
+        const payload = dedupSupabaseRowsByKey(
+            src.map(mapKomisioningRowToSupabase).filter(x => x.no_unit),
+            'no_unit'
+        );
+        if (!payload.length) return [];
+        for (let i = 0; i < payload.length; i += 100) {
+            await supabaseUpsert('komisioning_unit', payload.slice(i, i + 100), 'no_unit', { returnData: false });
+        }
+        if (payload.length <= 15) {
+            payload.forEach((row) => emitPantauRealtimeBroadcast('komisioning_unit', 'UPSERT', row));
+        } else {
+            emitPantauRealtimeBroadcast('komisioning_unit', 'REFRESH', { count: payload.length });
+        }
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan komisioning_unit ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteKomisioningFromSupabase(noUnit) {
+    return deleteKomisioningRowsFromSupabase(noUnit ? [noUnit] : []);
+}
+
+async function deleteKomisioningRowsFromSupabase(noUnitList = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanUnits = Array.from(new Set(
+        (Array.isArray(noUnitList) ? noUnitList : [noUnitList])
+            .map(u => String(u || '').trim().toUpperCase())
+            .filter(Boolean)
+    ));
+    if (!cleanUnits.length) return true;
+    try {
+        for (let i = 0; i < cleanUnits.length; i += 50) {
+            const chunk = cleanUnits.slice(i, i + 50);
+            const inExpr = chunk.map(u => `"${u.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('komisioning_unit', `no_unit=in.(${encodeURIComponent(inExpr)})`);
+        }
+        if (cleanUnits.length <= 15) {
+            cleanUnits.forEach((no_unit) => emitPantauRealtimeBroadcast('komisioning_unit', 'DELETE', { no_unit }));
+        } else {
+            emitPantauRealtimeBroadcast('komisioning_unit', 'REFRESH', { count: cleanUnits.length });
+        }
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus komisioning_unit di Supabase:', err);
         return null;
     }
 }
@@ -680,36 +833,53 @@ async function deletePunishmentRecordFromSupabase(recordId) {
     }
 }
 
+async function upsertBatchWithMpIdFkFallback(table, batch, onConflict = 'record_key', options = {}) {
+    try {
+        return await supabaseUpsert(table, batch, onConflict, options);
+    } catch (err) {
+        const msg = String(err?.message || '');
+        // Jika mp_id lokal belum cocok dengan foreign key manpower(id), ulangi batch dengan mp_id = null
+        if (msg.includes('23503') || msg.toLowerCase().includes('foreign key')) {
+            const safeBatch = batch.map((row) => ({ ...row, mp_id: null }));
+            return await supabaseUpsert(table, safeBatch, onConflict, options);
+        }
+        throw err;
+    }
+}
+
 async function pushAbsensiRecordsToSupabase(entries = null) {
     if (!isSupabaseConfigured()) return null;
     const sourceList = Array.isArray(entries)
         ? entries
         : Object.entries(typeof absensiRecordsState !== 'undefined' ? absensiRecordsState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
-    const payload = sourceList
-        .map((rec) => {
-            const mpNum = Number(rec.mpId ?? rec.mp_id);
-            const dateStr = String(rec.date || rec.tanggal || '').trim();
-            const rKey = String(rec.recordKey || rec.record_key || (mpNum && dateStr ? `${mpNum}::${dateStr}` : '')).trim();
-            if (!rKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-            return {
-                record_key: rKey,
-                mp_id: (mpNum > 0 && mpNum < 1e12) ? mpNum : null,
-                nrp: String(rec.nrp || '').trim(),
-                tanggal: dateStr,
-                code: String(rec.code || '-'),
-                shift: String(rec.shift || '-'),
-                cekin: String(rec.cekin || ''),
-                status: String(rec.status || '-'),
-                note: String(rec.note || '')
-            };
-        })
-        .filter(Boolean);
+    const payload = dedupSupabaseRowsByKey(
+        sourceList
+            .map((rec) => {
+                const mpNum = Number(rec.mpId ?? rec.mp_id);
+                const dateStr = String(rec.date || rec.tanggal || '').trim();
+                const rKey = String(rec.recordKey || rec.record_key || (mpNum && dateStr ? `${mpNum}::${dateStr}` : '')).trim();
+                if (!rKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+                return {
+                    record_key: rKey,
+                    mp_id: (mpNum > 0 && mpNum < 1e12) ? mpNum : null,
+                    nrp: String(rec.nrp || '').trim(),
+                    tanggal: dateStr,
+                    code: String(rec.code || '-'),
+                    shift: String(rec.shift || '-'),
+                    cekin: String(rec.cekin || ''),
+                    status: String(rec.status || '-'),
+                    note: String(rec.note || '')
+                };
+            })
+            .filter(Boolean),
+        'record_key'
+    );
     if (!payload.length) return [];
 
     try {
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
-            await supabaseUpsert('absensi_harian', batch, 'record_key', {
+            await upsertBatchWithMpIdFkFallback('absensi_harian', batch, 'record_key', {
                 returnData: false,
                 keepalive: payload.length <= 20
             });
@@ -719,6 +889,7 @@ async function pushAbsensiRecordsToSupabase(entries = null) {
         } else {
             emitPantauRealtimeBroadcast('absensi_harian', 'REFRESH', { count: payload.length });
         }
+        schedulePersistLocalCache();
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan data absensi ke Supabase:', err);
@@ -728,9 +899,11 @@ async function pushAbsensiRecordsToSupabase(entries = null) {
 
 async function deleteAbsensiRecordsFromSupabase(recordKeys = []) {
     if (!isSupabaseConfigured()) return null;
-    const cleanKeys = (Array.isArray(recordKeys) ? recordKeys : [recordKeys])
-        .map(k => String(k || '').trim())
-        .filter(Boolean);
+    const cleanKeys = Array.from(new Set(
+        (Array.isArray(recordKeys) ? recordKeys : [recordKeys])
+            .map(k => String(k || '').trim())
+            .filter(Boolean)
+    ));
     if (!cleanKeys.length) return true;
     try {
         for (let i = 0; i < cleanKeys.length; i += 50) {
@@ -743,9 +916,581 @@ async function deleteAbsensiRecordsFromSupabase(recordKeys = []) {
         } else {
             emitPantauRealtimeBroadcast('absensi_harian', 'REFRESH', { count: cleanKeys.length });
         }
+        schedulePersistLocalCache();
         return true;
     } catch (err) {
         console.warn('Gagal menghapus data absensi di Supabase:', err);
+        return null;
+    }
+}
+
+/* =====================================================================
+ * 3A1. PUSH & DELETE ATR WEEKLY/MONTHLY, HM/UA DAILY/WEEKLY/MTD, & OPERASIONAL SE
+ * ===================================================================== */
+
+async function pushAtrWeeklyToSupabase(entries = null) {
+    if (!isSupabaseConfigured()) return null;
+    const sourceList = Array.isArray(entries)
+        ? entries
+        : Object.entries(typeof atrWeeklyState !== 'undefined' ? atrWeeklyState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
+    const payload = dedupSupabaseRowsByKey(
+        sourceList.map((rec) => {
+            const rKey = String(rec.recordKey || rec.record_key || '').trim();
+            const parts = rKey.split('::');
+            const mpNum = Number(rec.mpId ?? rec.mp_id ?? parts[0]);
+            const weekKey = String(rec.weekKey || rec.week_key || parts[1] || '').trim();
+            if (!rKey || !weekKey) return null;
+            const mpObj = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+                ? manpowerState.find(m => Number(m.id) === mpNum)
+                : null;
+            return {
+                record_key: rKey,
+                mp_id: (mpNum > 0 && mpNum < 1e12) ? mpNum : null,
+                nrp: String(rec.nrp || mpObj?.nrp || '').trim(),
+                week_key: weekKey,
+                periode: String(rec.periode || weekKey),
+                atr: Number.isFinite(Number(rec.atr)) ? Number(rec.atr) : 100,
+                nc: parseInt(rec.nc ?? 0, 10) || 0,
+                s: parseInt(rec.s ?? 0, 10) || 0,
+                i: parseInt(rec.i ?? 0, 10) || 0,
+                a: parseInt(rec.a ?? 0, 10) || 0
+            };
+        }).filter(Boolean),
+        'record_key'
+    );
+    if (!payload.length) return [];
+    try {
+        for (let i = 0; i < payload.length; i += 100) {
+            await upsertBatchWithMpIdFkFallback('atr_weekly', payload.slice(i, i + 100), 'record_key', { returnData: false });
+        }
+        emitPantauRealtimeBroadcast('atr_weekly', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan atr_weekly ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteAtrWeeklyFromSupabase(recordKeys = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanKeys = Array.from(new Set((Array.isArray(recordKeys) ? recordKeys : [recordKeys]).map(k => String(k || '').trim()).filter(Boolean)));
+    if (!cleanKeys.length) return true;
+    try {
+        for (let i = 0; i < cleanKeys.length; i += 50) {
+            const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('atr_weekly', `record_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('atr_weekly', 'REFRESH', { count: cleanKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus atr_weekly di Supabase:', err);
+        return null;
+    }
+}
+
+async function pushAtrMonthlyToSupabase(entries = null) {
+    if (!isSupabaseConfigured()) return null;
+    const sourceList = Array.isArray(entries)
+        ? entries
+        : Object.entries(typeof atrMonthlyState !== 'undefined' ? atrMonthlyState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
+    const payload = dedupSupabaseRowsByKey(
+        sourceList.map((rec) => {
+            const rKey = String(rec.recordKey || rec.record_key || '').trim();
+            const parts = rKey.split('::');
+            const mpNum = Number(rec.mpId ?? rec.mp_id ?? parts[0]);
+            const ymParts = String(parts[1] || '').split('-');
+            const yr = parseInt(rec.year ?? ymParts[0], 10);
+            const mIdx = parseInt(rec.monthIdx ?? rec.month_idx ?? ymParts[1], 10);
+            if (!rKey || isNaN(yr) || isNaN(mIdx) || mIdx < 0 || mIdx > 11) return null;
+            const mpObj = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+                ? manpowerState.find(m => Number(m.id) === mpNum)
+                : null;
+            return {
+                record_key: rKey,
+                mp_id: (mpNum > 0 && mpNum < 1e12) ? mpNum : null,
+                nrp: String(rec.nrp || mpObj?.nrp || '').trim(),
+                year: yr,
+                month_idx: mIdx,
+                atr: Number.isFinite(Number(rec.atr)) ? Number(rec.atr) : 100,
+                nc: parseInt(rec.nc ?? 0, 10) || 0,
+                s: parseInt(rec.s ?? 0, 10) || 0,
+                i: parseInt(rec.i ?? 0, 10) || 0,
+                a: parseInt(rec.a ?? 0, 10) || 0
+            };
+        }).filter(Boolean),
+        'record_key'
+    );
+    if (!payload.length) return [];
+    try {
+        for (let i = 0; i < payload.length; i += 100) {
+            await upsertBatchWithMpIdFkFallback('atr_monthly', payload.slice(i, i + 100), 'record_key', { returnData: false });
+        }
+        emitPantauRealtimeBroadcast('atr_monthly', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan atr_monthly ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteAtrMonthlyFromSupabase(recordKeys = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanKeys = Array.from(new Set((Array.isArray(recordKeys) ? recordKeys : [recordKeys]).map(k => String(k || '').trim()).filter(Boolean)));
+    if (!cleanKeys.length) return true;
+    try {
+        for (let i = 0; i < cleanKeys.length; i += 50) {
+            const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('atr_monthly', `record_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('atr_monthly', 'REFRESH', { count: cleanKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus atr_monthly di Supabase:', err);
+        return null;
+    }
+}
+
+async function pushHmUaDailyToSupabase(entries = null) {
+    if (!isSupabaseConfigured()) return null;
+    const sourceList = Array.isArray(entries)
+        ? entries
+        : Object.entries(typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
+    const toNumOrNull = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+    const payload = dedupSupabaseRowsByKey(
+        sourceList.map((rec) => {
+            const rKey = String(rec.recordKey || rec.record_key || '').trim();
+            const parts = rKey.split('::');
+            const unitKey = String(rec.unitKey || rec.unit_key || parts[0] || '').trim();
+            const dateStr = String(rec.date || rec.tanggal || parts[1] || '').trim();
+            const shift = String(rec.shift || parts[2] || 'D').trim() || 'D';
+            const unit = String(rec.unit || unitKey).trim();
+            if (!rKey || !unitKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+            return {
+                record_key: rKey,
+                unit_key: unitKey,
+                unit,
+                tanggal: dateStr,
+                shift,
+                nrp: String(rec.nrp || '').trim(),
+                hm_start: toNumOrNull(rec.hm_start),
+                hm_stop: toNumOrNull(rec.hm_stop),
+                hm_diff: toNumOrNull(rec.hm_diff),
+                hm_aktual: toNumOrNull(rec.hm_aktual)
+            };
+        }).filter(Boolean),
+        'record_key'
+    );
+    if (!payload.length) return [];
+    try {
+        for (let i = 0; i < payload.length; i += 100) {
+            await supabaseUpsert('hm_ua_daily', payload.slice(i, i + 100), 'record_key', { returnData: false });
+        }
+        emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan hm_ua_daily ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteHmUaDailyFromSupabase(recordKeys = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanKeys = Array.from(new Set((Array.isArray(recordKeys) ? recordKeys : [recordKeys]).map(k => String(k || '').trim()).filter(Boolean)));
+    if (!cleanKeys.length) return true;
+    try {
+        for (let i = 0; i < cleanKeys.length; i += 50) {
+            const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('hm_ua_daily', `record_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: cleanKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus hm_ua_daily di Supabase:', err);
+        return null;
+    }
+}
+
+async function pushUaWeeklyUploadToSupabase(entries = null) {
+    if (!isSupabaseConfigured()) return null;
+    const sourceList = Array.isArray(entries)
+        ? entries
+        : Object.entries(typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
+    const payload = dedupSupabaseRowsByKey(
+        sourceList.map((rec) => {
+            const rKey = String(rec.recordKey || rec.record_key || '').trim();
+            const parts = rKey.split('::');
+            const unitKey = String(rec.unitKey || rec.unit_key || parts[0] || '').trim();
+            const weekKey = String(rec.weekKey || rec.week_key || parts[1] || '').trim();
+            if (!rKey || !unitKey || !weekKey) return null;
+            return {
+                record_key: rKey,
+                unit_key: unitKey,
+                unit: String(rec.unit || unitKey).trim(),
+                week_key: weekKey,
+                total: Number.isFinite(Number(rec.total)) ? Number(rec.total) : 0,
+                shift_count: parseInt(rec.count ?? rec.shift_count ?? 1, 10) || 1
+            };
+        }).filter(Boolean),
+        'record_key'
+    );
+    if (!payload.length) return [];
+    try {
+        for (let i = 0; i < payload.length; i += 100) {
+            await supabaseUpsert('ua_weekly_upload', payload.slice(i, i + 100), 'record_key', { returnData: false });
+        }
+        emitPantauRealtimeBroadcast('ua_weekly_upload', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan ua_weekly_upload ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteUaWeeklyUploadFromSupabase(recordKeys = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanKeys = Array.from(new Set((Array.isArray(recordKeys) ? recordKeys : [recordKeys]).map(k => String(k || '').trim()).filter(Boolean)));
+    if (!cleanKeys.length) return true;
+    try {
+        for (let i = 0; i < cleanKeys.length; i += 50) {
+            const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('ua_weekly_upload', `record_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('ua_weekly_upload', 'REFRESH', { count: cleanKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus ua_weekly_upload di Supabase:', err);
+        return null;
+    }
+}
+
+async function pushUaMtdUploadToSupabase(entries = null) {
+    if (!isSupabaseConfigured()) return null;
+    const sourceList = Array.isArray(entries)
+        ? entries
+        : Object.entries(typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
+    const payload = dedupSupabaseRowsByKey(
+        sourceList.map((rec) => {
+            const rKey = String(rec.recordKey || rec.record_key || '').trim();
+            const parts = rKey.split('::');
+            const unitKey = String(rec.unitKey || rec.unit_key || parts[0] || '').trim();
+            const ymParts = String(parts[1] || '').split('-');
+            const yr = parseInt(rec.year ?? ymParts[0], 10);
+            const mIdx = parseInt(rec.monthIdx ?? rec.month_idx ?? ymParts[1], 10);
+            if (!rKey || !unitKey || isNaN(yr) || isNaN(mIdx) || mIdx < 0 || mIdx > 11) return null;
+            return {
+                record_key: rKey,
+                unit_key: unitKey,
+                unit: String(rec.unit || unitKey).trim(),
+                year: yr,
+                month_idx: mIdx,
+                total: Number.isFinite(Number(rec.total)) ? Number(rec.total) : 0,
+                days: parseInt(rec.days ?? 1, 10) || 0,
+                shifts: parseInt(rec.shifts ?? 1, 10) || 0
+            };
+        }).filter(Boolean),
+        'record_key'
+    );
+    if (!payload.length) return [];
+    try {
+        for (let i = 0; i < payload.length; i += 100) {
+            await supabaseUpsert('ua_mtd_upload', payload.slice(i, i + 100), 'record_key', { returnData: false });
+        }
+        emitPantauRealtimeBroadcast('ua_mtd_upload', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan ua_mtd_upload ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteUaMtdUploadFromSupabase(recordKeys = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanKeys = Array.from(new Set((Array.isArray(recordKeys) ? recordKeys : [recordKeys]).map(k => String(k || '').trim()).filter(Boolean)));
+    if (!cleanKeys.length) return true;
+    try {
+        for (let i = 0; i < cleanKeys.length; i += 50) {
+            const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('ua_mtd_upload', `record_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('ua_mtd_upload', 'REFRESH', { count: cleanKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus ua_mtd_upload di Supabase:', err);
+        return null;
+    }
+}
+
+function buildOpsLtWtSupabaseRow(r, fallbackIdx = 0) {
+    const rawDedup = String(
+        r.dedupKey ||
+        (typeof getOpsLtWtDedupKey === 'function' ? getOpsLtWtDedupKey(r) : '') ||
+        `${r.noId || fallbackIdx}|${r.tglAction || ''}|${r.noUnit || ''}|${r.jenisJob || ''}`
+    ).trim();
+    return {
+        dedup_key: rawDedup,
+        no_id: String(r.noId || ''),
+        timestamp_raw: String(r.timestamp || ''),
+        jenis_job: String(r.jenisJob || ''),
+        plan: String(r.plan || ''),
+        waktu: String(r.waktu || ''),
+        shift: String(r.shift || ''),
+        type_unit: String(r.typeUnit || ''),
+        no_unit: String(r.noUnit || ''),
+        cluster: String(r.cluster || ''),
+        lokasi: String(r.lokasi || ''),
+        hm_start: String(r.hmStart || ''),
+        hm_end: String(r.hmEnd || ''),
+        tgl_action: String(r.tglAction || ''),
+        start_time: String(r.start || ''),
+        end_time: String(r.end || ''),
+        durasi: String(r.durasi || ''),
+        status: String(r.status || ''),
+        temuan_kendala: String(r.temuanKendala || ''),
+        armada: String(r.armada || ''),
+        opt: String(r.opt || ''),
+        mp_1: String(r.mp1 || ''),
+        mp_2: String(r.mp2 || ''),
+        source_sheet: String(r.sourceSheet || '')
+    };
+}
+
+async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {}) {
+    if (!isSupabaseConfigured()) return null;
+    try {
+        const src = Array.isArray(rows) ? rows : (typeof opsLtWtState !== 'undefined' ? opsLtWtState : []);
+        const usedKeys = new Set();
+        const mappedList = [];
+        src.forEach((r, idx) => {
+            if (!r) return;
+            const row = buildOpsLtWtSupabaseRow(r, idx);
+            if (!row.dedup_key) return;
+            // Jika mode replace_all memiliki 2 baris tanpa No ID dengan timestamp+unit identik, beri akhiran unik agar tidak hilang/error 21000
+            if (replaceAll && usedKeys.has(row.dedup_key)) {
+                let seq = 2;
+                let candidate = `${row.dedup_key}#${seq}`;
+                while (usedKeys.has(candidate)) {
+                    seq++;
+                    candidate = `${row.dedup_key}#${seq}`;
+                }
+                row.dedup_key = candidate;
+            }
+            usedKeys.add(row.dedup_key);
+            r.dedupKey = row.dedup_key;
+            mappedList.push(row);
+        });
+        const payload = dedupSupabaseRowsByKey(mappedList, 'dedup_key');
+
+        if (replaceAll) {
+            await supabaseDelete('operasional_lt_wt', 'id=gt.0');
+        }
+        if (!payload.length) {
+            emitPantauRealtimeBroadcast('operasional_lt_wt', 'REFRESH', { count: 0 });
+            return true;
+        }
+
+        const idByDedup = new Map();
+        for (let i = 0; i < payload.length; i += 100) {
+            const saved = await supabaseUpsert('operasional_lt_wt', payload.slice(i, i + 100), 'dedup_key', { returnData: true });
+            if (Array.isArray(saved)) {
+                saved.forEach((s) => {
+                    if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
+                });
+            }
+        }
+        if (idByDedup.size > 0 && typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) {
+            opsLtWtState.forEach((item) => {
+                const k = String(item.dedupKey || (typeof getOpsLtWtDedupKey === 'function' ? getOpsLtWtDedupKey(item) : ''));
+                const dbId = idByDedup.get(k);
+                if (dbId) {
+                    item.id = `sb-lt-${dbId}`;
+                    item.dedupKey = k;
+                }
+            });
+            if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
+        }
+        _pantauSyncedGroups.add('operasional');
+        updateTableWatermark('operasional_lt_wt', new Date().toISOString());
+        emitPantauRealtimeBroadcast('operasional_lt_wt', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.error('Gagal menyinkronkan operasional_lt_wt ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteOpsLtWtFromSupabase(removedRows = []) {
+    if (!isSupabaseConfigured()) return null;
+    const list = Array.isArray(removedRows) ? removedRows : [removedRows];
+    const numIds = [];
+    const dedupKeys = [];
+    list.forEach((item) => {
+        if (!item) return;
+        const idStr = typeof item === 'string' ? item : String(item.id || '');
+        const m = idStr.match(/^sb-lt-(\d+)$/);
+        if (m) numIds.push(Number(m[1]));
+        else if (typeof item === 'object') {
+            const dk = String(item.dedupKey || (typeof getOpsLtWtDedupKey === 'function' ? getOpsLtWtDedupKey(item) : '')).trim();
+            if (dk) dedupKeys.push(dk);
+        }
+    });
+    try {
+        for (let i = 0; i < numIds.length; i += 50) {
+            await supabaseDelete('operasional_lt_wt', `id=in.(${numIds.slice(i, i + 50).join(',')})`);
+        }
+        for (let i = 0; i < dedupKeys.length; i += 40) {
+            const inExpr = dedupKeys.slice(i, i + 40).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('operasional_lt_wt', `dedup_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('operasional_lt_wt', 'REFRESH', { count: numIds.length + dedupKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus operasional_lt_wt di Supabase:', err);
+        return null;
+    }
+}
+
+function buildOpsLiftingSupabaseRow(r, fallbackIdx = 0) {
+    const rawDedup = String(
+        r.dedupKey ||
+        (typeof getOpsLiftingDedupKey === 'function' ? getOpsLiftingDedupKey(r) : '') ||
+        `${r.noWo || fallbackIdx}|${r.tglPelaksanaan || ''}|${r.unit || ''}`
+    ).trim();
+    return {
+        dedup_key: rawDedup,
+        no_wo: String(r.noWo || ''),
+        timestamp_raw: String(r.timestamp || ''),
+        kategori: String(r.kategori || ''),
+        nrp_pemohon: String(r.nrpPemohon || ''),
+        nama_pemohon: String(r.namaPemohon || ''),
+        perusahaan: String(r.perusahaan || ''),
+        departemen: String(r.departemen || ''),
+        section: String(r.section || ''),
+        no_wa: String(r.noWa || ''),
+        tgl_pelaksanaan: String(r.tglPelaksanaan || ''),
+        jam_pelaksanaan: String(r.jamPelaksanaan || ''),
+        shift: String(r.shift || ''),
+        durasi_request: String(r.durasiRequest || ''),
+        lokasi_asal: String(r.lokasiAsal || ''),
+        lokasi_tujuan: String(r.lokasiTujuan || ''),
+        deskripsi: String(r.deskripsi || ''),
+        status: String(r.status || ''),
+        gl: String(r.gl || ''),
+        unit: String(r.unit || ''),
+        operator: String(r.operator || ''),
+        rigger_1: String(r.rigger1 || ''),
+        rigger_2: String(r.rigger2 || ''),
+        jam_start_aktual: String(r.jamStartAktual || ''),
+        jam_end_aktual: String(r.jamEndAktual || ''),
+        durasi_aktual: String(r.durasiAktual || ''),
+        final_inspeksi: String(r.finalInspeksi || ''),
+        kendala_lapangan: String(r.kendalaLapangan || '')
+    };
+}
+
+async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } = {}) {
+    if (!isSupabaseConfigured()) return null;
+    try {
+        const src = Array.isArray(rows) ? rows : (typeof opsLiftingState !== 'undefined' ? opsLiftingState : []);
+        const usedKeys = new Set();
+        const mappedList = [];
+        src.forEach((r, idx) => {
+            if (!r) return;
+            const row = buildOpsLiftingSupabaseRow(r, idx);
+            if (!row.dedup_key) return;
+            if (replaceAll && usedKeys.has(row.dedup_key)) {
+                let seq = 2;
+                let candidate = `${row.dedup_key}#${seq}`;
+                while (usedKeys.has(candidate)) {
+                    seq++;
+                    candidate = `${row.dedup_key}#${seq}`;
+                }
+                row.dedup_key = candidate;
+            }
+            usedKeys.add(row.dedup_key);
+            r.dedupKey = row.dedup_key;
+            mappedList.push(row);
+        });
+        const payload = dedupSupabaseRowsByKey(mappedList, 'dedup_key');
+
+        if (replaceAll) {
+            await supabaseDelete('operasional_lifting', 'id=gt.0');
+        }
+        if (!payload.length) {
+            emitPantauRealtimeBroadcast('operasional_lifting', 'REFRESH', { count: 0 });
+            return true;
+        }
+
+        const idByDedup = new Map();
+        for (let i = 0; i < payload.length; i += 100) {
+            const saved = await supabaseUpsert('operasional_lifting', payload.slice(i, i + 100), 'dedup_key', { returnData: true });
+            if (Array.isArray(saved)) {
+                saved.forEach((s) => {
+                    if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
+                });
+            }
+        }
+        if (idByDedup.size > 0 && typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) {
+            opsLiftingState.forEach((item) => {
+                const k = String(item.dedupKey || (typeof getOpsLiftingDedupKey === 'function' ? getOpsLiftingDedupKey(item) : ''));
+                const dbId = idByDedup.get(k);
+                if (dbId) {
+                    item.id = `sb-lf-${dbId}`;
+                    item.dedupKey = k;
+                }
+            });
+            if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState();
+        }
+        _pantauSyncedGroups.add('operasional');
+        updateTableWatermark('operasional_lifting', new Date().toISOString());
+        emitPantauRealtimeBroadcast('operasional_lifting', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.error('Gagal menyinkronkan operasional_lifting ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteOpsLiftingFromSupabase(removedRows = []) {
+    if (!isSupabaseConfigured()) return null;
+    const list = Array.isArray(removedRows) ? removedRows : [removedRows];
+    const numIds = [];
+    const dedupKeys = [];
+    list.forEach((item) => {
+        if (!item) return;
+        const idStr = typeof item === 'string' ? item : String(item.id || '');
+        const m = idStr.match(/^sb-lf-(\d+)$/);
+        if (m) numIds.push(Number(m[1]));
+        else if (typeof item === 'object') {
+            const dk = String(item.dedupKey || (typeof getOpsLiftingDedupKey === 'function' ? getOpsLiftingDedupKey(item) : '')).trim();
+            if (dk) dedupKeys.push(dk);
+        }
+    });
+    try {
+        for (let i = 0; i < numIds.length; i += 50) {
+            await supabaseDelete('operasional_lifting', `id=in.(${numIds.slice(i, i + 50).join(',')})`);
+        }
+        for (let i = 0; i < dedupKeys.length; i += 40) {
+            const inExpr = dedupKeys.slice(i, i + 40).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('operasional_lifting', `dedup_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        emitPantauRealtimeBroadcast('operasional_lifting', 'REFRESH', { count: numIds.length + dedupKeys.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus operasional_lifting di Supabase:', err);
         return null;
     }
 }
@@ -1372,14 +2117,14 @@ const TABLE_SELECT_QUERIES = {
     kpi_pengawas_board: 'select=id,mp_id,nrp,nama,display_order,is_visible,photo_media_code,photo_url,photo_drive_file_id,updated_by,updated_at&order=display_order.asc,id.asc',
     // Lazy Group: Utilitas
     komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
-    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc&limit=1500',
-    ua_weekly_upload: 'select=record_key,total,shift_count,updated_at&limit=800',
-    ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&limit=800',
+    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc&limit=2000',
+    ua_weekly_upload: 'select=record_key,total,shift_count,updated_at&limit=1500',
+    ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&limit=1500',
     rental_bib: 'select=id,tanggal,no_unit,shift,hm_awal,hm_akhir,total_hm,hm_charge,rental_rate,total,job,operator,pic_dept,updated_at&order=tanggal.desc,id.desc&limit=500',
     big_crane_timeframe: 'select=id,no_unit,user_dept,pekerjaan,lokasi,status,month_idx,year,planning,aktual,updated_at&order=id.asc&limit=400',
     // Lazy Group: Operasional
-    operasional_lt_wt: 'select=id,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=500',
-    operasional_lifting: 'select=id,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=500'
+    operasional_lt_wt: 'select=id,dedup_key,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=2000',
+    operasional_lifting: 'select=id,dedup_key,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=2000'
 };
 
 function getActiveRoleTypeForSync() {
@@ -1604,7 +2349,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
         case 'operasional_lt_wt':
             if (typeof opsLtWtState !== 'undefined' && (rows.length || !isDelta)) {
                 const mapped = rows.map((r, idx) => ({
-                    id: `sb-lt-${r.id}`, no: String(idx + 1), noId: r.no_id || '',
+                    id: `sb-lt-${r.id}`, dedupKey: r.dedup_key || '', no: String(idx + 1), noId: r.no_id || '',
                     timestamp: r.timestamp_raw || '', jenisJob: r.jenis_job || '',
                     plan: r.plan || '', waktu: r.waktu || '', shift: r.shift || '',
                     typeUnit: r.type_unit || '', noUnit: r.no_unit || '',
@@ -1617,12 +2362,15 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     sourceSheet: r.source_sheet || ''
                 }));
                 opsLtWtState = isDelta ? mergeArrayByKey(opsLtWtState, mapped, x => x.id, true) : mapped;
+                window.opsLtWtState = opsLtWtState;
+                if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
+                if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
             }
             return true;
         case 'operasional_lifting':
             if (typeof opsLiftingState !== 'undefined' && (rows.length || !isDelta)) {
                 const mapped = rows.map((r, idx) => ({
-                    id: `sb-lf-${r.id}`, no: String(idx + 1), noWo: r.no_wo || '',
+                    id: `sb-lf-${r.id}`, dedupKey: r.dedup_key || '', no: String(idx + 1), noWo: r.no_wo || '',
                     timestamp: r.timestamp_raw || '', kategori: r.kategori || '',
                     nrpPemohon: r.nrp_pemohon || '', namaPemohon: r.nama_pemohon || '',
                     perusahaan: r.perusahaan || '', departemen: r.departemen || '',
@@ -1638,6 +2386,9 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     kendalaLapangan: r.kendala_lapangan || ''
                 }));
                 opsLiftingState = isDelta ? mergeArrayByKey(opsLiftingState, mapped, x => x.id, true) : mapped;
+                window.opsLiftingState = opsLiftingState;
+                if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
+                if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState();
             }
             return true;
         default:
@@ -1666,23 +2417,27 @@ function refreshViewsForGroup(group) {
         safeCallView('renderDokumenAnalisis');
     } else if (group === 'performa') {
         safeCallView('renderPerformaManpower');
+        safeCallView('renderAtrWeeklyTable');
         safeCallView('renderAtrMonthlyTable');
         safeCallView('renderPunishmentHistoryTable');
         safeCallView('renderInputKpiPengawasTable');
         safeCallView('renderDashboardKpiPengawas');
+        safeCallView('renderAllKpiSeSubDashboards');
     } else if (group === 'utilitas') {
         safeCallView('renderKomisioningTable');
-        safeCallView('renderHmUaView');
+        safeCallView('renderHmUaTables');
+        safeCallView('renderUaWeeklyTable');
+        safeCallView('renderUaMtdTable');
         safeCallView('renderRentalBibTable');
         safeCallView('renderBigCraneTimeframeTable');
         safeCallView('renderBigCraneTable');
         safeCallView('renderMasterDataAll');
         safeCallView('renderDokumenAnalisis');
+        safeCallView('renderAllKpiSeSubDashboards');
     } else if (group === 'operasional') {
         safeCallView('renderOpsLtWtTable');
         safeCallView('renderOpsLiftingTable');
-        safeCallView('updateDashboardKpiSeCharts');
-        safeCallView('renderDashboardKpiSe');
+        safeCallView('renderAllKpiSeSubDashboards');
     }
 }
 
@@ -1701,7 +2456,7 @@ async function syncBerandaFromSupabase({ deltaOnly = true, silent = true } = {})
     const run = (async () => {
         loadSyncWatermarks();
         // Flush antrean lokal terlebih dahulu agar informasi yang baru dibuat/offline langsung tersimpan ke Supabase
-        await flushPendingInformasiToSupabase().catch(() => {});
+        await flushPendingInformasiToSupabase().catch(() => { });
 
         const hasLocalInfo = Array.isArray(informasiState) && informasiState.some(it => it && Number(it.id) < 1e12);
         const useDeltaInfo = Boolean(deltaOnly && hasLocalInfo && _pantauWatermarks.pusat_informasi);
@@ -1917,7 +2672,7 @@ function getGroupsNeededForSection(section, subSection = '') {
         if (sub === 'kpi-pengawas') return ['performa'];
         if (sub === 'dokumen-analisis') return ['utilitas'];
         if (sub === 'big-crane') return ['utilitas'];
-        return ['operasional'];
+        return ['operasional', 'utilitas', 'performa'];
     }
     if (sec === 'searching') return ['performa', 'utilitas', 'operasional'];
     return [];
@@ -1935,12 +2690,12 @@ async function ensureSectionSyncedFromSupabase(section, subSection = '') {
         if (grp === 'beranda') {
             // Bila Realtime WS sedang putus, lakukan delta ringan saat masuk Beranda
             if (!_pantauRtConnected) {
-                syncBerandaFromSupabase({ deltaOnly: true }).catch(() => {});
+                syncBerandaFromSupabase({ deltaOnly: true }).catch(() => { });
             }
             continue;
         }
         if (!_pantauSyncedGroups.has(grp)) {
-            syncTableGroupFromSupabase(grp, { deltaOnly: false }).catch(() => {});
+            syncTableGroupFromSupabase(grp, { deltaOnly: false }).catch(() => { });
         }
     }
 }
@@ -2249,7 +3004,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
         const target = informasiState.find(i => Number(i.id) === Number(mapped.informasiId));
         if (!target) {
             // Post belum ada di lokal -> tarik delta Beranda 1x
-            syncBerandaFromSupabase({ deltaOnly: true }).catch(() => {});
+            syncBerandaFromSupabase({ deltaOnly: true }).catch(() => { });
             return;
         }
         if (!Array.isArray(target.comments)) target.comments = [];
@@ -2270,7 +3025,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
     // 3. ROSTER BULANAN & ROSTER PIC
     if (table === 'roster_bulanan') {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => {});
+            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => { });
             return;
         }
         if (cleanOp === 'DELETE') {
@@ -2304,7 +3059,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
     // 4. MANPOWER
     if (table === 'manpower') {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => {});
+            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => { });
             return;
         }
         if (cleanOp === 'PATCH_MEDIA' && record?.nrp) {
@@ -2337,7 +3092,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
     // 4B. KPI PENGAWAS & PAPAN GL (REALTIME SINKRON POSISI, VISIBILITAS, FOTO DRIVE, & SKOR)
     if (table === 'kpi_pengawas') {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => {});
+            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => { });
             return;
         }
         if (cleanOp === 'DELETE') {
@@ -2361,7 +3116,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
 
     if (table === 'kpi_pengawas_board') {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => {});
+            syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => { });
             return;
         }
         if (record && (record.nrp || record.mp_id)) {
@@ -2376,7 +3131,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
     // 5. MODUL LAZY (hanya patch bila modul sudah pernah dibuka/dimuat)
     if (table === 'absensi_harian' && _pantauSyncedGroups.has('performa')) {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('performa', { deltaOnly: true }).catch(() => {});
+            syncTableGroupFromSupabase('performa', { deltaOnly: true }).catch(() => { });
             return;
         }
         if (cleanOp === 'DELETE') {
@@ -2411,24 +3166,61 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
         return;
     }
 
-    if (table === 'komisioning_unit' && _pantauSyncedGroups.has('utilitas') && record?.no_unit) {
+    if (table === 'komisioning_unit' && _pantauSyncedGroups.has('utilitas')) {
+        if (cleanOp === 'REFRESH') {
+            syncTableGroupFromSupabase('utilitas', { deltaOnly: false }).catch(() => { });
+            return;
+        }
+        const unitCode = String(record?.no_unit || oldRecord?.no_unit || '').trim();
+        if (!unitCode) return;
         if (cleanOp === 'DELETE') {
-            komisioningState = komisioningState.filter(u => String(u.no_unit) !== String(record.no_unit));
-        } else {
+            komisioningState = komisioningState.filter(u => String(u.no_unit) !== unitCode);
+        } else if (record && record.no_unit) {
             komisioningState = mergeArrayByKey(komisioningState, [mapSupabaseToKomisioning(record)], x => String(x.no_unit));
         }
         refreshViewsForGroup('utilitas');
+        schedulePersistLocalCache();
+        return;
+    }
+
+    if ((table === 'atr_weekly' || table === 'atr_monthly') && _pantauSyncedGroups.has('performa')) {
+        if (cleanOp === 'REFRESH') {
+            syncTableGroupFromSupabase('performa', { deltaOnly: false }).catch(() => { });
+            return;
+        }
+        if (record && record.record_key) {
+            applyFetchedTableRows(table, [record], true);
+            refreshViewsForGroup('performa');
+        }
+        return;
+    }
+
+    if ((table === 'hm_ua_daily' || table === 'ua_weekly_upload' || table === 'ua_mtd_upload') && _pantauSyncedGroups.has('utilitas')) {
+        if (cleanOp === 'REFRESH') {
+            syncTableGroupFromSupabase('utilitas', { deltaOnly: false }).catch(() => { });
+            return;
+        }
+        if (record && record.record_key) {
+            applyFetchedTableRows(table, [record], true);
+            refreshViewsForGroup('utilitas');
+        }
         return;
     }
 
     if ((table === 'operasional_lt_wt' || table === 'operasional_lifting') && _pantauSyncedGroups.has('operasional')) {
+        if (cleanOp === 'REFRESH') {
+            syncTableGroupFromSupabase('operasional', { deltaOnly: false }).catch(() => { });
+            return;
+        }
         if (cleanOp === 'DELETE') {
             const prefix = table === 'operasional_lt_wt' ? 'sb-lt-' : 'sb-lf-';
             const delId = `${prefix}${record?.id || oldRecord?.id}`;
             if (table === 'operasional_lt_wt' && typeof opsLtWtState !== 'undefined') {
                 opsLtWtState = opsLtWtState.filter(r => r.id !== delId);
+                if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
             } else if (table === 'operasional_lifting' && typeof opsLiftingState !== 'undefined') {
                 opsLiftingState = opsLiftingState.filter(r => r.id !== delId);
+                if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState();
             }
             refreshViewsForGroup('operasional');
         } else if (record && record.id) {
@@ -2518,7 +3310,7 @@ function bindRealtimeLifecycleListeners() {
             if (!_pantauRtStoppedManually && isSupabaseConfigured()) {
                 if (!_pantauRtConnected) initPantauSupabaseRealtime();
                 // 1 delta ringan Beranda saat user kembali ke aplikasi agar tidak ketinggalan info apa pun
-                syncBerandaFromSupabase({ deltaOnly: true }).catch(() => {});
+                syncBerandaFromSupabase({ deltaOnly: true }).catch(() => { });
             }
         }
     });
@@ -2526,7 +3318,7 @@ function bindRealtimeLifecycleListeners() {
     window.addEventListener('online', () => {
         if (!_pantauRtStoppedManually && isSupabaseConfigured()) {
             initPantauSupabaseRealtime();
-            syncBerandaFromSupabase({ deltaOnly: true }).catch(() => {});
+            syncBerandaFromSupabase({ deltaOnly: true }).catch(() => { });
         }
     });
 

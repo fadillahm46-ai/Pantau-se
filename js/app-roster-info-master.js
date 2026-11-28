@@ -3430,7 +3430,7 @@ function handleRosterExcelUpload(event) {
     const defaultJabatan = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.defaultJabatan || 'Operator Crane';
 
     const reader = new FileReader();
-    reader.onload = function (e) {
+    reader.onload = async function (e) {
         try {
             const data = new Uint8Array(e.target.result);
             const wb = XLSX.read(data, { type: 'array' });
@@ -3516,7 +3516,9 @@ function handleRosterExcelUpload(event) {
             let skipped = 0;
             let nextId = rosterState.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
 
+            let removedNrps = [];
             if (saveMode === 'overwrite' && activeRosterSubMenu === 'all') {
+                const prevNrps = rosterState.map(r => String(r.nrp || '').trim()).filter(n => n && n !== '-');
                 updated = rosterState.length;
                 rosterState = parsedRows.map(item => ({
                     id: nextId++,
@@ -3528,6 +3530,8 @@ function handleRosterExcelUpload(event) {
                     scheduleByMonth: { [ymKey]: item.monthSched }
                 }));
                 added = rosterState.length;
+                const nextNrpSet = new Set(rosterState.map(r => String(r.nrp || '').trim().toLowerCase()));
+                removedNrps = prevNrps.filter(n => !nextNrpSet.has(n.toLowerCase()));
             } else {
                 parsedRows.forEach(item => {
                     const existing = rosterState.find(r =>
@@ -3561,7 +3565,15 @@ function handleRosterExcelUpload(event) {
                 });
             }
 
-            if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase(rosterState);
+            if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {
+                await deleteRosterRowsFromSupabase(removedNrps).catch(() => { });
+            }
+            if (typeof pushRosterRowsToSupabase === 'function') {
+                const ok = await pushRosterRowsToSupabase(rosterState);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data Roster SE gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
             renderRosterTable();
             renderManpowerTable();
             closeRosterUploadModal();
@@ -4361,6 +4373,7 @@ function renderInformasiChatRoom(item, profile) {
                     <input
                         type="text"
                         id="info-comment-input-${item.id}"
+                        data-info-chat-input="1"
                         required
                         autocomplete="off"
                         placeholder="Tulis balasan atau emoji sebagai ${escapeHtml(profile.nama)}..."
@@ -4445,7 +4458,7 @@ function renderInformasiChatRoom(item, profile) {
         </div>
 
         <!-- Kolom Kirim Pesan -->
-        <div class="px-4 py-3 bg-white border-t border-gray-200 shrink-0">
+        <div id="info-chat-composer-bar" class="info-chat-composer-bar px-3.5 sm:px-4 py-2.5 sm:py-3 bg-white border-t border-gray-200 shrink-0">
             ${composerHtml}
         </div>
     `;
@@ -4729,15 +4742,29 @@ function renderInformasiSection() {
 }
 
 function openInfoChatRoom(infoId) {
-    activeInfoChatId = Number(infoId);
-    renderInformasiSection();
-    const input = document.getElementById(`info-comment-input-${activeInfoChatId}`);
-    if (input) input.focus();
+    if (typeof navigateTo === 'function') {
+        navigateTo('informasi', String(Number(infoId)));
+    } else {
+        activeInfoChatId = Number(infoId);
+        renderInformasiSection();
+    }
+    if (window.innerWidth >= 1024) {
+        const input = document.getElementById(`info-comment-input-${Number(infoId)}`);
+        if (input) input.focus();
+    }
 }
 
 function closeInfoChatRoom() {
-    activeInfoChatId = null;
-    renderInformasiSection();
+    if (typeof handleMobileAppBack === 'function' && typeof _pantauHistoryDepth !== 'undefined' && _pantauHistoryDepth > 0 && currentSection === 'informasi' && activeInfoChatId !== null) {
+        handleMobileAppBack();
+        return;
+    }
+    if (typeof navigateTo === 'function') {
+        navigateTo('informasi');
+    } else {
+        activeInfoChatId = null;
+        renderInformasiSection();
+    }
 }
 
 function toggleInfoComments(infoId) {
@@ -5891,7 +5918,8 @@ document.addEventListener('DOMContentLoaded', () => {
     renderRosterTable();
     if (typeof initRosterSubViews === 'function') initRosterSubViews();
     renderMasterDataSection();
+    renderInformasiSection();
 
-    // Tutup semua dropdown sidebar saat pertama kali masuk halaman Dashboard utama
+    // Tutup semua dropdown sidebar saat pertama kali masuk halaman Beranda utama
     SIDEBAR_DROPDOWN_KEYS.forEach(key => setSidebarDropdown(key, false));
 });

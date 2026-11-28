@@ -3,10 +3,11 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=overlays-content">
     <title>PANTAU SE — Pusat Administrasi & Navigasi Terpadu Support Equipment</title>
     <meta name="theme-color" id="pantau-theme-color-meta" content="#F4F4F5">
     <meta name="msapplication-navbutton-color" content="#F4F4F5">
+    <meta name="color-scheme" content="light">
     <script>
         (function () {
             try {
@@ -14,10 +15,17 @@
                 var valid = { 'warm-linen': '#F2EEE7', 'emerald-glass': '#F3F9F7', 'porcelain-obsidian': '#F4F4F5', 'cloud-ice': '#E8EEF7' };
                 if (!valid[t]) t = 'porcelain-obsidian';
                 document.documentElement.setAttribute('data-pantau-theme', t);
+                document.documentElement.style.backgroundColor = valid[t];
                 var m = document.getElementById('pantau-theme-color-meta');
                 if (m) m.setAttribute('content', valid[t]);
+                var ms = document.querySelector('meta[name="msapplication-navbutton-color"]');
+                if (ms) ms.setAttribute('content', valid[t]);
+                if ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true) {
+                    document.documentElement.classList.add('is-pwa-standalone');
+                }
             } catch (_) {
                 document.documentElement.setAttribute('data-pantau-theme', 'porcelain-obsidian');
+                document.documentElement.style.backgroundColor = '#F4F4F5';
             }
         })();
     </script>
@@ -27,6 +35,7 @@
     <link rel="icon" type="image/png" href="icons/favicon.png">
     <link rel="shortcut icon" type="image/png" href="icons/favicon.png">
     <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
+    <link rel="preload" as="image" href="icons/icon-512.png" fetchpriority="high">
 
     <!-- Google Fonts: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -124,16 +133,20 @@
     <!-- Tema Frosted Emerald Glassmorphism & utilitas dasar -->
     <style>
         :root {
-            --bg-linen: #F3F9F7;
-            --bg-sidebar: rgba(248, 252, 251, 0.68);
-            --bg-card: rgba(255, 255, 255, 0.72);
-            --border-warm: rgba(15, 76, 65, 0.12);
+            --bg-linen: var(--glass-canvas-base, #F4F4F5);
+            --bg-sidebar: rgba(248, 249, 251, 0.84);
+            --bg-card: rgba(255, 255, 255, 0.88);
+            --border-warm: rgba(24, 24, 27, 0.08);
         }
 
-        html,
+        html {
+            background-color: var(--glass-canvas-base, #F4F4F5);
+            color: var(--glass-text-primary, #18181B);
+        }
+
         body {
-            background-color: #F3F9F7;
-            color: #1F2A28;
+            background-color: transparent;
+            color: var(--glass-text-primary, #18181B);
         }
 
         #desktop-sidebar .nav-sidebar-item:not(.bg-teal-500):hover,
@@ -509,7 +522,7 @@
         class="fixed inset-0 z-[10000] flex items-center justify-center overflow-hidden select-none">
         <div class="pantau-splash-stage relative flex flex-col items-center justify-center">
             <div class="pantau-splash-aura" aria-hidden="true"></div>
-            <img id="pantau-splash-logo" src="icons/icon-512.png"
+            <img id="pantau-splash-logo" src="icons/icon-512.png" decoding="sync" fetchpriority="high"
                 onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://lh3.googleusercontent.com/d/1_KcyfAgnSHAVqitfBtZO0gvi_aUNW65F';}"
                 alt="PANTAU SE" class="pantau-splash-logo" draggable="false">
         </div>
@@ -554,9 +567,9 @@
             <nav class="sidebar-nav-scroll flex-1 overflow-y-auto px-2.5 py-3 space-y-1.5" aria-label="Sidebar Navigation">
                 <p class="sidebar-menu-caption px-2.5 text-[8px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">Menu Utama</p>
 
-                <!-- Menu 0: Beranda (Pusat Informasi — Di atas Dashboard) -->
+                <!-- Menu 0: Beranda (Pusat Informasi — Tampilan Awal Utama) -->
                 <button type="button" id="sidebar-btn-informasi" onclick="navigateTo('informasi')"
-                    class="nav-sidebar-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none transition-all duration-200">
+                    class="nav-sidebar-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm font-semibold transition-all duration-200 bg-teal-500 text-white shadow-sm shadow-teal-500/25 focus:outline-none">
                     <span class="flex items-center gap-2.5 min-w-0">
                         <i class="fa-solid fa-house w-4 text-center shrink-0"></i>
                         <span class="truncate">Beranda</span>
@@ -568,13 +581,13 @@
                 <!-- Menu 1: Dashboard (Expandable Menu; pada akses Manpower langsung KPI SE) -->
                 <div id="sidebar-group-dashboard">
                     <button type="button" id="sidebar-btn-dashboard" onclick="handleDesktopDashboardClick()"
-                        class="nav-sidebar-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm font-semibold transition-all duration-200 bg-teal-500 text-white shadow-sm shadow-teal-500/25 focus:outline-none">
+                        class="nav-sidebar-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none transition-all duration-200">
                         <span class="flex items-center gap-2.5 min-w-0">
                             <i class="fa-solid fa-chart-pie w-4 text-center shrink-0"></i>
                             <span id="sidebar-dashboard-label" class="truncate">Dashboard</span>
                         </span>
                         <i id="dashboard-chevron"
-                            class="fa-solid fa-chevron-down text-xs transition-transform duration-200 shrink-0"></i>
+                            class="fa-solid fa-chevron-right text-xs transition-transform duration-200 shrink-0"></i>
                     </button>
 
                     <!-- Submenu Dashboard (Tersembunyi saat pertama kali masuk) -->
@@ -623,7 +636,7 @@
                             <span class="truncate">Performa Manpower</span>
                         </span>
                         <i id="performa-chevron"
-                            class="fa-solid fa-chevron-down text-xs transition-transform duration-200 shrink-0"></i>
+                            class="fa-solid fa-chevron-right text-xs transition-transform duration-200 shrink-0"></i>
                     </button>
 
                     <!-- Submenu Performa Manpower (Tersembunyi secara default) -->
@@ -662,7 +675,7 @@
                             <span class="truncate">Utilitas &amp; Operasi Unit</span>
                         </span>
                         <i id="utilitas-chevron"
-                            class="fa-solid fa-chevron-down text-xs transition-transform duration-200 shrink-0"></i>
+                            class="fa-solid fa-chevron-right text-xs transition-transform duration-200 shrink-0"></i>
                     </button>
 
                     <!-- Submenu Utilitas & Operasi Unit -->
@@ -708,7 +721,7 @@
                             <span class="truncate">Operasional SE</span>
                         </span>
                         <i id="operasional-chevron"
-                            class="fa-solid fa-chevron-down text-xs transition-transform duration-200 shrink-0"></i>
+                            class="fa-solid fa-chevron-right text-xs transition-transform duration-200 shrink-0"></i>
                     </button>
 
                     <!-- Submenu Operasional SE -->
@@ -741,7 +754,7 @@
                             <span class="truncate">Roster SE</span>
                         </span>
                         <i id="roster-chevron"
-                            class="fa-solid fa-chevron-down text-xs transition-transform duration-200 shrink-0"></i>
+                            class="fa-solid fa-chevron-right text-xs transition-transform duration-200 shrink-0"></i>
                     </button>
 
                     <!-- Submenu Roster SE -->
@@ -784,14 +797,9 @@
                 <div id="sidebar-group-tema" class="pt-2 mt-2 border-t border-gray-200/70">
                     <button type="button" id="sidebar-btn-tema" onclick="openPantauThemeModal()"
                         title="Pilih Tema Tampilan"
-                        class="nav-sidebar-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none transition-all duration-200">
-                        <span class="flex items-center gap-2.5 min-w-0">
-                            <i class="fa-solid fa-palette w-4 text-center shrink-0"></i>
-                            <span class="truncate">Tema</span>
-                        </span>
-                        <span id="sidebar-theme-dot"
-                            class="sidebar-theme-dot w-2.5 h-2.5 rounded-full border border-white/80 shadow-xs shrink-0"
-                            style="background:#18181B;"></span>
+                        class="nav-sidebar-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none transition-all duration-200">
+                        <i class="fa-solid fa-palette w-4 text-center shrink-0"></i>
+                        <span class="truncate">Tema</span>
                     </button>
                 </div>
             </nav>
@@ -832,8 +840,7 @@
                     <div class="min-w-0">
                         <h2 id="header-page-title"
                             class="text-sm sm:text-base lg:text-lg font-bold text-gray-800 truncate leading-tight">
-                            Dashboard — KPI
-                            SE</h2>
+                            Beranda</h2>
                     </div>
                 </div>
 
@@ -866,7 +873,7 @@
                 <!-- ========================================================= -->
                 <!-- SECTION 0: BERANDA (PUSAT INFORMASI & RUANG OBROLAN)      -->
                 <!-- ========================================================= -->
-                <section id="section-informasi" class="spa-section hidden flex-1 flex-col space-y-3">
+                <section id="section-informasi" class="spa-section flex flex-1 flex-col space-y-3">
                     <!-- View 0A: Daftar Informasi Beranda -->
                     <div id="informasi-feed-view"
                         class="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
@@ -913,14 +920,14 @@
 
                     <!-- View 0B: Halaman Ruang Obrolan Fokus per Informasi (Informasi Utama + Chat Kanan Biru / Kiri Putih Abu-abu) -->
                     <div id="informasi-chat-view"
-                        class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden h-[calc(100vh-140px)] lg:h-[calc(100vh-92px)]">
+                        class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden h-[calc(100svh-140px)] lg:h-[calc(100vh-92px)]">
                     </div>
                 </section>
 
                 <!-- ========================================================= -->
                 <!-- SECTION 1: DASHBOARD                                      -->
                 <!-- ========================================================= -->
-                <section id="section-dashboard" class="spa-section flex flex-1 flex-col space-y-3">
+                <section id="section-dashboard" class="spa-section hidden flex-1 flex-col space-y-3">
 
                     <!-- ----------------------------------------------------- -->
                     <!-- SUB-SECTION 1A: KPI SE (Halaman Dashboard Utama)      -->
@@ -932,19 +939,19 @@
                             class="bg-white rounded-xl shadow-sm border border-gray-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                             <div class="kpi-se-tab-track flex items-center gap-1 p-1 rounded-xl overflow-x-auto max-w-full">
                                 <button type="button" id="btn-kpi-se-tab-lifting" onclick="switchKpiSeTab('lifting')"
-                                    class="kpi-se-tab-btn is-active px-3.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0">
-                                    Lifting
+                                    class="kpi-se-tab-btn is-active px-3.5 py-1.5 rounded-lg text-[11px] font-bold uppercase whitespace-nowrap shrink-0">
+                                    LIFTING
                                 </button>
                                 <button type="button" id="btn-kpi-se-tab-ltwt" onclick="switchKpiSeTab('ltwt')"
-                                    class="kpi-se-tab-btn px-3.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0">
+                                    class="kpi-se-tab-btn px-3.5 py-1.5 rounded-lg text-[11px] font-semibold uppercase whitespace-nowrap shrink-0">
                                     LT / WT
                                 </button>
                                 <button type="button" id="btn-kpi-se-tab-uahm" onclick="switchKpiSeTab('uahm')"
-                                    class="kpi-se-tab-btn px-3.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0">
-                                    UA HM Weekly
+                                    class="kpi-se-tab-btn px-3.5 py-1.5 rounded-lg text-[11px] font-semibold uppercase whitespace-nowrap shrink-0">
+                                    UA WEEKLY
                                 </button>
                                 <button type="button" id="btn-kpi-se-tab-atr" onclick="switchKpiSeTab('atr')"
-                                    class="kpi-se-tab-btn px-3.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0">
+                                    class="kpi-se-tab-btn px-3.5 py-1.5 rounded-lg text-[11px] font-semibold uppercase whitespace-nowrap shrink-0">
                                     ATR
                                 </button>
                             </div>
@@ -953,7 +960,7 @@
                                     class="text-[10px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
                                     Weekly
                                 </span>
-                                <select id="filter-kpi-se-week" onchange="applyDashboardFilters()"
+                                <select id="filter-kpi-se-week" onchange="onKpiSeWeekSelectChange()"
                                     class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-[10px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white">
                                     <!-- Diisi otomatis sesuai minggu kalender (Minggu - Sabtu) -->
                                 </select>
@@ -3001,11 +3008,19 @@
                                     placeholder="Cari No Lambung Unit, model/tipe..."
                                     class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                             </div>
-                            <button type="button" onclick="openKomisioningModal()"
-                                class="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm shadow-teal-500/30 transition-all shrink-0">
-                                <i class="fa-solid fa-plus"></i>
-                                <span>Tambah Unit</span>
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" onclick="downloadKomisioningExcel()"
+                                    title="Download Data Komisioning Unit ke Excel (.xlsx)"
+                                    class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors shrink-0">
+                                    <i class="fa-solid fa-download text-teal-600"></i>
+                                    <span>Download</span>
+                                </button>
+                                <button type="button" onclick="openKomisioningModal()"
+                                    class="inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm shadow-teal-500/30 transition-all shrink-0">
+                                    <i class="fa-solid fa-plus"></i>
+                                    <span>Tambah Unit</span>
+                                </button>
+                            </div>
                         </div>
 
                         <div
@@ -4094,7 +4109,7 @@
     </div>
 
     <!-- ===================================================================== -->
-    <!-- 3. MOBILE BOTTOM NAVIGATION BAR (Floating Pill Dock — Dinamis per Role) -->
+    <!-- 3. MOBILE BOTTOM NAVIGATION BAR & SUB-MENU CIRCULAR BACK BUTTON       -->
     <!-- ===================================================================== -->
     <nav id="mobile-bottom-nav"
         class="lg:hidden fixed bottom-3 inset-x-0 px-3 z-30 pointer-events-none flex justify-center"
@@ -4105,6 +4120,11 @@
                 <!-- Dirender dinamis sesuai 4 role oleh updateMobileNavigationUi() -->
             </div>
         </div>
+        <button type="button" id="mobile-subpage-back-btn" onclick="handleMobileAppBack()"
+            title="Kembali" aria-label="Kembali ke menu sebelumnya"
+            class="hidden pointer-events-auto items-center justify-center w-11 h-11 rounded-full focus:outline-none">
+            <i class="fa-solid fa-chevron-left text-sm"></i>
+        </button>
     </nav>
 
     <!-- ===================================================================== -->
@@ -4655,62 +4675,84 @@
     <!-- ===================================================================== -->
     <div id="modal-komisioning"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
+        <div
+            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 id="modal-komisioning-title" class="text-sm font-bold text-gray-800 truncate">Tambah Unit
                         Komisioning</h3>
-                    <p id="modal-komisioning-subtitle" class="text-[10px] text-gray-500 truncate mt-0.5">Otomatis
-                        tersinkronisasi ke menu HM Unit &amp; UA Unit</p>
+                    <p id="modal-komisioning-subtitle" class="text-[10px] text-gray-500 truncate mt-0.5">Isi manual
+                        atau import massal dari Excel &bull; Sinkron ke HM &amp; UA</p>
                 </div>
                 <button type="button" onclick="closeKomisioningModal()"
                     class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-xmark text-xs"></i>
                 </button>
             </div>
-            <form id="form-komisioning" onsubmit="handleKomisioningSubmit(event)" class="p-5 space-y-3.5">
+
+            <!-- Mode Switcher: Isi Manual vs Upload Excel (Hanya saat Tambah Unit) -->
+            <div id="kom-mode-switcher" class="px-5 pt-3 shrink-0">
+                <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100">
+                    <button type="button" id="btn-kom-mode-manual" onclick="switchKomisioningModalMode('manual')"
+                        class="py-1.5 px-3 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-keyboard"></i>
+                        <span>Isi Manual</span>
+                    </button>
+                    <button type="button" id="btn-kom-mode-excel" onclick="switchKomisioningModalMode('excel')"
+                        class="py-1.5 px-3 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>Upload Excel</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Form Isi Manual & Edit -->
+            <form id="form-komisioning" onsubmit="handleKomisioningSubmit(event)" class="flex-1 flex flex-col min-h-0">
                 <input type="hidden" id="kom-edit-id" value="">
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                        <label for="kom-no-unit" class="block text-xs font-semibold text-gray-700 mb-1">No Lambung / No
-                            Unit *</label>
-                        <input id="kom-no-unit" type="text" required placeholder="Contoh: WT2645 / CR-80A"
-                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
+                <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="kom-no-unit" class="block text-xs font-semibold text-gray-700 mb-1">No Lambung /
+                                No Unit *</label>
+                            <input id="kom-no-unit" type="text" required placeholder="Contoh: WT2645 / CR-80A"
+                                class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        </div>
+                        <div>
+                            <label for="kom-model-tipe" class="block text-xs font-semibold text-gray-700 mb-1">Model /
+                                Tipe Unit *</label>
+                            <input id="kom-model-tipe" type="text" required placeholder="Contoh: Water Truck Volvo FMX"
+                                class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        </div>
                     </div>
-                    <div>
-                        <label for="kom-model-tipe" class="block text-xs font-semibold text-gray-700 mb-1">Model / Tipe
-                            Unit *</label>
-                        <input id="kom-model-tipe" type="text" required placeholder="Contoh: Water Truck Volvo FMX"
-                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+
+                    <div class="pt-3 border-t border-gray-100 space-y-2.5">
+                        <h4 class="text-xs font-bold text-gray-800">Tanggal Expired Komisioning</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label for="kom-exp-bib"
+                                    class="block text-[9px] font-semibold text-gray-600 mb-1">Komisioning BIB</label>
+                                <input id="kom-exp-bib" type="date"
+                                    class="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            </div>
+                            <div>
+                                <label for="kom-exp-tia"
+                                    class="block text-[9px] font-semibold text-gray-600 mb-1">Komisioning TIA</label>
+                                <input id="kom-exp-tia" type="date"
+                                    class="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            </div>
+                            <div>
+                                <label for="kom-exp-tma"
+                                    class="block text-[9px] font-semibold text-gray-600 mb-1">Komisioning TMA</label>
+                                <input id="kom-exp-tma" type="date"
+                                    class="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="pt-3 border-t border-gray-100 space-y-2.5">
-                    <h4 class="text-xs font-bold text-gray-800">Tanggal Expired Komisioning</h4>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                            <label for="kom-exp-bib"
-                                class="block text-[9px] font-semibold text-gray-600 mb-1">Komisioning BIB</label>
-                            <input id="kom-exp-bib" type="date"
-                                class="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        </div>
-                        <div>
-                            <label for="kom-exp-tia"
-                                class="block text-[9px] font-semibold text-gray-600 mb-1">Komisioning TIA</label>
-                            <input id="kom-exp-tia" type="date"
-                                class="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        </div>
-                        <div>
-                            <label for="kom-exp-tma"
-                                class="block text-[9px] font-semibold text-gray-600 mb-1">Komisioning TMA</label>
-                            <input id="kom-exp-tma" type="date"
-                                class="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+                <div
+                    class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-between gap-2 shrink-0">
                     <button type="button" id="btn-delete-komisioning" onclick="deleteKomisioningFromModal()"
                         class="hidden items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold transition-colors">
                         <i class="fa-solid fa-trash-can"></i>
@@ -4727,6 +4769,64 @@
                     </div>
                 </div>
             </form>
+
+            <!-- Panel Upload Excel Komisioning -->
+            <div id="komisioning-excel-panel" class="hidden flex-1 flex-col min-h-0">
+                <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+                    <div
+                        class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
+                            <p class="text-[10px] text-teal-700 mt-0.5">Format kolom disesuaikan dengan tabel Komisioning
+                                Unit (No Unit, Model/Tipe, BIB, TIA, TMA).</p>
+                        </div>
+                        <button type="button" onclick="downloadKomisioningExcelTemplate()"
+                            class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
+                            <i class="fa-solid fa-download"></i>
+                            <span>Download</span>
+                        </button>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls)</p>
+                        <label for="kom-excel-file"
+                            class="flex flex-col items-center justify-center p-6 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
+                            <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
+                            <span id="kom-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
+                                (.xlsx / .xls)</span>
+                            <span id="kom-excel-summary"
+                                class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
+                        </label>
+                        <input id="kom-excel-file" type="file" accept=".xlsx,.xls"
+                            onchange="handleKomisioningExcelFileChange(event)" class="hidden">
+                    </div>
+
+                    <div id="kom-excel-preview" class="hidden rounded-xl border border-gray-200 overflow-hidden"></div>
+
+                    <div>
+                        <label for="kom-excel-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode
+                            Simpan Data</label>
+                        <select id="kom-excel-save-mode"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            <option value="overwrite">Timpa Data Lama (Update No Unit sama + Tambah baru)</option>
+                            <option value="append">Tambah Data Baru Saja (No Unit lama dipertahankan)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div
+                    class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-end gap-2 shrink-0">
+                    <button type="button" onclick="closeKomisioningModal()"
+                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">
+                        Batal
+                    </button>
+                    <button type="button" id="btn-import-kom-excel" disabled onclick="handleKomisioningExcelImport()"
+                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-all inline-flex items-center gap-2">
+                        <i class="fa-solid fa-file-import"></i>
+                        <span>Import Excel</span>
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 

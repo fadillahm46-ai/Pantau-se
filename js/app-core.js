@@ -48,8 +48,8 @@ let hmUaHistorySeeded = false;
 let bigCraneChartInstance = null;
 let bookingLineChartInstance = null;
 let activeLineChartMode = 'kpi';
-let currentSection = 'dashboard';
-let currentSubSection = 'kpi-se';
+let currentSection = 'informasi';
+let currentSubSection = '';
 let pendingConfirmDeleteAction = null;
 
 /* =====================================================================
@@ -441,6 +441,97 @@ const PAGE_META = {
 const SIDEBAR_DROPDOWN_KEYS = ['dashboard', 'performa', 'utilitas', 'operasional', 'roster'];
 let activeRosterViewMode = 'roster-all'; // 'roster-all' | 'roster-personal' | 'roster-daily'
 
+/* =====================================================================
+ * 1B. NATIVE MOBILE BACK-GESTURE & BROWSER HISTORY STACK (SPA)
+ *     - Beranda (depth 0) = Halaman Utama -> swipe back langsung tutup app
+ *     - Setiap perpindahan menu/sub-menu/chat di-push agar swipe back
+ *       kembali berurutan ke menu terakhir hingga Beranda.
+ * ===================================================================== */
+let _pantauHistoryInitialized = false;
+let _pantauHistoryPushSupported = false;
+let _pantauHistoryDepth = 0;
+let _pantauHandlingPopState = false;
+let _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+
+function initPantauSpaHistory() {
+    if (_pantauHistoryInitialized || typeof window === 'undefined') return;
+    _pantauHistoryInitialized = true;
+
+    const rootState = { pantauNav: true, depth: 0, section: 'informasi', subSection: '', chatId: null };
+    try {
+        window.history.replaceState(rootState, '');
+        _pantauHistoryPushSupported = true;
+    } catch (_) {
+        _pantauHistoryPushSupported = false;
+    }
+    _pantauHistoryDepth = 0;
+    _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+
+    window.addEventListener('popstate', (event) => {
+        // Tutup drawer/modal ringan yang mungkin sedang terbuka saat back gesture
+        if (typeof closeMobileSubmenuDrawer === 'function') closeMobileSubmenuDrawer();
+        if (typeof closeMobileFilterDrawer === 'function') closeMobileFilterDrawer(true);
+        if (typeof closePantauThemeModal === 'function') closePantauThemeModal();
+
+        const st = event.state;
+        const targetSec = (st && st.pantauNav && st.section) ? st.section : 'informasi';
+        const targetChat = (st && st.pantauNav && st.chatId !== null && st.chatId !== undefined) ? Number(st.chatId) : null;
+        const targetSub = targetChat !== null
+            ? String(targetChat)
+            : ((st && st.pantauNav && st.subSection) ? st.subSection : null);
+        const nextDepth = (st && st.pantauNav && Number.isFinite(Number(st.depth))) ? Math.max(0, Number(st.depth)) : 0;
+
+        _pantauHistoryDepth = nextDepth;
+        if (_pantauNavFallbackStack.length > nextDepth + 1) {
+            _pantauNavFallbackStack.length = nextDepth + 1;
+        }
+
+        // Jika UI sudah persis berada di halaman target (mis. hasil rewind history.go(-N)), lewati render ulang
+        const curChat = (currentSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
+        const sameSec = currentSection === targetSec;
+        const sameSub = targetSec === 'informasi'
+            ? (curChat === targetChat)
+            : (currentSubSection === (targetSub || currentSubSection));
+        if (sameSec && sameSub) return;
+
+        _pantauHandlingPopState = true;
+        try {
+            navigateTo(targetSec, targetSub, { fromPopState: true });
+        } finally {
+            _pantauHandlingPopState = false;
+        }
+    });
+}
+
+function handleMobileAppBack() {
+    if (_pantauHistoryPushSupported && _pantauHistoryDepth > 0) {
+        try {
+            window.history.back();
+            return;
+        } catch (_) { /* fallback ke stack memori */ }
+    }
+    if (_pantauNavFallbackStack.length > 1) {
+        _pantauNavFallbackStack.pop();
+        const prev = _pantauNavFallbackStack[_pantauNavFallbackStack.length - 1];
+        _pantauHistoryDepth = Math.max(0, _pantauNavFallbackStack.length - 1);
+        if (prev) {
+            navigateTo(prev.section || 'informasi', prev.chatId !== null ? String(prev.chatId) : (prev.subSection || null), { fromPopState: true });
+            return;
+        }
+    }
+    const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
+    const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+    if (window.innerWidth < 1024 && role !== 'karyawan' && overflowSections.includes(currentSection)) {
+        navigateTo('profil', null, { skipHistory: true });
+        return;
+    }
+    navigateTo('informasi', null, { skipHistory: true });
+}
+
+if (typeof window !== 'undefined') {
+    initPantauSpaHistory();
+}
+
 function setSidebarDropdown(menuKey, isOpen) {
     if (menuKey === 'dashboard' && typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() === 'karyawan') {
         isOpen = false;
@@ -452,8 +543,8 @@ function setSidebarDropdown(menuKey, isOpen) {
         else submenu.classList.add('hidden');
     }
     if (chevron) {
-        if (isOpen) chevron.classList.add('rotate-180');
-        else chevron.classList.remove('rotate-180');
+        if (isOpen) chevron.classList.add('rotate-90');
+        else chevron.classList.remove('rotate-90');
     }
 }
 
@@ -466,7 +557,9 @@ function toggleSidebarDropdown(menuKey) {
     });
 }
 
-function navigateTo(section, subSection = null) {
+function navigateTo(section, subSection = null, opts = {}) {
+    initPantauSpaHistory();
+
     if (typeof resolveAllowedNavigationTarget === 'function') {
         const resolved = resolveAllowedNavigationTarget(section, subSection);
         if (resolved.redirected && resolved.reason && typeof showToast === 'function') {
@@ -476,9 +569,41 @@ function navigateTo(section, subSection = null) {
         subSection = resolved.subSection || null;
     }
 
-    currentSection = section;
+    const prevSection = currentSection;
+    const prevSubSection = currentSubSection;
+    const prevChatId = (prevSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
+
     const defaultSubs = { dashboard: 'kpi-se', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-all', master: 'manpower' };
-    currentSubSection = subSection || defaultSubs[section] || '';
+    const nextChatId = (section === 'informasi' && subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
+    const nextSubSection = section === 'informasi'
+        ? (nextChatId !== null ? String(nextChatId) : '')
+        : (subSection || defaultSubs[section] || '');
+
+    // Kelola stack Browser History agar geser-kembali HP (Android/iOS) mundur ke menu terakhir -> Beranda -> tutup app
+    if (!opts.fromPopState && !_pantauHandlingPopState && !opts.skipHistory) {
+        const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
+        if (isChanged) {
+            const isGoingToRootHome = (section === 'informasi' && nextChatId === null);
+            if (isGoingToRootHome) {
+                const rewindSteps = _pantauHistoryDepth;
+                _pantauHistoryDepth = 0;
+                _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+                if (_pantauHistoryPushSupported && rewindSteps > 0) {
+                    try { window.history.go(-rewindSteps); } catch (_) { /* ignore */ }
+                }
+            } else {
+                _pantauHistoryDepth += 1;
+                const nextState = { pantauNav: true, depth: _pantauHistoryDepth, section, subSection: nextSubSection, chatId: nextChatId };
+                _pantauNavFallbackStack.push({ section, subSection: nextSubSection, chatId: nextChatId });
+                if (_pantauHistoryPushSupported) {
+                    try { window.history.pushState(nextState, ''); } catch (_) { _pantauHistoryPushSupported = false; }
+                }
+            }
+        }
+    }
+
+    currentSection = section;
+    currentSubSection = nextSubSection;
 
     // 1. Tampilkan section aktif
     document.querySelectorAll('.spa-section').forEach(sec => {
@@ -699,14 +824,19 @@ function computeKpiSeWeekMetrics(weekObjOrNum) {
         ? weekObjOrNum
         : (allWeeks.find(w => w.weekNum === Number(weekObjOrNum)) || null);
 
-    const ltWtList = (typeof window !== 'undefined' && Array.isArray(window.opsLtWtState)) ? window.opsLtWtState : [];
-    const liftList = (typeof window !== 'undefined' && Array.isArray(window.opsLiftingState)) ? window.opsLiftingState : [];
+    if (typeof initOperasionalSeState === 'function') initOperasionalSeState();
+    const ltWtList = (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState))
+        ? opsLtWtState
+        : ((typeof window !== 'undefined' && Array.isArray(window.opsLtWtState)) ? window.opsLtWtState : []);
+    const liftList = (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState))
+        ? opsLiftingState
+        : ((typeof window !== 'undefined' && Array.isArray(window.opsLiftingState)) ? window.opsLiftingState : []);
 
     const weekLtWt = weekObj
-        ? ltWtList.filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tglAction || r.timestamp), weekObj))
+        ? ltWtList.filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tglAction) || parseLooseDateIsoForKpi(r.plan) || parseLooseDateIsoForKpi(r.timestamp), weekObj))
         : [];
     const weekLift = weekObj
-        ? liftList.filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tglPelaksanaan || r.timestamp), weekObj))
+        ? liftList.filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tglPelaksanaan) || parseLooseDateIsoForKpi(r.timestamp), weekObj))
         : [];
 
     const isDone = (st) => {
@@ -823,7 +953,26 @@ let _pantauSplashActive = false;
 let _pantauSplashPlayed = false;
 
 function syncMobileThemeColor(mode = 'app') {
-    const color = mode === 'auth' ? '#EDF5F3' : '#F3F9F7';
+    const themeColorMap = {
+        'warm-linen': '#F2EEE7',
+        'emerald-glass': '#F3F9F7',
+        'porcelain-obsidian': '#F4F4F5',
+        'cloud-ice': '#E8EEF7'
+    };
+    let activeTheme = document.documentElement.getAttribute('data-pantau-theme') || '';
+    if (!themeColorMap[activeTheme]) {
+        try {
+            activeTheme = localStorage.getItem('pantau_se_theme_v1') || 'porcelain-obsidian';
+        } catch (_) {
+            activeTheme = 'porcelain-obsidian';
+        }
+    }
+    const color = (typeof getActivePantauThemeMeta === 'function' && getActivePantauThemeMeta()?.themeColor)
+        || themeColorMap[activeTheme]
+        || '#F4F4F5';
+
+    document.documentElement.style.backgroundColor = color;
+
     let meta = document.getElementById('pantau-theme-color-meta') || document.querySelector('meta[name="theme-color"]');
     if (!meta && document.head) {
         meta = document.createElement('meta');
@@ -1016,22 +1165,32 @@ function playPantauSplashIntro(opts = {}) {
     _pantauSplashActive = true;
     syncMobileThemeColor('app');
 
-    // Reset state agar animasi bisa diputar ulang mulus (mis. setelah login)
+    const isStandalonePwa = document.documentElement.classList.contains('is-pwa-standalone')
+        || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+
+    // Reset state agar animasi berjalan mulus
     splash.classList.remove('is-hidden', 'is-fading-out', 'is-playing', 'is-exiting');
-    logo.classList.remove('is-entering', 'is-exiting');
+    logo.classList.remove('is-entering', 'is-continuing', 'is-exiting');
     void logo.offsetWidth;
 
-    // Fase 1: Masuk Zoom In-Out (dari kecil -> besar -> settle halus)
+    // Fase 1:
+    // - Mode PWA Standalone (HP): lanjutkan langsung dari logo OS splash (scale 1 -> pulse hidup) agar terasa 1 logo utuh tanpa muncul 2x
+    // - Mode Browser biasa: Zoom In-Out dari kecil -> besar -> settle halus
     splash.classList.add('is-playing');
-    logo.classList.add('is-entering');
+    logo.classList.add(isStandalonePwa ? 'is-continuing' : 'is-entering');
+
+    const exitDelay = isStandalonePwa ? 700 : 940;
+    const fadeDelay = isStandalonePwa ? 920 : 1160;
+    const hideDelay = isStandalonePwa ? 1380 : 1620;
 
     // Fase 2: Keluar meluncur cepat ke kiri layar seperti ditarik + motion blur
     setTimeout(() => {
         splash.classList.add('is-exiting');
-        logo.classList.remove('is-entering');
+        logo.classList.remove('is-entering', 'is-continuing');
         void logo.offsetWidth;
         logo.classList.add('is-exiting');
-    }, 940);
+    }, exitDelay);
 
     // Fase 3: Backdrop memudar & tampilkan halaman aktif (Dashboard stagger / atau Login Screen bila belum login)
     setTimeout(() => {
@@ -1060,14 +1219,14 @@ function playPantauSplashIntro(opts = {}) {
         } else {
             triggerDashboardEntranceAnimation();
         }
-    }, 1160);
+    }, fadeDelay);
 
     // Fase 4: Sembunyikan elemen splash sepenuhnya
     setTimeout(() => {
         splash.classList.add('is-hidden');
         splash.classList.remove('is-fading-out', 'is-playing', 'is-exiting');
-        logo.classList.remove('is-entering', 'is-exiting');
-    }, 1620);
+        logo.classList.remove('is-entering', 'is-continuing', 'is-exiting');
+    }, hideDelay);
 }
 
 function updateKpiCardTrend(valId, prevId, trendId, currVal, prevVal) {
@@ -1306,7 +1465,13 @@ function applyDashboardFilters(silent = false) {
     }
 }
 
+function onKpiSeWeekSelectChange() {
+    window.__kpiSeWeekManualPick = true;
+    applyDashboardFilters();
+}
+
 function resetDashboardFilters() {
+    window.__kpiSeWeekManualPick = true;
     const weekSel = document.getElementById('filter-kpi-se-week');
     if (weekSel && typeof getCurrentCalendarWeekInfo === 'function') {
         const currKey = getCurrentCalendarWeekInfo().key;
@@ -2483,30 +2648,135 @@ function formatUploadResultToast(label, { added = 0, updated = 0, skipped = 0 },
     return `${label} (${modeLabel}): ${parts.join(', ')}.`;
 }
 
-function applyPendingHmUaUpload() {
+async function applyPendingHmUaUpload() {
     if (!pendingHmUaUpload.length) return;
     const mode = getHmUaUploadMode();
     const saveMode = document.getElementById('hmua-upload-save-mode')?.value || 'overwrite';
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
 
-    if (mode === 'ua-weekly') {
-        const weekKey = document.getElementById('hmua-upload-week')?.value || getCurrentCalendarWeekInfo().key;
-        const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
-        const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
-        const yearNum = parseInt(yearVal, 10);
-        const wkObj = getWeeksInYearSunSat(yearNum).find(w => w.key === weekKey);
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
 
+        if (mode === 'ua-weekly') {
+            const weekKey = document.getElementById('hmua-upload-week')?.value || getCurrentCalendarWeekInfo().key;
+            const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
+            const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
+            const yearNum = parseInt(yearVal, 10);
+            const wkObj = getWeeksInYearSunSat(yearNum).find(w => w.key === weekKey);
+            const rowsToSync = [];
+
+            pendingHmUaUpload.forEach(item => {
+                const uKey = normalizeUnitKey(item.unit);
+                const aggKey = `${uKey}::${weekKey}`;
+                const hasDailyInWeek = wkObj && Object.values(hmUaRecordsState).some(rec => {
+                    if (normalizeUnitKey(rec.unit) !== uKey || !rec.date || rec.hm_diff === null || rec.hm_diff === undefined) return false;
+                    const d = new Date(rec.date + 'T00:00:00');
+                    return !isNaN(d.getTime()) && d >= wkObj.startDate && d <= wkObj.endDate;
+                });
+                const hasExisting = Boolean(uaWeeklyUploadState[aggKey]) || hasDailyInWeek;
+
+                if (saveMode === 'append' && hasExisting) {
+                    skipped++;
+                    return;
+                }
+                if (hasExisting) updated++;
+                else added++;
+
+                const rec = {
+                    total: Number(item.hm_diff || 0),
+                    count: Number(item.shift_count || 1)
+                };
+                uaWeeklyUploadState[aggKey] = rec;
+                rowsToSync.push({
+                    recordKey: aggKey,
+                    unitKey: uKey,
+                    unit: String(item.unit || uKey),
+                    weekKey,
+                    total: rec.total,
+                    count: rec.count
+                });
+            });
+
+            if (rowsToSync.length > 0 && typeof pushUaWeeklyUploadToSupabase === 'function') {
+                const ok = await pushUaWeeklyUploadToSupabase(rowsToSync);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data UA Weekly gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+
+            const wkMonthEl = document.getElementById('ua-weekly-month');
+            const wkYearEl = document.getElementById('ua-weekly-year');
+            if (wkMonthEl) wkMonthEl.value = monthVal;
+            if (wkYearEl) wkYearEl.value = yearVal;
+
+            resetHmUaUploadState();
+            closeHmUaUploadModal();
+            renderUaWeeklyTable();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+            switchHmUaSubView('ua-weekly');
+            showToast(formatUploadResultToast('UA Weekly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            return;
+        }
+
+        if (mode === 'ua-mtd') {
+            const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
+            const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
+            const ymKey = `${yearVal}-${monthVal}`;
+            const rowsToSync = [];
+
+            pendingHmUaUpload.forEach(item => {
+                const uKey = normalizeUnitKey(item.unit);
+                const aggKey = `${uKey}::${ymKey}`;
+                const hasExisting = Boolean(uaMtdUploadState[aggKey]);
+                if (saveMode === 'append' && hasExisting) { skipped++; return; }
+                if (hasExisting) updated++; else added++;
+                const rec = {
+                    total: Number(item.hm_diff || 0),
+                    days: Number(item.days_ops || item.shift_count || 1),
+                    shifts: Number(item.shift_count || 1)
+                };
+                uaMtdUploadState[aggKey] = rec;
+                rowsToSync.push({
+                    recordKey: aggKey,
+                    unitKey: uKey,
+                    unit: String(item.unit || uKey),
+                    year: parseInt(yearVal, 10),
+                    monthIdx: parseInt(monthVal, 10),
+                    ...rec
+                });
+            });
+
+            if (rowsToSync.length > 0 && typeof pushUaMtdUploadToSupabase === 'function') {
+                const ok = await pushUaMtdUploadToSupabase(rowsToSync);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data UA MTD gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+
+            const mtdMonthEl = document.getElementById('ua-mtd-month');
+            const mtdYearEl = document.getElementById('ua-mtd-year');
+            if (mtdMonthEl) mtdMonthEl.value = monthVal;
+            if (mtdYearEl) mtdYearEl.value = yearVal;
+
+            resetHmUaUploadState();
+            closeHmUaUploadModal();
+            renderUaMtdTable();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+            switchHmUaSubView('ua-mtd');
+            showToast(formatUploadResultToast('UA MTD', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            return;
+        }
+
+        let latestDate = '';
+        const rowsToSync = [];
         pendingHmUaUpload.forEach(item => {
             const uKey = normalizeUnitKey(item.unit);
-            const aggKey = `${uKey}::${weekKey}`;
-            const hasDailyInWeek = wkObj && Object.values(hmUaRecordsState).some(rec => {
-                if (normalizeUnitKey(rec.unit) !== uKey || !rec.date || rec.hm_diff === null || rec.hm_diff === undefined) return false;
-                const d = new Date(rec.date + 'T00:00:00');
-                return !isNaN(d.getTime()) && d >= wkObj.startDate && d <= wkObj.endDate;
-            });
-            const hasExisting = Boolean(uaWeeklyUploadState[aggKey]) || hasDailyInWeek;
+            const key = `${uKey}::${item.dateIso}::${item.shift}`;
+            const existing = hmUaRecordsState[key];
+            const hasExisting = mode === 'hm'
+                ? Boolean(existing && existing.hm_start !== null && existing.hm_start !== undefined)
+                : Boolean(existing && existing.hm_diff !== null && existing.hm_diff !== undefined);
 
             if (saveMode === 'append' && hasExisting) {
                 skipped++;
@@ -2515,111 +2785,64 @@ function applyPendingHmUaUpload() {
             if (hasExisting) updated++;
             else added++;
 
-            uaWeeklyUploadState[aggKey] = {
-                total: Number(item.hm_diff || 0),
-                count: Number(item.shift_count || 1)
-            };
+            let rec;
+            if (mode === 'hm') {
+                rec = {
+                    unit: item.unit,
+                    date: item.dateIso,
+                    shift: item.shift,
+                    nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
+                    operator: item.operator || existing?.operator || '',
+                    hm_start: item.hm_start,
+                    hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
+                    hm_diff: existing?.hm_diff ?? item.hm_diff ?? null,
+                    hm_aktual: existing?.hm_aktual ?? null
+                };
+            } else {
+                rec = {
+                    unit: item.unit,
+                    date: item.dateIso,
+                    shift: item.shift,
+                    nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
+                    operator: item.operator || existing?.operator || '',
+                    hm_start: item.hm_start !== null ? item.hm_start : (existing?.hm_start ?? null),
+                    hm_stop: item.hm_stop,
+                    hm_diff: item.hm_diff,
+                    hm_aktual: existing?.hm_aktual ?? null
+                };
+            }
+            hmUaRecordsState[key] = rec;
+            rowsToSync.push({ recordKey: key, unitKey: uKey, ...rec });
+            if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
         });
 
-        const wkMonthEl = document.getElementById('ua-weekly-month');
-        const wkYearEl = document.getElementById('ua-weekly-year');
-        if (wkMonthEl) wkMonthEl.value = monthVal;
-        if (wkYearEl) wkYearEl.value = yearVal;
+        if (rowsToSync.length > 0 && typeof pushHmUaDailyToSupabase === 'function') {
+            const ok = await pushHmUaDailyToSupabase(rowsToSync);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data HM/UA Daily gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
+
+        if (latestDate) {
+            const dateInput = document.getElementById('hmua-filter-date');
+            const uaDateInput = document.getElementById('ua-unit-filter-date');
+            if (dateInput) dateInput.value = latestDate;
+            if (uaDateInput) uaDateInput.value = latestDate;
+        }
 
         resetHmUaUploadState();
         closeHmUaUploadModal();
-        renderUaWeeklyTable();
-        switchHmUaSubView('ua-weekly');
-        showToast(formatUploadResultToast('UA Weekly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
-        return;
+        renderHmUaTables();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        switchHmUaSubView(mode === 'ua' ? 'ua' : 'hm');
+        showToast(formatUploadResultToast(mode === 'ua' ? 'UA Unit' : 'HM Daily', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-hmua-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
     }
-
-    if (mode === 'ua-mtd') {
-        const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
-        const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
-        const ymKey = `${yearVal}-${monthVal}`;
-
-        pendingHmUaUpload.forEach(item => {
-            const uKey = normalizeUnitKey(item.unit);
-            const aggKey = `${uKey}::${ymKey}`;
-            const hasExisting = Boolean(uaMtdUploadState[aggKey]);
-            if (saveMode === 'append' && hasExisting) { skipped++; return; }
-            if (hasExisting) updated++; else added++;
-            uaMtdUploadState[aggKey] = {
-                total: Number(item.hm_diff || 0),
-                days: Number(item.days_ops || item.shift_count || 1),
-                shifts: Number(item.shift_count || 1)
-            };
-        });
-
-        const mtdMonthEl = document.getElementById('ua-mtd-month');
-        const mtdYearEl = document.getElementById('ua-mtd-year');
-        if (mtdMonthEl) mtdMonthEl.value = monthVal;
-        if (mtdYearEl) mtdYearEl.value = yearVal;
-
-        resetHmUaUploadState();
-        closeHmUaUploadModal();
-        renderUaMtdTable();
-        switchHmUaSubView('ua-mtd');
-        showToast(formatUploadResultToast('UA MTD', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
-        return;
-    }
-
-    let latestDate = '';
-    pendingHmUaUpload.forEach(item => {
-        const key = `${normalizeUnitKey(item.unit)}::${item.dateIso}::${item.shift}`;
-        const existing = hmUaRecordsState[key];
-        const hasExisting = mode === 'hm'
-            ? Boolean(existing && existing.hm_start !== null && existing.hm_start !== undefined)
-            : Boolean(existing && existing.hm_diff !== null && existing.hm_diff !== undefined);
-
-        if (saveMode === 'append' && hasExisting) {
-            skipped++;
-            return;
-        }
-        if (hasExisting) updated++;
-        else added++;
-
-        if (mode === 'hm') {
-            hmUaRecordsState[key] = {
-                unit: item.unit,
-                date: item.dateIso,
-                shift: item.shift,
-                nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
-                operator: item.operator || existing?.operator || '',
-                hm_start: item.hm_start,
-                hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
-                hm_diff: existing?.hm_diff ?? item.hm_diff ?? null,
-                hm_aktual: existing?.hm_aktual ?? null
-            };
-        } else {
-            hmUaRecordsState[key] = {
-                unit: item.unit,
-                date: item.dateIso,
-                shift: item.shift,
-                nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
-                operator: item.operator || existing?.operator || '',
-                hm_start: item.hm_start !== null ? item.hm_start : (existing?.hm_start ?? null),
-                hm_stop: item.hm_stop,
-                hm_diff: item.hm_diff,
-                hm_aktual: existing?.hm_aktual ?? null
-            };
-        }
-        if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
-    });
-
-    if (latestDate) {
-        const dateInput = document.getElementById('hmua-filter-date');
-        const uaDateInput = document.getElementById('ua-unit-filter-date');
-        if (dateInput) dateInput.value = latestDate;
-        if (uaDateInput) uaDateInput.value = latestDate;
-    }
-
-    resetHmUaUploadState();
-    closeHmUaUploadModal();
-    renderHmUaTables();
-    switchHmUaSubView(mode === 'ua' ? 'ua' : 'hm');
-    showToast(formatUploadResultToast(mode === 'ua' ? 'UA Unit' : 'HM Daily', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
 }
 
 /* ----- RENTAL BIB (13 KOLOM, TAMBAH DATA, KLIK NO UNIT UNTUK EDIT/HAPUS) ----- */
@@ -3368,22 +3591,70 @@ function renderKomisioningTable() {
     renderHmUaTables();
 }
 
-function openKomisioningModal() {
+let pendingExcelKomisioning = [];
+
+function switchKomisioningModalMode(mode) {
+    const formEl = document.getElementById('form-komisioning');
+    const excelEl = document.getElementById('komisioning-excel-panel');
+    const btnManual = document.getElementById('btn-kom-mode-manual');
+    const btnExcel = document.getElementById('btn-kom-mode-excel');
+    const activeCls = 'py-1.5 px-3 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all flex items-center justify-center gap-1.5';
+    const inactiveCls = 'py-1.5 px-3 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all flex items-center justify-center gap-1.5';
+
+    if (mode === 'excel') {
+        if (formEl) { formEl.classList.add('hidden'); formEl.classList.remove('flex'); }
+        if (excelEl) { excelEl.classList.remove('hidden'); excelEl.classList.add('flex'); }
+        if (btnManual) btnManual.className = inactiveCls;
+        if (btnExcel) btnExcel.className = activeCls;
+    } else {
+        if (formEl) { formEl.classList.remove('hidden'); formEl.classList.add('flex'); }
+        if (excelEl) { excelEl.classList.add('hidden'); excelEl.classList.remove('flex'); }
+        if (btnManual) btnManual.className = activeCls;
+        if (btnExcel) btnExcel.className = inactiveCls;
+    }
+}
+
+function resetKomisioningExcelPanelState() {
+    pendingExcelKomisioning = [];
+    const fileEl = document.getElementById('kom-excel-file');
+    const fnameEl = document.getElementById('kom-excel-filename');
+    const sumEl = document.getElementById('kom-excel-summary');
+    const previewEl = document.getElementById('kom-excel-preview');
+    const impBtn = document.getElementById('btn-import-kom-excel');
+    if (fileEl) fileEl.value = '';
+    if (fnameEl) fnameEl.textContent = 'Pilih file Excel (.xlsx / .xls)';
+    if (sumEl) {
+        sumEl.textContent = '';
+        sumEl.className = 'hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold';
+    }
+    if (previewEl) {
+        previewEl.innerHTML = '';
+        previewEl.classList.add('hidden');
+    }
+    if (impBtn) impBtn.disabled = true;
+}
+
+function openKomisioningModal(initialMode = 'manual') {
     const form = document.getElementById('form-komisioning');
     if (form) form.reset();
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     setVal('kom-edit-id', '');
+    resetKomisioningExcelPanelState();
 
+    const switcher = document.getElementById('kom-mode-switcher');
     const titleEl = document.getElementById('modal-komisioning-title');
     const subEl = document.getElementById('modal-komisioning-subtitle');
     const submitTxt = document.getElementById('btn-submit-komisioning-text');
     const delBtn = document.getElementById('btn-delete-komisioning');
 
+    if (switcher) switcher.classList.remove('hidden');
     if (titleEl) titleEl.textContent = 'Tambah Unit Komisioning';
-    if (subEl) subEl.textContent = 'Otomatis tersinkronisasi ke menu HM Unit & UA Unit';
+    if (subEl) subEl.textContent = 'Isi manual atau import massal dari Excel • Sinkron ke HM & UA';
     if (submitTxt) submitTxt.textContent = 'Simpan Unit';
     if (delBtn) { delBtn.classList.add('hidden'); delBtn.classList.remove('inline-flex'); }
+
+    switchKomisioningModalMode(initialMode === 'excel' ? 'excel' : 'manual');
 
     const modal = document.getElementById('modal-komisioning');
     if (modal) {
@@ -3404,10 +3675,14 @@ function openKomisioningDetailModal(id) {
     setVal('kom-exp-tia', unit.KOMISIONING_TIA);
     setVal('kom-exp-tma', unit.KOMISIONING_TMA);
 
+    const switcher = document.getElementById('kom-mode-switcher');
     const titleEl = document.getElementById('modal-komisioning-title');
     const subEl = document.getElementById('modal-komisioning-subtitle');
     const submitTxt = document.getElementById('btn-submit-komisioning-text');
     const delBtn = document.getElementById('btn-delete-komisioning');
+
+    if (switcher) switcher.classList.add('hidden');
+    switchKomisioningModalMode('manual');
 
     if (titleEl) titleEl.textContent = `Detail & Edit Unit — ${unit.no_unit}`;
     if (subEl) subEl.textContent = `${unit.model_tipe} • Perubahan otomatis tersinkron ke HM & UA`;
@@ -3452,7 +3727,14 @@ function handleKomisioningSubmit(event) {
     if (editId) {
         const idx = komisioningState.findIndex(u => Number(u.id) === Number(editId));
         if (idx !== -1) {
+            const prevNoUnit = komisioningState[idx].no_unit;
             komisioningState[idx] = { ...komisioningState[idx], ...payload };
+            if (typeof pushKomisioningRowsToSupabase === 'function') {
+                pushKomisioningRowsToSupabase([komisioningState[idx]]);
+            }
+            if (prevNoUnit && normalizeUnitKey(prevNoUnit) !== normalizeUnitKey(noUnit) && typeof deleteKomisioningFromSupabase === 'function') {
+                deleteKomisioningFromSupabase(prevNoUnit);
+            }
         }
         closeKomisioningModal();
         syncAllMasterConnections(false);
@@ -3464,13 +3746,18 @@ function handleKomisioningSubmit(event) {
             return;
         }
         const nextId = komisioningState.reduce((m, u) => Math.max(m, Number(u.id) || 0), 0) + 1;
-        komisioningState.push({
+        const created = {
             id: nextId,
             kategori_unit: getUnitCategoryGroup(noUnit, modelTipe),
             hm_rate: 10.0,
             rental_rate: 0,
+            media_links: {},
             ...payload
-        });
+        };
+        komisioningState.push(created);
+        if (typeof pushKomisioningRowsToSupabase === 'function') {
+            pushKomisioningRowsToSupabase([created]);
+        }
         closeKomisioningModal();
         syncAllMasterConnections(false);
         showToast(`Unit ${noUnit} ditambahkan & otomatis tampil di HM Unit, UA Unit, dan Master Data.`, 'success');
@@ -3488,9 +3775,299 @@ function deleteKomisioningFromModal() {
         confirmText: 'Ya, Hapus Unit',
         onConfirm: () => {
             komisioningState = komisioningState.filter(u => Number(u.id) !== Number(editId));
+            if (typeof deleteKomisioningFromSupabase === 'function') {
+                deleteKomisioningFromSupabase(unit.no_unit);
+            }
             closeKomisioningModal();
             syncAllMasterConnections(false);
             showToast(`Unit ${unit.no_unit} dihapus dari Komisioning, HM Unit, UA Unit & Master Data.`, 'info');
         }
     });
+}
+
+function downloadKomisioningExcelTemplate() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const headers = [[
+        'No Unit', 'Model / Tipe Unit', 'Komisioning BIB', 'Komisioning TIA', 'Komisioning TMA'
+    ]];
+    const worksheet = XLSX.utils.aoa_to_sheet(headers);
+    worksheet['!cols'] = [
+        { wch: 16 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Template Komisioning');
+    XLSX.writeFile(workbook, 'Template_Komisioning_Unit_PANTAU_SE.xlsx');
+    showToast('Template Excel Data Komisioning Unit berhasil diunduh.', 'success');
+}
+
+function downloadKomisioningExcel() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+
+    const query = (document.getElementById('komisioning-search')?.value || '').trim().toLowerCase();
+    let rows = komisioningState.filter(u =>
+        !query || `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query)
+    );
+
+    if (komisioningSortState.column && komisioningSortState.direction !== 'none') {
+        const col = komisioningSortState.column;
+        const dir = komisioningSortState.direction === 'asc' ? 1 : -1;
+        rows = [...rows].sort((a, b) => {
+            if (col.startsWith('KOMISIONING_')) {
+                const dA = a[col] ? getDiffDaysFromToday(a[col]) : 999999;
+                const dB = b[col] ? getDiffDaysFromToday(b[col]) : 999999;
+                return (dA - dB) * dir;
+            }
+            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+        });
+    }
+
+    if (!rows.length) {
+        showToast('Tidak ada Data Komisioning Unit untuk diunduh.', 'info');
+        return;
+    }
+
+    const headers = [
+        'No', 'No Unit', 'Model / Tipe Unit', 'Komisioning BIB', 'Komisioning TIA', 'Komisioning TMA'
+    ];
+    const aoa = [
+        headers,
+        ...rows.map((u, idx) => [
+            idx + 1,
+            u.no_unit || '',
+            u.model_tipe || '',
+            u.KOMISIONING_BIB || '',
+            u.KOMISIONING_TIA || '',
+            u.KOMISIONING_TMA || ''
+        ])
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+        { wch: 5 }, { wch: 16 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Komisioning Unit');
+    XLSX.writeFile(wb, `Data_Komisioning_Unit_PANTAU_SE_${getTodayISO()}.xlsx`);
+    showToast(`Berhasil mengunduh Data Komisioning Unit (${rows.length} unit) ke Excel.`, 'success');
+}
+
+function parseOptionalKomNumber(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const cleaned = String(val).replace(/,/g, '.').replace(/[^0-9.\-]/g, '').trim();
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : null;
+}
+
+function handleKomisioningExcelFileChange(event) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+
+    const nameEl = document.getElementById('kom-excel-filename');
+    const sumEl = document.getElementById('kom-excel-summary');
+    const previewEl = document.getElementById('kom-excel-preview');
+    const importBtn = document.getElementById('btn-import-kom-excel');
+    if (nameEl) nameEl.textContent = file.name;
+
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        try {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+            const dedupMap = new Map();
+            rows.forEach(row => {
+                const rawUnit = String(findRowValueByAliases(row, [
+                    'No Unit', 'No Lambung / No Unit', 'No Lambung', 'No. Unit',
+                    'Unit', 'Kode Unit', 'Code Unit', 'NO UNIT'
+                ]) || '').trim().toUpperCase();
+                if (!rawUnit || rawUnit === '-') return;
+
+                const modelTipe = String(findRowValueByAliases(row, [
+                    'Model / Tipe Unit', 'Model / Tipe', 'Model/Tipe', 'Model',
+                    'Tipe Unit', 'Tipe', 'Type', 'Jenis Unit', 'MODEL / TIPE'
+                ]) || '').trim();
+
+                const bib = normalizeExcelDate(findRowValueByAliases(row, [
+                    'Komisioning BIB', 'KOMISIONING BIB', 'Komisioning_BIB',
+                    'Exp BIB', 'Expired BIB', 'Tgl Exp BIB', 'BIB'
+                ]));
+                const tia = normalizeExcelDate(findRowValueByAliases(row, [
+                    'Komisioning TIA', 'KOMISIONING TIA', 'Komisioning_TIA',
+                    'Exp TIA', 'Expired TIA', 'Tgl Exp TIA', 'TIA'
+                ]));
+                const tma = normalizeExcelDate(findRowValueByAliases(row, [
+                    'Komisioning TMA', 'KOMISIONING TMA', 'Komisioning_TMA',
+                    'Exp TMA', 'Expired TMA', 'Tgl Exp TMA', 'TMA'
+                ]));
+
+                const kategoriRaw = String(findRowValueByAliases(row, ['Kategori Unit', 'Kategori']) || '').trim().toLowerCase();
+                const hmRate = parseOptionalKomNumber(findRowValueByAliases(row, ['HM Rate', 'Target HM', 'Rate HM']));
+                const rentalRate = parseOptionalKomNumber(findRowValueByAliases(row, ['Rental Rate', 'Tarif Rental']));
+
+                const key = normalizeUnitKey(rawUnit);
+                dedupMap.set(key, {
+                    no_unit: rawUnit,
+                    model_tipe: modelTipe,
+                    kategori_unit: kategoriRaw || '',
+                    hm_rate: (hmRate !== null && hmRate > 0) ? hmRate : null,
+                    rental_rate: (rentalRate !== null && rentalRate >= 0) ? rentalRate : null,
+                    KOMISIONING_BIB: bib,
+                    KOMISIONING_TIA: tia,
+                    KOMISIONING_TMA: tma
+                });
+            });
+
+            pendingExcelKomisioning = Array.from(dedupMap.values());
+
+            if (sumEl) {
+                if (pendingExcelKomisioning.length > 0) {
+                    sumEl.textContent = `${pendingExcelKomisioning.length} unit valid siap diimport`;
+                    sumEl.className = 'mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold';
+                } else {
+                    sumEl.textContent = 'Tidak ada baris No Unit yang valid ditemukan';
+                    sumEl.className = 'mt-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-semibold';
+                }
+            }
+
+            if (previewEl) {
+                if (pendingExcelKomisioning.length > 0) {
+                    const sample = pendingExcelKomisioning.slice(0, 5);
+                    const moreCount = pendingExcelKomisioning.length - sample.length;
+                    previewEl.innerHTML = `
+                        <div class="px-3 py-1.5 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                            <span class="text-[10px] font-bold text-gray-700">Pratinjau Data (${pendingExcelKomisioning.length} unit)</span>
+                            ${moreCount > 0 ? `<span class="text-[9px] text-gray-500">+${moreCount} unit lainnya</span>` : ''}
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-[10px]">
+                                <thead>
+                                    <tr class="bg-gray-50/70 border-b border-gray-100 text-[9px] text-gray-500">
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">NO UNIT</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">MODEL / TIPE</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">BIB</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">TIA</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">TMA</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    ${sample.map(u => `
+                                        <tr class="bg-white">
+                                            <td class="py-1.5 px-2.5 font-mono font-semibold text-teal-700 whitespace-nowrap">${escapeHtml(u.no_unit)}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-700 whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-600 whitespace-nowrap">${escapeHtml(u.KOMISIONING_BIB || '-')}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-600 whitespace-nowrap">${escapeHtml(u.KOMISIONING_TIA || '-')}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-600 whitespace-nowrap">${escapeHtml(u.KOMISIONING_TMA || '-')}</td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    `;
+                    previewEl.classList.remove('hidden');
+                } else {
+                    previewEl.innerHTML = '';
+                    previewEl.classList.add('hidden');
+                }
+            }
+
+            if (importBtn) importBtn.disabled = pendingExcelKomisioning.length === 0;
+        } catch (err) {
+            console.error('Gagal membaca Excel Komisioning:', err);
+            pendingExcelKomisioning = [];
+            if (sumEl) {
+                sumEl.textContent = 'File Excel gagal dibaca. Pastikan format .xlsx / .xls valid.';
+                sumEl.className = 'mt-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-semibold';
+            }
+            if (previewEl) { previewEl.innerHTML = ''; previewEl.classList.add('hidden'); }
+            if (importBtn) importBtn.disabled = true;
+            showToast('File Excel Komisioning Unit gagal dibaca.', 'error');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+async function handleKomisioningExcelImport() {
+    if (!pendingExcelKomisioning.length) return;
+    const saveMode = document.getElementById('kom-excel-save-mode')?.value || 'overwrite';
+
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const affectedUnits = [];
+
+        pendingExcelKomisioning.forEach(item => {
+            const existingIdx = komisioningState.findIndex(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(item.no_unit));
+            if (existingIdx !== -1) {
+                if (saveMode === 'append') {
+                    skipped++;
+                    return;
+                }
+                const prev = komisioningState[existingIdx];
+                const nextModel = item.model_tipe || prev.model_tipe || '';
+                const merged = {
+                    ...prev,
+                    no_unit: item.no_unit,
+                    model_tipe: nextModel,
+                    kategori_unit: item.kategori_unit || prev.kategori_unit || getUnitCategoryGroup(item.no_unit, nextModel),
+                    hm_rate: item.hm_rate !== null ? item.hm_rate : Number(prev.hm_rate ?? 10.0),
+                    rental_rate: item.rental_rate !== null ? item.rental_rate : Number(prev.rental_rate ?? 0),
+                    KOMISIONING_BIB: item.KOMISIONING_BIB,
+                    KOMISIONING_TIA: item.KOMISIONING_TIA,
+                    KOMISIONING_TMA: item.KOMISIONING_TMA
+                };
+                komisioningState[existingIdx] = merged;
+                affectedUnits.push(merged);
+                updated++;
+            } else {
+                const nextId = komisioningState.reduce((m, u) => Math.max(m, Number(u.id) || 0), 0) + 1;
+                const created = {
+                    id: nextId,
+                    no_unit: item.no_unit,
+                    model_tipe: item.model_tipe || '-',
+                    kategori_unit: item.kategori_unit || getUnitCategoryGroup(item.no_unit, item.model_tipe || ''),
+                    hm_rate: item.hm_rate !== null ? item.hm_rate : 10.0,
+                    rental_rate: item.rental_rate !== null ? item.rental_rate : 0,
+                    KOMISIONING_BIB: item.KOMISIONING_BIB,
+                    KOMISIONING_TIA: item.KOMISIONING_TIA,
+                    KOMISIONING_TMA: item.KOMISIONING_TMA,
+                    media_links: {}
+                };
+                komisioningState.push(created);
+                affectedUnits.push(created);
+                added++;
+            }
+        });
+
+        pendingExcelKomisioning = [];
+        if (affectedUnits.length && typeof pushKomisioningRowsToSupabase === 'function') {
+            const ok = await pushKomisioningRowsToSupabase(affectedUnits);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Komisioning Unit gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
+        closeKomisioningModal();
+        if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+        else renderKomisioningTable();
+        showToast(formatUploadResultToast('Data Komisioning Unit', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-import-kom-excel', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
 }

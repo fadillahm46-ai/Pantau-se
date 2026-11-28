@@ -87,29 +87,34 @@ let opsStateInitialized = false;
 function initOperasionalSeState() {
     if (opsStateInitialized) return;
     opsStateInitialized = true;
-    try {
-        const rawLt = localStorage.getItem(OPS_LTWT_STORAGE_KEY);
-        const parsedLt = rawLt ? JSON.parse(rawLt) : null;
-        opsLtWtState = Array.isArray(parsedLt)
-            ? parsedLt.filter(r => !String(r?.id || '').startsWith('seed-'))
-            : [];
-        if (Array.isArray(parsedLt) && opsLtWtState.length !== parsedLt.length) {
-            localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState));
+    // Jangan timpa state di memori jika Supabase sudah lebih dulu memuat data
+    if (!Array.isArray(opsLtWtState) || opsLtWtState.length === 0) {
+        try {
+            const rawLt = localStorage.getItem(OPS_LTWT_STORAGE_KEY);
+            const parsedLt = rawLt ? JSON.parse(rawLt) : null;
+            opsLtWtState = Array.isArray(parsedLt)
+                ? parsedLt.filter(r => !String(r?.id || '').startsWith('seed-'))
+                : [];
+            if (Array.isArray(parsedLt) && opsLtWtState.length !== parsedLt.length) {
+                localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState));
+            }
+        } catch (_) {
+            opsLtWtState = [];
         }
-    } catch (_) {
-        opsLtWtState = [];
     }
-    try {
-        const rawLift = localStorage.getItem(OPS_LIFTING_STORAGE_KEY);
-        const parsedLift = rawLift ? JSON.parse(rawLift) : null;
-        opsLiftingState = Array.isArray(parsedLift)
-            ? parsedLift.filter(r => !String(r?.id || '').startsWith('seed-'))
-            : [];
-        if (Array.isArray(parsedLift) && opsLiftingState.length !== parsedLift.length) {
-            localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState));
+    if (!Array.isArray(opsLiftingState) || opsLiftingState.length === 0) {
+        try {
+            const rawLift = localStorage.getItem(OPS_LIFTING_STORAGE_KEY);
+            const parsedLift = rawLift ? JSON.parse(rawLift) : null;
+            opsLiftingState = Array.isArray(parsedLift)
+                ? parsedLift.filter(r => !String(r?.id || '').startsWith('seed-'))
+                : [];
+            if (Array.isArray(parsedLift) && opsLiftingState.length !== parsedLift.length) {
+                localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState));
+            }
+        } catch (_) {
+            opsLiftingState = [];
         }
-    } catch (_) {
-        opsLiftingState = [];
     }
     window.opsLtWtState = opsLtWtState;
     window.opsLiftingState = opsLiftingState;
@@ -587,51 +592,81 @@ function getOpsLtWtDedupKey(r) {
     return `row::${String(r.timestamp || '').trim().toLowerCase()}|${String(r.jenisJob || '').trim().toLowerCase()}|${String(r.noUnit || '').trim().toLowerCase()}|${String(r.tglAction || '').trim()}|${String(r.start || '').trim()}`;
 }
 
-function applyPendingOpsLtWtUpload() {
+async function applyPendingOpsLtWtUpload() {
     initOperasionalSeState();
     if (!pendingOpsLtWtUpload.length) return;
     const saveMode = document.getElementById('ops-ltwt-upload-save-mode')?.value || 'overwrite';
 
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const affectedRows = [];
 
-    if (saveMode === 'replace_all') {
-        opsLtWtState = pendingOpsLtWtUpload.map((r, i) => ({ ...r, id: `ltwt-${Date.now()}-${i}` }));
-        added = opsLtWtState.length;
-    } else {
-        const indexMap = new Map();
-        opsLtWtState.forEach((item, idx) => indexMap.set(getOpsLtWtDedupKey(item), idx));
+        if (saveMode === 'replace_all') {
+            opsLtWtState = pendingOpsLtWtUpload.map((r, i) => ({
+                ...r,
+                id: `ltwt-${Date.now()}-${i}`,
+                dedupKey: getOpsLtWtDedupKey(r)
+            }));
+            added = opsLtWtState.length;
+            affectedRows.push(...opsLtWtState);
+        } else {
+            const indexMap = new Map();
+            opsLtWtState.forEach((item, idx) => indexMap.set(getOpsLtWtDedupKey(item), idx));
 
-        pendingOpsLtWtUpload.forEach((item, i) => {
-            const key = getOpsLtWtDedupKey(item);
-            if (indexMap.has(key)) {
-                if (saveMode === 'append') {
-                    skipped++;
+            pendingOpsLtWtUpload.forEach((item, i) => {
+                const key = getOpsLtWtDedupKey(item);
+                if (indexMap.has(key)) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                    } else {
+                        const targetIdx = indexMap.get(key);
+                        const merged = { ...item, id: opsLtWtState[targetIdx].id, dedupKey: key };
+                        opsLtWtState[targetIdx] = merged;
+                        affectedRows.push(merged);
+                        updated++;
+                    }
                 } else {
-                    const targetIdx = indexMap.get(key);
-                    opsLtWtState[targetIdx] = { ...item, id: opsLtWtState[targetIdx].id };
-                    updated++;
+                    const created = { ...item, id: `ltwt-${Date.now()}-${i}`, dedupKey: key };
+                    opsLtWtState.push(created);
+                    indexMap.set(key, opsLtWtState.length - 1);
+                    affectedRows.push(created);
+                    added++;
                 }
-            } else {
-                opsLtWtState.push({ ...item, id: `ltwt-${Date.now()}-${i}` });
-                indexMap.set(key, opsLtWtState.length - 1);
-                added++;
+            });
+        }
+
+        const sheetCount = pendingOpsLtWtSheets.length || 1;
+        persistOpsLtWtState();
+
+        if (typeof pushOpsLtWtRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
+            const ok = await pushOpsLtWtRowsToSupabase(
+                saveMode === 'replace_all' ? opsLtWtState : affectedRows,
+                { replaceAll: saveMode === 'replace_all' }
+            );
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data LT/WT gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
-        });
-    }
+        }
 
-    const sheetCount = pendingOpsLtWtSheets.length || 1;
-    persistOpsLtWtState();
-    resetOpsLtWtUploadState();
-    closeOpsLtWtUploadModal();
-    renderOpsLtWtTable();
-    if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        resetOpsLtWtUploadState();
+        closeOpsLtWtUploadModal();
+        renderOpsLtWtTable();
+        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
 
-    if (saveMode === 'replace_all') {
-        showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
+        if (saveMode === 'replace_all') {
+            showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
+        } else {
+            showToast(formatUploadResultToast(`LT/WT (${sheetCount} sheet digabung)`, { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        }
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-ops-ltwt-upload', task, 'Menyimpan ke Supabase...');
     } else {
-        showToast(formatUploadResultToast(`LT/WT (${sheetCount} sheet digabung)`, { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        await task();
     }
 }
 
@@ -956,50 +991,80 @@ function getOpsLiftingDedupKey(r) {
     return `row::${String(r.timestamp || '').trim().toLowerCase()}|${String(r.namaPemohon || '').trim().toLowerCase()}|${String(r.tglPelaksanaan || '').trim()}|${String(r.unit || '').trim().toLowerCase()}`;
 }
 
-function applyPendingOpsLiftingUpload() {
+async function applyPendingOpsLiftingUpload() {
     initOperasionalSeState();
     if (!pendingOpsLiftingUpload.length) return;
     const saveMode = document.getElementById('ops-lifting-upload-save-mode')?.value || 'overwrite';
 
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const affectedRows = [];
 
-    if (saveMode === 'replace_all') {
-        opsLiftingState = pendingOpsLiftingUpload.map((r, i) => ({ ...r, id: `lift-${Date.now()}-${i}` }));
-        added = opsLiftingState.length;
-    } else {
-        const indexMap = new Map();
-        opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
+        if (saveMode === 'replace_all') {
+            opsLiftingState = pendingOpsLiftingUpload.map((r, i) => ({
+                ...r,
+                id: `lift-${Date.now()}-${i}`,
+                dedupKey: getOpsLiftingDedupKey(r)
+            }));
+            added = opsLiftingState.length;
+            affectedRows.push(...opsLiftingState);
+        } else {
+            const indexMap = new Map();
+            opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
 
-        pendingOpsLiftingUpload.forEach((item, i) => {
-            const key = getOpsLiftingDedupKey(item);
-            if (indexMap.has(key)) {
-                if (saveMode === 'append') {
-                    skipped++;
+            pendingOpsLiftingUpload.forEach((item, i) => {
+                const key = getOpsLiftingDedupKey(item);
+                if (indexMap.has(key)) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                    } else {
+                        const targetIdx = indexMap.get(key);
+                        const merged = { ...item, id: opsLiftingState[targetIdx].id, dedupKey: key };
+                        opsLiftingState[targetIdx] = merged;
+                        affectedRows.push(merged);
+                        updated++;
+                    }
                 } else {
-                    const targetIdx = indexMap.get(key);
-                    opsLiftingState[targetIdx] = { ...item, id: opsLiftingState[targetIdx].id };
-                    updated++;
+                    const created = { ...item, id: `lift-${Date.now()}-${i}`, dedupKey: key };
+                    opsLiftingState.push(created);
+                    indexMap.set(key, opsLiftingState.length - 1);
+                    affectedRows.push(created);
+                    added++;
                 }
-            } else {
-                opsLiftingState.push({ ...item, id: `lift-${Date.now()}-${i}` });
-                indexMap.set(key, opsLiftingState.length - 1);
-                added++;
+            });
+        }
+
+        persistOpsLiftingState();
+
+        if (typeof pushOpsLiftingRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
+            const ok = await pushOpsLiftingRowsToSupabase(
+                saveMode === 'replace_all' ? opsLiftingState : affectedRows,
+                { replaceAll: saveMode === 'replace_all' }
+            );
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
-        });
-    }
+        }
 
-    persistOpsLiftingState();
-    resetOpsLiftingUploadState();
-    closeOpsLiftingUploadModal();
-    renderOpsLiftingTable();
-    if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        resetOpsLiftingUploadState();
+        closeOpsLiftingUploadModal();
+        renderOpsLiftingTable();
+        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
 
-    if (saveMode === 'replace_all') {
-        showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
+        if (saveMode === 'replace_all') {
+            showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
+        } else {
+            showToast(formatUploadResultToast('Data Lifting', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        }
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-ops-lifting-upload', task, 'Menyimpan ke Supabase...');
     } else {
-        showToast(formatUploadResultToast('Data Lifting', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        await task();
     }
 }
 
@@ -1366,12 +1431,24 @@ function initUniversalTableDragScroll() {
     let dragState = null;
     let suppressClickUntil = 0;
     let glideRaf = null;
+    let dragRaf = null;
+    let pendingTargetScrollLeft = null;
+    let lastCheckedWrap = null;
+    let lastCheckedAt = 0;
 
     const stopGlide = () => {
         if (glideRaf) {
             cancelAnimationFrame(glideRaf);
             glideRaf = null;
         }
+    };
+
+    const stopDragRaf = () => {
+        if (dragRaf) {
+            cancelAnimationFrame(dragRaf);
+            dragRaf = null;
+        }
+        pendingTargetScrollLeft = null;
     };
 
     const canWrapScrollX = (wrap) => {
@@ -1386,13 +1463,22 @@ function initUniversalTableDragScroll() {
         wrap.classList.toggle('table-drag-scrollable', canWrapScrollX(wrap) && !blockModeOn);
     };
 
-    // Perbarui kursor grab saat kursor masuk ke area tabel yang melampaui layar
+    // Cek kursor grab hanya saat masuk ke container tabel BARU (menghindari layout read di setiap sel td/th)
     document.addEventListener('mouseover', (e) => {
+        if (dragState) return;
         const wrap = e.target?.closest?.('.overflow-x-auto, .overflow-auto');
-        if (wrap && wrap.querySelector('table')) {
+        if (!wrap) {
+            lastCheckedWrap = null;
+            return;
+        }
+        const now = performance.now();
+        if (wrap === lastCheckedWrap && (now - lastCheckedAt) < 600) return;
+        if (wrap.querySelector('table')) {
+            lastCheckedWrap = wrap;
+            lastCheckedAt = now;
             syncHoverCursor(wrap);
         }
-    }, true);
+    }, { capture: true, passive: true });
 
     // Cegah klik tidak sengaja (sort / buka detail) sesaat setelah selesai menarik tabel
     document.addEventListener('click', (e) => {
@@ -1405,6 +1491,7 @@ function initUniversalTableDragScroll() {
     document.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
         stopGlide();
+        stopDragRaf();
 
         const target = e.target;
         if (!target || typeof target.closest !== 'function') return;
@@ -1432,17 +1519,26 @@ function initUniversalTableDragScroll() {
             if (target.closest('.roster-row-select-btn')) return;
         }
 
+        const now = performance.now();
         dragState = {
             wrap,
             startX: e.clientX,
             startY: e.clientY,
             startScrollLeft: wrap.scrollLeft,
+            maxScrollLeft: Math.max(0, wrap.scrollWidth - wrap.clientWidth),
             moved: false,
             lastX: e.clientX,
-            lastTime: performance.now(),
-            velocity: 0
+            lastTime: now,
+            velocityPxPerMs: 0
         };
     });
+
+    const flushDragScrollFrame = () => {
+        dragRaf = null;
+        if (!dragState || pendingTargetScrollLeft === null) return;
+        dragState.wrap.scrollLeft = pendingTargetScrollLeft;
+        pendingTargetScrollLeft = null;
+    };
 
     document.addEventListener('mousemove', (e) => {
         if (!dragState) return;
@@ -1455,9 +1551,9 @@ function initUniversalTableDragScroll() {
         const dy = e.clientY - dragState.startY;
 
         if (!dragState.moved) {
-            if (Math.abs(dx) < 6) return;
+            if (Math.abs(dx) < 5) return;
             // Bila gerakan jauh lebih dominan vertikal, jangan paksa drag horizontal
-            if (Math.abs(dy) > Math.abs(dx) * 1.4) {
+            if (Math.abs(dy) > Math.abs(dx) * 1.35) {
                 dragState = null;
                 return;
             }
@@ -1476,16 +1572,26 @@ function initUniversalTableDragScroll() {
         const now = performance.now();
         const dt = Math.max(1, now - dragState.lastTime);
         const stepDx = e.clientX - dragState.lastX;
-        dragState.velocity = (stepDx / dt) * 16; // px per frame (~60fps)
+        const instantVel = stepDx / dt; // px per ms
+        // Exponential Moving Average untuk kecepatan geser yang halus & tidak loncat
+        dragState.velocityPxPerMs = (dragState.velocityPxPerMs * 0.62) + (instantVel * 0.38);
         dragState.lastX = e.clientX;
         dragState.lastTime = now;
 
-        dragState.wrap.scrollLeft = dragState.startScrollLeft - dx;
+        const targetScroll = Math.max(0, Math.min(dragState.maxScrollLeft, dragState.startScrollLeft - dx));
+        pendingTargetScrollLeft = targetScroll;
+        if (!dragRaf) {
+            dragRaf = requestAnimationFrame(flushDragScrollFrame);
+        }
     });
 
     const finishTableDragScroll = () => {
         if (!dragState) return;
-        const { wrap, moved, velocity } = dragState;
+        const { wrap, moved, velocityPxPerMs, lastTime, maxScrollLeft } = dragState;
+        if (pendingTargetScrollLeft !== null) {
+            wrap.scrollLeft = pendingTargetScrollLeft;
+        }
+        stopDragRaf();
         dragState = null;
 
         wrap.classList.remove('is-table-drag-scrolling');
@@ -1493,13 +1599,30 @@ function initUniversalTableDragScroll() {
 
         if (moved) {
             suppressClickUntil = performance.now() + 140;
-            // Momentum glide halus saat dilepas setelah tarikan cepat
-            let v = Math.max(-42, Math.min(42, velocity || 0));
-            if (Math.abs(v) > 2.2) {
-                const step = () => {
-                    wrap.scrollLeft -= v;
-                    v *= 0.88;
-                    if (Math.abs(v) > 0.6) {
+            // Bila pengguna berhenti diam > 95ms sebelum melepas tombol, jangan beri momentum paksa
+            const idleMs = performance.now() - lastTime;
+            let vPxPerMs = idleMs > 95 ? 0 : Math.max(-3.2, Math.min(3.2, velocityPxPerMs || 0));
+            if (Math.abs(vPxPerMs) > 0.14) {
+                let virtualLeft = wrap.scrollLeft;
+                let prevTs = performance.now();
+                const step = (ts) => {
+                    const dt = Math.min(32, Math.max(4, ts - prevTs));
+                    prevTs = ts;
+                    virtualLeft -= vPxPerMs * dt;
+                    if (virtualLeft <= 0) {
+                        wrap.scrollLeft = 0;
+                        glideRaf = null;
+                        return;
+                    }
+                    if (virtualLeft >= maxScrollLeft) {
+                        wrap.scrollLeft = maxScrollLeft;
+                        glideRaf = null;
+                        return;
+                    }
+                    wrap.scrollLeft = virtualLeft;
+                    // Pelambatan halus berbasis delta-time (konsisten di 60Hz, 90Hz, 120Hz, 144Hz)
+                    vPxPerMs *= Math.pow(0.92, dt / 16.667);
+                    if (Math.abs(vPxPerMs) > 0.035) {
                         glideRaf = requestAnimationFrame(step);
                     } else {
                         glideRaf = null;

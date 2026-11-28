@@ -25,14 +25,15 @@
     --glass-drawer-bg: rgba(250, 251, 253, 0.92);
     --glass-dock-bg: rgba(255, 255, 255, 0.82);
 
-    /* Table & Sticky Glass Surfaces (High Opacity on Sticky to prevent bleed-through) */
-    --glass-thead-bg: rgba(244, 245, 248, 0.94);
-    --glass-row-bg: rgba(255, 255, 255, 0.76);
-    --glass-row-alt-bg: rgba(248, 249, 251, 0.68);
-    --glass-row-hover-bg: rgba(24, 24, 27, 0.042);
-    --glass-sticky-bg: rgba(255, 255, 255, 0.97);
-    --glass-sticky-alt-bg: rgba(248, 249, 251, 0.97);
-    --glass-sticky-head-bg: rgba(243, 244, 247, 0.98);
+    /* Table & Sticky Surfaces (Solid Opaque on Sticky = Zero Bleed & Zero GPU Blur Stall) */
+    --glass-table-card-bg: #FFFFFF;
+    --glass-thead-bg: #F4F5F8;
+    --glass-row-bg: #FFFFFF;
+    --glass-row-alt-bg: #F9FAFC;
+    --glass-row-hover-bg: #F1F3F6;
+    --glass-sticky-bg: #FFFFFF;
+    --glass-sticky-alt-bg: #F9FAFC;
+    --glass-sticky-head-bg: #F3F4F7;
 
     /* Borders & Specular Highlights */
     --glass-border: rgba(255, 255, 255, 0.92);
@@ -104,9 +105,14 @@ body.theme-glass {
 body.theme-glass::before {
     content: "";
     position: fixed;
-    inset: 0;
+    top: -60px;
+    right: 0;
+    bottom: -90px;
+    left: 0;
     z-index: -2;
     pointer-events: none;
+    transform: translateZ(0);
+    backface-visibility: hidden;
     background:
         radial-gradient(ellipse 62% 52% at 10% 8%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0) 68%),
         radial-gradient(ellipse 54% 48% at 90% 10%, rgba(226, 229, 236, 0.56) 0%, rgba(226, 229, 236, 0) 68%),
@@ -122,10 +128,11 @@ body.theme-glass::after {
     inset: 0;
     z-index: -1;
     pointer-events: none;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    opacity: 0.65;
     background-image: radial-gradient(rgba(24, 24, 27, 0.036) 1px, transparent 1px);
     background-size: 26px 26px;
-    mask-image: radial-gradient(ellipse 85% 85% at 50% 40%, rgba(0, 0, 0, 0.45) 0%, transparent 100%);
-    -webkit-mask-image: radial-gradient(ellipse 85% 85% at 50% 40%, rgba(0, 0, 0, 0.45) 0%, transparent 100%);
 }
 
 /* Custom Translucent Scrollbar */
@@ -844,10 +851,37 @@ body.theme-glass #roster-info-slide-handle {
 }
 
 /* =========================================================================
- * 4. TABLES, STICKY COLUMNS & ROSTER COLOR PRESERVATION
+ * 4. TABLES, STICKY COLUMNS, ROSTER COLOR PRESERVATION & 60-120FPS SCROLL
  * ========================================================================= */
+
+/* Kartu pembungkus tabel: matikan backdrop-filter agar scroll tabel lebar berjalan murni di GPU compositor (zero blur stall) */
+body.theme-glass main div.bg-white.rounded-xl:has(table),
+body.theme-glass main div.bg-white.rounded-2xl:has(table),
+body.theme-glass main .has-sticky-table-footer {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--glass-table-card-bg, #FFFFFF);
+}
+
+/* Promosikan container scroll tabel ke hardware compositor layer & cegah rubber-band back-swipe */
+body.theme-glass main .overflow-x-auto:has(table),
+body.theme-glass main .overflow-auto:has(table),
+.table-drag-scrollable {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    will-change: scroll-position;
+    contain: layout style;
+}
+
 body.theme-glass main :where(table) {
     background: transparent;
+}
+
+/* Matikan transition warna per baris/sel tabel agar geser cepat tidak memicu animasi repaint di ratusan sel */
+body.theme-glass main :where(table) tbody tr,
+body.theme-glass main :where(table) tbody td,
+body.theme-glass main :where(table) thead th {
+    transition: none !important;
 }
 
 body.theme-glass main :where(table) th,
@@ -871,7 +905,7 @@ body.theme-glass main table thead th {
 }
 
 body.theme-glass main table thead th:hover {
-    background-color: rgba(235, 237, 242, 0.92);
+    background-color: rgba(235, 237, 242, 0.96);
 }
 
 /* Regular Table Rows */
@@ -891,14 +925,14 @@ body.theme-glass main table:not(#table-roster) tbody tr:hover {
 
 body.theme-glass main table:not(#table-roster) tbody tr:hover td.sticky,
 body.theme-glass main table:not(#table-roster) tbody tr:hover td[class*="sm:sticky"] {
-    background-color: rgba(242, 243, 246, 0.98);
+    background-color: var(--glass-row-hover-bg);
 }
 
 /* Freeze Sticky Table Footer (Pagination + Legenda) khusus Mode Desktop (>= 1024px) */
 body.theme-glass main .table-sticky-footer {
     position: static;
     flex-shrink: 0;
-    background: linear-gradient(180deg, rgba(250, 251, 253, 0.92) 0%, rgba(244, 245, 248, 0.96) 100%);
+    background: var(--glass-thead-bg);
     border-top: 1px solid rgba(24, 24, 27, 0.08);
     border-bottom-left-radius: inherit;
     border-bottom-right-radius: inherit;
@@ -916,7 +950,7 @@ body.theme-glass main .table-sticky-footer > .table-pagination-bar {
 }
 
 body.theme-glass main .table-sticky-footer > .table-footer-legend {
-    background: rgba(246, 247, 249, 0.72);
+    background: var(--glass-row-alt-bg);
     border-top: 1px solid rgba(24, 24, 27, 0.065);
 }
 
@@ -933,24 +967,24 @@ body.theme-glass main .table-sticky-footer > .table-pagination-bar.hidden + .tab
         position: sticky;
         bottom: 0;
         z-index: 25;
-        background: linear-gradient(180deg, rgba(250, 251, 253, 0.94) 0%, rgba(244, 245, 248, 0.97) 100%);
-        backdrop-filter: blur(16px) saturate(145%);
-        -webkit-backdrop-filter: blur(16px) saturate(145%);
+        background: var(--glass-thead-bg);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
         border-top: 1px solid rgba(24, 24, 27, 0.09);
         box-shadow:
-            0 -8px 24px -14px rgba(15, 23, 42, 0.14),
-            inset 0 1px 0 rgba(255, 255, 255, 0.98);
+            0 -6px 18px -12px rgba(15, 23, 42, 0.14),
+            inset 0 1px 0 rgba(255, 255, 255, 0.96);
     }
 }
 
 body.theme-glass main .table-pagination-bar {
-    background: rgba(247, 248, 250, 0.78);
+    background: var(--glass-row-alt-bg);
     border-top-color: var(--glass-divider);
-    backdrop-filter: var(--glass-blur-sm);
-    -webkit-backdrop-filter: var(--glass-blur-sm);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
-/* Universal Grab-to-Pan Horizontal Scroll pada Semua Tabel Lebar */
+/* Universal Grab-to-Pan Horizontal Scroll pada Semua Tabel Lebar (Zero Full-DOM Recalc) */
 .table-drag-scrollable {
     cursor: grab;
 }
@@ -967,21 +1001,29 @@ body.theme-glass main .table-pagination-bar {
     cursor: pointer;
 }
 
-.table-drag-scrollable.is-table-drag-scrolling,
-.table-drag-scrollable.is-table-drag-scrolling *,
-body.table-drag-panning,
-body.table-drag-panning * {
+body.table-drag-panning {
     cursor: grabbing !important;
     user-select: none !important;
     -webkit-user-select: none !important;
 }
 
-/* High-Opacity Frosted Sticky Table Cells (No Horizontal Scroll Bleed) */
+.table-drag-scrollable.is-table-drag-scrolling {
+    cursor: grabbing !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}
+
+/* Matikan pointer hit-test & row hover repaint saat sedang menggeser tabel dengan mouse */
+.table-drag-scrollable.is-table-drag-scrolling > table {
+    pointer-events: none !important;
+}
+
+/* Solid Opaque Sticky Table Cells (Tanpa backdrop-filter agar scroll horizontal 60-120fps mulus tanpa bleed) */
 body.theme-glass main table thead th.sticky,
 body.theme-glass main table thead th[class*="sm:sticky"] {
     background-color: var(--glass-sticky-head-bg);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 body.theme-glass main table tbody td.sticky.bg-white,
@@ -989,8 +1031,8 @@ body.theme-glass main table tbody td[class*="sm:sticky"].bg-white,
 body.theme-glass main table tfoot tr.roster-summary-s1 td.sticky,
 body.theme-glass main table tfoot tr.roster-summary-s1 td[class*="sm:sticky"] {
     background-color: var(--glass-sticky-bg);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 body.theme-glass main table tbody td.sticky.bg-gray-50,
@@ -998,8 +1040,8 @@ body.theme-glass main table tbody td[class*="sm:sticky"].bg-gray-50,
 body.theme-glass main table tbody td.sticky[class*="bg-gray-50/"],
 body.theme-glass main table tbody td[class*="sm:sticky"][class*="bg-gray-50/"] {
     background-color: var(--glass-sticky-alt-bg);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 /* Bulk-Selected Row Highlight */
@@ -1329,6 +1371,26 @@ body.theme-glass #mobile-bottom-nav.is-scrolled .mob-nav-btn:not(.is-active) .mo
     text-shadow: 0 1px 5px rgba(255, 255, 255, 0.92);
 }
 
+/* Tombol Kembali Lingkaran Glossy (Pengganti Bottom Bar saat Buka Sub-Menu di HP) */
+body.theme-glass #mobile-subpage-back-btn {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 245, 248, 0.84) 100%);
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    color: var(--glass-text-primary);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow:
+        0 12px 28px -6px rgba(15, 23, 42, 0.22),
+        0 2px 8px -2px rgba(15, 23, 42, 0.08),
+        0 0 0 1px rgba(24, 24, 27, 0.06),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, background 200ms ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body.theme-glass #mobile-subpage-back-btn:active {
+    transform: scale(0.90);
+}
+
 /* Mobile Slide-Over Drawers (Submenu & Filter Sheet) */
 body.theme-glass #mobile-submenu-drawer,
 body.theme-glass #mob-filter-sheet-portal {
@@ -1479,21 +1541,57 @@ body.theme-glass #pantau-auth-screen #auth-form-col {
  * 8. MOBILE GLOSSY EDGE-TO-EDGE SYSTEM BAR & SAFE-AREA HARMONIZATION
  * ========================================================================= */
 @media (max-width: 1023px) {
-    html,
-    body.theme-glass {
-        background-color: #F4F4F5;
+    html {
+        background-color: var(--glass-canvas-base) !important;
     }
 
     body.theme-glass header {
-        background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 249, 251, 0.86) 100%);
+        background: var(--glass-header-bg);
         padding-top: env(safe-area-inset-top, 0px);
         min-height: calc(3rem + env(safe-area-inset-top, 0px));
         height: auto;
-        border-bottom: 1px solid rgba(24, 24, 27, 0.07);
+        border-bottom: 1px solid var(--glass-divider);
     }
 
     body.theme-glass #mobile-bottom-nav {
         bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+        transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Mode Ngetik di HP: Sembunyikan Bottom Nav (tidak ikut naik di atas keyboard) */
+    body.theme-glass.is-mobile-keyboard-open #mobile-bottom-nav {
+        opacity: 0 !important;
+        pointer-events: none !important;
+        transform: translate3d(0, 125%, 0) !important;
+    }
+
+    /* Ruang Obrolan HP: Layar chat tetap diam di tempat, hanya kolom ketik yang naik tepat di atas keyboard */
+    body.theme-glass.is-mobile-chat-typing.is-mobile-chat-overlay-kb #info-chat-composer-bar {
+        position: fixed !important;
+        left: 0;
+        right: 0;
+        bottom: var(--mobile-kb-inset, 0px);
+        z-index: 48;
+        background: rgba(255, 255, 255, 0.96) !important;
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        border-top: 1px solid var(--glass-divider);
+        box-shadow: 0 -10px 28px -12px rgba(15, 23, 42, 0.18);
+        padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+        transition: bottom 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.theme-glass.is-mobile-chat-typing.is-mobile-chat-overlay-kb #info-chat-messages {
+        padding-bottom: calc(var(--mobile-kb-inset, 0px) + 74px) !important;
+    }
+
+    /* Fallback untuk browser/iOS yang mengecilkan layout viewport saat keyboard terbuka */
+    body.theme-glass.is-mobile-chat-typing:not(.is-mobile-chat-overlay-kb) main {
+        padding-bottom: 0.5rem !important;
+    }
+
+    body.theme-glass.is-mobile-chat-typing:not(.is-mobile-chat-overlay-kb) #informasi-chat-view {
+        height: calc(var(--mobile-vv-height, 100dvh) - 4.25rem) !important;
     }
 }
 
@@ -1562,12 +1660,46 @@ body.theme-glass #pantau-auth-screen #auth-form-col {
     will-change: transform, opacity, filter;
 }
 
+/* Mode PWA Standalone (Android/iOS): handoff mulus 1-logo dari OS splash (tanpa kedip / muncul 2x) */
+html.is-pwa-standalone .pantau-splash-logo {
+    width: clamp(144px, 40vw, 168px);
+    opacity: 1;
+    transform: scale(1);
+}
+
 .pantau-splash-logo.is-entering {
     animation: pantauSplashZoomInOut 0.86s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.pantau-splash-logo.is-continuing {
+    animation: pantauSplashPulseContinue 0.68s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .pantau-splash-logo.is-exiting {
     animation: pantauSplashWhooshLeft 0.46s cubic-bezier(0.68, -0.06, 0.96, 0.42) forwards;
+}
+
+@keyframes pantauSplashPulseContinue {
+    0% {
+        opacity: 1;
+        transform: scale(1);
+        filter: drop-shadow(0 8px 20px rgba(15, 23, 42, 0.10));
+    }
+    42% {
+        opacity: 1;
+        transform: scale(1.18);
+        filter: drop-shadow(0 18px 34px rgba(15, 23, 42, 0.18));
+    }
+    74% {
+        opacity: 1;
+        transform: scale(0.94);
+        filter: drop-shadow(0 10px 22px rgba(15, 23, 42, 0.13));
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1.02);
+        filter: drop-shadow(0 12px 26px rgba(15, 23, 42, 0.14));
+    }
 }
 
 @keyframes pantauSplashAuraPulse {
@@ -1808,20 +1940,6 @@ body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) #sidebar-group-tema 
     margin-top: 0.5rem;
 }
 
-body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-theme-dot {
-    width: 0 !important;
-    height: 0 !important;
-    opacity: 0;
-    border-width: 0;
-    overflow: hidden;
-    pointer-events: none;
-}
-
-body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-theme-dot {
-    opacity: 1;
-    transition: opacity 200ms ease 40ms;
-}
-
 /* Modal Pilih Tema & Kartu Preview */
 body.theme-glass .pantau-theme-modal-icon {
     background: var(--glass-primary-grad);
@@ -1913,13 +2031,14 @@ html[data-pantau-theme="warm-linen"] {
     --glass-card-bg-hover: linear-gradient(155deg, #FFFFFF 0%, #FBF7F1 100%);
     --glass-modal-bg: linear-gradient(155deg, #FDFBF8 0%, #F6EFE6 100%);
     --glass-drawer-bg: rgba(250, 246, 240, 0.96);
-    --glass-thead-bg: rgba(239, 231, 220, 0.96);
-    --glass-row-bg: rgba(253, 251, 248, 0.88);
-    --glass-row-alt-bg: rgba(247, 241, 233, 0.80);
-    --glass-row-hover-bg: rgba(107, 75, 52, 0.075);
-    --glass-sticky-bg: rgba(252, 250, 247, 0.98);
-    --glass-sticky-alt-bg: rgba(246, 240, 232, 0.98);
-    --glass-sticky-head-bg: rgba(238, 229, 217, 0.98);
+    --glass-table-card-bg: #FCF9F5;
+    --glass-thead-bg: #EFE7DC;
+    --glass-row-bg: #FDFBF8;
+    --glass-row-alt-bg: #F8F3EC;
+    --glass-row-hover-bg: #F1E7DA;
+    --glass-sticky-bg: #FDFBF8;
+    --glass-sticky-alt-bg: #F8F3EC;
+    --glass-sticky-head-bg: #EEE5D9;
     --glass-border: rgba(226, 214, 198, 0.85);
     --glass-border-subtle: rgba(107, 75, 52, 0.14);
     --glass-border-teal: rgba(107, 75, 52, 0.30);
@@ -2024,13 +2143,14 @@ html[data-pantau-theme="emerald-glass"] {
     --glass-card-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(248, 253, 251, 0.70) 100%);
     --glass-modal-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.90) 0%, rgba(247, 252, 250, 0.82) 100%);
     --glass-drawer-bg: rgba(250, 253, 252, 0.86);
-    --glass-thead-bg: rgba(238, 246, 244, 0.88);
-    --glass-row-bg: rgba(255, 255, 255, 0.48);
-    --glass-row-alt-bg: rgba(239, 247, 245, 0.44);
-    --glass-row-hover-bg: rgba(27, 115, 97, 0.08);
-    --glass-sticky-bg: rgba(249, 252, 251, 0.95);
-    --glass-sticky-alt-bg: rgba(241, 247, 245, 0.95);
-    --glass-sticky-head-bg: rgba(235, 244, 241, 0.96);
+    --glass-table-card-bg: #FAFDFC;
+    --glass-thead-bg: #ECF5F2;
+    --glass-row-bg: #FFFFFF;
+    --glass-row-alt-bg: #F5FAF8;
+    --glass-row-hover-bg: #E7F3EF;
+    --glass-sticky-bg: #FFFFFF;
+    --glass-sticky-alt-bg: #F5FAF8;
+    --glass-sticky-head-bg: #EBF4F1;
     --glass-border: rgba(255, 255, 255, 0.84);
     --glass-border-subtle: rgba(15, 76, 65, 0.10);
     --glass-border-teal: rgba(27, 115, 97, 0.28);
@@ -2134,13 +2254,14 @@ html[data-pantau-theme="cloud-ice"] {
     --glass-card-bg-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 246, 255, 0.90) 100%);
     --glass-modal-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.95) 0%, rgba(240, 246, 255, 0.88) 100%);
     --glass-drawer-bg: rgba(244, 248, 255, 0.92);
-    --glass-thead-bg: rgba(226, 235, 249, 0.92);
-    --glass-row-bg: rgba(255, 255, 255, 0.74);
-    --glass-row-alt-bg: rgba(238, 244, 253, 0.66);
-    --glass-row-hover-bg: rgba(94, 134, 214, 0.085);
-    --glass-sticky-bg: rgba(252, 253, 255, 0.97);
-    --glass-sticky-alt-bg: rgba(240, 245, 253, 0.97);
-    --glass-sticky-head-bg: rgba(224, 234, 249, 0.98);
+    --glass-table-card-bg: #F8FAFE;
+    --glass-thead-bg: #E4EDF9;
+    --glass-row-bg: #FFFFFF;
+    --glass-row-alt-bg: #F4F8FD;
+    --glass-row-hover-bg: #E8F0FC;
+    --glass-sticky-bg: #FFFFFF;
+    --glass-sticky-alt-bg: #F4F8FD;
+    --glass-sticky-head-bg: #E2ECF9;
     --glass-border: rgba(255, 255, 255, 0.92);
     --glass-border-subtle: rgba(71, 102, 158, 0.12);
     --glass-border-teal: rgba(94, 134, 214, 0.34);

@@ -281,9 +281,37 @@ function positionMobileNavActivePill(animate = true) {
     }, 420);
 }
 
+function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAccessRole()) {
+    if (activeSection === 'informasi' && typeof activeInfoChatId !== 'undefined' && activeInfoChatId !== null) {
+        return true;
+    }
+    if (activeSection === 'dashboard' && activeSub && activeSub !== 'kpi-se') {
+        return true;
+    }
+    const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
+    if (role !== 'karyawan' && overflowSections.includes(activeSection)) {
+        return true;
+    }
+    if (role === 'karyawan' && activeSection === 'roster' && activeSub && activeSub !== 'roster-all') {
+        return true;
+    }
+    return false;
+}
+
 function updateMobileNavigationUi(activeSection = currentSection, activeSub = currentSubSection) {
     const role = getNormalizedAccessRole();
     const grid = document.getElementById('mobile-bottom-nav-grid');
+    const dockEl = document.getElementById('mobile-bottom-nav-dock');
+    const backBtnEl = document.getElementById('mobile-subpage-back-btn');
+    const isSubMenu = isMobileSubMenuPage(activeSection, activeSub, role);
+    const wasDockHidden = dockEl ? dockEl.classList.contains('hidden') : false;
+
+    if (dockEl) dockEl.classList.toggle('hidden', isSubMenu);
+    if (backBtnEl) {
+        backBtnEl.classList.toggle('hidden', !isSubMenu);
+        backBtnEl.classList.toggle('flex', isSubMenu);
+    }
+
     if (grid) {
         const items = getMobileDockItemsForRole(role);
         const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
@@ -291,7 +319,6 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
             ? 'profil'
             : activeSection;
 
-        const dockEl = document.getElementById('mobile-bottom-nav-dock');
         if (dockEl) {
             dockEl.classList.toggle('is-4-cols', items.length === 4);
         }
@@ -349,7 +376,9 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
                 badgeEl.classList.toggle('text-white', !infoActive);
             }
 
-            positionMobileNavActivePill(true);
+            if (!isSubMenu) {
+                positionMobileNavActivePill(!wasDockHidden);
+            }
         }
     }
 
@@ -838,7 +867,7 @@ function toggleProfilMenuDropdown(menuKey) {
     const chevEl = document.getElementById(`profil-chevron-${menuKey}`);
     const isOpen = Boolean(profilMenuOpenState[menuKey]);
     if (subEl) subEl.classList.toggle('hidden', !isOpen);
-    if (chevEl) chevEl.classList.toggle('rotate-180', isOpen);
+    if (chevEl) chevEl.classList.toggle('rotate-90', isOpen);
 }
 
 function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
@@ -1424,7 +1453,7 @@ function renderProfilSection() {
                             </span>
                             <span class="text-xs font-bold text-gray-800 truncate">${escapeHtml(grp.title)}</span>
                         </span>
-                        ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-down text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[10px] text-gray-300 shrink-0"></i>`}
+                        ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[10px] text-gray-300 shrink-0"></i>`}
                     </button>
                     ${subHtml}
                 </div>
@@ -1568,7 +1597,7 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'hmua-actions', selectors: ['#btn-hmua-open-upload'] },
     { key: 'rental-actions', selectors: ['#utilitas-tab-rental button[onclick="openRentalModal()"]'] },
     { key: 'crane-actions', selectors: ['#utilitas-tab-crane button[onclick="openCraneScheduleModal()"]'] },
-    { key: 'komisioning-actions', selectors: ['#utilitas-tab-komisioning button[onclick="openKomisioningModal()"]'] },
+    { key: 'komisioning-actions', selectors: ['#utilitas-tab-komisioning button[onclick="downloadKomisioningExcel()"]', '#utilitas-tab-komisioning button[onclick="openKomisioningModal()"]'] },
     { key: 'ops-ltwt-actions', selectors: ['#operasional-tab-lt-wt button[onclick="exportOpsLtWtExcel()"]', '#operasional-tab-lt-wt button[onclick="openOpsLtWtUploadModal()"]'] },
     { key: 'ops-lifting-actions', selectors: ['#operasional-tab-lifting button[onclick="exportOpsLiftingExcel()"]', '#operasional-tab-lifting button[onclick="openOpsLiftingUploadModal()"]'] },
     { key: 'roster-all-actions', selectors: ['#roster-view-all button[onclick="downloadRosterAllExcel()"]', '#btn-roster-upload', '#btn-roster-add-person', '#btn-toggle-roster-info'] },
@@ -2152,16 +2181,16 @@ function initMobileMinimalToolbars() {
 let _mobDockScrollRaf = 0;
 
 function hasActiveSectionScrolledContent() {
+    if (window.innerWidth >= 1024) return false;
     const winY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
     if (winY > 4) return true;
 
     const activeSec = document.querySelector('main section.spa-section:not(.hidden)');
     if (!activeSec) return false;
 
-    const scrollables = activeSec.querySelectorAll('.overflow-y-auto, .overflow-auto, .overflow-x-auto');
+    const scrollables = activeSec.querySelectorAll('.overflow-y-auto, .overflow-auto');
     for (let i = 0; i < scrollables.length; i++) {
-        const el = scrollables[i];
-        if (el.scrollTop > 4 || el.scrollLeft > 4) {
+        if (scrollables[i].scrollTop > 4) {
             return true;
         }
     }
@@ -2169,9 +2198,13 @@ function hasActiveSectionScrolledContent() {
 }
 
 function syncMobileDockScrollState() {
+    if (window.innerWidth >= 1024) return;
     const nav = document.getElementById('mobile-bottom-nav');
     if (!nav) return;
-    nav.classList.toggle('is-scrolled', hasActiveSectionScrolledContent());
+    const nextScrolled = hasActiveSectionScrolledContent();
+    if (nav.classList.contains('is-scrolled') !== nextScrolled) {
+        nav.classList.toggle('is-scrolled', nextScrolled);
+    }
 }
 
 function initMobileDockScrollGlass() {
@@ -2180,9 +2213,15 @@ function initMobileDockScrollGlass() {
     window.__pantauMobDockScrollReady = true;
 
     const scheduleSync = (ev) => {
+        // Jangan jalankan kalkulasi bottom-dock HP saat pengguna membuka di Desktop
+        if (window.innerWidth >= 1024) return;
         const target = ev && ev.target;
-        if (target && target !== document && target !== window && target.closest) {
-            if (target.closest('div[id^="modal-"], #mobile-submenu-drawer, #mob-filter-sheet-portal')) {
+        if (target && target !== document && target !== window) {
+            // Abaikan scroll murni horizontal pada tabel agar geser tabel tetap 60fps tanpa memicu blur dock
+            if (target.scrollTop === 0 && target.classList && target.classList.contains('overflow-x-auto')) {
+                return;
+            }
+            if (target.closest && target.closest('div[id^="modal-"], #mobile-submenu-drawer, #mob-filter-sheet-portal')) {
                 return;
             }
         }
@@ -2291,6 +2330,7 @@ function initDesktopHoverSidebar() {
     // Proximity trigger instan tanpa delay: langsung buka saat mendekat & langsung tutup saat menjauh
     document.addEventListener('mousemove', (e) => {
         if (!isDesktopViewport() || !_desktopSidebarAutoHover) return;
+        if (document.body.classList.contains('table-drag-panning')) return;
         const expanded = sidebar.classList.contains('is-sidebar-expanded');
         if (!expanded) {
             if (e.clientX <= 76 || (e.clientX <= 92 && e.movementX < 0)) {
@@ -2429,9 +2469,8 @@ function applyPantauTheme(themeId, persist = true) {
     if (themeMetaEl) themeMetaEl.setAttribute('content', meta.themeColor);
     const msNavEl = document.querySelector('meta[name="msapplication-navbutton-color"]');
     if (msNavEl) msNavEl.setAttribute('content', meta.themeColor);
-
-    const sideDot = document.getElementById('sidebar-theme-dot');
-    if (sideDot) sideDot.style.background = meta.preview.accent;
+    document.documentElement.style.backgroundColor = meta.themeColor;
+    if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('app');
 
     const profName = document.getElementById('profil-theme-active-name');
     if (profName) profName.textContent = meta.name;
@@ -2530,6 +2569,116 @@ function closePantauThemeModal() {
     modal.classList.remove('flex');
 }
 
+function initMobileKeyboardChatGuard() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.__pantauMobKeyboardGuardReady) return;
+    window.__pantauMobKeyboardGuardReady = true;
+
+    let baseHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0);
+    let blurTimer = null;
+
+    const isEditableTextEl = (el) => {
+        if (!el || el === document.body) return false;
+        const tag = String(el.tagName || '').toUpperCase();
+        if (tag === 'TEXTAREA') return !el.readOnly && !el.disabled;
+        if (tag === 'INPUT') {
+            const tp = String(el.type || 'text').toLowerCase();
+            if (['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].includes(tp)) return false;
+            return !el.readOnly && !el.disabled;
+        }
+        return Boolean(el.isContentEditable);
+    };
+
+    const isChatInputEl = (el) => {
+        if (!el) return false;
+        if (el.getAttribute && el.getAttribute('data-info-chat-input') === '1') return true;
+        return Boolean(el.closest && el.closest('#info-chat-composer-bar'));
+    };
+
+    const syncKeyboardState = () => {
+        const isMobile = !isDesktopViewport();
+        if (!isMobile) {
+            document.body.classList.remove('is-mobile-keyboard-open', 'is-mobile-chat-typing', 'is-mobile-chat-overlay-kb');
+            document.documentElement.style.removeProperty('--mobile-kb-inset');
+            document.documentElement.style.removeProperty('--mobile-vv-height');
+            return;
+        }
+
+        const activeEl = document.activeElement;
+        const textFocused = isEditableTextEl(activeEl);
+        const chatFocused = textFocused && isChatInputEl(activeEl);
+        const vv = window.visualViewport;
+        const winH = window.innerHeight || 0;
+        const vvH = vv ? vv.height : winH;
+        const vvTop = vv ? vv.offsetTop : 0;
+
+        if (!textFocused) {
+            baseHeight = Math.max(winH, vvH);
+        }
+
+        const kbInset = Math.max(0, Math.round(winH - vvH - vvTop));
+        const shrinkDelta = Math.max(0, Math.round(baseHeight - vvH));
+        const kbVisible = kbInset > 60 || shrinkDelta > 110;
+        const hideBottomNav = textFocused || kbVisible;
+        const overlayMode = chatFocused && kbInset > 50;
+
+        document.documentElement.style.setProperty('--mobile-kb-inset', `${kbInset}px`);
+        document.documentElement.style.setProperty('--mobile-vv-height', `${Math.round(vvH)}px`);
+        document.body.classList.toggle('is-mobile-keyboard-open', hideBottomNav);
+        document.body.classList.toggle('is-mobile-chat-typing', chatFocused);
+        document.body.classList.toggle('is-mobile-chat-overlay-kb', overlayMode);
+
+        if (chatFocused) {
+            // Jaga layar chat tetap diam (tidak ikut terdorong naik keluar layar atas)
+            if (window.scrollY > 0) window.scrollTo(0, 0);
+            const msgBox = document.getElementById('info-chat-messages');
+            if (msgBox) {
+                requestAnimationFrame(() => {
+                    msgBox.scrollTop = msgBox.scrollHeight;
+                });
+            }
+        }
+    };
+
+    document.addEventListener('focusin', (e) => {
+        if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
+        if (!isDesktopViewport() && isEditableTextEl(e.target)) {
+            syncKeyboardState();
+            if (isChatInputEl(e.target)) {
+                // Cegah browser mendorong seluruh dokumen ke atas saat fokus kolom chat
+                setTimeout(() => {
+                    if (window.scrollY > 0) window.scrollTo(0, 0);
+                    syncKeyboardState();
+                }, 60);
+                setTimeout(() => {
+                    if (window.scrollY > 0) window.scrollTo(0, 0);
+                    syncKeyboardState();
+                }, 260);
+            }
+        }
+    }, true);
+
+    document.addEventListener('focusout', () => {
+        if (blurTimer) clearTimeout(blurTimer);
+        blurTimer = setTimeout(() => {
+            blurTimer = null;
+            syncKeyboardState();
+        }, 120);
+    }, true);
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncKeyboardState, { passive: true });
+        window.visualViewport.addEventListener('scroll', syncKeyboardState, { passive: true });
+    }
+    window.addEventListener('resize', syncKeyboardState, { passive: true });
+    window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+            baseHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0);
+            syncKeyboardState();
+        }, 250);
+    });
+}
+
 function initPantauThemeSystem() {
     applyPantauTheme(getSavedPantauThemeId(), false);
 }
@@ -2559,6 +2708,7 @@ if (typeof document !== 'undefined') {
         initPantauThemeSystem();
         initMobileMinimalToolbars();
         initMobileDockScrollGlass();
+        initMobileKeyboardChatGuard();
         initDesktopHoverSidebar();
         setTimeout(() => {
             applyRoleAccessAndNavigationUi();
