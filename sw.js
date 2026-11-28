@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.26';
+const CACHE_VERSION = 'v1.0.49';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -18,13 +18,15 @@ const APP_SHELL_ASSETS = [
   './icons/favicon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/icon.svg',
+  './icons/icon-maskable-192.png',
+  './icons/icon-maskable-512.png',
   './js/app-core.js',
   './js/app-manpower-performa.js',
   './js/app-atr-punishment.js',
   './js/app-roster-info-master.js',
   './js/app-roster-views.js',
   './js/app-operasional-se.js',
+  './js/app-kpi-dashboards.js',
   './js/app-table-bulk-select.js',
   './js/app-cloud-sync.js',
   './js/app-access-nav.js',

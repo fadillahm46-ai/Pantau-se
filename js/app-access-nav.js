@@ -207,6 +207,7 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     setVis('sidebar-group-operasional', !isManpower);
     setVis('sidebar-group-roster', true);
     setVis('sidebar-btn-master', isAdmin);
+    setVis('sidebar-group-tema', true);
 
     // Dashboard pada akses Manpower langsung menjadi KPI SE tanpa submenu
     const dashLabel = document.getElementById('sidebar-dashboard-label');
@@ -215,9 +216,6 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     if (dashLabel) dashLabel.textContent = isManpower ? 'KPI SE' : 'Dashboard';
     if (dashChev) dashChev.classList.toggle('hidden', isManpower);
     if (dashSub && isManpower) dashSub.classList.add('hidden');
-
-    // Ikon bel Dokumen Analisis di header (tidak untuk Manpower)
-    setVis('btn-header-dokumen-bell', !isManpower);
 }
 
 /* =====================================================================
@@ -242,6 +240,47 @@ function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
     ];
 }
 
+let _mobDockRenderedSignature = '';
+let _mobDockSlidingTimer = null;
+
+function positionMobileNavActivePill(animate = true) {
+    const grid = document.getElementById('mobile-bottom-nav-grid');
+    if (!grid) return;
+    const pill = document.getElementById('mobile-nav-active-pill');
+    const activeBtn = grid.querySelector('.mob-nav-btn.is-active');
+    if (!pill || !activeBtn) {
+        if (pill) pill.style.opacity = '0';
+        return;
+    }
+
+    const w = activeBtn.offsetWidth;
+    const x = activeBtn.offsetLeft;
+    if (!w) return;
+
+    const wasReady = pill.classList.contains('is-ready');
+    if (!animate || !wasReady) {
+        pill.classList.remove('is-ready', 'is-sliding');
+        pill.style.width = `${w}px`;
+        pill.style.transform = `translate3d(${x}px, 0, 0)`;
+        // Aktifkan transisi mulus pada frame berikutnya setelah posisi awal terpasang
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                pill.classList.add('is-ready');
+            });
+        });
+        return;
+    }
+
+    pill.classList.add('is-sliding');
+    pill.style.width = `${w}px`;
+    pill.style.transform = `translate3d(${x}px, 0, 0)`;
+    if (_mobDockSlidingTimer) clearTimeout(_mobDockSlidingTimer);
+    _mobDockSlidingTimer = setTimeout(() => {
+        pill.classList.remove('is-sliding');
+        _mobDockSlidingTimer = null;
+    }, 420);
+}
+
 function updateMobileNavigationUi(activeSection = currentSection, activeSub = currentSubSection) {
     const role = getNormalizedAccessRole();
     const grid = document.getElementById('mobile-bottom-nav-grid');
@@ -257,39 +296,61 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
             dockEl.classList.toggle('is-4-cols', items.length === 4);
         }
 
+        const signature = `${role}:${items.map(i => i.id).join(',')}`;
+        const needsRebuild = _mobDockRenderedSignature !== signature || !grid.querySelector('#mobile-nav-active-pill');
+
         grid.className = `relative z-[1] grid ${items.length === 4 ? 'grid-cols-4' : 'grid-cols-5'} items-center gap-0.5`;
-        grid.innerHTML = items.map(item => {
-            const isAct = highlightedTab === item.id;
-            const btnCls = isAct
-                ? 'mob-nav-btn is-active flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full bg-gradient-to-b from-[#1E826E] to-[#146555] text-white shadow-md shadow-teal-700/25 transition-all duration-200 focus:outline-none'
-                : 'mob-nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full bg-transparent text-gray-600 hover:bg-white/45 hover:text-gray-900 transition-all duration-200 focus:outline-none';
-            const iconCls = isAct
-                ? 'mob-nav-icon flex items-center justify-center text-white transition-transform duration-200 scale-105'
-                : 'mob-nav-icon flex items-center justify-center text-gray-500 transition-transform duration-200';
-            const lblCls = isAct
-                ? 'mob-nav-label text-[8px] font-bold text-white leading-none mt-1 truncate max-w-full transition-colors'
-                : 'mob-nav-label text-[8px] font-semibold text-gray-600 leading-none mt-1 truncate max-w-full transition-colors';
-            const onclickCall = item.sub
-                ? `navigateTo('${item.section}', '${item.sub}')`
-                : `navigateTo('${item.section}')`;
 
-            const unreadInfoCount = (item.id === 'informasi' && typeof getUnreadInformasiCount === 'function')
-                ? getUnreadInformasiCount()
-                : 0;
-            const mobBadgeHtml = item.id === 'informasi'
-                ? `<span id="mobile-informasi-badge" class="${unreadInfoCount > 0 ? 'inline-flex' : 'hidden'} items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full text-[8px] font-bold leading-none absolute -top-1.5 -right-2.5 ${isAct ? 'bg-white text-teal-700' : 'bg-teal-600 text-white'} shadow-xs">${unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? unreadInfoCount : '')}</span>`
-                : '';
+        const unreadInfoCount = typeof getUnreadInformasiCount === 'function' ? getUnreadInformasiCount() : 0;
 
-            return `
-                <button type="button" onclick="${onclickCall}" data-mobnav="${item.id}" class="${btnCls}">
-                    <span class="${iconCls} relative">
-                        <i class="fa-solid ${item.icon} text-[13.5px]"></i>
-                        ${mobBadgeHtml}
-                    </span>
-                    <span class="${lblCls}">${escapeHtml(item.label)}</span>
-                </button>
-            `;
-        }).join('');
+        if (needsRebuild) {
+            _mobDockRenderedSignature = signature;
+            const buttonsHtml = items.map(item => {
+                const isAct = highlightedTab === item.id;
+                const onclickCall = item.sub
+                    ? `navigateTo('${item.section}', '${item.sub}')`
+                    : `navigateTo('${item.section}')`;
+
+                const mobBadgeHtml = item.id === 'informasi'
+                    ? `<span id="mobile-informasi-badge" class="${unreadInfoCount > 0 ? 'inline-flex' : 'hidden'} items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full text-[8px] font-bold leading-none absolute -top-1.5 -right-2.5 ${isAct ? 'bg-white text-gray-900' : 'bg-gray-900 text-white'} shadow-xs transition-colors duration-200">${unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? unreadInfoCount : '')}</span>`
+                    : '';
+
+                return `
+                    <button type="button" onclick="${onclickCall}" data-mobnav="${item.id}"
+                        class="mob-nav-btn ${isAct ? 'is-active' : ''} flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full bg-transparent focus:outline-none">
+                        <span class="mob-nav-icon flex items-center justify-center relative">
+                            <i class="fa-solid ${item.icon} text-[13.5px]"></i>
+                            ${mobBadgeHtml}
+                        </span>
+                        <span class="mob-nav-label text-[8px] font-semibold leading-none mt-1 truncate max-w-full">${escapeHtml(item.label)}</span>
+                    </button>
+                `;
+            }).join('');
+
+            grid.innerHTML = `<div id="mobile-nav-active-pill" aria-hidden="true"></div>${buttonsHtml}`;
+            positionMobileNavActivePill(false);
+            setTimeout(() => positionMobileNavActivePill(false), 120);
+        } else {
+            // Update kelas aktif in-place tanpa rebuild DOM agar pill meluncur mulus
+            grid.querySelectorAll('.mob-nav-btn[data-mobnav]').forEach(btn => {
+                const isAct = btn.getAttribute('data-mobnav') === highlightedTab;
+                btn.classList.toggle('is-active', isAct);
+            });
+
+            const badgeEl = document.getElementById('mobile-informasi-badge');
+            if (badgeEl) {
+                const infoActive = highlightedTab === 'informasi';
+                badgeEl.classList.toggle('hidden', unreadInfoCount <= 0);
+                badgeEl.classList.toggle('inline-flex', unreadInfoCount > 0);
+                badgeEl.textContent = unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? String(unreadInfoCount) : '');
+                badgeEl.classList.toggle('bg-white', infoActive);
+                badgeEl.classList.toggle('text-gray-900', infoActive);
+                badgeEl.classList.toggle('bg-gray-900', !infoActive);
+                badgeEl.classList.toggle('text-white', !infoActive);
+            }
+
+            positionMobileNavActivePill(true);
+        }
     }
 
     // Tombol Sidebar Sub-Menu di Pojok Kanan Atas HP (tampil HANYA jika menu aktif punya sub-menu)
@@ -827,47 +888,504 @@ function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
     return groups;
 }
 
+/* =====================================================================
+ * 4A. PENYIMPANAN FOTO PROFIL LOKAL PERMANEN (KHUSUS PERANGKAT KARYAWAN)
+ *     - Dual-layer: localStorage (instan) + IndexedDB (tahan lama)
+ *     - Tidak di-upload ke server; tetap ada sampai diganti / uninstall app
+ * ===================================================================== */
+
+const PANTAU_PROFILE_PHOTO_LS_KEY = 'pantau_se_profile_photos_v1';
+const PANTAU_PROFILE_PHOTO_IDB_NAME = 'PantauSE_ProfilePhotoDB';
+const PANTAU_PROFILE_PHOTO_IDB_STORE = 'photos';
+const _pantauProfilePhotoMemCache = new Map();
+
+function getProfilePhotoStorageKey(actor = null) {
+    const a = actor || (typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor() : null);
+    const session = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    const nrp = String(a?.nrp || session?.nrp || '').trim().toLowerCase();
+    if (nrp && nrp !== 'admin') return `nrp:${nrp}`;
+    const pKey = String(session?.profileKey || a?.profileKey || 'admin').trim().toLowerCase();
+    return `key:${pKey || 'admin'}`;
+}
+
+function readLocalProfilePhotoMap() {
+    try {
+        const raw = localStorage.getItem(PANTAU_PROFILE_PHOTO_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function readLocalProfilePhotoSync(storageKey) {
+    if (!storageKey) return '';
+    if (_pantauProfilePhotoMemCache.has(storageKey)) {
+        return _pantauProfilePhotoMemCache.get(storageKey) || '';
+    }
+    const map = readLocalProfilePhotoMap();
+    const val = typeof map[storageKey] === 'string' ? map[storageKey] : '';
+    if (val) _pantauProfilePhotoMemCache.set(storageKey, val);
+    return val;
+}
+
+function writeLocalProfilePhotoLS(storageKey, dataUrl) {
+    try {
+        const map = readLocalProfilePhotoMap();
+        if (dataUrl) map[storageKey] = dataUrl;
+        else delete map[storageKey];
+        localStorage.setItem(PANTAU_PROFILE_PHOTO_LS_KEY, JSON.stringify(map));
+    } catch (_) {
+        /* fallback tetap tersimpan di IndexedDB */
+    }
+}
+
+function openProfilePhotoIdb() {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') {
+            reject(new Error('IndexedDB tidak tersedia'));
+            return;
+        }
+        const req = indexedDB.open(PANTAU_PROFILE_PHOTO_IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(PANTAU_PROFILE_PHOTO_IDB_STORE)) {
+                db.createObjectStore(PANTAU_PROFILE_PHOTO_IDB_STORE);
+            }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('Gagal membuka IndexedDB foto profil'));
+    });
+}
+
+async function readLocalProfilePhotoFromIdb(storageKey) {
+    if (!storageKey) return '';
+    try {
+        const db = await openProfilePhotoIdb();
+        return await new Promise((resolve) => {
+            const tx = db.transaction(PANTAU_PROFILE_PHOTO_IDB_STORE, 'readonly');
+            const req = tx.objectStore(PANTAU_PROFILE_PHOTO_IDB_STORE).get(storageKey);
+            req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : '');
+            req.onerror = () => resolve('');
+        });
+    } catch (_) {
+        return '';
+    }
+}
+
+async function saveLocalProfilePhoto(storageKey, dataUrl) {
+    if (!storageKey) return;
+    _pantauProfilePhotoMemCache.set(storageKey, dataUrl || '');
+    writeLocalProfilePhotoLS(storageKey, dataUrl);
+    try {
+        const db = await openProfilePhotoIdb();
+        await new Promise((resolve) => {
+            const tx = db.transaction(PANTAU_PROFILE_PHOTO_IDB_STORE, 'readwrite');
+            const store = tx.objectStore(PANTAU_PROFILE_PHOTO_IDB_STORE);
+            if (dataUrl) store.put(dataUrl, storageKey);
+            else store.delete(storageKey);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch (_) {
+        /* localStorage tetap menyimpan salinan */
+    }
+    try {
+        if (navigator.storage && typeof navigator.storage.persist === 'function') {
+            navigator.storage.persist().catch(() => { });
+        }
+    } catch (_) { /* ignore */ }
+}
+
+function compressProfileImageFile(file, maxSize = 360, quality = 0.84) {
+    return new Promise((resolve, reject) => {
+        if (!file || !file.type || !file.type.startsWith('image/')) {
+            reject(new Error('File harus berupa gambar (JPG, PNG, atau WEBP).'));
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Format gambar tidak dapat diproses.'));
+            img.onload = () => {
+                try {
+                    const side = Math.min(img.width, img.height);
+                    const sx = Math.max(0, (img.width - side) / 2);
+                    const sy = Math.max(0, (img.height - side) / 2);
+                    const outSize = Math.min(maxSize, side || maxSize);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = outSize;
+                    canvas.height = outSize;
+                    const ctx = canvas.getContext('2d');
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);
+                    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                    resolve(dataUrl);
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+function syncSidebarUserAvatarPhoto() {
+    const sideAvatar = document.getElementById('sidebar-user-avatar');
+    if (!sideAvatar) return;
+    const session = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    const storageKey = getProfilePhotoStorageKey();
+    const applyPhoto = (photoUrl) => {
+        if (photoUrl) {
+            sideAvatar.innerHTML = `<img src="${photoUrl}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
+            sideAvatar.classList.add('overflow-hidden', 'p-0');
+        } else {
+            const initials = session?.avatar || (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(session?.nama || 'SE') : 'SE');
+            sideAvatar.textContent = initials;
+            sideAvatar.classList.remove('overflow-hidden', 'p-0');
+        }
+    };
+    const syncPhoto = readLocalProfilePhotoSync(storageKey);
+    applyPhoto(syncPhoto);
+    if (!syncPhoto) {
+        readLocalProfilePhotoFromIdb(storageKey).then((idbPhoto) => {
+            if (idbPhoto) {
+                _pantauProfilePhotoMemCache.set(storageKey, idbPhoto);
+                writeLocalProfilePhotoLS(storageKey, idbPhoto);
+                applyPhoto(idbPhoto);
+            }
+        });
+    }
+}
+
+function getActiveProfileDataContext() {
+    const actor = (typeof getCurrentRosterActor === 'function')
+        ? getCurrentRosterActor()
+        : { type: 'karyawan', nrp: '', nama: 'Pengguna', jabatan: '' };
+    const session = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    const nrpRaw = String(actor.nrp || session?.nrp || '').trim();
+    const matchedMp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState) && nrpRaw && nrpRaw.toUpperCase() !== 'ADMIN')
+        ? manpowerState.find(m => String(m.nrp || '').trim().toLowerCase() === nrpRaw.toLowerCase())
+        : null;
+
+    const isMpAccount = Boolean(matchedMp) || Boolean(nrpRaw && nrpRaw.toUpperCase() !== 'ADMIN');
+    const nama = String(matchedMp?.nama || actor.nama || session?.nama || 'Pengguna').trim();
+    const jabatan = String(matchedMp?.jabatan || actor.jabatan || session?.jabatan || '').trim();
+    const perusahaan = String(matchedMp?.perusahaan || session?.perusahaan || '').trim();
+    const domisili = String(matchedMp?.domisili || session?.domisili || '').trim();
+    const kontak = String(matchedMp?.kontak || session?.kontak || '').trim();
+    const email = String(matchedMp?.email || session?.email || '').trim();
+    const storageKey = getProfilePhotoStorageKey(actor);
+
+    return {
+        actor,
+        session,
+        matchedMp,
+        isMpAccount,
+        nrp: nrpRaw,
+        nama,
+        jabatan,
+        perusahaan,
+        domisili,
+        kontak,
+        email,
+        storageKey
+    };
+}
+
+function triggerProfilPhotoPicker() {
+    const input = document.getElementById('profil-photo-file-input');
+    if (!input) return;
+    input.value = '';
+    input.click();
+}
+
+function updateProfilModalPhotoPreview(photoUrl) {
+    const prevEl = document.getElementById('profil-modal-avatar-preview');
+    const removeBtn = document.getElementById('btn-profil-remove-photo');
+    if (prevEl) {
+        if (photoUrl) {
+            prevEl.innerHTML = `<img src="${photoUrl}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
+        } else {
+            prevEl.innerHTML = `<i class="fa-solid fa-user-tie text-2xl"></i>`;
+        }
+    }
+    if (removeBtn) {
+        removeBtn.classList.toggle('hidden', !photoUrl);
+    }
+}
+
+async function handleProfilPhotoSelected(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    try {
+        const compressedDataUrl = await compressProfileImageFile(file, 360, 0.85);
+        const ctx = getActiveProfileDataContext();
+        await saveLocalProfilePhoto(ctx.storageKey, compressedDataUrl);
+        updateProfilModalPhotoPreview(compressedDataUrl);
+        syncSidebarUserAvatarPhoto();
+        if (currentSection === 'profil') renderProfilSection();
+        if (typeof showToast === 'function') {
+            showToast('Foto profil berhasil diperbarui & disimpan di cache lokal perangkat.', 'success');
+        }
+    } catch (err) {
+        console.error('Gagal memproses foto profil:', err);
+        if (typeof showToast === 'function') {
+            showToast(err?.message || 'Gagal memproses foto profil. Coba pilih gambar lain.', 'error');
+        }
+    } finally {
+        if (event?.target) event.target.value = '';
+    }
+}
+
+async function handleRemoveProfilPhoto() {
+    const ctx = getActiveProfileDataContext();
+    await saveLocalProfilePhoto(ctx.storageKey, '');
+    updateProfilModalPhotoPreview('');
+    syncSidebarUserAvatarPhoto();
+    if (currentSection === 'profil') renderProfilSection();
+    if (typeof showToast === 'function') {
+        showToast('Foto profil lokal dihapus.', 'info');
+    }
+}
+
+function setProfilEditError(msg = '') {
+    const box = document.getElementById('profil-edit-error-box');
+    const txt = document.getElementById('profil-edit-error-text');
+    if (!box || !txt) return;
+    if (msg) {
+        txt.textContent = msg;
+        box.classList.remove('hidden');
+    } else {
+        txt.textContent = '';
+        box.classList.add('hidden');
+    }
+}
+
+function openProfilEditContactModal() {
+    const modal = document.getElementById('modal-profil-edit-contact');
+    if (!modal) return;
+    const ctx = getActiveProfileDataContext();
+    setProfilEditError('');
+
+    const nameEl = document.getElementById('profil-edit-readonly-name');
+    const metaEl = document.getElementById('profil-edit-readonly-meta');
+    const kontakInp = document.getElementById('profil-edit-kontak');
+    const emailInp = document.getElementById('profil-edit-email');
+    const fieldsWrap = document.getElementById('profil-edit-contact-fields');
+    const saveBtn = document.getElementById('btn-save-profil-contact');
+
+    if (nameEl) nameEl.textContent = ctx.nama || 'Pengguna';
+    const metaParts = [];
+    if (ctx.nrp && ctx.nrp.toUpperCase() !== 'ADMIN') metaParts.push(`NRP: ${ctx.nrp}`);
+    if (ctx.jabatan) metaParts.push(ctx.jabatan);
+    if (ctx.perusahaan) metaParts.push(ctx.perusahaan);
+    if (ctx.domisili) metaParts.push(ctx.domisili);
+    if (metaEl) metaEl.textContent = metaParts.join(' • ') || 'Support Equipment';
+
+    if (kontakInp) kontakInp.value = ctx.kontak || '';
+    if (emailInp) emailInp.value = ctx.email || '';
+
+    // Untuk akun Admin bawaan tanpa record MP, tetap tampilkan edit foto & kontak lokal; untuk MP simpan juga ke Supabase
+    if (fieldsWrap) fieldsWrap.classList.remove('hidden');
+    if (saveBtn) saveBtn.disabled = false;
+
+    const currentPhoto = readLocalProfilePhotoSync(ctx.storageKey);
+    updateProfilModalPhotoPreview(currentPhoto);
+    if (!currentPhoto) {
+        readLocalProfilePhotoFromIdb(ctx.storageKey).then((idbPhoto) => {
+            if (idbPhoto) {
+                _pantauProfilePhotoMemCache.set(ctx.storageKey, idbPhoto);
+                writeLocalProfilePhotoLS(ctx.storageKey, idbPhoto);
+                updateProfilModalPhotoPreview(idbPhoto);
+            }
+        });
+    }
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeProfilEditContactModal() {
+    const modal = document.getElementById('modal-profil-edit-contact');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    setProfilEditError('');
+}
+
+async function handleSaveProfilContact(event) {
+    if (event) event.preventDefault();
+    setProfilEditError('');
+
+    const kontakRaw = String(document.getElementById('profil-edit-kontak')?.value || '').trim();
+    const emailRaw = String(document.getElementById('profil-edit-email')?.value || '').trim();
+
+    if (kontakRaw && !/^[0-9+\-\s()]{6,20}$/.test(kontakRaw)) {
+        setProfilEditError('Format No HP tidak valid. Gunakan angka (contoh: 085828006588).');
+        return;
+    }
+    if (emailRaw && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
+        setProfilEditError('Format email tidak valid. Contoh: nama@perusahaan.com');
+        return;
+    }
+
+    const saveBtn = document.getElementById('btn-save-profil-contact');
+    const saveLbl = document.getElementById('btn-save-profil-contact-label');
+    if (saveBtn) saveBtn.disabled = true;
+    if (saveLbl) saveLbl.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1"></i>Menyimpan...';
+
+    try {
+        const ctx = getActiveProfileDataContext();
+
+        // 1. Update di state manpowerState bila akun terdaftar sebagai MP
+        if (ctx.matchedMp) {
+            ctx.matchedMp.kontak = kontakRaw;
+            ctx.matchedMp.email = emailRaw;
+        }
+
+        // 2. Update sesi login permanen (localStorage + IndexedDB)
+        if (ctx.session) {
+            ctx.session.kontak = kontakRaw;
+            ctx.session.email = emailRaw;
+            if (typeof persistAuthSession === 'function') {
+                await persistAuthSession(ctx.session);
+            }
+        }
+
+        // 3. Sinkronkan HANYA kolom kontak & email ke Supabase untuk akun MP
+        if (ctx.isMpAccount && ctx.nrp && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof getPantauSeConfig === 'function') {
+            try {
+                const cfg = getPantauSeConfig();
+                const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/manpower?nrp=eq.${encodeURIComponent(ctx.nrp)}`, {
+                    method: 'PATCH',
+                    headers: {
+                        apikey: cfg.SUPABASE_ANON_KEY,
+                        Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}`,
+                        'Content-Type': 'application/json',
+                        Prefer: 'return=minimal'
+                    },
+                    body: JSON.stringify({
+                        kontak: kontakRaw,
+                        email: emailRaw,
+                        updated_at: new Date().toISOString()
+                    })
+                });
+                if (!res.ok) {
+                    console.warn('PATCH kontak/email ke Supabase merespons:', res.status);
+                }
+            } catch (err) {
+                console.warn('Update kontak/email ke Supabase gagal (tersimpan lokal):', err);
+            }
+        }
+
+        // 4. Perbarui cache lokal & tampilan terkait
+        try {
+            if (typeof persistLocalCacheNow === 'function') persistLocalCacheNow();
+            if (typeof renderManpowerTable === 'function') renderManpowerTable();
+            if (typeof renderMasterDataSection === 'function') renderMasterDataSection();
+        } catch (_) { /* ignore */ }
+
+        renderProfilSection();
+        closeProfilEditContactModal();
+
+        if (typeof showToast === 'function') {
+            showToast('No HP & Email berhasil diperbarui.', 'success');
+        }
+    } finally {
+        if (saveBtn) saveBtn.disabled = false;
+        if (saveLbl) saveLbl.textContent = 'Simpan Perubahan';
+    }
+}
+
 function renderProfilSection() {
     const host = document.getElementById('profil-content-host');
     if (!host) return;
 
-    const actor = (typeof getCurrentRosterActor === 'function')
-        ? getCurrentRosterActor()
-        : { type: 'karyawan', nrp: '', nama: 'Pengguna', jabatan: '' };
+    const ctx = getActiveProfileDataContext();
     const role = getNormalizedAccessRole();
     const roleMeta = getAccessRoleMeta(role);
-    const initials = (typeof buildInitialsFromName === 'function')
-        ? buildInitialsFromName(actor.nama || 'SE')
-        : String(actor.nama || 'SE').slice(0, 2).toUpperCase();
+    const matchedMp = ctx.matchedMp;
 
-    const matchedMp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState) && actor.nrp)
-        ? manpowerState.find(m => String(m.nrp || '').trim().toLowerCase() === actor.nrp.toLowerCase())
-        : null;
+    const savedPhoto = readLocalProfilePhotoSync(ctx.storageKey);
+    const avatarInnerHtml = savedPhoto
+        ? `<img src="${savedPhoto}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`
+        : `<i class="fa-solid fa-user-tie text-[26px] text-zinc-100"></i>`;
 
-    // 1. Kartu Hero Akun Pengguna
+    const metaTokens = [ctx.jabatan || roleMeta.label, ctx.perusahaan, ctx.domisili].filter(Boolean);
+    const roleMetaLine = metaTokens.join(' • ');
+    const nrpLineHtml = (ctx.nrp && ctx.nrp.toUpperCase() !== 'ADMIN')
+        ? `<p class="text-[12.5px] font-bold text-zinc-300 mt-0.5 font-mono truncate">NRP: ${escapeHtml(ctx.nrp)}</p>`
+        : '';
+
+    const kontakDisplay = ctx.kontak ? escapeHtml(ctx.kontak) : '<span class="italic text-zinc-400 font-normal">Belum diisi</span>';
+    const emailDisplay = ctx.email ? escapeHtml(ctx.email) : '<span class="italic text-zinc-400 font-normal">Belum diisi</span>';
+
+    const contactLinesHtml = (ctx.isMpAccount || ctx.kontak || ctx.email)
+        ? `
+            <div class="mt-1.5 space-y-0.5">
+                <p class="flex items-center gap-1.5 text-[11.5px] font-semibold text-emerald-300 font-mono truncate">
+                    <i class="fa-brands fa-whatsapp text-[13px] text-emerald-400 shrink-0"></i>
+                    <span class="truncate">${kontakDisplay}</span>
+                </p>
+                <p class="flex items-center gap-1.5 text-[11px] font-medium text-zinc-200 truncate">
+                    <i class="fa-regular fa-envelope text-[11px] text-zinc-400 shrink-0"></i>
+                    <span class="truncate">${emailDisplay}</span>
+                </p>
+            </div>
+        `
+        : '';
+
+    // 1. Kartu Hero Akun Pengguna (Mengikuti Palet Tema Aktif + Edit Pensil & Edit Foto Lokal)
     const heroHtml = `
-        <div class="rounded-2xl bg-gradient-to-br from-[#125648] via-[#1B7361] to-[#0D4A3E] text-white p-4 sm:p-5 shadow-md">
-            <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3.5 min-w-0">
-                    <div class="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 text-white font-extrabold text-base flex items-center justify-center shrink-0 shadow-sm">
-                        ${escapeHtml(initials)}
-                    </div>
-                    <div class="min-w-0">
-                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] font-bold ${roleMeta.heroBadgeCls}">
-                            <i class="fa-solid ${roleMeta.icon} text-[8.5px]"></i>
-                            <span>${escapeHtml(roleMeta.fullLabel)}</span>
-                        </span>
-                        <h3 class="text-base sm:text-lg font-extrabold tracking-tight truncate mt-1">${escapeHtml(actor.nama || 'Pengguna')}</h3>
-                        <p class="text-[11px] text-teal-100/90 truncate">
-                            ${actor.nrp && actor.nrp !== 'ADMIN' ? `<span class="font-mono font-semibold">NRP ${escapeHtml(actor.nrp)}</span> · ` : ''}${escapeHtml(actor.jabatan || roleMeta.label)}${matchedMp?.perusahaan ? ` · ${escapeHtml(matchedMp.perusahaan)}` : ''}
-                        </p>
-                    </div>
+        <div class="pantau-profil-hero rounded-2xl bg-gradient-to-r from-[#141418] via-[#1E2026] to-[#2B2D35] text-white p-4 sm:p-5 shadow-md space-y-3.5">
+            <!-- Baris Atas: Role Badge + Tombol Pensil Edit + Tombol Keluar -->
+            <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[9px] font-bold ${roleMeta.heroBadgeCls} truncate">
+                    <i class="fa-solid ${roleMeta.icon} text-[8.5px] shrink-0"></i>
+                    <span class="truncate">${escapeHtml(roleMeta.fullLabel)}</span>
+                </span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="openProfilEditContactModal()"
+                        title="Edit Foto, No HP & Email"
+                        aria-label="Edit Foto, No HP dan Email"
+                        class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors">
+                        <i class="fa-solid fa-pen text-[11px]"></i>
+                    </button>
+                    <button type="button" onclick="confirmPantauLogout()"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-red-500/90 border border-white/20 text-white text-[11px] font-semibold transition-colors">
+                        <i class="fa-solid fa-right-from-bracket text-[11px]"></i>
+                        <span>Keluar</span>
+                    </button>
                 </div>
-                <button type="button" onclick="confirmPantauLogout()"
-                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-red-500/90 border border-white/25 text-white text-[11px] font-semibold transition-colors shrink-0">
-                    <i class="fa-solid fa-right-from-bracket text-[11px]"></i>
-                    <span>Keluar</span>
+            </div>
+
+            <!-- Baris Identitas Detail MP (Avatar Bulat + Kamera Lokal + Nama, NRP, Jabatan•Perusahaan•Domisili, WA, Email) -->
+            <div class="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                <button type="button" onclick="triggerProfilPhotoPicker()"
+                    title="Ketuk untuk ubah foto profil (tersimpan di local cache)"
+                    aria-label="Ubah foto profil"
+                    class="relative w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-white/12 border-2 border-white/35 text-zinc-100 flex items-center justify-center shrink-0 shadow-inner group focus:outline-none">
+                    <span id="profil-hero-avatar-media" class="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                        ${avatarInnerHtml}
+                    </span>
+                    <span class="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-[#18181B] border-2 border-[#1E2026] shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
+                        <i class="fa-solid fa-camera text-[9.5px]"></i>
+                    </span>
                 </button>
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-[17px] sm:text-[18px] font-extrabold tracking-wide text-white uppercase truncate leading-tight">
+                        ${escapeHtml(ctx.nama || 'Pengguna')}
+                    </h3>
+                    ${nrpLineHtml}
+                    <p class="text-[10.5px] font-medium text-zinc-300 uppercase tracking-wide mt-0.5 truncate">
+                        ${escapeHtml(roleMetaLine)}
+                    </p>
+                    ${contactLinesHtml}
+                </div>
             </div>
         </div>
     `;
@@ -975,14 +1493,59 @@ function renderProfilSection() {
         `;
     }
 
+    const activeThemeMeta = typeof getActivePantauThemeMeta === 'function'
+        ? getActivePantauThemeMeta()
+        : { id: 'porcelain-obsidian', name: 'Porcelain Glossy', swatches: ['#F3F4F6', '#FFFFFF', '#18181B'] };
+
+    const themeMenuCardHtml = `
+        <div class="space-y-2">
+            <p class="px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">Tampilan</p>
+            <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
+                <button type="button" onclick="openPantauThemeModal()"
+                    class="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
+                    <span class="flex items-center gap-3 min-w-0">
+                        <span class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-palette text-xs"></i>
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block text-xs font-bold text-gray-800 truncate">Tema</span>
+                            <span id="profil-theme-active-name" class="block text-[10px] text-gray-500 truncate">${escapeHtml(activeThemeMeta.name)}</span>
+                        </span>
+                    </span>
+                    <span class="flex items-center gap-2 shrink-0">
+                        <span id="profil-theme-active-dots" class="inline-flex items-center -space-x-1">
+                            ${(activeThemeMeta.swatches || []).slice(0, 3).map(c => `<span class="w-3.5 h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`).join('')}
+                        </span>
+                        <i class="fa-solid fa-chevron-right text-[10px] text-gray-300 shrink-0"></i>
+                    </span>
+                </button>
+            </div>
+        </div>
+    `;
+
     host.innerHTML = `
         <div class="max-w-2xl mx-auto w-full space-y-4">
             ${heroHtml}
             ${overflowMenuHtml}
             ${personalCardHtml}
+            ${themeMenuCardHtml}
             <p class="lg:hidden text-center text-[11px] italic font-normal text-[#D2CBC0] pt-4 pb-1 select-none tracking-wide">created by @fadilm</p>
         </div>
     `;
+
+    // Pulihkan foto profil dari IndexedDB jika localStorage belum memuatnya
+    if (!savedPhoto) {
+        readLocalProfilePhotoFromIdb(ctx.storageKey).then((idbPhoto) => {
+            if (!idbPhoto) return;
+            _pantauProfilePhotoMemCache.set(ctx.storageKey, idbPhoto);
+            writeLocalProfilePhotoLS(ctx.storageKey, idbPhoto);
+            const mediaHost = document.getElementById('profil-hero-avatar-media');
+            if (mediaHost) {
+                mediaHost.innerHTML = `<img src="${idbPhoto}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
+            }
+            syncSidebarUserAvatarPhoto();
+        });
+    }
 }
 
 /* =====================================================================
@@ -1001,7 +1564,7 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'atr-top-actions', selectors: ['#btn-atr-download', '#btn-atr-open-upload'] },
     { key: 'atr-monthly-actions', selectors: ['#atr-view-monthly button[onclick="openPunishmentModal()"]'] },
     { key: 'atr-punishment-actions', selectors: ['#atr-view-punishment button[onclick="openPunishmentModal()"]'] },
-    { key: 'absensi-actions', selectors: ['#performa-tab-absensi button[onclick="openAbsensiUploadModal()"]'] },
+    { key: 'absensi-actions', selectors: ['#btn-absensi-open-upload'] },
     { key: 'hmua-actions', selectors: ['#btn-hmua-open-upload'] },
     { key: 'rental-actions', selectors: ['#utilitas-tab-rental button[onclick="openRentalModal()"]'] },
     { key: 'crane-actions', selectors: ['#utilitas-tab-crane button[onclick="openCraneScheduleModal()"]'] },
@@ -1078,16 +1641,10 @@ const MOBILE_FILTER_GROUP_SPECS = [
         ]
     },
     {
-        key: 'absensi-date-filter',
-        title: 'Filter Tanggal Absensi',
+        key: 'absensi-monitoring-filter',
+        title: 'Filter Monitoring Absensi',
         items: [
-            { selector: '#absensi-monitoring-date', label: 'Tanggal Absensi' }
-        ]
-    },
-    {
-        key: 'absensi-shift-filter',
-        title: 'Filter Shift Absensi',
-        items: [
+            { selector: '#absensi-monitoring-date', label: 'Tanggal Absensi' },
             { selector: '#absensi-shift-filter', label: 'Shift Kerja' }
         ]
     },
@@ -1107,16 +1664,10 @@ const MOBILE_FILTER_GROUP_SPECS = [
         ]
     },
     {
-        key: 'hmua-date-filter',
-        title: 'Filter Tanggal HM & UA',
-        items: [
-            { selector: '#hmua-filter-date', label: 'Tanggal Monitoring' }
-        ]
-    },
-    {
         key: 'hm-unit-filter',
         title: 'Filter HM Unit',
         items: [
+            { selector: '#hmua-filter-date', label: 'Tanggal Monitoring' },
             { selector: '#hm-unit-shift-filter', label: 'Shift Kerja' },
             { selector: '#hm-unit-category-filter', label: 'Kategori Unit' }
         ]
@@ -1125,6 +1676,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ua-unit-filter',
         title: 'Filter UA Unit',
         items: [
+            { selector: '#ua-unit-filter-date', label: 'Tanggal Monitoring' },
             { selector: '#ua-unit-category-filter', label: 'Kategori Unit' }
         ]
     },
@@ -1222,7 +1774,54 @@ const MOBILE_FILTER_GROUP_SPECS = [
     }
 ];
 
+let activeFloatingActionState = null; // { wrap, tray, toggleBtn }
+
+function positionFloatingActionTray(tray, toggleBtn) {
+    if (!tray || !toggleBtn) return;
+    const rect = toggleBtn.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+
+    if (rect.width === 0 || rect.bottom < 40 || rect.top > vh) {
+        closeAllMobileActionGroups(null);
+        return;
+    }
+
+    // Ukur lebar/tinggi tray setelah terpasang di body
+    const trayRect = tray.getBoundingClientRect();
+    const trayW = trayRect.width || 96;
+    const trayH = trayRect.height || 48;
+
+    // Default: rata kanan terhadap tombol titik 3, jatuh tepat di bawahnya
+    let left = rect.right - trayW;
+    if (left < 10) left = Math.max(10, rect.left);
+    if (left + trayW > vw - 10) left = Math.max(10, vw - trayW - 10);
+
+    let top = rect.bottom + 8;
+    const bottomSafe = vh - 86; // ruang aman di atas floating bottom nav
+    if (top + trayH > bottomSafe && rect.top - trayH - 8 >= 54) {
+        top = rect.top - trayH - 8;
+    }
+
+    tray.style.left = `${Math.round(left)}px`;
+    tray.style.top = `${Math.round(top)}px`;
+}
+
 function closeAllMobileActionGroups(exceptWrap = null) {
+    if (activeFloatingActionState && activeFloatingActionState.wrap !== exceptWrap) {
+        const { wrap, tray, toggleBtn } = activeFloatingActionState;
+        activeFloatingActionState = null;
+        if (wrap) wrap.classList.remove('is-open');
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+        if (tray) {
+            tray.classList.remove('is-floating-open', 'is-floating-visible');
+            tray.style.left = '';
+            tray.style.top = '';
+            if (wrap && tray.parentNode !== wrap) {
+                wrap.appendChild(tray);
+            }
+        }
+    }
     document.querySelectorAll('.mob-act-wrap.is-open').forEach(w => {
         if (w === exceptWrap) return;
         w.classList.remove('is-open');
@@ -1233,20 +1832,45 @@ function closeAllMobileActionGroups(exceptWrap = null) {
 
 function toggleMobileActionGroup(wrapEl) {
     if (!wrapEl) return;
+    const tray = wrapEl._mobActTray || wrapEl.querySelector('.mob-act-tray');
+    const toggleBtn = wrapEl.querySelector('.mob-act-toggle');
+    if (!tray || !toggleBtn) return;
+
     const willOpen = !wrapEl.classList.contains('is-open');
     closeAllMobileActionGroups(willOpen ? wrapEl : null);
-    wrapEl.classList.toggle('is-open', willOpen);
-    const t = wrapEl.querySelector('.mob-act-toggle');
-    if (t) t.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+
+    if (!willOpen) {
+        closeAllMobileActionGroups(null);
+        return;
+    }
+
+    wrapEl.classList.add('is-open');
+    toggleBtn.setAttribute('aria-expanded', 'true');
+
+    // Portal ke document.body agar menu ngambang bebas dari clipping overflow/backdrop-filter kartu
+    document.body.appendChild(tray);
+    tray.classList.add('is-floating-open');
+    positionFloatingActionTray(tray, toggleBtn);
+    activeFloatingActionState = { wrap: wrapEl, tray, toggleBtn };
+
+    requestAnimationFrame(() => {
+        if (activeFloatingActionState && activeFloatingActionState.tray === tray) {
+            positionFloatingActionTray(tray, toggleBtn);
+            tray.classList.add('is-floating-visible');
+        }
+    });
 }
 
 function syncMobileActionGroupVisibility() {
     document.querySelectorAll('.mob-act-wrap').forEach(wrap => {
-        const tray = wrap.querySelector('.mob-act-tray');
+        const tray = wrap._mobActTray || wrap.querySelector('.mob-act-tray');
         if (!tray) return;
         const buttons = Array.from(tray.children).filter(el => el.tagName === 'BUTTON');
         const hasVisibleBtn = buttons.some(btn => !btn.classList.contains('hidden'));
         wrap.classList.toggle('mob-act-empty', !hasVisibleBtn);
+        if (!hasVisibleBtn && wrap.classList.contains('is-open')) {
+            closeAllMobileActionGroups(null);
+        }
     });
 }
 
@@ -1371,7 +1995,7 @@ function initMobileMinimalToolbars() {
     const rosterInfoBadge = document.getElementById('roster-info-toggle-badge');
     if (rosterInfoBadge) rosterInfoBadge.setAttribute('data-mob-keep-badge', '1');
 
-    // 2. Bangun Grup Tombol Aksi Panah '>' (Animasi Keluar Icon-Only di HP)
+    // 2. Bangun Grup Tombol Pill Titik 3 (Menu Ngambang Icon-Only di HP)
     MOBILE_ACTION_GROUP_SPECS.forEach(spec => {
         const foundBtns = spec.selectors
             .map(sel => document.querySelector(sel))
@@ -1390,8 +2014,9 @@ function initMobileMinimalToolbars() {
         toggleBtn.type = 'button';
         toggleBtn.className = 'mob-act-toggle lg:hidden';
         toggleBtn.setAttribute('aria-expanded', 'false');
-        toggleBtn.title = 'Tampilkan Menu Aksi';
-        toggleBtn.innerHTML = '<i class="fa-solid fa-chevron-right mob-act-chevron text-[11px]"></i>';
+        toggleBtn.setAttribute('aria-haspopup', 'menu');
+        toggleBtn.title = 'Menu Aksi';
+        toggleBtn.innerHTML = '<i class="fa-solid fa-ellipsis-vertical mob-act-dots text-[13px]"></i>';
         toggleBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             toggleMobileActionGroup(wrap);
@@ -1399,6 +2024,16 @@ function initMobileMinimalToolbars() {
 
         const tray = document.createElement('div');
         tray.className = 'mob-act-tray';
+        tray.setAttribute('role', 'menu');
+        wrap._mobActTray = tray;
+        tray._mobActWrap = wrap;
+
+        // Tutup menu ngambang otomatis setelah tombol aksi di dalamnya diklik
+        tray.addEventListener('click', (e) => {
+            if (e.target.closest('button') && !isDesktopViewport()) {
+                setTimeout(() => closeAllMobileActionGroups(null), 0);
+            }
+        });
 
         parent.insertBefore(wrap, firstBtn);
         wrap.appendChild(toggleBtn);
@@ -1485,12 +2120,18 @@ function initMobileMinimalToolbars() {
         });
     }
 
-    // Tutup tray aksi panah '>' ketika klik di luar
+    // Tutup menu ngambang titik 3 ketika klik di luar atau saat halaman di-scroll
     document.addEventListener('click', (e) => {
-        if (!e.target.closest('.mob-act-wrap')) {
+        if (!e.target.closest('.mob-act-wrap') && !e.target.closest('.mob-act-tray.is-floating-open')) {
             closeAllMobileActionGroups();
         }
     });
+
+    window.addEventListener('scroll', () => {
+        if (activeFloatingActionState) {
+            positionFloatingActionTray(activeFloatingActionState.tray, activeFloatingActionState.toggleBtn);
+        }
+    }, { passive: true });
 
     // Tutup drawer & tray saat tekan Escape
     document.addEventListener('keydown', (e) => {
@@ -1558,6 +2199,342 @@ function initMobileDockScrollGlass() {
 }
 
 /* =====================================================================
+ * 5B. DESKTOP HOVER AUTO-EXPAND ICON RAIL SIDEBAR (ZERO-DELAY + ON/OFF)
+ * ===================================================================== */
+
+const PANTAU_SIDEBAR_AUTOHOVER_LS_KEY = 'pantau_se_sidebar_auto_hover_v1';
+let _desktopSidebarAutoHover = true;
+
+function readDesktopSidebarAutoHoverPref() {
+    try {
+        const saved = localStorage.getItem(PANTAU_SIDEBAR_AUTOHOVER_LS_KEY);
+        if (saved === '0' || saved === 'false') return false;
+        return true;
+    } catch (_) {
+        return true;
+    }
+}
+
+function applyDesktopSidebarAutoHoverUi(enabled) {
+    _desktopSidebarAutoHover = Boolean(enabled);
+    const sidebar = document.getElementById('desktop-sidebar');
+    const toggleBtn = document.getElementById('btn-sidebar-autohide-toggle');
+    const labelEl = document.getElementById('sidebar-autohide-switch-text');
+
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('is-on', _desktopSidebarAutoHover);
+        toggleBtn.setAttribute('aria-checked', _desktopSidebarAutoHover ? 'true' : 'false');
+        toggleBtn.title = _desktopSidebarAutoHover
+            ? 'Auto Buka/Tutup Sidebar: ON (klik untuk menonaktifkan & kunci sidebar terbuka)'
+            : 'Auto Buka/Tutup Sidebar: OFF (sidebar terkunci terbuka — klik untuk aktifkan animasi hover)';
+    }
+    if (labelEl) {
+        labelEl.textContent = _desktopSidebarAutoHover ? 'ON' : 'OFF';
+    }
+
+    if (typeof document !== 'undefined' && document.body) {
+        document.body.classList.toggle('sidebar-pinned-open', !_desktopSidebarAutoHover);
+    }
+    if (sidebar) {
+        if (!_desktopSidebarAutoHover) {
+            sidebar.classList.add('is-sidebar-expanded');
+        }
+    }
+}
+
+function toggleDesktopSidebarAutoHover() {
+    const nextVal = !_desktopSidebarAutoHover;
+    try {
+        localStorage.setItem(PANTAU_SIDEBAR_AUTOHOVER_LS_KEY, nextVal ? '1' : '0');
+    } catch (_) { /* ignore */ }
+    applyDesktopSidebarAutoHoverUi(nextVal);
+}
+
+function initDesktopHoverSidebar() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (window.__pantauHoverSidebarReady) return;
+    window.__pantauHoverSidebarReady = true;
+
+    const sidebar = document.getElementById('desktop-sidebar');
+    if (!sidebar) return;
+
+    applyDesktopSidebarAutoHoverUi(readDesktopSidebarAutoHoverPref());
+
+    let isPointerInside = false;
+
+    const expandSidebar = () => {
+        if (!isDesktopViewport()) return;
+        if (!sidebar.classList.contains('is-sidebar-expanded')) {
+            sidebar.classList.add('is-sidebar-expanded');
+        }
+    };
+
+    const collapseSidebar = () => {
+        if (!_desktopSidebarAutoHover) return;
+        if (sidebar.classList.contains('is-sidebar-expanded')) {
+            sidebar.classList.remove('is-sidebar-expanded');
+        }
+    };
+
+    sidebar.addEventListener('mouseenter', () => {
+        isPointerInside = true;
+        if (!_desktopSidebarAutoHover) return;
+        expandSidebar();
+    });
+
+    sidebar.addEventListener('mouseleave', () => {
+        isPointerInside = false;
+        if (!_desktopSidebarAutoHover) return;
+        collapseSidebar();
+    });
+
+    // Proximity trigger instan tanpa delay: langsung buka saat mendekat & langsung tutup saat menjauh
+    document.addEventListener('mousemove', (e) => {
+        if (!isDesktopViewport() || !_desktopSidebarAutoHover) return;
+        const expanded = sidebar.classList.contains('is-sidebar-expanded');
+        if (!expanded) {
+            if (e.clientX <= 76 || (e.clientX <= 92 && e.movementX < 0)) {
+                expandSidebar();
+            }
+        } else if (!isPointerInside) {
+            const rightEdge = sidebar.getBoundingClientRect().right;
+            if (e.clientX > rightEdge) {
+                collapseSidebar();
+            }
+        }
+    }, { passive: true });
+
+    // Aksesibilitas keyboard (hanya untuk Tab keyboard :focus-visible agar klik mouse tidak menahan close)
+    sidebar.addEventListener('focusin', (e) => {
+        if (!_desktopSidebarAutoHover) return;
+        if (e.target && typeof e.target.matches === 'function' && e.target.matches(':focus-visible')) {
+            expandSidebar();
+        }
+    });
+    sidebar.addEventListener('focusout', () => {
+        if (!_desktopSidebarAutoHover) return;
+        requestAnimationFrame(() => {
+            if (!isPointerInside && !sidebar.contains(document.activeElement)) {
+                collapseSidebar();
+            }
+        });
+    });
+
+    window.addEventListener('blur', () => {
+        isPointerInside = false;
+        collapseSidebar();
+    });
+}
+
+/* =====================================================================
+ * 5C. SISTEM 4 TEMA TAMPILAN (KLASIK COKLAT, EMERALD GLASS, PORCELAIN, CLOUD ICE)
+ * ===================================================================== */
+
+const PANTAU_THEME_LS_KEY = 'pantau_se_theme_v1';
+
+const PANTAU_THEME_CATALOG = [
+    {
+        id: 'warm-linen',
+        name: 'Klasik Coklat',
+        desc: 'Dominan coklat espresso & krem linen hangat yang nyaman di mata',
+        themeColor: '#F2EEE7',
+        swatches: ['#F2EEE7', '#FCFAF7', '#6B4B34', '#CBB69D'],
+        preview: {
+            canvas: 'linear-gradient(135deg, #EFE9DE 0%, #F7F3EC 55%, #E8DFD2 100%)',
+            rail: '#ECE4D8',
+            card: '#FCFAF7',
+            border: 'rgba(107, 75, 52, 0.16)',
+            accent: '#5C3D28',
+            pillSoft: '#EADFD1',
+            dot2: '#B08968'
+        }
+    },
+    {
+        id: 'emerald-glass',
+        name: 'Glassmorphism Hijau',
+        desc: 'Kaca buram transparan bernuansa hijau emerald & aqua lembut',
+        themeColor: '#F3F9F7',
+        swatches: ['#E7F2EF', '#FFFFFF', '#1B7361', '#7BB8A4'],
+        preview: {
+            canvas: 'radial-gradient(circle at 18% 20%, rgba(27,115,97,0.24), transparent 60%), radial-gradient(circle at 86% 24%, rgba(56,189,248,0.22), transparent 60%), linear-gradient(135deg, #E8F2EF 0%, #F3F8F6 100%)',
+            rail: 'rgba(250, 253, 252, 0.80)',
+            card: 'rgba(255, 255, 255, 0.82)',
+            border: 'rgba(27, 115, 97, 0.18)',
+            accent: '#1B7361',
+            pillSoft: '#D5E9E1',
+            dot2: '#3D967E'
+        }
+    },
+    {
+        id: 'porcelain-obsidian',
+        name: 'Porcelain Glossy',
+        desc: 'Putih porselen bersih dengan aksen obsidian charcoal modern',
+        themeColor: '#F4F4F5',
+        swatches: ['#F2F3F5', '#FFFFFF', '#18181B', '#D4D6DC'],
+        preview: {
+            canvas: 'linear-gradient(145deg, #F1F2F4 0%, #F8F9FB 50%, #ECEEF1 100%)',
+            rail: 'rgba(247, 248, 250, 0.90)',
+            card: 'rgba(255, 255, 255, 0.96)',
+            border: 'rgba(24, 24, 27, 0.09)',
+            accent: '#18181B',
+            pillSoft: '#E8EAEE',
+            dot2: '#71717A'
+        }
+    },
+    {
+        id: 'cloud-ice',
+        name: 'Cloud Ice Mist',
+        desc: 'Nuansa biru es sejuk, kartu putih salju & aksen hitam tajam',
+        themeColor: '#E8EEF7',
+        swatches: ['#DDE7F6', '#FFFFFF', '#0E1117', '#6E95DB'],
+        preview: {
+            canvas: 'linear-gradient(160deg, #F0F3F8 0%, #E7EEF8 48%, #D8E4F5 100%)',
+            rail: 'rgba(243, 246, 252, 0.88)',
+            card: 'rgba(255, 255, 255, 0.92)',
+            border: 'rgba(92, 126, 188, 0.18)',
+            accent: '#0E1117',
+            pillSoft: '#DCE7F9',
+            dot2: '#DF6B6B'
+        }
+    }
+];
+
+function getSavedPantauThemeId() {
+    try {
+        const saved = localStorage.getItem(PANTAU_THEME_LS_KEY);
+        if (PANTAU_THEME_CATALOG.some(t => t.id === saved)) return saved;
+    } catch (_) { /* ignore */ }
+    return 'porcelain-obsidian';
+}
+
+function getActivePantauThemeMeta() {
+    const cur = document.documentElement.getAttribute('data-pantau-theme') || getSavedPantauThemeId();
+    return PANTAU_THEME_CATALOG.find(t => t.id === cur) || PANTAU_THEME_CATALOG[2];
+}
+
+function applyPantauTheme(themeId, persist = true) {
+    const meta = PANTAU_THEME_CATALOG.find(t => t.id === themeId) || PANTAU_THEME_CATALOG[2];
+    document.documentElement.setAttribute('data-pantau-theme', meta.id);
+    if (document.body) {
+        document.body.setAttribute('data-pantau-theme', meta.id);
+    }
+
+    if (persist) {
+        try {
+            localStorage.setItem(PANTAU_THEME_LS_KEY, meta.id);
+        } catch (_) { /* ignore */ }
+    }
+
+    const themeMetaEl = document.getElementById('pantau-theme-color-meta');
+    if (themeMetaEl) themeMetaEl.setAttribute('content', meta.themeColor);
+    const msNavEl = document.querySelector('meta[name="msapplication-navbutton-color"]');
+    if (msNavEl) msNavEl.setAttribute('content', meta.themeColor);
+
+    const sideDot = document.getElementById('sidebar-theme-dot');
+    if (sideDot) sideDot.style.background = meta.preview.accent;
+
+    const profName = document.getElementById('profil-theme-active-name');
+    if (profName) profName.textContent = meta.name;
+    const profDots = document.getElementById('profil-theme-active-dots');
+    if (profDots) {
+        profDots.innerHTML = meta.swatches.slice(0, 3)
+            .map(c => `<span class="w-3.5 h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`)
+            .join('');
+    }
+
+    renderPantauThemeModalOptions();
+}
+
+function renderPantauThemeModalOptions() {
+    const grid = document.getElementById('pantau-theme-options-grid');
+    if (!grid) return;
+    const activeId = getActivePantauThemeMeta().id;
+
+    grid.innerHTML = PANTAU_THEME_CATALOG.map((t, idx) => {
+        const isActive = t.id === activeId;
+        const p = t.preview;
+        return `
+            <button type="button" onclick="applyPantauTheme('${t.id}', true)"
+                class="pantau-theme-option-card ${isActive ? 'is-selected' : ''} group text-left rounded-2xl p-3 border transition-all focus:outline-none">
+                <!-- Mini Visual Preview -->
+                <div class="relative h-24 rounded-xl overflow-hidden border mb-2.5 p-2 flex gap-1.5"
+                    style="background: ${p.canvas}; border-color: ${p.border};">
+                    <!-- Mini Rail -->
+                    <div class="w-5 h-full rounded-lg flex flex-col items-center py-1.5 gap-1.5 shrink-0"
+                        style="background: ${p.rail}; border: 1px solid ${p.border};">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background: ${p.accent};"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-white/90 border" style="border-color: ${p.border};"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-white/90 border" style="border-color: ${p.border};"></span>
+                    </div>
+                    <!-- Mini Canvas Content -->
+                    <div class="flex-1 flex flex-col gap-1.5 min-w-0">
+                        <div class="h-4 rounded-md px-1.5 flex items-center justify-between"
+                            style="background: ${p.card}; border: 1px solid ${p.border};">
+                            <span class="w-10 h-1.5 rounded-full opacity-70" style="background: ${p.accent};"></span>
+                            <span class="px-1.5 py-0.5 rounded-full text-[6px] font-bold text-white leading-none" style="background: ${p.accent};">CTA</span>
+                        </div>
+                        <div class="flex-1 grid grid-cols-2 gap-1.5">
+                            <div class="rounded-lg p-1.5 flex flex-col justify-between"
+                                style="background: ${p.card}; border: 1px solid ${p.border};">
+                                <span class="w-8 h-1 rounded-full" style="background: ${p.pillSoft};"></span>
+                                <div class="flex items-end gap-1 h-6">
+                                    <span class="flex-1 h-3 rounded-t-xs" style="background: ${p.pillSoft};"></span>
+                                    <span class="flex-1 h-5 rounded-t-xs" style="background: ${p.accent};"></span>
+                                    <span class="flex-1 h-4 rounded-t-xs" style="background: ${p.dot2};"></span>
+                                </div>
+                            </div>
+                            <div class="rounded-lg p-1.5 flex flex-col justify-between"
+                                style="background: ${p.card}; border: 1px solid ${p.border};">
+                                <span class="w-9 h-1.5 rounded-full" style="background: ${p.pillSoft};"></span>
+                                <span class="w-full h-2.5 rounded-md" style="background: ${p.pillSoft};"></span>
+                                <span class="w-7 h-1.5 rounded-full" style="background: ${p.dot2}; opacity: 0.85;"></span>
+                            </div>
+                        </div>
+                    </div>
+                    ${isActive ? `
+                        <span class="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8.5px] font-extrabold text-white shadow-sm"
+                            style="background: ${p.accent};">
+                            <i class="fa-solid fa-check text-[7.5px]"></i>
+                            <span>Aktif</span>
+                        </span>
+                    ` : ''}
+                </div>
+
+                <!-- Nama & Deskripsi Tema -->
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs font-extrabold text-gray-900 leading-tight truncate">${idx + 1}. ${escapeHtml(t.name)}</p>
+                        <p class="text-[10px] text-gray-500 mt-0.5 leading-snug">${escapeHtml(t.desc)}</p>
+                    </div>
+                    <div class="flex items-center -space-x-1 shrink-0 pt-0.5">
+                        ${t.swatches.map(c => `<span class="w-3.5 h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`).join('')}
+                    </div>
+                </div>
+            </button>
+        `;
+    }).join('');
+}
+
+function openPantauThemeModal() {
+    const modal = document.getElementById('modal-pantau-theme');
+    if (!modal) return;
+    renderPantauThemeModalOptions();
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closePantauThemeModal() {
+    const modal = document.getElementById('modal-pantau-theme');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+function initPantauThemeSystem() {
+    applyPantauTheme(getSavedPantauThemeId(), false);
+}
+
+/* =====================================================================
  * 6. APPLY ROLE & NAVIGASI TERPADU (DIPANGGIL SAAT LOGIN / GANTI ROLE / INIT)
  * ===================================================================== */
 
@@ -1579,8 +2556,10 @@ function applyRoleAccessAndNavigationUi() {
 
 if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', () => {
+        initPantauThemeSystem();
         initMobileMinimalToolbars();
         initMobileDockScrollGlass();
+        initDesktopHoverSidebar();
         setTimeout(() => {
             applyRoleAccessAndNavigationUi();
         }, 40);
@@ -1600,6 +2579,9 @@ if (typeof window !== 'undefined') {
                     navigateTo('informasi');
                 }
             }
+        }
+        if (!nowDesktop && typeof positionMobileNavActivePill === 'function') {
+            positionMobileNavActivePill(false);
         }
     });
 }

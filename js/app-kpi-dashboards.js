@@ -1,0 +1,3065 @@
+/* =====================================================================
+ * PANTAU SE — DASHBOARD KPI SE (LIFTING, LT/WT, UA HM WEEKLY, ATR)
+ *             & MONITORING KPI PENGAWAS / GL (GLOSSY + AKSEN MERAH)
+ * Terhubung realtime ke:
+ *   - opsLiftingState, opsLtWtState (Operasional SE)
+ *   - komisioningState, hmUaRecordsState, uaWeeklyUploadState, uaMtdUploadState
+ *   - manpowerState, atrWeeklyState, atrMonthlyState, kpiPengawasState
+ * ===================================================================== */
+
+let activeKpiSeTab = 'lifting';
+const kpiSeChartInstances = {};
+const PANTAU_GL_PHOTOS_LS_KEY = 'pantau_se_gl_photos_v1';
+const PANTAU_GL_BOARD_LS_KEY = 'pantau_se_kpi_gl_board_v1';
+let _pendingKpiGlPhotoMpKey = '';
+let kpiPengawasBoardState = null;
+let kpiGlReorderMode = false;
+let _kpiGlDraggingKey = '';
+let _kpiGlUploadingPhotoKey = '';
+
+/* ---------------------------------------------------------------------
+ * 1. HELPER PARSING & FORMATTING (DURASI, JAM, TANGGAL, WARNA)
+ * --------------------------------------------------------------------- */
+
+function kpiGetSelectedWeekContext() {
+    const allWeeks = typeof getAvailableCalendarWeeks === 'function' ? getAvailableCalendarWeeks() : [];
+    const currInfo = typeof getCurrentCalendarWeekInfo === 'function' ? getCurrentCalendarWeekInfo() : null;
+    const weekKey = document.getElementById('filter-kpi-se-week')?.value || '';
+    let idx = allWeeks.findIndex(w => w.key === weekKey);
+    if (idx < 0) idx = allWeeks.length - 1;
+    const selectedWeek = allWeeks[idx] || currInfo || {
+        key: '',
+        weekNum: 1,
+        label: 'Week 1',
+        shortRange: '',
+        year: new Date().getFullYear(),
+        months: [new Date().getMonth()],
+        startDate: new Date(),
+        endDate: new Date()
+    };
+    const prevWeek = (idx > 0 && allWeeks[idx - 1]) ? allWeeks[idx - 1] : null;
+    return { allWeeks, idx, selectedWeek, prevWeek };
+}
+
+function kpiParseDateIso(raw) {
+    if (typeof parseLooseDateIsoForKpi === 'function') {
+        const res = parseLooseDateIsoForKpi(raw);
+        if (res) return res;
+    }
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    return '';
+}
+
+function kpiIsInWeek(dateIso, weekObj) {
+    if (typeof isDateWithinWeekObj === 'function') {
+        return isDateWithinWeekObj(dateIso, weekObj);
+    }
+    if (!dateIso || !weekObj || !weekObj.startDate || !weekObj.endDate) return false;
+    const d = new Date(dateIso + 'T00:00:00');
+    if (isNaN(d.getTime())) return false;
+    return d >= weekObj.startDate && d <= weekObj.endDate;
+}
+
+function kpiIsInMonthUpToWeek(dateIso, weekObj) {
+    if (!dateIso || !weekObj) return false;
+    const d = new Date(dateIso + 'T00:00:00');
+    if (isNaN(d.getTime())) return false;
+    const refEnd = weekObj.endDate ? new Date(weekObj.endDate) : new Date();
+    return d.getFullYear() === refEnd.getFullYear()
+        && d.getMonth() === refEnd.getMonth()
+        && d <= refEnd;
+}
+
+function kpiParseTimeToMinutes(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (typeof raw === 'number' && raw >= 0 && raw < 1) {
+        return Math.round(raw * 24 * 60);
+    }
+    const s = String(raw).trim();
+    const hm = s.match(/(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?/);
+    if (hm) {
+        const h = parseInt(hm[1], 10);
+        const m = parseInt(hm[2], 10);
+        if (!isNaN(h) && !isNaN(m) && h >= 0 && h <= 24 && m >= 0 && m < 60) {
+            return (h % 24) * 60 + m;
+        }
+    }
+    return null;
+}
+
+function kpiParseDurationToMinutes(raw, startRaw = '', endRaw = '') {
+    const s = String(raw ?? '').trim().toLowerCase();
+    if (s && s !== '-' && s !== '0') {
+        const colon = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+        if (colon) {
+            return parseInt(colon[1], 10) * 60 + parseInt(colon[2], 10) + (colon[3] ? Math.round(parseInt(colon[3], 10) / 60) : 0);
+        }
+        const hMatch = s.match(/(\d+(?:[.,]\d+)?)\s*(?:jam|hr|hrs|hour|j)\b/);
+        const mMatch = s.match(/(\d+(?:[.,]\d+)?)\s*(?:menit|mnt|min|m)\b/);
+        if (hMatch || mMatch) {
+            const hrs = hMatch ? parseFloat(hMatch[1].replace(',', '.')) : 0;
+            const mins = mMatch ? parseFloat(mMatch[1].replace(',', '.')) : 0;
+            return Math.round(hrs * 60 + mins);
+        }
+        const num = parseFloat(s.replace(',', '.'));
+        if (Number.isFinite(num) && num > 0) {
+            return num <= 24 ? Math.round(num * 60) : Math.round(num);
+        }
+    }
+    const st = kpiParseTimeToMinutes(startRaw);
+    const en = kpiParseTimeToMinutes(endRaw);
+    if (st !== null && en !== null) {
+        let diff = en - st;
+        if (diff < 0) diff += 1440;
+        if (diff >= 0 && diff <= 720) return diff;
+    }
+    return 0;
+}
+
+function kpiFormatMinutesToHHMM(totalMin) {
+    const m = Math.max(0, Math.round(Number(totalMin || 0)));
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return `${hrs}:${String(rem).padStart(2, '0')}`;
+}
+
+function kpiFormatMinutesToJm(totalMin) {
+    const m = Math.max(0, Math.round(Number(totalMin || 0)));
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return `${hrs}j ${rem}m`;
+}
+
+function kpiFormatMinutesToJamMenit(totalMin) {
+    const m = Math.max(0, Math.round(Number(totalMin || 0)));
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return `${hrs} Jam ${rem} Menit`;
+}
+
+function kpiParseFullDateTimeMs(dateRaw, timeRaw = '') {
+    const s = String(dateRaw || '').trim();
+    if (!s) return null;
+    const dmyTime = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s+(\d{1,2})[:.](\d{2})/);
+    if (dmyTime) {
+        const dt = new Date(
+            parseInt(dmyTime[3], 10),
+            parseInt(dmyTime[2], 10) - 1,
+            parseInt(dmyTime[1], 10),
+            parseInt(dmyTime[4], 10),
+            parseInt(dmyTime[5], 10)
+        );
+        return isNaN(dt.getTime()) ? null : dt.getTime();
+    }
+    const isoTime = s.match(/^(\d{4})-(\d{2})-(\d{2})[T\s]+(\d{1,2})[:.](\d{2})/);
+    if (isoTime) {
+        const dt = new Date(
+            parseInt(isoTime[1], 10),
+            parseInt(isoTime[2], 10) - 1,
+            parseInt(isoTime[3], 10),
+            parseInt(isoTime[4], 10),
+            parseInt(isoTime[5], 10)
+        );
+        return isNaN(dt.getTime()) ? null : dt.getTime();
+    }
+    const isoDate = kpiParseDateIso(s);
+    if (!isoDate) return null;
+    const tMin = kpiParseTimeToMinutes(timeRaw);
+    const [y, mo, da] = isoDate.split('-').map(Number);
+    const hh = tMin !== null ? Math.floor(tMin / 60) : 0;
+    const mm = tMin !== null ? (tMin % 60) : 0;
+    const dt = new Date(y, mo - 1, da, hh, mm);
+    return isNaN(dt.getTime()) ? null : dt.getTime();
+}
+
+function kpiDestroyChart(key) {
+    if (kpiSeChartInstances[key]) {
+        try { kpiSeChartInstances[key].destroy(); } catch (_) { /* ignore */ }
+        delete kpiSeChartInstances[key];
+    }
+}
+
+/* ---------------------------------------------------------------------
+ * 2. NAVIGASI SUB-TAB KPI SE (LIFTING | LT / WT | UA HM WEEKLY | ATR)
+ * --------------------------------------------------------------------- */
+
+function switchKpiSeTab(tabKey) {
+    const allowed = ['lifting', 'ltwt', 'uahm', 'atr'];
+    activeKpiSeTab = allowed.includes(tabKey) ? tabKey : 'lifting';
+
+    allowed.forEach(k => {
+        const panel = document.getElementById(`kpi-se-panel-${k}`);
+        const btn = document.getElementById(`btn-kpi-se-tab-${k}`);
+        if (panel) {
+            if (k === activeKpiSeTab) {
+                panel.classList.remove('hidden');
+                panel.classList.add('flex');
+            } else {
+                panel.classList.add('hidden');
+                panel.classList.remove('flex');
+            }
+        }
+        if (btn) {
+            btn.classList.toggle('is-active', k === activeKpiSeTab);
+            btn.classList.toggle('font-bold', k === activeKpiSeTab);
+            btn.classList.toggle('font-semibold', k !== activeKpiSeTab);
+        }
+    });
+
+    renderAllKpiSeSubDashboards();
+}
+
+function renderAllKpiSeSubDashboards() {
+    if (activeKpiSeTab === 'lifting') {
+        renderKpiSeLiftingDashboard();
+    } else if (activeKpiSeTab === 'ltwt') {
+        renderKpiSeLtWtDashboard();
+    } else if (activeKpiSeTab === 'uahm') {
+        renderKpiSeUaHmDashboard();
+    } else if (activeKpiSeTab === 'atr') {
+        renderKpiSeAtrDashboard();
+    }
+}
+
+/* ---------------------------------------------------------------------
+ * 3. DASHBOARD LIFTING — LAYOUT SIDE-BY-SIDE 1 LAYAR (FOTO 6)
+ * --------------------------------------------------------------------- */
+
+function classifyLiftingStatus(statusRaw) {
+    const s = String(statusRaw || '').trim().toLowerCase();
+    if (!s) return 'pending';
+    if (s.includes('cancel') || s.includes('batal')) return 'canceled';
+    if (s.includes('done') || s.includes('selesai') || s.includes('complete') || s.includes('close') || s.includes('ok')) return 'completed';
+    if (s.includes('progress') || s.includes('proses') || s.includes('jalan') || s.includes('aktif')) return 'progress';
+    return 'pending';
+}
+
+function classifyLiftingUnitType(unitRaw, katRaw = '') {
+    const s = `${unitRaw || ''} ${katRaw || ''}`.toLowerCase();
+    if (s.includes('big') || s.includes('mc') || s.includes('mobile crane') || s.includes('crane 50') || s.includes('crane 70') || s.includes('crane 80') || s.includes('crane 100') || s.includes('crane 130')) {
+        return 'Big Crane';
+    }
+    if (s.includes('lowboy') || s.includes('lb') || s.includes('trailer')) {
+        return 'Lowboy';
+    }
+    if (s.includes('forklift') || /\bfl\d/i.test(s)) {
+        return 'Forklift';
+    }
+    if (s.includes('telehandler') || /\bth/i.test(s)) {
+        return 'Telehandler';
+    }
+    return 'Crane Truck';
+}
+
+function classifyLiftingDeptGroup(row) {
+    const comp = String(row.perusahaan || '').trim().toUpperCase();
+    const dept = String(row.departemen || row.section || '').trim().toUpperCase();
+    if (comp && comp !== 'PPA' && !comp.includes('PUTRA PERKASA')) {
+        return 'Non PPA';
+    }
+    if (dept.includes('PLANT') || dept.includes('TRACK') || dept.includes('WHEEL') || dept.includes('FABRIKASI')
+        || dept.includes('SUPPORT') || dept.includes('HAULING') || dept.includes('TYRE')
+        || dept.includes('MAINT') || dept.includes('FMC') || dept === 'SE') {
+        return 'Plant PPA';
+    }
+    return 'Non Plant PPA';
+}
+
+function classifyLiftingDelay(row) {
+    const planMin = kpiParseTimeToMinutes(row.jamPelaksanaan);
+    const actMin = kpiParseTimeToMinutes(row.jamStartAktual);
+    if (planMin === null || actMin === null) {
+        return { bucket: 'nodelay', delayMin: 0 };
+    }
+    let diff = actMin - planMin;
+    if (diff < -720) diff += 1440;
+    if (diff > 720) diff -= 1440;
+    if (diff <= 0) return { bucket: 'nodelay', delayMin: 0 };
+    if (diff < 60) return { bucket: 'under1h', delayMin: diff };
+    return { bucket: 'delayct', delayMin: diff };
+}
+
+function isLiftingScheduled(row) {
+    const reqMs = kpiParseFullDateTimeMs(row.timestamp);
+    const execMs = kpiParseFullDateTimeMs(row.tglPelaksanaan, row.jamPelaksanaan);
+    if (reqMs !== null && execMs !== null) {
+        const diffHrs = (execMs - reqMs) / (1000 * 60 * 60);
+        return diffHrs >= 4;
+    }
+    const kat = String(row.kategori || '').toLowerCase();
+    if (kat.includes('unsched') || kat.includes('urgent') || kat.includes('dadak')) return false;
+    if (kat.includes('sched') || kat.includes('plan')) return true;
+    return false;
+}
+
+function renderKpiSeLiftingDashboard() {
+    const host = document.getElementById('kpi-se-panel-lifting');
+    if (!host) return;
+
+    const { selectedWeek, prevWeek } = kpiGetSelectedWeekContext();
+    const allRows = Array.isArray(window.opsLiftingState) ? window.opsLiftingState : (typeof opsLiftingState !== 'undefined' ? opsLiftingState : []);
+
+    const weekRows = allRows.filter(r => kpiIsInWeek(kpiParseDateIso(r.tglPelaksanaan || r.timestamp), selectedWeek));
+    const prevRows = prevWeek ? allRows.filter(r => kpiIsInWeek(kpiParseDateIso(r.tglPelaksanaan || r.timestamp), prevWeek)) : [];
+    const mtdRows = allRows.filter(r => kpiIsInMonthUpToWeek(kpiParseDateIso(r.tglPelaksanaan || r.timestamp), selectedWeek));
+
+    // 1. 5 Status Cards
+    const stCounts = { total: weekRows.length, progress: 0, pending: 0, completed: 0, canceled: 0 };
+    weekRows.forEach(r => { stCounts[classifyLiftingStatus(r.status)]++; });
+
+    // 2. Data Perusahaan & Dept Plant
+    const compMap = {};
+    const deptMap = {};
+    weekRows.forEach(r => {
+        const comp = String(r.perusahaan || 'Lainnya').trim().toUpperCase() || 'LAINNYA';
+        const durMin = kpiParseDurationToMinutes(r.durasiAktual || r.durasiRequest, r.jamStartAktual, r.jamEndAktual);
+        if (!compMap[comp]) compMap[comp] = { name: comp, count: 0, mins: 0 };
+        compMap[comp].count++;
+        compMap[comp].mins += durMin;
+
+        const deptName = String(r.section || r.departemen || 'LAINNYA').trim().toUpperCase() || 'LAINNYA';
+        if (!deptMap[deptName]) deptMap[deptName] = { name: deptName, count: 0, mins: 0 };
+        deptMap[deptName].count++;
+        deptMap[deptName].mins += durMin;
+    });
+
+    const compListRaw = Object.values(compMap).sort((a, b) => b.count - a.count);
+    const topComp = compListRaw.slice(0, 6);
+    if (compListRaw.length > 6) {
+        const rest = compListRaw.slice(6).reduce((acc, c) => ({ name: 'Lainnya', count: acc.count + c.count, mins: acc.mins + c.mins }), { name: 'Lainnya', count: 0, mins: 0 });
+        topComp.push(rest);
+    }
+    const compColors = ['#2563EB', '#EAB308', '#10B981', '#7C3AED', '#111827', '#EC4899', '#94A3B8'];
+    const totalCompOrders = Math.max(1, weekRows.length);
+
+    const deptList = Object.values(deptMap).sort((a, b) => b.count - a.count).slice(0, 8);
+    const totalDeptOrders = Math.max(1, deptList.reduce((s, d) => s + d.count, 0));
+
+    // 3. Weekly Trend Order (Minggu -> Sabtu) vs Minggu Lalu
+    const daysOrder = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    const currDayCounts = [0, 0, 0, 0, 0, 0, 0];
+    const prevDayCounts = [0, 0, 0, 0, 0, 0, 0];
+    weekRows.forEach(r => {
+        const iso = kpiParseDateIso(r.tglPelaksanaan || r.timestamp);
+        if (!iso) return;
+        const dow = new Date(iso + 'T00:00:00').getDay();
+        if (dow >= 0 && dow <= 6) currDayCounts[dow]++;
+    });
+    prevRows.forEach(r => {
+        const iso = kpiParseDateIso(r.tglPelaksanaan || r.timestamp);
+        if (!iso) return;
+        const dow = new Date(iso + 'T00:00:00').getDay();
+        if (dow >= 0 && dow <= 6) prevDayCounts[dow]++;
+    });
+
+    // 4. Departement Order (MTD vs Last Week)
+    const calcDeptShare = (rows) => {
+        const c = { 'Plant PPA': 0, 'Non Plant PPA': 0, 'Non PPA': 0 };
+        rows.forEach(r => { c[classifyLiftingDeptGroup(r)]++; });
+        const tot = rows.length || 1;
+        return {
+            plant: Number(((c['Plant PPA'] / tot) * 100).toFixed(1)),
+            nonPlant: Number(((c['Non Plant PPA'] / tot) * 100).toFixed(1)),
+            nonPpa: Number(((c['Non PPA'] / tot) * 100).toFixed(1))
+        };
+    };
+    const mtdDeptShare = calcDeptShare(mtdRows);
+    const lwDeptShare = calcDeptShare(prevRows.length ? prevRows : weekRows);
+
+    // 5. Distribusi & Total Unit
+    const unitTypeMap = {};
+    weekRows.forEach(r => {
+        const t = classifyLiftingUnitType(r.unit, r.kategori);
+        unitTypeMap[t] = (unitTypeMap[t] || 0) + 1;
+    });
+    const unitTypes = Object.entries(unitTypeMap).sort((a, b) => b[1] - a[1]);
+    if (unitTypes.length === 0) {
+        unitTypes.push(['Crane Truck', 0], ['Big Crane', 0], ['Lowboy', 0]);
+    }
+    const unitColors = ['#0D9488', '#34D399', '#A7F3D0', '#0284C7', '#6366F1'];
+
+    // 6. Scheduled vs Unscheduled
+    let schCount = 0;
+    let unschCount = 0;
+    weekRows.forEach(r => { if (isLiftingScheduled(r)) schCount++; else unschCount++; });
+
+    // 7. Planning Accuracy & Delay Time (Weekly vs MTD)
+    const calcDelayStats = (rows) => {
+        const active = rows.filter(r => classifyLiftingStatus(r.status) !== 'canceled');
+        const out = {
+            nodelay: { count: 0, mins: 0 },
+            under1h: { count: 0, mins: 0 },
+            delayct: { count: 0, mins: 0 }
+        };
+        active.forEach(r => {
+            const { bucket, delayMin } = classifyLiftingDelay(r);
+            const durMin = kpiParseDurationToMinutes(r.durasiAktual || r.durasiRequest, r.jamStartAktual, r.jamEndAktual);
+            out[bucket].count++;
+            out[bucket].mins += bucket === 'nodelay' ? durMin : Math.max(delayMin, durMin);
+        });
+        const total = active.length;
+        const pct = (n) => total > 0 ? Number(((n / total) * 100).toFixed(1)) : 0;
+        const totalDelayMins = out.under1h.mins + out.delayct.mins;
+        const avgDelayMin = total > 0 ? Math.round(totalDelayMins / total) : 0;
+        return {
+            ...out,
+            total,
+            pctNoDelay: pct(out.nodelay.count),
+            pctUnder1h: pct(out.under1h.count),
+            pctDelayCt: pct(out.delayct.count),
+            avgDelayLabel: avgDelayMin > 0 ? `+${kpiFormatMinutesToHHMM(avgDelayMin)}` : '0:00'
+        };
+    };
+    const wkDelay = calcDelayStats(weekRows);
+    const mtdDelay = calcDelayStats(mtdRows);
+
+    host.innerHTML = `
+        <div class="kpi-screenshot-sheet space-y-2.5">
+            <!-- Header Ringkas Merah -->
+            <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard Lifting</span>
+                    <span class="text-[11px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
+                </div>
+                <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE • Lifting (${weekRows.length} Order)</span>
+            </div>
+
+            <!-- LAYOUT SIDE-BY-SIDE 1 LAYAR (KIRI 8 KOLOM + KANAN 4 KOLOM SIMETRIS SEPERTI FOTO 6) -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
+                <!-- SISI KIRI (8 KOLOM) -->
+                <div class="xl:col-span-8 flex flex-col gap-3">
+                    <!-- Baris 1: 5 Kartu Status Order -->
+                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3 shadow-2xs relative overflow-hidden">
+                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-gray-500">Total Order</p>
+                            <p class="text-2xl font-black text-gray-900 mt-1 leading-none">${stCounts.total}</p>
+                            <i class="fa-regular fa-file-lines absolute right-2.5 bottom-2 text-xl text-gray-200/80"></i>
+                        </div>
+                        <div class="rounded-xl bg-sky-50/75 border border-sky-200/80 p-3 shadow-2xs relative overflow-hidden">
+                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-sky-600">On Progress</p>
+                            <p class="text-2xl font-black text-sky-700 mt-1 leading-none">${stCounts.progress}</p>
+                            <i class="fa-solid fa-arrows-spin absolute right-2.5 bottom-2 text-xl text-sky-200/80"></i>
+                        </div>
+                        <div class="rounded-xl bg-amber-50/80 border border-amber-200/80 p-3 shadow-2xs relative overflow-hidden">
+                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-amber-600">Pending</p>
+                            <p class="text-2xl font-black text-amber-700 mt-1 leading-none">${stCounts.pending}</p>
+                            <i class="fa-regular fa-clock absolute right-2.5 bottom-2 text-xl text-amber-200/80"></i>
+                        </div>
+                        <div class="rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 shadow-2xs relative overflow-hidden">
+                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-emerald-600">Completed</p>
+                            <p class="text-2xl font-black text-emerald-700 mt-1 leading-none">${stCounts.completed}</p>
+                            <i class="fa-regular fa-circle-check absolute right-2.5 bottom-2 text-xl text-emerald-200/80"></i>
+                        </div>
+                        <div class="rounded-xl bg-rose-50/80 border border-rose-200/80 p-3 shadow-2xs relative overflow-hidden col-span-2 sm:col-span-1">
+                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-rose-600">Canceled</p>
+                            <p class="text-2xl font-black text-rose-700 mt-1 leading-none">${stCounts.canceled}</p>
+                            <i class="fa-solid fa-xmark absolute right-2.5 bottom-2 text-xl text-rose-200/80"></i>
+                        </div>
+                    </div>
+
+                    <!-- Baris 2: Data Perusahaan (Donut + Tabel Perusahaan + Tabel Dept Plant) -->
+                    <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+                            <div class="lg:col-span-3 flex flex-col items-center">
+                                <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#991B1B] self-start mb-2">Data Perusahaan</p>
+                                <div class="relative w-32 h-32">
+                                    <canvas id="kpi-lift-company-donut"></canvas>
+                                </div>
+                            </div>
+                            <div class="lg:col-span-5 overflow-x-auto rounded-lg border border-red-100">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[9.5px]">
+                                    <thead>
+                                        <tr class="text-[8.5px] uppercase">
+                                            <th class="py-1.5 px-2">Perusahaan</th>
+                                            <th class="py-1.5 px-1.5 text-right">%</th>
+                                            <th class="py-1.5 px-1.5 text-right">Total Jam</th>
+                                            <th class="py-1.5 px-2 text-right">Order</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        ${topComp.length ? topComp.map((c, i) => `
+                                            <tr>
+                                                <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap">
+                                                    <span class="w-2 h-2 rounded-xs shrink-0" style="background:${compColors[i % compColors.length]}"></span>
+                                                    <span>${escapeHtml(c.name)}</span>
+                                                </td>
+                                                <td class="py-1.5 px-1.5 text-right font-semibold text-gray-600">${Math.round((c.count / totalCompOrders) * 100)}%</td>
+                                                <td class="py-1.5 px-1.5 text-right font-mono font-bold text-gray-800">${(c.mins / 60).toFixed(1)}J</td>
+                                                <td class="py-1.5 px-2 text-right font-bold text-gray-900 whitespace-nowrap">${c.count} Job</td>
+                                            </tr>
+                                        `).join('') : '<tr><td colspan="4" class="py-5 text-center text-gray-400">Belum ada data order minggu ini.</td></tr>'}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="lg:col-span-4 overflow-x-auto rounded-lg border border-red-100">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[9.5px]">
+                                    <thead>
+                                        <tr class="text-[8.5px] uppercase">
+                                            <th class="py-1.5 px-2">Dept Plant</th>
+                                            <th class="py-1.5 px-1.5 text-right">%</th>
+                                            <th class="py-1.5 px-1.5 text-right">Jam</th>
+                                            <th class="py-1.5 px-2 text-right">Order</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        ${deptList.length ? deptList.map(d => `
+                                            <tr>
+                                                <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">${escapeHtml(d.name)}</td>
+                                                <td class="py-1.5 px-1.5 text-right font-semibold text-gray-600">${Math.round((d.count / totalDeptOrders) * 100)}%</td>
+                                                <td class="py-1.5 px-1.5 text-right font-mono font-bold text-gray-800">${(d.mins / 60).toFixed(1)}J</td>
+                                                <td class="py-1.5 px-2 text-right font-bold text-gray-900 whitespace-nowrap">${d.count} Job</td>
+                                            </tr>
+                                        `).join('') : '<tr><td colspan="4" class="py-5 text-center text-gray-400">-</td></tr>'}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Baris 3: Weekly Trend Order & Departement Order -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Weekly Trend Order (vs Minggu Lalu)</p>
+                            <div class="relative h-44 w-full">
+                                <canvas id="kpi-lift-trend-line"></canvas>
+                            </div>
+                        </div>
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Departement Order</p>
+                            <div class="relative h-44 w-full">
+                                <canvas id="kpi-lift-dept-stacked"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Baris 4: Distribusi & Total Unit + Scheduled vs Unscheduled -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between">
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2.5">Distribusi &amp; Total Unit</p>
+                            <div class="flex flex-col sm:flex-row items-center gap-3.5 flex-1">
+                                <div class="relative w-28 h-28 shrink-0">
+                                    <canvas id="kpi-lift-unit-pie"></canvas>
+                                </div>
+                                <div class="flex-1 w-full space-y-1.5">
+                                    ${unitTypes.map(([uName, cnt], i) => {
+        const pct = weekRows.length ? Math.round((cnt / weekRows.length) * 100) : 0;
+        return `
+                                            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-gray-50/90 border border-gray-100 text-[10px]">
+                                                <span class="flex items-center gap-1.5 font-bold text-gray-700">
+                                                    <span class="w-2.5 h-2.5 rounded-xs shrink-0" style="background:${unitColors[i % unitColors.length]}"></span>
+                                                    <span>${escapeHtml(uName)}</span>
+                                                </span>
+                                                <span class="font-extrabold text-gray-900">${pct}% <span class="text-[9px] font-medium text-gray-500">(${cnt} Order)</span></span>
+                                            </div>
+                                        `;
+    }).join('')}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between">
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&gt; 4 Jam) vs Unscheduled (&lt; 4 Jam)</p>
+                            <div class="relative h-32 w-full flex-1">
+                                <canvas id="kpi-lift-sch-bar"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SISI KANAN (4 KOLOM — FULL HEIGHT SIMETRIS SEPERTI FOTO 6) -->
+                <div class="xl:col-span-4 flex flex-col">
+                    <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between gap-3.5">
+                        <!-- Atas: Event by Planning Accuracy -->
+                        <div class="flex-1 flex flex-col">
+                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Event by Planning Accuracy</p>
+                            <div class="relative flex-1 min-h-[245px] w-full">
+                                <canvas id="kpi-lift-planning-stacked"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Tengah: Event by Delay Time (Judul Tabel Merah) -->
+                        <div>
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#991B1B] mb-1.5">Event by Delay Time</p>
+                            <div class="overflow-x-auto rounded-lg border border-red-100">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[10px]">
+                                    <thead>
+                                        <tr class="text-[8.5px] uppercase">
+                                            <th class="py-1.5 px-2">Category</th>
+                                            <th class="py-1.5 px-1.5 text-center">Weekly</th>
+                                            <th class="py-1.5 px-1.5 text-center">MTD</th>
+                                            <th class="py-1.5 px-1.5 text-center">%Weekly</th>
+                                            <th class="py-1.5 px-1.5 text-center">%MTD</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        <tr>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap"><span class="w-2 h-2 rounded-xs bg-[#16A34A]"></span>NO DELAY</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.nodelay.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.nodelay.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${wkDelay.pctNoDelay.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${mtdDelay.pctNoDelay.toFixed(1)}%</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap"><span class="w-2 h-2 rounded-xs bg-[#EA580C]"></span>DELAY &lt;1 HOUR</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.under1h.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.under1h.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-orange-600">${wkDelay.pctUnder1h.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-orange-600">${mtdDelay.pctUnder1h.toFixed(1)}%</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap"><span class="w-2 h-2 rounded-xs bg-[#EF4444]"></span>DELAY BY CT</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.delayct.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.delayct.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-red-600">${wkDelay.pctDelayCt.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-red-600">${mtdDelay.pctDelayCt.toFixed(1)}%</td>
+                                        </tr>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr class="border-t border-red-200 bg-red-50/50 font-extrabold text-gray-900">
+                                            <td class="py-1.5 px-2">TOTAL</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono">${wkDelay.total}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono">${mtdDelay.total}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono">${wkDelay.total ? '100.0%' : '0.0%'}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono">${mtdDelay.total ? '100.0%' : '0.0%'}</td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Bawah: Duration by Delay Time (Judul Tabel Merah) -->
+                        <div>
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#991B1B] mb-1.5">Duration by Delay Time</p>
+                            <div class="overflow-x-auto rounded-lg border border-red-100">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[10px]">
+                                    <thead>
+                                        <tr class="text-[8.5px] uppercase">
+                                            <th class="py-1.5 px-2">Category</th>
+                                            <th class="py-1.5 px-1.5 text-center">Weekly</th>
+                                            <th class="py-1.5 px-1.5 text-center">MTD</th>
+                                            <th class="py-1.5 px-1.5 text-center">Value</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        <tr>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">NO DELAY</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.nodelay.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.nodelay.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-extrabold text-emerald-700">(-)</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">DELAY UNDER 1 JAM</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.under1h.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.under1h.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-extrabold text-red-600">(+)</td>
+                                        </tr>
+                                        <tr>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">DELAY BY CT</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.delayct.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.delayct.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-extrabold text-red-600">(+)</td>
+                                        </tr>
+                                    </tbody>
+                                    <tfoot>
+                                        <tr class="border-t border-red-200 bg-red-50/50 font-extrabold text-gray-900">
+                                            <td class="py-1.5 px-2">TOTAL</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono">${wkDelay.avgDelayLabel}</td>
+                                            <td class="py-1.5 px-1.5 text-center font-mono">${mtdDelay.avgDelayLabel}</td>
+                                            <td class="py-1.5 px-1.5 text-center"></td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    if (typeof Chart === 'undefined') return;
+
+    // Chart 1: Data Perusahaan Donut
+    kpiDestroyChart('liftCompanyDonut');
+    const c1 = document.getElementById('kpi-lift-company-donut');
+    if (c1) {
+        kpiSeChartInstances.liftCompanyDonut = new Chart(c1.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels: topComp.length ? topComp.map(c => c.name) : ['Belum ada data'],
+                datasets: [{
+                    data: topComp.length ? topComp.map(c => c.count) : [1],
+                    backgroundColor: topComp.length ? topComp.map((_, i) => compColors[i % compColors.length]) : ['#E5E7EB'],
+                    borderWidth: 0
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '54%', plugins: { legend: { display: false } } }
+        });
+    }
+
+    // Chart 2: Weekly Trend Order Line
+    kpiDestroyChart('liftTrendLine');
+    const c2 = document.getElementById('kpi-lift-trend-line');
+    if (c2) {
+        kpiSeChartInstances.liftTrendLine = new Chart(c2.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: daysOrder,
+                datasets: [
+                    {
+                        label: 'Minggu Ini',
+                        data: currDayCounts,
+                        borderColor: '#0D9488',
+                        backgroundColor: 'rgba(13, 148, 136, 0.14)',
+                        fill: true,
+                        tension: 0.4,
+                        borderWidth: 2.2,
+                        pointRadius: 3,
+                        pointBackgroundColor: '#FFFFFF',
+                        pointBorderColor: '#0D9488',
+                        pointBorderWidth: 2
+                    },
+                    {
+                        label: 'Minggu Lalu',
+                        data: prevDayCounts,
+                        borderColor: '#94A3B8',
+                        borderDash: [4, 4],
+                        fill: false,
+                        tension: 0.4,
+                        borderWidth: 1.5,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 9.5 } } } },
+                scales: {
+                    y: { beginAtZero: true, grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { font: { size: 9 } } },
+                    x: { grid: { display: false }, ticks: { font: { size: 8.5 } } }
+                }
+            }
+        });
+    }
+
+    // Chart 3: Departement Order (100% Horizontal Stacked Bar)
+    kpiDestroyChart('liftDeptStacked');
+    const c3 = document.getElementById('kpi-lift-dept-stacked');
+    if (c3) {
+        kpiSeChartInstances.liftDeptStacked = new Chart(c3.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: ['MTD', 'Last Week'],
+                datasets: [
+                    { label: 'Plant PPA', data: [mtdDeptShare.plant, lwDeptShare.plant], backgroundColor: '#3B82F6', borderRadius: 2 },
+                    { label: 'Non Plant PPA', data: [mtdDeptShare.nonPlant, lwDeptShare.nonPlant], backgroundColor: '#7CC4FA', borderRadius: 2 },
+                    { label: 'Non PPA', data: [mtdDeptShare.nonPpa, lwDeptShare.nonPpa], backgroundColor: '#FB923C', borderRadius: 2 }
+                ]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 9.5 } } } },
+                scales: {
+                    x: { stacked: true, max: 100, ticks: { callback: v => `${v}%`, font: { size: 8.5 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } },
+                    y: { stacked: true, grid: { display: false }, ticks: { font: { size: 9.5, weight: '600' } } }
+                }
+            }
+        });
+    }
+
+    // Chart 4: Distribusi & Total Unit Pie
+    kpiDestroyChart('liftUnitPie');
+    const c4 = document.getElementById('kpi-lift-unit-pie');
+    if (c4) {
+        const hasUnitData = unitTypes.some(([, n]) => n > 0);
+        kpiSeChartInstances.liftUnitPie = new Chart(c4.getContext('2d'), {
+            type: 'pie',
+            data: {
+                labels: unitTypes.map(([k]) => k),
+                datasets: [{
+                    data: hasUnitData ? unitTypes.map(([, v]) => v) : [1],
+                    backgroundColor: hasUnitData ? unitTypes.map((_, i) => unitColors[i % unitColors.length]) : ['#E5E7EB'],
+                    borderWidth: 0
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        });
+    }
+
+    // Chart 5: Scheduled vs Unscheduled Bar
+    kpiDestroyChart('liftSchBar');
+    const c5 = document.getElementById('kpi-lift-sch-bar');
+    if (c5) {
+        kpiSeChartInstances.liftSchBar = new Chart(c5.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: ['SCH (> 4 JAM)', 'UNSCH (< 4 JAM)'],
+                datasets: [{
+                    data: [schCount, unschCount],
+                    backgroundColor: ['#10B981', '#F43F5E'],
+                    borderRadius: 5,
+                    barThickness: 24
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { beginAtZero: true, grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { font: { size: 8.5 } } },
+                    y: { grid: { display: false }, ticks: { font: { size: 9, weight: '600' } } }
+                }
+            }
+        });
+    }
+
+    // Chart 6: Event by Planning Accuracy (100% Vertical Stacked Bar + Inline % Labels)
+    kpiDestroyChart('liftPlanningStacked');
+    const c6 = document.getElementById('kpi-lift-planning-stacked');
+    if (c6) {
+        const segmentLabelPlugin = {
+            id: 'liftSegmentLabels',
+            afterDatasetsDraw(chart) {
+                const { ctx } = chart;
+                ctx.save();
+                ctx.font = '700 10px Inter, sans-serif';
+                ctx.fillStyle = '#FFFFFF';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                chart.data.datasets.forEach((ds, dsIdx) => {
+                    const meta = chart.getDatasetMeta(dsIdx);
+                    meta.data.forEach((bar, i) => {
+                        const val = Number(ds.data[i] || 0);
+                        if (val >= 7) {
+                            const h = Math.abs(bar.base - bar.y);
+                            if (h >= 16) ctx.fillText(`${val.toFixed(1)}%`, bar.x, bar.y + h / 2);
+                        }
+                    });
+                });
+                ctx.restore();
+            }
+        };
+        kpiSeChartInstances.liftPlanningStacked = new Chart(c6.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: ['%WEEKLY', '%MTD'],
+                datasets: [
+                    { label: 'NO DELAY', data: [wkDelay.pctNoDelay, mtdDelay.pctNoDelay], backgroundColor: '#16A34A', barThickness: 40 },
+                    { label: 'DELAY <1 HOUR', data: [wkDelay.pctUnder1h, mtdDelay.pctUnder1h], backgroundColor: '#EA580C', barThickness: 40 },
+                    { label: 'DELAY BY CT', data: [wkDelay.pctDelayCt, mtdDelay.pctDelayCt], backgroundColor: '#EF4444', barThickness: 40 }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'right', labels: { usePointStyle: true, boxWidth: 7, font: { size: 9 } } }
+                },
+                scales: {
+                    x: { stacked: true, grid: { display: false }, ticks: { font: { size: 9.5, weight: '700' } } },
+                    y: { stacked: true, max: 100, ticks: { callback: v => `${v}%`, font: { size: 8.5 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } }
+                }
+            },
+            plugins: [segmentLabelPlugin]
+        });
+    }
+}
+
+/* ---------------------------------------------------------------------
+ * 4. DASHBOARD LT / WT — SIMETRIS SEJAJAR & JUDUL TABEL MERAH (FOTO 3 & 4)
+ * --------------------------------------------------------------------- */
+
+function classifyLtWtJobCategory(row) {
+    const s = `${row.jenisJob || ''} ${row.plan || ''} ${row.lokasi || ''}`.toLowerCase();
+    if (s.includes('wash') || s.includes('cuci')) {
+        if (s.includes('non coal') || s.includes('non-coal') || s.includes('noncoal')) return 'WASHING NON COAL';
+        return 'WASHING COAL';
+    }
+    if (s.includes('grease') || s.includes('greasing')) return 'GREASING';
+    if (s.includes('air cleaner') || s.includes('cleaner') || s.includes('filter')) return 'AIR CLEANER';
+    if (s.includes('top up') || s.includes('add oil') || s.includes('oli') || s.includes('oil')) return 'TOP UP OIL';
+    return 'GREASING';
+}
+
+function isLtWtUnscheduleRow(row) {
+    const s = `${row.plan || ''} ${row.jenisJob || ''} ${row.status || ''}`.toLowerCase();
+    return s.includes('unsch') || s.includes('request') || s.includes('dadak') || s.includes('breakdown') || s.includes('add oil');
+}
+
+function isLtWtDoneRow(row) {
+    const s = String(row.status || '').toLowerCase();
+    if (!s) return true;
+    if (s.includes('cancel') || s.includes('batal') || s.includes('belum') || s.includes('tidak') || s.includes('fail') || s.includes('tunda')) return false;
+    return s.includes('done') || s.includes('selesai') || s.includes('ok') || s.includes('close') || s.includes('complete') || s.includes('tercapai') || s.includes('sesuai');
+}
+
+function classifyLtWtProblem(row) {
+    const s = `${row.temuanKendala || ''} ${row.status || ''}`.toLowerCase();
+    if (s.includes('rain') || s.includes('hujan') || s.includes('slippery')) return 'rain';
+    if (s.includes('unsafe') || s.includes('akses') || s.includes('access') || s.includes('bahaya')) return 'unsafe';
+    if (s.includes('crowd') || s.includes('antri') || s.includes('ramai') || s.includes('macet') || s.includes('sibuk')) return 'crowded';
+    if (s.includes('bd') || s.includes('breakdown') || s.includes('service') || s.includes('rusak') || s.includes('repair')) return 'bd';
+    return '';
+}
+
+function isWithinOpportunityWindow(startRaw, endRaw) {
+    const st = kpiParseTimeToMinutes(startRaw);
+    const en = kpiParseTimeToMinutes(endRaw);
+    if (st === null) return false;
+    const inShift1 = st >= 715 && (en !== null ? en <= 790 : st <= 790);
+    const stInS2 = st >= 1435 || st <= 70;
+    const enInS2 = en === null ? true : (en >= 1435 || en <= 70);
+    return inShift1 || (stInS2 && enInS2);
+}
+
+function renderKpiSeLtWtDashboard() {
+    const host = document.getElementById('kpi-se-panel-ltwt');
+    if (!host) return;
+
+    const { selectedWeek } = kpiGetSelectedWeekContext();
+    const allRows = Array.isArray(window.opsLtWtState) ? window.opsLtWtState : (typeof opsLtWtState !== 'undefined' ? opsLtWtState : []);
+    const weekRows = allRows.filter(r => kpiIsInWeek(kpiParseDateIso(r.tglAction || r.timestamp), selectedWeek));
+
+    const catKeys = ['WASHING COAL', 'WASHING NON COAL', 'GREASING', 'AIR CLEANER', 'TOP UP OIL'];
+    const catMatrixMeta = [
+        { key: 'GREASING', label: 'GREASING (Unit Small dan Big Digger)' },
+        { key: 'AIR CLEANER', label: 'CLEAN AIR CLEANER' },
+        { key: 'TOP UP OIL', label: 'TOP UP OIL' },
+        { key: 'WASHING COAL', label: 'WASHING COAL (Coal dan ROM)' },
+        { key: 'WASHING NON COAL', label: 'WASHING NON COAL' }
+    ];
+    const catStats = {};
+    catKeys.forEach(k => { catStats[k] = { total: 0, done: 0, rain: 0, unsafe: 0, crowded: 0, bd: 0 }; });
+
+    let schEvent = 0; let unschEvent = 0;
+    let schMins = 0; let unschMins = 0;
+    const unschBreak = { greasing: 0, addOil: 0, airCleaner: 0, washingReq: 0 };
+    const oppRows = [];
+
+    weekRows.forEach(r => {
+        const cat = classifyLtWtJobCategory(r);
+        const isUnsch = isLtWtUnscheduleRow(r);
+        const isDone = isLtWtDoneRow(r);
+        const mins = kpiParseDurationToMinutes(r.durasi, r.start, r.end);
+
+        if (isUnsch) {
+            unschEvent++;
+            unschMins += mins;
+            if (cat === 'GREASING') unschBreak.greasing += mins;
+            else if (cat === 'TOP UP OIL') unschBreak.addOil += mins;
+            else if (cat === 'AIR CLEANER') unschBreak.airCleaner += mins;
+            else unschBreak.washingReq += mins;
+        } else {
+            schEvent++;
+            schMins += mins;
+            catStats[cat].total++;
+            if (isDone) catStats[cat].done++;
+            else {
+                const prob = classifyLtWtProblem(r);
+                if (prob && catStats[cat][prob] !== undefined) catStats[cat][prob]++;
+            }
+        }
+
+        if (cat === 'WASHING COAL') {
+            const compliant = isWithinOpportunityWindow(r.start, r.end);
+            const kendalaLow = String(r.temuanKendala || '').toLowerCase();
+            oppRows.push({
+                tanggal: kpiParseDateIso(r.tglAction || r.timestamp),
+                cluster: r.cluster || r.lokasi || '-',
+                unitWt: r.armada || '-',
+                unitCoal: r.noUnit || '-',
+                start: r.start || '-',
+                finish: r.end || '-',
+                compliant,
+                adaOperator: kendalaLow.includes('no opt') || kendalaLow.includes('tanpa opt') ? 'TIDAK' : 'YA',
+                unitTurun: kendalaLow.includes('tidak turun') ? 'TIDAK' : 'YA',
+                unitSwing: kendalaLow.includes('swing') ? 'YA' : 'TIDAK'
+            });
+        }
+    });
+
+    const catPcts = catKeys.map(k => {
+        const st = catStats[k];
+        return st.total > 0 ? Number(((st.done / st.total) * 100).toFixed(1)) : 0;
+    });
+    const anyBelowTarget = catPcts.some((v, idx) => catStats[catKeys[idx]].total > 0 && v < 95);
+    const totalEvents = schEvent + unschEvent;
+    const schEventPct = totalEvents > 0 ? Math.round((schEvent / totalEvents) * 100) : 0;
+    const totalMins = schMins + unschMins;
+    const schDurPct = totalMins > 0 ? Math.round((schMins / totalMins) * 100) : 0;
+
+    const unschTotalBreak = unschBreak.greasing + unschBreak.addOil + unschBreak.airCleaner + unschBreak.washingReq;
+    const dominantUnsch = [
+        { label: 'GREASING', mins: unschBreak.greasing },
+        { label: 'ADD OIL', mins: unschBreak.addOil },
+        { label: 'AIR CLEANER', mins: unschBreak.airCleaner },
+        { label: 'WASHING', mins: unschBreak.washingReq }
+    ].sort((a, b) => b.mins - a.mins)[0];
+    const dominantUnschPct = unschTotalBreak > 0 ? Math.round((dominantUnsch.mins / unschTotalBreak) * 100) : 0;
+
+    const oppCompliant = oppRows.filter(o => o.compliant).length;
+    const oppNonCompliant = oppRows.length - oppCompliant;
+    const oppPctOk = oppRows.length > 0 ? Math.round((oppCompliant / oppRows.length) * 100) : 0;
+    const oppPctNo = oppRows.length > 0 ? (100 - oppPctOk) : 0;
+
+    const formatDateSlash = (iso) => {
+        if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '-';
+        const [y, m, d] = iso.split('-');
+        return `${d}/${m}/${y}`;
+    };
+
+    host.innerHTML = `
+        <div class="kpi-screenshot-sheet space-y-3.5">
+            <!-- Header Ringkas Merah -->
+            <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard LT / WT</span>
+                    <span class="text-[11px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
+                </div>
+                <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE • LT/WT (${weekRows.length} Event)</span>
+            </div>
+
+            <!-- BAGIAN A: ACH. KPI SCHEDULE + MATRIX + 3 DONUT KANAN (SEJAJAR & SIMETRIS PENUH) -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
+                <!-- Kiri (8 kolom) -->
+                <div class="xl:col-span-8 flex flex-col gap-3 h-full">
+                    <div class="rounded-xl bg-white border border-gray-200/90 p-4 shadow-2xs">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div>
+                                <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-800">ACH. KPI SCHEDULE</p>
+                                <p class="text-[9.5px] text-gray-500">Realisasi persentase ketercapaian per kategori jadwal terhadap target minimum</p>
+                            </div>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[9.5px] font-bold text-red-600">
+                                <span class="w-3 border-t-2 border-dashed border-red-500"></span>
+                                Target Line (95%)
+                            </span>
+                        </div>
+                        <div class="relative h-56 w-full">
+                            <canvas id="kpi-ltwt-schedule-bar"></canvas>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[9.5px]">
+                            <span class="text-gray-500">*Kategori berwarna merah belum mencapai target minimum 95%</span>
+                            <span class="font-bold ${anyBelowTarget ? 'text-red-600' : 'text-emerald-700'}">
+                                Status: ${weekRows.length === 0 ? 'Belum Ada Data' : (anyBelowTarget ? 'Di Bawah Target' : 'Tercapai (≥ 95%)')}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Tabel Matrix Schedule & Problem LT/WT (Judul Tabel Merah + Flex-1 Simetris) -->
+                    <div class="rounded-xl bg-white border border-red-200/70 shadow-2xs overflow-hidden flex-1 flex flex-col">
+                        <div class="overflow-x-auto flex-1 flex flex-col">
+                            <table class="kpi-red-table w-full flex-1 text-left border-collapse text-[10px] min-w-[640px]">
+                                <thead>
+                                    <tr class="text-[9px] uppercase">
+                                        <th rowspan="2" class="py-2.5 px-3">Schedule</th>
+                                        <th colspan="2" class="py-1.5 px-2 text-center">ACH. KPI LT/WT</th>
+                                        <th colspan="4" class="py-1.5 px-2 text-center">Problem LT/WT (%)</th>
+                                    </tr>
+                                    <tr class="kpi-red-subhead text-[8.5px] uppercase">
+                                        <th class="py-1.5 px-2 text-center">Target</th>
+                                        <th class="py-1.5 px-2 text-center">ACH.</th>
+                                        <th class="py-1.5 px-2 text-center">Rain (%)</th>
+                                        <th class="py-1.5 px-2 text-center">Unsafe Access (%)</th>
+                                        <th class="py-1.5 px-2 text-center">Crowded (%)</th>
+                                        <th class="py-1.5 px-2 text-center">LT/WT BD/Service (%)</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    ${catMatrixMeta.map(item => {
+        const st = catStats[item.key];
+        const ach = st.total > 0 ? (st.done / st.total) * 100 : 0;
+        const pPct = (n) => st.total > 0 ? ((n / st.total) * 100).toFixed(1) : '0.0';
+        const achBadge = st.total === 0
+            ? 'bg-gray-100 text-gray-500 border-gray-200'
+            : (ach >= 95 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200');
+        return `
+                                            <tr class="hover:bg-red-50/20">
+                                                <td class="py-2.5 px-3 font-bold text-gray-800 whitespace-nowrap">${escapeHtml(item.label)}</td>
+                                                <td class="py-2.5 px-2 text-center font-mono font-semibold text-gray-600">95.0%</td>
+                                                <td class="py-2.5 px-2 text-center">
+                                                    <span class="inline-block px-2 py-0.5 rounded-md border font-mono font-extrabold text-[10px] ${achBadge}">${ach.toFixed(1)}%</span>
+                                                </td>
+                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${pPct(st.rain)}%</td>
+                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.unsafe ? 'bg-amber-50/80 text-amber-700' : 'text-gray-400'}">${pPct(st.unsafe)}%</td>
+                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.crowded ? 'bg-purple-50/70 text-purple-700' : 'text-gray-400'}">${pPct(st.crowded)}%</td>
+                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.bd ? 'bg-sky-50/70 text-blue-700' : 'text-gray-400'}">${pPct(st.bd)}%</td>
+                                            </tr>
+                                        `;
+    }).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kanan (4 kolom): 3 Kartu Donut Sama Tinggi & Sejajar Bawah (Tanpa Space Kosong) -->
+                <div class="xl:col-span-4 flex flex-col gap-3 h-full">
+                    <!-- Kartu 1: EVENT JOB LT/WT -->
+                    <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-[10px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-red-600"></span>Event Job LT/WT
+                            </span>
+                            <span class="text-[9.5px] font-semibold text-gray-500">Total Event: ${totalEvents.toLocaleString('id-ID')}</span>
+                        </div>
+                        <div class="flex items-center gap-3 my-auto">
+                            <div class="relative w-24 h-24 shrink-0">
+                                <canvas id="kpi-ltwt-event-donut"></canvas>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                    <span class="text-sm font-black text-[#1E3A8A] leading-none">${schEventPct}%</span>
+                                    <span class="text-[7px] font-bold uppercase text-gray-500 mt-0.5">Schedule</span>
+                                </div>
+                            </div>
+                            <div class="flex-1 min-w-0 rounded-lg overflow-hidden border border-red-100">
+                                <table class="kpi-red-table w-full text-[9.5px] border-collapse">
+                                    <thead>
+                                        <tr class="text-[8.5px] uppercase">
+                                            <th class="py-1.5 px-2 text-left">Category | Event</th>
+                                            <th class="py-1.5 px-2 text-right"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">SCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-red-700">${schEvent.toLocaleString('id-ID')}</td></tr>
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">UNSCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-orange-600">${unschEvent.toLocaleString('id-ID')}</td></tr>
+                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1.5 px-2 text-gray-800">TOTAL EVENT</td><td class="py-1.5 px-2 text-right font-mono text-gray-900">${totalEvents.toLocaleString('id-ID')} Event</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Kartu 2: DURATION JOB (HRS) -->
+                    <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-[10px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-red-600"></span>Duration Job (Hrs)
+                            </span>
+                            <span class="text-[9.5px] font-semibold text-gray-500">Total: ${kpiFormatMinutesToJm(totalMins)}</span>
+                        </div>
+                        <div class="flex items-center gap-3 my-auto">
+                            <div class="relative w-24 h-24 shrink-0">
+                                <canvas id="kpi-ltwt-duration-donut"></canvas>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                    <span class="text-sm font-black text-[#1E3A8A] leading-none">${schDurPct}%</span>
+                                    <span class="text-[7px] font-bold uppercase text-gray-500 mt-0.5">Schedule</span>
+                                </div>
+                            </div>
+                            <div class="flex-1 min-w-0 rounded-lg overflow-hidden border border-red-100">
+                                <table class="kpi-red-table w-full text-[9.5px] border-collapse">
+                                    <thead>
+                                        <tr class="text-[8.5px] uppercase">
+                                            <th class="py-1.5 px-2 text-left">Category | Duration (Hrs)</th>
+                                            <th class="py-1.5 px-2 text-right"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">SCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-red-700">${kpiFormatMinutesToJm(schMins)}</td></tr>
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">UNSCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-orange-600">${kpiFormatMinutesToJm(unschMins)}</td></tr>
+                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1.5 px-2 text-gray-800">TOTAL DURASI</td><td class="py-1.5 px-2 text-right font-mono text-gray-900">${kpiFormatMinutesToJm(totalMins)}</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Kartu 3: DURASI UNSCHEDULE LT/WT -->
+                    <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-[10px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-red-600"></span>Durasi Unschedule LT/WT
+                            </span>
+                            <span class="text-[9.5px] font-semibold text-gray-500">Total: ${kpiFormatMinutesToJamMenit(unschTotalBreak)}</span>
+                        </div>
+                        <div class="flex items-center gap-3 my-auto">
+                            <div class="relative w-24 h-24 shrink-0">
+                                <canvas id="kpi-ltwt-unsch-donut"></canvas>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-1">
+                                    <span class="text-sm font-black text-orange-600 leading-none">${dominantUnschPct}%</span>
+                                    <span class="text-[6.5px] font-bold uppercase text-gray-500 mt-0.5 truncate max-w-full">${escapeHtml(dominantUnsch.label)}</span>
+                                </div>
+                            </div>
+                            <div class="flex-1 min-w-0 rounded-lg overflow-hidden border border-red-100">
+                                <table class="kpi-red-table w-full text-[9px] border-collapse">
+                                    <thead>
+                                        <tr class="text-[8px] uppercase">
+                                            <th class="py-1.5 px-2 text-left">Job | Durasi</th>
+                                            <th class="py-1.5 px-2 text-right"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100">
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">GREASING</td><td class="py-1 px-2 text-right font-mono font-bold text-red-700">${kpiFormatMinutesToJamMenit(unschBreak.greasing)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">ADD OIL</td><td class="py-1 px-2 text-right font-mono font-bold text-orange-600">${kpiFormatMinutesToJamMenit(unschBreak.addOil)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">CLEAN AIR CLEANER</td><td class="py-1 px-2 text-right font-mono font-bold text-sky-700">${kpiFormatMinutesToJamMenit(unschBreak.airCleaner)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">WASHING REQUEST</td><td class="py-1 px-2 text-right font-mono font-bold text-cyan-700">${kpiFormatMinutesToJamMenit(unschBreak.washingReq)}</td></tr>
+                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1 px-2 text-gray-800">TOTAL DURASI</td><td class="py-1 px-2 text-right font-mono text-gray-900">${kpiFormatMinutesToJamMenit(unschTotalBreak)}</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BAGIAN B: WASHING COAL OPPORTUNITY & KEPATUHAN REGULASI + PICA (JUDUL MERAH) -->
+            <div class="rounded-xl bg-white border border-gray-200/90 p-4 shadow-2xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="px-2.5 py-1 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9px] font-extrabold uppercase tracking-wider shrink-0 shadow-xs">Opportunity</span>
+                        <div class="min-w-0">
+                            <p class="text-[11px] font-extrabold text-gray-800 truncate">Washing Coal Opportunity &amp; Kepatuhan Regulasi Jam Operasi</p>
+                            <p class="text-[9px] text-gray-500 truncate">Monitoring pencucian saat pergantian shift &amp; jeda operasional (Opportunity Windows)</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[9px] font-bold">
+                        <span class="px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[#991B1B]">Shift 1: 11:55 - 13:10</span>
+                        <span class="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-[#991B1B]">Shift 2: 23:55 - 01:10</span>
+                    </div>
+                </div>
+
+                <!-- Pie + Tabel Opportunity Summary -->
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                    <div class="md:col-span-5 flex flex-col items-center">
+                        <div class="relative w-36 h-36">
+                            <canvas id="kpi-ltwt-opp-pie"></canvas>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-center gap-3 mt-2 text-[9.5px] font-bold">
+                            <span class="flex items-center gap-1 text-gray-700"><span class="w-2.5 h-2.5 rounded-xs bg-[#16A34A]"></span>SESUAI REGULASI (${oppPctOk}%)</span>
+                            <span class="flex items-center gap-1 text-gray-700"><span class="w-2.5 h-2.5 rounded-xs bg-[#C2410C]"></span>TIDAK SESUAI REGULASI (${oppPctNo}%)</span>
+                        </div>
+                    </div>
+                    <div class="md:col-span-7">
+                        <div class="rounded-xl overflow-hidden border border-red-200/70">
+                            <table class="kpi-red-table w-full text-left border-collapse text-[10.5px]">
+                                <thead>
+                                    <tr class="text-[9px] uppercase">
+                                        <th class="py-2 px-3">Opportunity</th>
+                                        <th class="py-2 px-3 text-center">Event</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    <tr class="bg-emerald-50/40">
+                                        <td class="py-2 px-3 font-extrabold text-emerald-800">SESUAI REGULASI</td>
+                                        <td class="py-2 px-3 text-center font-mono font-extrabold text-emerald-700">${oppCompliant}</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2 px-3 font-extrabold text-gray-800">TIDAK SESUAI REGULASI</td>
+                                        <td class="py-2 px-3 text-center font-mono font-extrabold text-orange-600">${oppNonCompliant}</td>
+                                    </tr>
+                                    <tr class="bg-red-50/40 font-extrabold">
+                                        <td class="py-2 px-3 text-gray-900">TOTAL EVENT OPPORTUNITY</td>
+                                        <td class="py-2 px-3 text-center font-mono text-[#991B1B]">${oppRows.length} Event</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabel Pica (Judul Tabel Merah) -->
+                <div>
+                    <p class="text-[11px] font-extrabold text-[#991B1B] uppercase tracking-wider text-center mb-2">Pica</p>
+                    <div class="overflow-x-auto rounded-xl border border-red-200/75 max-h-[340px] overflow-y-auto">
+                        <table class="kpi-red-table w-full text-left border-collapse text-[10px] min-w-[760px]">
+                            <thead class="sticky top-0 z-10">
+                                <tr class="text-[9px] uppercase">
+                                    <th class="py-2 px-2.5 text-center">Tanggal</th>
+                                    <th class="py-2 px-2.5 text-center">Cluster</th>
+                                    <th class="py-2 px-2.5 text-center">Unit WT</th>
+                                    <th class="py-2 px-2.5 text-center">Unit Coal</th>
+                                    <th class="py-2 px-2.5 text-center">Start</th>
+                                    <th class="py-2 px-2.5 text-center">Finish</th>
+                                    <th class="py-2 px-2.5 text-center">Regulasi</th>
+                                    <th class="py-2 px-2.5 text-center">Ada Operator</th>
+                                    <th class="py-2 px-2.5 text-center">Unit Turun</th>
+                                    <th class="py-2 px-2.5 text-center">Unit Swing</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                ${oppRows.length ? oppRows.slice(0, 40).map(o => `
+                                    <tr class="hover:bg-red-50/25">
+                                        <td class="py-1.5 px-2.5 text-center font-mono text-gray-700 whitespace-nowrap">${escapeHtml(formatDateSlash(o.tanggal))}</td>
+                                        <td class="py-1.5 px-2.5 text-center font-bold text-gray-800 uppercase whitespace-nowrap">${escapeHtml(o.cluster)}</td>
+                                        <td class="py-1.5 px-2.5 text-center font-mono font-semibold text-gray-700 whitespace-nowrap">${escapeHtml(o.unitWt)}</td>
+                                        <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                                            <span class="px-2 py-0.5 rounded border border-blue-300 bg-blue-50/60 text-blue-800 font-mono font-bold text-[9.5px]">${escapeHtml(o.unitCoal)}</span>
+                                        </td>
+                                        <td class="py-1.5 px-2.5 text-center font-mono text-gray-700">${escapeHtml(o.start)}</td>
+                                        <td class="py-1.5 px-2.5 text-center font-mono text-gray-700">${escapeHtml(o.finish)}</td>
+                                        <td class="py-1.5 px-2.5 text-center whitespace-nowrap">
+                                            ${o.compliant
+            ? '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-700 font-extrabold text-[8.5px]">SESUAI</span>'
+            : '<span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 font-extrabold text-[8.5px]">TIDAK SESUAI</span>'}
+                                        </td>
+                                        <td class="py-1.5 px-2.5 text-center font-extrabold ${o.adaOperator === 'YA' ? 'text-emerald-700' : 'text-red-600'}">${o.adaOperator}</td>
+                                        <td class="py-1.5 px-2.5 text-center font-extrabold ${o.unitTurun === 'YA' ? 'text-emerald-700' : 'text-red-600'}">${o.unitTurun}</td>
+                                        <td class="py-1.5 px-2.5 text-center font-extrabold ${o.unitSwing === 'TIDAK' ? 'text-red-600' : 'text-emerald-700'}">${o.unitSwing}</td>
+                                    </tr>
+                                `).join('') : '<tr><td colspan="10" class="py-7 text-center text-xs text-gray-400">Belum ada data Washing Coal Opportunity pada minggu ini.</td></tr>'}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    if (typeof Chart === 'undefined') return;
+
+    // Chart 1: ACH. KPI SCHEDULE Bar Chart + Target Line 95% + Top Value Labels
+    kpiDestroyChart('ltwtScheduleBar');
+    const cBar = document.getElementById('kpi-ltwt-schedule-bar');
+    if (cBar) {
+        const targetLineAndLabelsPlugin = {
+            id: 'ltwtTargetAndLabels',
+            afterDatasetsDraw(chart) {
+                const { ctx, chartArea, scales } = chart;
+                if (!chartArea || !scales.y) return;
+                ctx.save();
+                const y95 = scales.y.getPixelForValue(95);
+                ctx.beginPath();
+                ctx.setLineDash([4, 4]);
+                ctx.strokeStyle = '#EF4444';
+                ctx.lineWidth = 1.6;
+                ctx.moveTo(chartArea.left, y95);
+                ctx.lineTo(chartArea.right, y95);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                const meta = chart.getDatasetMeta(0);
+                ctx.font = '800 10.5px Inter, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                meta.data.forEach((bar, idx) => {
+                    const val = Number(chart.data.datasets[0].data[idx] || 0);
+                    ctx.fillStyle = val >= 95 ? '#1D4ED8' : '#DC2626';
+                    ctx.fillText(val === 100 ? '100%' : `${val.toFixed(1)}%`, bar.x, Math.max(chartArea.top + 12, bar.y - 4));
+                });
+                ctx.restore();
+            }
+        };
+        kpiSeChartInstances.ltwtScheduleBar = new Chart(cBar.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: catKeys,
+                datasets: [{
+                    data: catPcts,
+                    backgroundColor: catPcts.map(v => v >= 95 ? '#2563EB' : '#EF4444'),
+                    borderRadius: 6,
+                    maxBarThickness: 58
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { top: 20 } },
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, max: 108, ticks: { stepSize: 20, callback: v => v <= 100 ? `${v}%` : '', font: { size: 9 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } },
+                    x: { grid: { display: false }, ticks: { font: { size: 9, weight: '700' } } }
+                }
+            },
+            plugins: [targetLineAndLabelsPlugin]
+        });
+    }
+
+    const makeSmallDonut = (key, canvasId, data, colors) => {
+        kpiDestroyChart(key);
+        const cv = document.getElementById(canvasId);
+        if (!cv) return;
+        const hasAny = data.some(v => v > 0);
+        kpiSeChartInstances[key] = new Chart(cv.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                datasets: [{
+                    data: hasAny ? data : [1],
+                    backgroundColor: hasAny ? colors : ['#E5E7EB'],
+                    borderWidth: 0
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '70%', plugins: { legend: { display: false }, tooltip: { enabled: hasAny } } }
+        });
+    };
+
+    makeSmallDonut('ltwtEventDonut', 'kpi-ltwt-event-donut', [schEvent, unschEvent], ['#1E3A8A', '#F97316']);
+    makeSmallDonut('ltwtDurDonut', 'kpi-ltwt-duration-donut', [schMins, unschMins], ['#1E3A8A', '#F97316']);
+    makeSmallDonut('ltwtUnschDonut', 'kpi-ltwt-unsch-donut', [unschBreak.greasing, unschBreak.addOil, unschBreak.airCleaner, unschBreak.washingReq], ['#DC2626', '#F97316', '#2563EB', '#06B6D4']);
+
+    kpiDestroyChart('ltwtOppPie');
+    const cOpp = document.getElementById('kpi-ltwt-opp-pie');
+    if (cOpp) {
+        const hasOpp = oppRows.length > 0;
+        kpiSeChartInstances.ltwtOppPie = new Chart(cOpp.getContext('2d'), {
+            type: 'pie',
+            data: {
+                labels: ['Sesuai Regulasi', 'Tidak Sesuai Regulasi'],
+                datasets: [{
+                    data: hasOpp ? [oppCompliant, oppNonCompliant] : [1],
+                    backgroundColor: hasOpp ? ['#16A34A', '#C2410C'] : ['#E5E7EB'],
+                    borderWidth: 1,
+                    borderColor: '#FFFFFF'
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        });
+    }
+}
+
+/* ---------------------------------------------------------------------
+ * 5. DASHBOARD UA / HM WEEKLY — JUDUL TABEL MERAH
+ * --------------------------------------------------------------------- */
+
+function renderKpiSeUaHmDashboard() {
+    const host = document.getElementById('kpi-se-panel-uahm');
+    if (!host) return;
+
+    const { selectedWeek } = kpiGetSelectedWeekContext();
+    const weekNum = selectedWeek.weekNum || 1;
+    const refEnd = selectedWeek.endDate ? new Date(selectedWeek.endDate) : new Date();
+    const targetYear = refEnd.getFullYear();
+    const targetMonth = refEnd.getMonth();
+
+    const allKom = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
+    const liftingUnits = allKom.filter(u => {
+        if (typeof getUnitCategoryGroup === 'function') {
+            return getUnitCategoryGroup(u.no_unit, u.model_tipe) === 'lifting';
+        }
+        return String(u.kategori_unit || '').toLowerCase() === 'lifting';
+    });
+
+    const hmMap = typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : {};
+    const wkUploadMap = typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {};
+    const mtdUploadMap = typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {};
+    const daysElapsedInMonth = Math.max(1, refEnd.getDate());
+
+    const rows = liftingUnits.map(unit => {
+        const uKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(unit.no_unit) : String(unit.no_unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const dailyTargetFull = (Number(unit.hm_rate) > 0 && Number(unit.hm_rate) <= 24) ? Number(unit.hm_rate) : 8.0;
+        const shiftWeeklyTarget = (dailyTargetFull / 2) * 7;
+        const weekTotalTarget = dailyTargetFull * 7;
+
+        let dayHm = 0;
+        let nightHm = 0;
+        let hasDailyWeek = false;
+        let mtdHm = 0;
+        const mtdDaysSet = new Set();
+
+        Object.values(hmMap).forEach(rec => {
+            const rKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(rec.unit) : String(rec.unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (rKey !== uKey || rec.hm_diff === null || rec.hm_diff === undefined || isNaN(Number(rec.hm_diff))) return;
+            const dIso = kpiParseDateIso(rec.date);
+            const diffVal = Number(rec.hm_diff || 0);
+
+            if (kpiIsInWeek(dIso, selectedWeek)) {
+                hasDailyWeek = true;
+                const sh = String(rec.shift || '').trim().toUpperCase();
+                if (sh === 'N' || sh === '2' || sh === 'S2' || sh.includes('NIGHT')) nightHm += diffVal;
+                else dayHm += diffVal;
+            }
+            if (kpiIsInMonthUpToWeek(dIso, selectedWeek)) {
+                mtdHm += diffVal;
+                mtdDaysSet.add(dIso);
+            }
+        });
+
+        if (!hasDailyWeek) {
+            const upWk = wkUploadMap[`${uKey}::${selectedWeek.key}`];
+            if (upWk && Number(upWk.total) > 0) dayHm = Number(upWk.total);
+        }
+
+        let mtdPct = null;
+        const upMtd = mtdUploadMap[`${uKey}::${targetYear}-${targetMonth}`];
+        if (mtdHm > 0) {
+            const mtdDenom = Math.max(7, mtdDaysSet.size || daysElapsedInMonth) * dailyTargetFull;
+            mtdPct = (mtdHm / mtdDenom) * 100;
+        } else if (upMtd && Number(upMtd.total) > 0) {
+            const mtdDenom = Math.max(1, Number(upMtd.days || daysElapsedInMonth)) * dailyTargetFull;
+            mtdPct = (Number(upMtd.total) / mtdDenom) * 100;
+        }
+
+        const isSingleShiftOnly = /^(MC|GR)/i.test(String(unit.no_unit || '').trim()) && nightHm === 0;
+        const totalHm = dayHm + nightHm;
+        const dayPct = isSingleShiftOnly ? null : (shiftWeeklyTarget > 0 ? (dayHm / shiftWeeklyTarget) * 100 : 0);
+        const nightPct = isSingleShiftOnly ? null : (shiftWeeklyTarget > 0 ? (nightHm / shiftWeeklyTarget) * 100 : 0);
+        const avgPct = isSingleShiftOnly ? null : (weekTotalTarget > 0 ? (totalHm / weekTotalTarget) * 100 : 0);
+
+        return {
+            unit: unit.no_unit,
+            dayHm,
+            dayPct,
+            nightHm: isSingleShiftOnly ? null : nightHm,
+            nightPct,
+            totalHm: isSingleShiftOnly ? null : totalHm,
+            avgPct,
+            mtdPct: isSingleShiftOnly ? null : mtdPct,
+            isSingleShiftOnly
+        };
+    });
+
+    const calcAvg = (fn) => {
+        const vals = rows.map(fn).filter(v => v !== null && v !== undefined && Number.isFinite(v));
+        if (!vals.length) return 0;
+        return vals.reduce((a, b) => a + b, 0) / vals.length;
+    };
+
+    const avgDayHm = calcAvg(r => r.dayHm);
+    const avgDayPct = calcAvg(r => r.dayPct);
+    const avgNightHm = calcAvg(r => r.nightHm);
+    const avgNightPct = calcAvg(r => r.nightPct);
+    const avgTotalHm = calcAvg(r => r.totalHm);
+    const avgAvgPct = calcAvg(r => r.avgPct);
+    const avgMtdPct = calcAvg(r => r.mtdPct);
+
+    const cellTone = (pctVal, softGreenBg = false) => {
+        if (pctVal === null || pctVal === undefined) return 'text-gray-400';
+        if (pctVal >= 100) return softGreenBg ? 'bg-[#D6F5E3] text-[#15803D] font-bold' : 'text-[#15803D] font-bold';
+        return 'text-[#B91C1C] font-bold';
+    };
+
+    host.innerHTML = `
+        <div class="kpi-screenshot-sheet space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">UA / HM Weekly</span>
+                    <span class="text-[11px] font-bold text-gray-700">Achievement Week ${weekNum}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
+                </div>
+                <span class="text-[10px] text-gray-500 font-medium">Sumber: HM &amp; UA Unit Lifting (${rows.length} Unit)</span>
+            </div>
+
+            <div class="rounded-xl bg-white border border-red-200/80 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="kpi-red-table w-full text-center border-collapse text-[11px] min-w-[680px]">
+                        <thead>
+                            <tr class="uppercase text-[10.5px]">
+                                <th class="py-2.5 px-3">KPI Lifting</th>
+                                <th colspan="7" class="py-2.5 px-3 tracking-wider">Achievement Week ${weekNum}</th>
+                            </tr>
+                            <tr class="kpi-red-subhead uppercase text-[10px]">
+                                <th rowspan="2" class="py-2 px-3 align-middle">Unit</th>
+                                <th colspan="2" class="py-1.5 px-2">Day Shift</th>
+                                <th colspan="2" class="py-1.5 px-2">Night Shift</th>
+                                <th rowspan="2" class="py-2 px-3 align-middle">Total</th>
+                                <th rowspan="2" class="py-2 px-3 align-middle">Average%</th>
+                                <th rowspan="2" class="py-2 px-3 align-middle">MTD</th>
+                            </tr>
+                            <tr class="kpi-red-subhead text-[9.5px]">
+                                <th class="py-1.5 px-2">HM</th>
+                                <th class="py-1.5 px-2">Persentase%</th>
+                                <th class="py-1.5 px-2">HM</th>
+                                <th class="py-1.5 px-2">Persentase%</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200/80">
+                            ${rows.length ? rows.map(r => `
+                                <tr class="hover:bg-red-50/20">
+                                    <td class="py-2 px-3 bg-rose-50/55 font-extrabold text-gray-900 whitespace-nowrap">${escapeHtml(r.unit)}</td>
+                                    <td class="py-2 px-2.5 font-mono ${r.isSingleShiftOnly ? 'text-[#15803D] font-bold' : cellTone(r.dayPct)}">${r.dayHm.toFixed(1)}</td>
+                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.dayPct)}">${r.dayPct !== null ? `${r.dayPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.nightPct)}">${r.nightHm !== null ? r.nightHm.toFixed(1) : '-'}</td>
+                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.nightPct)}">${r.nightPct !== null ? `${r.nightPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.avgPct, true)}">${r.totalHm !== null ? r.totalHm.toFixed(1) : '-'}</td>
+                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.avgPct, true)}">${r.avgPct !== null ? `${r.avgPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.mtdPct, true)}">${r.mtdPct !== null ? `${r.mtdPct.toFixed(1)}%` : '-'}</td>
+                                </tr>
+                            `).join('') : '<tr><td colspan="8" class="py-8 text-center text-xs text-gray-400">Belum ada unit Lifting di Komisioning Unit / data HM &amp; UA.</td></tr>'}
+                        </tbody>
+                        <tfoot>
+                            <tr class="kpi-red-foot font-extrabold font-mono text-[11px]">
+                                <td class="py-2.5 px-3 font-sans uppercase">Average</td>
+                                <td class="py-2.5 px-2.5">${avgDayHm.toFixed(2)}</td>
+                                <td class="py-2.5 px-2.5">${avgDayPct.toFixed(1)}%</td>
+                                <td class="py-2.5 px-2.5">${avgNightHm.toFixed(2)}</td>
+                                <td class="py-2.5 px-2.5">${avgNightPct.toFixed(1)}%</td>
+                                <td class="py-2.5 px-2.5">${avgTotalHm.toFixed(2)}</td>
+                                <td class="py-2.5 px-2.5">${avgAvgPct.toFixed(1)}%</td>
+                                <td class="py-2.5 px-2.5">${Math.round(avgMtdPct)}%</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+/* ---------------------------------------------------------------------
+ * 6. DASHBOARD ATTENDANCE RATIO / ATR — JUDUL TABEL MERAH
+ * --------------------------------------------------------------------- */
+
+function renderKpiSeAtrDashboard() {
+    const host = document.getElementById('kpi-se-panel-atr');
+    if (!host) return;
+
+    const { allWeeks, idx, selectedWeek } = kpiGetSelectedWeekContext();
+    const rollingWeeks = allWeeks.length
+        ? allWeeks.slice(Math.max(0, idx - 3), idx + 1)
+        : [selectedWeek];
+    while (rollingWeeks.length < 4 && rollingWeeks.length > 0) {
+        rollingWeeks.unshift({ key: '', weekNum: Math.max(1, (rollingWeeks[0].weekNum || 1) - 1), label: `Week ${Math.max(1, (rollingWeeks[0].weekNum || 1) - 1)}` });
+    }
+
+    const mpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
+    const atrWkMap = typeof atrWeeklyState !== 'undefined' ? atrWeeklyState : {};
+    const atrMoMap = typeof atrMonthlyState !== 'undefined' ? atrMonthlyState : {};
+
+    const refEnd = selectedWeek.endDate ? new Date(selectedWeek.endDate) : new Date();
+    const targetYear = refEnd.getFullYear();
+    const targetMonth = refEnd.getMonth();
+    const TARGET_ATR = 98.50;
+
+    const preferredOrder = ['PPA', 'BJM', 'SRJ'];
+    const compBuckets = {};
+    preferredOrder.forEach(c => { compBuckets[c] = []; });
+    mpList.forEach(mp => {
+        const comp = String(mp.perusahaan || 'PPA').trim().toUpperCase() || 'PPA';
+        if (!compBuckets[comp]) compBuckets[comp] = [];
+        compBuckets[comp].push(mp);
+    });
+    const companyNames = Object.keys(compBuckets).filter(c => preferredOrder.includes(c) || compBuckets[c].length > 0);
+
+    const calcGroupAtrForWeek = (members, wkKey) => {
+        if (!wkKey || !members.length) return null;
+        const vals = [];
+        members.forEach(mp => {
+            const rec = atrWkMap[`${mp.id}::${wkKey}`];
+            if (rec && rec.atr !== null && rec.atr !== undefined && !isNaN(Number(rec.atr))) {
+                vals.push(Number(rec.atr));
+            }
+        });
+        if (!vals.length) return null;
+        return vals.reduce((a, b) => a + b, 0) / vals.length;
+    };
+
+    const calcGroupAtrMtd = (members) => {
+        if (!members.length) return null;
+        const vals = [];
+        const moKey = `${targetYear}-${targetMonth}`;
+        members.forEach(mp => {
+            const mRec = atrMoMap[`${mp.id}::${moKey}`];
+            if (mRec && mRec.atr !== null && mRec.atr !== undefined && !isNaN(Number(mRec.atr))) {
+                vals.push(Number(mRec.atr));
+            } else {
+                const wkVals = rollingWeeks
+                    .map(w => atrWkMap[`${mp.id}::${w.key}`]?.atr)
+                    .filter(v => v !== null && v !== undefined && !isNaN(Number(v)))
+                    .map(Number);
+                if (wkVals.length) vals.push(wkVals.reduce((a, b) => a + b, 0) / wkVals.length);
+            }
+        });
+        if (!vals.length) return null;
+        return vals.reduce((a, b) => a + b, 0) / vals.length;
+    };
+
+    const companyRows = companyNames.map(comp => {
+        const members = compBuckets[comp] || [];
+        return {
+            comp,
+            qty: members.length,
+            weekVals: rollingWeeks.map(w => calcGroupAtrForWeek(members, w.key)),
+            mtdVal: calcGroupAtrMtd(members)
+        };
+    });
+
+    const teamQty = companyRows.reduce((s, r) => s + r.qty, 0);
+    const teamWeekVals = rollingWeeks.map(w => calcGroupAtrForWeek(mpList, w.key));
+    const teamMtdVal = calcGroupAtrMtd(mpList);
+
+    const renderAtrCell = (val) => {
+        if (val === null || val === undefined) {
+            return '<td class="py-3 px-3 font-mono text-gray-400">-</td>';
+        }
+        const ok = val >= TARGET_ATR;
+        const cls = ok ? 'bg-[#D6F5E3] text-[#15803D] font-bold' : 'bg-white text-[#B91C1C] font-bold';
+        return `<td class="py-3 px-3 font-mono ${cls}">${val.toFixed(2)}%</td>`;
+    };
+
+    const renderTeamCell = (val) => {
+        if (val === null || val === undefined) {
+            return '<td class="py-3 px-3 font-mono text-white/75">-</td>';
+        }
+        const ok = val >= TARGET_ATR;
+        return `<td class="py-3 px-3 font-mono font-extrabold ${ok ? 'text-white' : 'text-[#FDE047]'}">${val.toFixed(2)}%</td>`;
+    };
+
+    host.innerHTML = `
+        <div class="kpi-screenshot-sheet space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Attendance Ratio (ATR)</span>
+                    <span class="text-[11px] font-bold text-gray-700">Target Minimum ${TARGET_ATR.toFixed(2)}%</span>
+                </div>
+                <span class="text-[10px] text-gray-500 font-medium">Sumber: Data ATR Weekly &amp; Manpower (${teamQty} Personil)</span>
+            </div>
+
+            <div class="rounded-xl bg-white border border-red-200/80 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="kpi-red-table w-full text-center border-collapse text-[12px] min-w-[680px]">
+                        <thead>
+                            <tr class="uppercase text-[12px] tracking-wider">
+                                <th colspan="8" class="py-3 px-4">Attendance Ratio (ATR)</th>
+                            </tr>
+                            <tr class="kpi-red-subhead uppercase text-[10.5px]">
+                                <th rowspan="2" class="py-2.5 px-4 align-middle">Perusahaan</th>
+                                <th rowspan="2" class="py-2.5 px-4 align-middle">QTY</th>
+                                <th rowspan="2" class="py-2.5 px-4 align-middle">Target</th>
+                                <th colspan="5" class="py-2 px-3">Achievement (%)</th>
+                            </tr>
+                            <tr class="kpi-red-subhead uppercase text-[10px]">
+                                ${rollingWeeks.map(w => `<th class="py-2 px-3 whitespace-nowrap">Week ${w.weekNum}</th>`).join('')}
+                                <th class="py-2 px-3 whitespace-nowrap">MTD</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200/80">
+                            ${companyRows.map(r => `
+                                <tr class="hover:bg-red-50/20">
+                                    <td class="py-3 px-4 font-extrabold text-gray-900">${escapeHtml(r.comp)}</td>
+                                    <td class="py-3 px-4 font-mono font-bold text-gray-800">${r.qty}</td>
+                                    <td class="py-3 px-4 font-mono font-bold text-gray-800">${TARGET_ATR.toFixed(2)}%</td>
+                                    ${r.weekVals.map(v => renderAtrCell(v)).join('')}
+                                    ${renderAtrCell(r.mtdVal)}
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                        <tfoot>
+                            <tr class="kpi-red-foot font-extrabold text-[12px]">
+                                <td colspan="2" class="py-3 px-4 uppercase tracking-wide">Team SE (${teamQty})</td>
+                                <td class="py-3 px-4 font-mono">${TARGET_ATR.toFixed(2)}%</td>
+                                ${teamWeekVals.map(v => renderTeamCell(v)).join('')}
+                                ${renderTeamCell(teamMtdVal)}
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+/* ---------------------------------------------------------------------
+ * 7. MONITORING KPI PENGAWAS / KPI GL — SINKRON INPUT KPI, DRAG REPOSISI,
+ *    & UPLOAD FOTO GOOGLE DRIVE + SUPABASE (ZERO BASE64 DI CLOUD)
+ * --------------------------------------------------------------------- */
+
+function normalizeKpiGlBoardKey(raw) {
+    return String(raw || '').trim().toLowerCase();
+}
+
+function sanitizeKpiGlPhotoUrl(url) {
+    const s = String(url || '').trim();
+    if (!s) return '';
+    if (typeof sanitizeSafeMediaUrl === 'function') return sanitizeSafeMediaUrl(s);
+    if (/^(data:|blob:)/i.test(s)) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    return '';
+}
+
+function getKpiPengawasBoardMap() {
+    if (kpiPengawasBoardState && typeof kpiPengawasBoardState === 'object') {
+        return kpiPengawasBoardState;
+    }
+    try {
+        const raw = localStorage.getItem(PANTAU_GL_BOARD_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        kpiPengawasBoardState = (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+        kpiPengawasBoardState = {};
+    }
+    return kpiPengawasBoardState;
+}
+
+function saveKpiPengawasBoardLocal() {
+    try {
+        const map = getKpiPengawasBoardMap();
+        localStorage.setItem(PANTAU_GL_BOARD_LS_KEY, JSON.stringify(map));
+    } catch (_) { /* ignore quota */ }
+}
+
+function hydrateKpiPengawasBoardFromSupabase(rows, replaceAll = false) {
+    if (!Array.isArray(rows)) return;
+    const map = getKpiPengawasBoardMap();
+    if (replaceAll && rows.length > 0) {
+        const nextMap = {};
+        rows.forEach((r) => {
+            const key = normalizeKpiGlBoardKey(r?.nrp || r?.mp_id);
+            if (!key) return;
+            const prev = map[key] || {};
+            const safeUrl = sanitizeKpiGlPhotoUrl(r.photo_url || '');
+            nextMap[key] = {
+                mp_id: Number(r.mp_id) || prev.mp_id || null,
+                nrp: String(r.nrp || prev.nrp || '').trim(),
+                nama: String(r.nama || prev.nama || '').trim(),
+                display_order: Number.isFinite(Number(r.display_order)) ? Number(r.display_order) : (prev.display_order ?? 999),
+                is_visible: r.is_visible !== false,
+                photo_media_code: String(r.photo_media_code || ''),
+                photo_url: safeUrl,
+                photo_drive_file_id: String(r.photo_drive_file_id || '')
+            };
+        });
+        kpiPengawasBoardState = nextMap;
+        saveKpiPengawasBoardLocal();
+        return;
+    }
+
+    rows.forEach((r) => {
+        const key = normalizeKpiGlBoardKey(r?.nrp || r?.mp_id);
+        if (!key) return;
+        const prev = map[key] || {};
+        const hasPhotoField = Object.prototype.hasOwnProperty.call(r, 'photo_url');
+        const safeUrl = sanitizeKpiGlPhotoUrl(r.photo_url || '');
+        map[key] = {
+            mp_id: Number(r.mp_id) || prev.mp_id || null,
+            nrp: String(r.nrp || prev.nrp || '').trim(),
+            nama: String(r.nama || prev.nama || '').trim(),
+            display_order: Number.isFinite(Number(r.display_order)) ? Number(r.display_order) : (prev.display_order ?? 999),
+            is_visible: r.is_visible !== false,
+            photo_media_code: Object.prototype.hasOwnProperty.call(r, 'photo_media_code')
+                ? String(r.photo_media_code || '')
+                : String(prev.photo_media_code || ''),
+            photo_url: hasPhotoField ? safeUrl : String(prev.photo_url || ''),
+            photo_drive_file_id: Object.prototype.hasOwnProperty.call(r, 'photo_drive_file_id')
+                ? String(r.photo_drive_file_id || '')
+                : String(prev.photo_drive_file_id || '')
+        };
+    });
+    saveKpiPengawasBoardLocal();
+}
+
+function ensureKpiBoardEntryForMp(mp, fallbackOrder = 999) {
+    const map = getKpiPengawasBoardMap();
+    const key = normalizeKpiGlBoardKey(mp?.nrp || mp?.id);
+    if (!key) return null;
+    const prev = map[key] || {};
+    map[key] = {
+        mp_id: Number(mp?.id) || prev.mp_id || null,
+        nrp: String(mp?.nrp || prev.nrp || '').trim(),
+        nama: String(mp?.nama || prev.nama || '').trim(),
+        display_order: Number.isFinite(Number(prev.display_order)) ? Number(prev.display_order) : fallbackOrder,
+        is_visible: prev.is_visible !== false,
+        photo_media_code: String(prev.photo_media_code || ''),
+        photo_url: sanitizeKpiGlPhotoUrl(prev.photo_url || ''),
+        photo_drive_file_id: String(prev.photo_drive_file_id || '')
+    };
+    return map[key];
+}
+
+function hideKpiPengawasFromBoard(mpList) {
+    const list = (Array.isArray(mpList) ? mpList : [mpList]).filter(Boolean);
+    if (!list.length) return;
+    const updated = [];
+    list.forEach((mp, idx) => {
+        const entry = ensureKpiBoardEntryForMp(mp, 900 + idx);
+        if (!entry) return;
+        entry.is_visible = false;
+        updated.push({ ...entry });
+    });
+    saveKpiPengawasBoardLocal();
+    if (updated.length && typeof pushKpiPengawasBoardToSupabase === 'function') {
+        pushKpiPengawasBoardToSupabase(updated);
+    }
+}
+
+function restoreAllHiddenKpiPengawas() {
+    const map = getKpiPengawasBoardMap();
+    const allMps = typeof getGroupLeaderManpowerList === 'function' ? getGroupLeaderManpowerList(true) : [];
+    const restored = [];
+    allMps.forEach((mp, idx) => {
+        const key = normalizeKpiGlBoardKey(mp.nrp || mp.id);
+        const cur = map[key];
+        if (cur && cur.is_visible === false) {
+            cur.is_visible = true;
+            cur.mp_id = Number(mp.id) || cur.mp_id || null;
+            cur.nrp = String(mp.nrp || cur.nrp || '').trim();
+            cur.nama = String(mp.nama || cur.nama || '').trim();
+            if (!Number.isFinite(Number(cur.display_order))) cur.display_order = idx;
+            restored.push({ ...cur });
+        }
+    });
+    if (!restored.length) return;
+    saveKpiPengawasBoardLocal();
+    if (typeof pushKpiPengawasBoardToSupabase === 'function') {
+        pushKpiPengawasBoardToSupabase(restored);
+    }
+    if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
+    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+}
+
+function readKpiGlPhotosMap() {
+    try {
+        const raw = localStorage.getItem(PANTAU_GL_PHOTOS_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveKpiGlPhotoLocal(mpKey, dataUrl) {
+    try {
+        const map = readKpiGlPhotosMap();
+        if (dataUrl) map[mpKey] = dataUrl;
+        else delete map[mpKey];
+        localStorage.setItem(PANTAU_GL_PHOTOS_LS_KEY, JSON.stringify(map));
+    } catch (_) { /* ignore */ }
+}
+
+function triggerKpiGlPhotoUpload(mpKey) {
+    if (kpiGlReorderMode) return;
+    _pendingKpiGlPhotoMpKey = normalizeKpiGlBoardKey(mpKey);
+    const inp = document.getElementById('kpi-gl-photo-input');
+    if (!inp || !_pendingKpiGlPhotoMpKey) return;
+    inp.value = '';
+    inp.click();
+}
+
+async function handleKpiGlPhotoSelected(event) {
+    const file = event?.target?.files?.[0];
+    const targetKey = _pendingKpiGlPhotoMpKey;
+    if (!file || !targetKey) return;
+    try {
+        let dataUrl = '';
+        if (typeof compressProfileImageFile === 'function') {
+            dataUrl = await compressProfileImageFile(file, 360, 0.84);
+        } else {
+            dataUrl = await new Promise((resolve, reject) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(fr.result);
+                fr.onerror = () => reject(new Error('Gagal baca gambar'));
+                fr.readAsDataURL(file);
+            });
+        }
+
+        // 1. Preview instan lokal agar tidak terasa menunggu
+        saveKpiGlPhotoLocal(targetKey, dataUrl);
+        _kpiGlUploadingPhotoKey = targetKey;
+        if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+
+        // 2. Upload foto permanen ke Google Drive via GAS (code.gs) & simpan link Drive ke Supabase
+        const mpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
+        const mp = mpList.find(m => normalizeKpiGlBoardKey(m.nrp || m.id) === targetKey);
+        const allVisible = getKpiGlBoardMembers();
+        const orderIdx = Math.max(0, allVisible.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === targetKey));
+        const boardEntry = mp ? ensureKpiBoardEntryForMp(mp, orderIdx) : null;
+
+        if (typeof isGasConfigured === 'function' && isGasConfigured() && typeof uploadMediaToGas === 'function') {
+            const safeNrpSlug = String(mp?.nrp || targetKey).replace(/[^a-zA-Z0-9_-]/g, '');
+            const uploadRes = await uploadMediaToGas({
+                module: 'KPI_PENGAWAS_PHOTO',
+                refId: String(mp?.id || ''),
+                nrp: String(mp?.nrp || targetKey),
+                label: `Foto Pengawas ${mp?.nama || targetKey}`,
+                fileName: `kpi_pengawas_${safeNrpSlug || Date.now()}.jpg`,
+                mimeType: 'image/jpeg',
+                dataUrl,
+                oldFileId: boardEntry?.photo_drive_file_id || ''
+            });
+
+            const cloudUrl = sanitizeKpiGlPhotoUrl(uploadRes?.viewUrl || uploadRes?.driveUrl || '');
+            if (cloudUrl) {
+                const map = getKpiPengawasBoardMap();
+                const entry = boardEntry || {
+                    mp_id: Number(mp?.id) || null,
+                    nrp: String(mp?.nrp || targetKey),
+                    nama: String(mp?.nama || ''),
+                    display_order: orderIdx,
+                    is_visible: true
+                };
+                entry.photo_url = cloudUrl;
+                entry.photo_media_code = String(uploadRes?.mediaCode || '');
+                entry.photo_drive_file_id = String(uploadRes?.fileId || '');
+                map[targetKey] = entry;
+                saveKpiPengawasBoardLocal();
+                if (typeof pushKpiPengawasBoardToSupabase === 'function') {
+                    await pushKpiPengawasBoardToSupabase(entry);
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Upload foto GL gagal:', err);
+    } finally {
+        _kpiGlUploadingPhotoKey = '';
+        _pendingKpiGlPhotoMpKey = '';
+        if (event?.target) event.target.value = '';
+        if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+    }
+}
+
+function toggleKpiGlDetailTable() {
+    const wrap = document.getElementById('kpi-gl-detail-table-wrap');
+    const lbl = document.getElementById('btn-kpi-gl-table-toggle-label');
+    if (!wrap) return;
+    const isHidden = wrap.classList.toggle('hidden');
+    if (lbl) lbl.textContent = isHidden ? 'Lihat Tabel Detail' : 'Sembunyikan Tabel';
+}
+
+function updateKpiGlReorderButtonUi() {
+    const btn = document.getElementById('btn-kpi-gl-reorder-toggle');
+    const icon = document.getElementById('btn-kpi-gl-reorder-icon');
+    const lbl = document.getElementById('btn-kpi-gl-reorder-label');
+    if (!btn) return;
+    if (kpiGlReorderMode) {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#991B1B] to-[#DC2626] hover:brightness-105 text-white border border-transparent text-[10px] font-semibold shadow-sm shadow-red-600/25 transition-all';
+        if (icon) icon.className = 'fa-solid fa-check';
+        if (lbl) lbl.textContent = 'Selesai Atur Posisi';
+    } else {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-red-50 text-[#991B1B] border border-red-200 text-[10px] font-semibold transition-all';
+        if (icon) icon.className = 'fa-solid fa-pen';
+        if (lbl) lbl.textContent = 'Edit Posisi';
+    }
+}
+
+function toggleKpiGlReorderMode(forceState) {
+    kpiGlReorderMode = typeof forceState === 'boolean' ? forceState : !kpiGlReorderMode;
+    _kpiGlDraggingKey = '';
+    updateKpiGlReorderButtonUi();
+    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+}
+
+function applyNewKpiGlOrder(orderedMps) {
+    if (!Array.isArray(orderedMps) || !orderedMps.length) return;
+    const payload = [];
+    orderedMps.forEach((mp, idx) => {
+        const entry = ensureKpiBoardEntryForMp(mp, idx);
+        if (!entry) return;
+        entry.display_order = idx;
+        entry.is_visible = true;
+        payload.push({ ...entry });
+    });
+    saveKpiPengawasBoardLocal();
+    if (payload.length && typeof pushKpiPengawasBoardToSupabase === 'function') {
+        pushKpiPengawasBoardToSupabase(payload);
+    }
+    if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
+    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+}
+
+function handleKpiGlDragStart(event, mpKey) {
+    if (!kpiGlReorderMode) {
+        event.preventDefault();
+        return;
+    }
+    _kpiGlDraggingKey = normalizeKpiGlBoardKey(mpKey);
+    const card = event.currentTarget;
+    if (card) card.classList.add('is-dragging');
+    try {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', _kpiGlDraggingKey);
+    } catch (_) { /* ignore */ }
+}
+
+function handleKpiGlDragOver(event) {
+    if (!kpiGlReorderMode) return;
+    event.preventDefault();
+    try { event.dataTransfer.dropEffect = 'move'; } catch (_) { /* ignore */ }
+    const card = event.currentTarget;
+    if (card && !card.classList.contains('is-dragging')) {
+        card.classList.add('is-drag-over');
+    }
+}
+
+function handleKpiGlDragLeave(event) {
+    const card = event.currentTarget;
+    if (card) card.classList.remove('is-drag-over');
+}
+
+function handleKpiGlDrop(event, targetKey) {
+    if (!kpiGlReorderMode) return;
+    event.preventDefault();
+    const card = event.currentTarget;
+    if (card) card.classList.remove('is-drag-over');
+
+    let sourceKey = _kpiGlDraggingKey;
+    if (!sourceKey) {
+        try { sourceKey = normalizeKpiGlBoardKey(event.dataTransfer.getData('text/plain')); } catch (_) { /* ignore */ }
+    }
+    const destKey = normalizeKpiGlBoardKey(targetKey);
+    _kpiGlDraggingKey = '';
+    if (!sourceKey || !destKey || sourceKey === destKey) return;
+
+    const members = getKpiGlBoardMembers().slice();
+    const fromIdx = members.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === sourceKey);
+    const toIdx = members.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === destKey);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+
+    const [moved] = members.splice(fromIdx, 1);
+    members.splice(toIdx, 0, moved);
+    applyNewKpiGlOrder(members);
+}
+
+function handleKpiGlDragEnd(event) {
+    _kpiGlDraggingKey = '';
+    document.querySelectorAll('.kpi-gl-card.is-dragging, .kpi-gl-card.is-drag-over').forEach(el => {
+        el.classList.remove('is-dragging', 'is-drag-over');
+    });
+}
+
+function moveKpiGlCardByStep(mpKey, delta) {
+    if (!kpiGlReorderMode) return;
+    const key = normalizeKpiGlBoardKey(mpKey);
+    const members = getKpiGlBoardMembers().slice();
+    const fromIdx = members.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === key);
+    if (fromIdx < 0) return;
+    const toIdx = Math.max(0, Math.min(members.length - 1, fromIdx + Number(delta || 0)));
+    if (toIdx === fromIdx) return;
+    const [moved] = members.splice(fromIdx, 1);
+    members.splice(toIdx, 0, moved);
+    applyNewKpiGlOrder(members);
+}
+
+function getKpiGlBoardMembers() {
+    if (typeof getGroupLeaderManpowerList === 'function') {
+        return getGroupLeaderManpowerList(false);
+    }
+    const mpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
+    return mpList.filter(mp => {
+        const j = String(mp.jabatan || '').trim().toLowerCase();
+        return j === 'section' || j.includes('section head') || j.includes('group leader') || j.includes('pengawas') || j === 'gl';
+    });
+}
+
+function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembers = 0) {
+    const mpKey = normalizeKpiGlBoardKey(mp.nrp || mp.id);
+    const boardMap = getKpiPengawasBoardMap();
+    const boardRec = boardMap[mpKey] || null;
+    const cloudPhotoUrl = sanitizeKpiGlPhotoUrl(boardRec?.photo_url || '');
+    const localPhotoUrl = glPhotosMap[mpKey] || (typeof readLocalProfilePhotoSync === 'function' ? readLocalProfilePhotoSync(`nrp:${mpKey}`) : '');
+    const isUploading = _kpiGlUploadingPhotoKey === mpKey;
+    const photoUrl = isUploading ? (localPhotoUrl || cloudPhotoUrl) : (cloudPhotoUrl || localPhotoUrl);
+    const initials = typeof buildInitialsFromName === 'function' ? buildInitialsFromName(mp.nama || 'GL') : String(mp.nama || 'GL').slice(0, 2).toUpperCase();
+
+    const parseMetric = (raw, isSqi = false, isPct = false) => {
+        if (raw === null || raw === undefined || raw === '') {
+            return { label: '-', pct: 0, isCuti: false, isZero: true };
+        }
+        const str = String(raw).trim().toUpperCase();
+        if (str === 'CUTI' || str === 'OFF') {
+            return { label: 'CUTI', pct: 0, isCuti: true, isZero: false };
+        }
+        const num = Number(raw);
+        if (!Number.isFinite(num)) return { label: '-', pct: 0, isCuti: false, isZero: true };
+        if (isSqi) {
+            const pct = num <= 5 ? Math.min(100, Math.max(0, (num / 5) * 100)) : Math.min(100, Math.max(0, num));
+            const disp = num <= 5 ? Math.round(pct) : (Number.isInteger(num) ? num : num.toFixed(1));
+            return { label: String(disp), pct, isCuti: false, isZero: num <= 0 };
+        }
+        const pct = Math.min(100, Math.max(0, num));
+        const numFmt = Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
+        return { label: isPct ? `${numFmt}%` : numFmt, pct, isCuti: false, isZero: num <= 0 };
+    };
+
+    const metricRows = [
+        { name: 'SAP', ...parseMetric(rec?.sap, false, false) },
+        { name: 'CLOSING RATE', ...parseMetric(rec?.closing_rate, false, false) },
+        { name: 'SQI', ...parseMetric(rec?.sqi, true, false) },
+        { name: 'ATR INDIVIDU', ...parseMetric(rec?.atr_individu, false, false) },
+        { name: 'ATR ANAK', ...parseMetric(rec?.atr_anak_asuh, false, true) }
+    ];
+
+    const renderedBars = metricRows.map(m => {
+        if (m.isCuti) {
+            return `
+                <div class="grid grid-cols-[74px_1fr] items-center gap-1.5">
+                    <span class="text-[8px] font-extrabold uppercase tracking-tight text-gray-700 text-right truncate">${m.name}</span>
+                    <div class="h-[16px] rounded-[4px] bg-white/90 border border-gray-200/90 flex items-center px-1.5 overflow-hidden">
+                        <span class="text-[8px] font-bold text-gray-400 tracking-wider">CUTI</span>
+                    </div>
+                </div>
+            `;
+        }
+        const widthPct = Math.max(0, Math.min(100, m.pct));
+        const isLightBgText = widthPct < 24;
+        return `
+            <div class="grid grid-cols-[74px_1fr] items-center gap-1.5">
+                <span class="text-[8px] font-extrabold uppercase tracking-tight text-gray-700 text-right truncate">${m.name}</span>
+                <div class="relative h-[16px] rounded-[4px] bg-white/90 border border-gray-200/90 overflow-hidden flex items-center">
+                    <div class="h-full bg-gradient-to-r from-[#881337] via-[#B91C1C] to-[#DC2626] transition-all duration-500" style="width: ${widthPct}%;"></div>
+                    <span class="absolute left-1.5 text-[8.5px] font-extrabold font-mono leading-none ${isLightBgText ? 'text-[#991B1B]' : 'text-white'}">${escapeHtml(m.label)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    const slotLabel = slotIdx === 0 ? 'Atas Kiri (#1)' : (slotIdx === 1 ? 'Atas Kanan (#2)' : `Posisi #${slotIdx + 1}`);
+    const dragAttrs = kpiGlReorderMode
+        ? `draggable="true" data-gl-key="${escapeHtml(mpKey)}" ondragstart="handleKpiGlDragStart(event, '${escapeJsString(mpKey)}')" ondragover="handleKpiGlDragOver(event)" ondragleave="handleKpiGlDragLeave(event)" ondrop="handleKpiGlDrop(event, '${escapeJsString(mpKey)}')" ondragend="handleKpiGlDragEnd(event)"`
+        : '';
+    const reorderHeaderHtml = kpiGlReorderMode ? `
+        <div class="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-dashed border-red-200/90">
+            <span class="inline-flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-wide text-[#991B1B]">
+                <i class="fa-solid fa-grip-vertical text-red-400"></i>
+                <span>${slotLabel}</span>
+            </span>
+            <div class="flex items-center gap-1">
+                <button type="button" onclick="event.stopPropagation(); moveKpiGlCardByStep('${escapeJsString(mpKey)}', -1)"
+                    ${slotIdx <= 0 ? 'disabled' : ''}
+                    title="Geser ke atas / posisi sebelumnya"
+                    class="w-5 h-5 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[#991B1B] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-[9px]">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); moveKpiGlCardByStep('${escapeJsString(mpKey)}', 1)"
+                    ${slotIdx >= totalMembers - 1 ? 'disabled' : ''}
+                    title="Geser ke bawah / posisi berikutnya"
+                    class="w-5 h-5 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[#991B1B] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-[9px]">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+        </div>
+    ` : '';
+
+    return `
+        <div class="kpi-gl-card ${kpiGlReorderMode ? 'is-reorder-mode' : ''} rounded-xl p-2.5 flex flex-col" ${dragAttrs}>
+            ${reorderHeaderHtml}
+            <div class="flex items-center gap-2.5">
+                <!-- Bingkai Foto Polaroid GL -->
+                <button type="button" onclick="triggerKpiGlPhotoUpload('${escapeJsString(mpKey)}')"
+                    title="${kpiGlReorderMode ? 'Tarik kartu ini untuk memindahkan posisi' : `Klik untuk ganti foto ${escapeHtml(mp.nama)} (tersimpan di Google Drive)`}"
+                    class="w-[78px] sm:w-[84px] shrink-0 bg-white/95 rounded-lg p-1 border border-gray-200/90 shadow-xs ${kpiGlReorderMode ? 'pointer-events-none' : 'hover:border-red-400'} transition-all group focus:outline-none">
+                    <div class="relative w-full aspect-square rounded-md bg-gradient-to-br from-slate-100 to-gray-100 overflow-hidden flex items-center justify-center">
+                        ${photoUrl
+            ? `<img src="${photoUrl}" alt="${escapeHtml(mp.nama)}" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-cover">`
+            : `<div class="flex flex-col items-center justify-center text-[#B91C1C]/80">
+                                   <i class="fa-solid fa-user-tie text-2xl"></i>
+                                   <span class="text-[8px] font-extrabold mt-0.5">${escapeHtml(initials)}</span>
+                               </div>`}
+                        ${isUploading ? `
+                            <span class="absolute inset-0 bg-black/45 flex items-center justify-center text-white text-xs">
+                                <i class="fa-solid fa-spinner fa-spin"></i>
+                            </span>
+                        ` : `
+                            <span class="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[#B91C1C]/90 text-white text-[7px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                <i class="fa-solid fa-camera"></i>
+                            </span>
+                        `}
+                    </div>
+                    <p class="mt-1 text-[9px] font-extrabold text-gray-900 uppercase tracking-tight text-center truncate leading-tight" title="${escapeHtml(mp.nama)}">
+                        ${escapeHtml(mp.nama)}
+                    </p>
+                </button>
+
+                <!-- 5 Bar Horisontal Dominan Merah -->
+                <div class="flex-1 min-w-0 space-y-1">
+                    ${renderedBars}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderKpiGlVisualBoard(rows, weekObj) {
+    const board = document.getElementById('kpi-gl-visual-board');
+    if (!board) return;
+    updateKpiGlReorderButtonUi();
+
+    const allMembers = getKpiGlBoardMembers();
+    const rowById = new Map((rows || []).map(r => [Number(r.mp?.id), r]));
+    const memberEntries = allMembers.map(mp => {
+        const existing = rowById.get(Number(mp.id));
+        if (existing) return existing;
+        const rec = typeof getOrInitKpiRecord === 'function' ? getOrInitKpiRecord(mp, weekObj) : {};
+        return { mp, rec };
+    });
+
+    const meanOf = (fn) => {
+        const vals = memberEntries.map(fn).filter(v => v !== null && v !== undefined && Number.isFinite(v));
+        if (!vals.length) return 0;
+        return vals.reduce((a, b) => a + b, 0) / vals.length;
+    };
+    const avgSap = meanOf(r => (r.rec?.sap !== null && r.rec?.sap !== undefined && r.rec?.sap !== '' && !isNaN(Number(r.rec.sap))) ? Number(r.rec.sap) : null);
+    const avgSqi = meanOf(r => {
+        const v = r.rec?.sqi;
+        if (v === null || v === undefined || v === '' || isNaN(Number(v))) return null;
+        const n = Number(v);
+        return n <= 5 ? (n / 5) * 100 : n;
+    });
+    const avgCr = meanOf(r => (r.rec?.closing_rate !== null && r.rec?.closing_rate !== undefined && r.rec?.closing_rate !== '' && !isNaN(Number(r.rec.closing_rate))) ? Number(r.rec.closing_rate) : null);
+    const avgAtrInd = meanOf(r => (r.rec?.atr_individu !== null && r.rec?.atr_individu !== undefined && r.rec?.atr_individu !== '' && !isNaN(Number(r.rec.atr_individu))) ? Number(r.rec.atr_individu) : null);
+    const avgAtrAnak = meanOf(r => (r.rec?.atr_anak_asuh !== null && r.rec?.atr_anak_asuh !== undefined && r.rec?.atr_anak_asuh !== '' && !isNaN(Number(r.rec.atr_anak_asuh))) ? Number(r.rec.atr_anak_asuh) : null);
+
+    const summaryCols = [
+        { key: 'SAP', val: avgSap, text: `${avgSap.toFixed(avgSap % 1 === 0 ? 0 : 1)}%` },
+        { key: 'SQI', val: avgSqi, text: `${avgSqi.toFixed(1)}` },
+        { key: 'CR', val: avgCr, text: `${avgCr.toFixed(1)}%` },
+        { key: 'ATR INDIVIDU', val: avgAtrInd, text: `${avgAtrInd.toFixed(avgAtrInd % 1 === 0 ? 0 : 1)}%` },
+        { key: 'ATR ANAK', val: avgAtrAnak, text: `${avgAtrAnak.toFixed(1)}%` }
+    ];
+
+    const glPhotosMap = readKpiGlPhotosMap();
+    const totalCount = memberEntries.length;
+    const topLeft = memberEntries[0] || null;
+    const topRight = memberEntries[1] || null;
+    const gridMembers = memberEntries.slice(2);
+
+    const centerSummaryHtml = `
+        <div class="kpi-gl-card rounded-xl p-3 flex flex-col justify-between h-full">
+            <div class="grid grid-cols-5 gap-1.5 border-b border-gray-200/80 pb-1.5 mb-2">
+                ${summaryCols.map(c => `<span class="text-[7.5px] font-extrabold uppercase text-[#991B1B] text-center leading-tight">${c.key}</span>`).join('')}
+            </div>
+            <div class="grid grid-cols-5 gap-2 items-end h-[108px] px-1">
+                ${summaryCols.map(c => {
+        const hasTallBar = c.val >= 28;
+        const hPct = c.val > 0 ? Math.max(10, Math.min(100, c.val)) : 6;
+        return `
+                        <div class="h-full flex flex-col justify-end items-center gap-1">
+                            ${!hasTallBar ? `<span class="text-[8.5px] font-extrabold text-[#991B1B] font-mono leading-none">${c.text}</span>` : ''}
+                            <div class="w-full max-w-[36px] rounded-t-md bg-gradient-to-t from-[#7F1D1D] via-[#B91C1C] to-[#DC2626] shadow-xs flex items-center justify-center transition-all duration-500"
+                                style="height: ${hPct}%;">
+                                ${hasTallBar ? `<span class="text-[8.5px] font-extrabold text-white font-mono [writing-mode:vertical-rl] rotate-180 leading-none select-none">${c.text}</span>` : ''}
+                            </div>
+                        </div>
+                    `;
+    }).join('')}
+            </div>
+        </div>
+    `;
+
+    const reorderHintBannerHtml = kpiGlReorderMode ? `
+        <div class="rounded-xl bg-red-50/90 border border-dashed border-red-300 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#991B1B] font-semibold">
+            <span class="flex items-center gap-2">
+                <i class="fa-solid fa-up-down-left-right text-red-600"></i>
+                <span>Mode Edit Posisi Aktif — Tarik &amp; lepas (drag) kartu papan nama atau gunakan tombol panah untuk mengatur siapa di atas / bawah.</span>
+            </span>
+            <button type="button" onclick="toggleKpiGlReorderMode(false)"
+                class="px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[9.5px] font-bold">Selesai</button>
+        </div>
+    ` : '';
+
+    board.innerHTML = `
+        <div class="kpi-gl-board-shell rounded-2xl p-3.5 sm:p-5 space-y-4">
+            <!-- Banner Judul Dominan Merah di atas Latar Glossy -->
+            <div class="flex flex-col items-center justify-center text-center gap-1">
+                <div class="inline-flex items-center gap-2.5 px-6 sm:px-10 py-2 rounded-xl bg-gradient-to-r from-[#7F1D1D] via-[#B91C1C] to-[#DC2626] text-white shadow-md shadow-red-900/20 border border-red-400/30">
+                    <h3 class="text-sm sm:text-base font-black uppercase tracking-widest leading-none">Monitoring KPI Pengawas</h3>
+                </div>
+                <p class="text-[10px] font-bold text-gray-500">
+                    ${escapeHtml(weekObj?.fullLabel || 'Weekly')} • ${memberEntries.length} Pengawas / Group Leader
+                </p>
+            </div>
+
+            ${reorderHintBannerHtml}
+
+            ${memberEntries.length === 0
+            ? `<div class="kpi-gl-card rounded-xl py-8 px-4 text-center space-y-2">
+                       ${centerSummaryHtml}
+                       <p class="text-xs font-semibold text-gray-500 pt-3">Belum ada pengawas aktif untuk ditampilkan pada papan KPI.</p>
+                   </div>`
+            : `
+                    <!-- Baris Atas: Leader 1 | Grafik Ringkasan Tim Merah | Leader 2 -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+                        <div class="lg:col-span-4 flex flex-col justify-center">
+                            ${topLeft ? renderKpiGlSingleCardHtml(topLeft.mp, topLeft.rec, glPhotosMap, 0, totalCount) : ''}
+                        </div>
+                        <div class="lg:col-span-4 flex flex-col justify-center">
+                            ${centerSummaryHtml}
+                        </div>
+                        <div class="lg:col-span-4 flex flex-col justify-center">
+                            ${topRight ? renderKpiGlSingleCardHtml(topRight.mp, topRight.rec, glPhotosMap, 1, totalCount) : ''}
+                        </div>
+                    </div>
+
+                    ${gridMembers.length > 0 ? `
+                        <!-- Grid 3 Kolom Seluruh Group Leader -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                            ${gridMembers.map((item, gIdx) => renderKpiGlSingleCardHtml(item.mp, item.rec, glPhotosMap, gIdx + 2, totalCount)).join('')}
+                        </div>
+                    ` : ''}
+                `}
+        </div>
+    `;
+}
+
+
+/* ---------------------------------------------------------------------
+ * 8. DASHBOARD DOKUMEN ANALISIS (MANPOWER & KOMISIONING UNIT)
+ *    4 Kartu Analitik (Summary + 3 Donut Charts) + Mode Table & Board
+ * --------------------------------------------------------------------- */
+
+let docAnalisisViewMode = 'table'; // 'table' | 'board'
+let docAnalisisScope = 'all';      // 'all' | 'manpower' | 'unit' | 'attention'
+let docAnalisisSort = { col: 'priority', dir: 'asc' };
+let docAnalisisPage = 1;
+const DOC_ANALISIS_PAGE_SIZE = 20;
+
+const DOC_TYPE_VISUAL_META = {
+    PERMIT_BIB:      { short: 'Permit BIB',   color: '#2563EB', pillCls: 'bg-blue-500 text-white' },
+    PERMIT_TIA:      { short: 'Permit TIA',   color: '#10B981', pillCls: 'bg-emerald-500 text-white' },
+    MCU:             { short: 'MCU',          color: '#84CC16', pillCls: 'bg-lime-500 text-white' },
+    SIO:             { short: 'SIO',          color: '#A855F7', pillCls: 'bg-purple-500 text-white' },
+    SIMPOL:          { short: 'SIMPOL',       color: '#F43F5E', pillCls: 'bg-rose-500 text-white' },
+    LOTOTO:          { short: 'LOTOTO',       color: '#F97316', pillCls: 'bg-orange-500 text-white' },
+    KETINGGIAN:      { short: 'Ketinggian',   color: '#EC4899', pillCls: 'bg-pink-500 text-white' },
+    KOMISIONING_BIB: { short: 'Kom. BIB',     color: '#0EA5E9', pillCls: 'bg-sky-500 text-white' },
+    KOMISIONING_TIA: { short: 'Kom. TIA',     color: '#06B6D4', pillCls: 'bg-cyan-500 text-white' },
+    KOMISIONING_TMA: { short: 'Kom. TMA',     color: '#6366F1', pillCls: 'bg-indigo-500 text-white' }
+};
+
+function buildDokumenAnalisisDataset() {
+    const records = [];
+    const mpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
+    const unitList = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
+
+    const classifyRecord = (docKey, dateStr) => {
+        const cleanDate = String(dateStr || '').trim();
+        if (!cleanDate) {
+            return {
+                ev: { level: 'none', diffDays: null, subText: 'Belum Diisi', subColor: 'text-gray-400' },
+                priority: 'none',
+                priorityLabel: 'None',
+                priorityRank: 4,
+                isAttention: false
+            };
+        }
+        const ev = typeof evaluateDocumentStatus === 'function'
+            ? evaluateDocumentStatus(docKey, cleanDate)
+            : { level: 'aman', diffDays: 99, subText: '-', subColor: 'text-emerald-600' };
+
+        if (ev.level === 'mati') {
+            return { ev, priority: 'urgent', priorityLabel: 'Urgent', priorityRank: 0, isAttention: true };
+        }
+        if (ev.level === 'kritis') {
+            return { ev, priority: 'high', priorityLabel: 'High', priorityRank: 1, isAttention: true };
+        }
+        if (ev.level === 'warning') {
+            return { ev, priority: 'normal', priorityLabel: 'Normal', priorityRank: 2, isAttention: true };
+        }
+        return { ev, priority: 'low', priorityLabel: 'Low', priorityRank: 3, isAttention: false };
+    };
+
+    // 1. Ambil seluruh dokumen wajib dari Data Manpower
+    mpList.forEach(mp => {
+        const allowed = typeof getAllowedDocsForRole === 'function' ? getAllowedDocsForRole(mp.jabatan) : [];
+        allowed.forEach(docKey => {
+            const rawDate = docKey === 'MCU'
+                ? (typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(mp) : (mp.docs?.MCU || ''))
+                : (mp.docs?.[docKey] || '');
+            const st = classifyRecord(docKey, rawDate);
+            const ruleLabel = (typeof DOC_RULES !== 'undefined' && DOC_RULES[docKey]?.label) || DOC_TYPE_VISUAL_META[docKey]?.short || docKey;
+            records.push({
+                uid: `mp-${mp.id}-${docKey}`,
+                source: 'manpower',
+                sourceLabel: 'Karyawan',
+                id: Number(mp.id),
+                title: String(mp.nama || '-'),
+                code: String(mp.nrp || '-'),
+                meta: `${mp.jabatan || '-'}${mp.perusahaan ? ' • ' + mp.perusahaan : ''}`,
+                docKey,
+                docLabel: ruleLabel,
+                docShort: DOC_TYPE_VISUAL_META[docKey]?.short || ruleLabel,
+                dateStr: String(rawDate || '').trim(),
+                diffDays: st.ev.diffDays,
+                subText: st.ev.subText,
+                level: st.ev.level,
+                priority: st.priority,
+                priorityLabel: st.priorityLabel,
+                priorityRank: st.priorityRank,
+                isAttention: st.isAttention
+            });
+        });
+    });
+
+    // 2. Ambil seluruh dokumen Komisioning BIB, TIA, TMA dari Data Komisioning Unit
+    unitList.forEach(unit => {
+        ['KOMISIONING_BIB', 'KOMISIONING_TIA', 'KOMISIONING_TMA'].forEach(docKey => {
+            const rawDate = String(unit[docKey] || '').trim();
+            const st = classifyRecord(docKey, rawDate);
+            const ruleLabel = (typeof DOC_RULES !== 'undefined' && DOC_RULES[docKey]?.label) || DOC_TYPE_VISUAL_META[docKey]?.short || docKey;
+            records.push({
+                uid: `unit-${unit.id}-${docKey}`,
+                source: 'unit',
+                sourceLabel: 'Komisioning Unit',
+                id: Number(unit.id),
+                title: String(unit.no_unit || '-'),
+                code: String(unit.kategori_unit || 'Unit').toUpperCase(),
+                meta: String(unit.model_tipe || '-'),
+                docKey,
+                docLabel: ruleLabel,
+                docShort: DOC_TYPE_VISUAL_META[docKey]?.short || ruleLabel,
+                dateStr: rawDate,
+                diffDays: st.ev.diffDays,
+                subText: st.ev.subText,
+                level: st.ev.level,
+                priority: st.priority,
+                priorityLabel: st.priorityLabel,
+                priorityRank: st.priorityRank,
+                isAttention: st.isAttention
+            });
+        });
+    });
+
+    return { records, mpCount: mpList.length, unitCount: unitList.length };
+}
+
+function setDocAnalisisViewMode(mode) {
+    docAnalisisViewMode = mode === 'board' ? 'board' : 'table';
+    const btnTable = document.getElementById('btn-doc-view-table');
+    const btnBoard = document.getElementById('btn-doc-view-board');
+    if (btnTable && btnBoard) {
+        const activeCls = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white text-teal-600 shadow-2xs transition-all';
+        const idleCls = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-gray-500 hover:text-gray-800 transition-all';
+        btnTable.className = docAnalisisViewMode === 'table' ? activeCls : idleCls;
+        btnBoard.className = docAnalisisViewMode === 'board' ? activeCls : idleCls;
+    }
+    renderDokumenAnalisisDashboard(false);
+}
+
+function setDocAnalisisScope(scope) {
+    docAnalisisScope = scope || 'all';
+    docAnalisisPage = 1;
+    document.querySelectorAll('#doc-analisis-scope-tabs .doc-scope-tab').forEach(btn => {
+        const isAct = btn.getAttribute('data-doc-scope') === docAnalisisScope;
+        btn.classList.toggle('border-teal-600', isAct);
+        btn.classList.toggle('font-bold', isAct);
+        btn.classList.toggle('text-gray-900', isAct);
+        btn.classList.toggle('border-transparent', !isAct);
+        btn.classList.toggle('font-medium', !isAct);
+        btn.classList.toggle('text-gray-500', !isAct);
+    });
+    renderDokumenAnalisisDashboard(false);
+}
+
+function handleDocAnalisisFilterChange() {
+    docAnalisisPage = 1;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function quickFilterDocAnalisisByPriority(priorityVal) {
+    const sel = document.getElementById('doc-analisis-priority-filter');
+    if (sel) {
+        sel.value = (sel.value === priorityVal) ? 'ALL' : priorityVal;
+    }
+    docAnalisisPage = 1;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function quickFilterDocAnalisisByType(typeVal) {
+    const sel = document.getElementById('doc-analisis-type-filter');
+    if (typeVal === 'KOMISIONING_GROUP') {
+        if (sel) sel.value = 'ALL';
+        setDocAnalisisScope(docAnalisisScope === 'unit' ? 'all' : 'unit');
+        return;
+    }
+    if (sel) {
+        sel.value = (sel.value === typeVal) ? 'ALL' : typeVal;
+    }
+    docAnalisisPage = 1;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function toggleDocAnalisisSort(col) {
+    if (docAnalisisSort.col === col) {
+        docAnalisisSort.dir = docAnalisisSort.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+        docAnalisisSort = { col, dir: 'asc' };
+    }
+    docAnalisisPage = 1;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function setDocAnalisisPage(nextPage) {
+    docAnalisisPage = Math.max(1, Number(nextPage) || 1);
+    renderDokumenAnalisisDashboard(false);
+}
+
+function renderDocPriorityFlagHtml(priority) {
+    const cfgMap = {
+        urgent: { ring: 'border-red-400 bg-red-50/70 text-red-600', title: 'Urgent — Expired / Lewat Batas' },
+        high:   { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'High — Kritis Mendekati Expired' },
+        normal: { ring: 'border-sky-400 bg-sky-50/70 text-sky-500', title: 'Normal — Masa Warning' },
+        low:    { ring: 'border-emerald-300 bg-emerald-50/60 text-emerald-500', title: 'Low — Dokumen Valid / Aman' },
+        none:   { ring: 'border-gray-200 bg-gray-50 text-gray-300', title: 'None — Tanggal Belum Diisi' }
+    };
+    const c = cfgMap[priority] || cfgMap.none;
+    return `
+        <span title="${c.title}"
+            class="inline-flex items-center justify-center w-7 h-7 rounded-full border ${c.ring}">
+            <i class="fa-regular fa-flag text-[10.5px]"></i>
+        </span>
+    `;
+}
+
+function renderDokumenAnalisisDashboard(rebuildCharts = true) {
+    const { records, mpCount, unitCount } = buildDokumenAnalisisDataset();
+
+    // Hitung statistik global
+    const totalTracked = records.length;
+    const mpRecords = records.filter(r => r.source === 'manpower');
+    const unitRecords = records.filter(r => r.source === 'unit');
+    const attentionRecords = records.filter(r => r.isAttention);
+
+    const urgentCount = records.filter(r => r.priority === 'urgent').length;
+    const highCount = records.filter(r => r.priority === 'high').length;
+    const normalCount = records.filter(r => r.priority === 'normal').length;
+    const lowCount = records.filter(r => r.priority === 'low').length;
+    const noneCount = records.filter(r => r.priority === 'none').length;
+
+    const filledCount = totalTracked - noneCount;
+    const expCritCount = urgentCount + highCount;
+    const compliancePct = filledCount > 0 ? ((lowCount / filledCount) * 100).toFixed(1) : '0.0';
+
+    // Update badge global sidebar & overview
+    const sidebarBadge = document.getElementById('sidebar-warning-badge');
+    if (sidebarBadge) sidebarBadge.textContent = String(attentionRecords.length);
+    const overviewCount = document.getElementById('overview-warning-count');
+    if (overviewCount) {
+        if (typeof animateNumericElement === 'function') {
+            animateNumericElement(overviewCount, attentionRecords.length, { decimals: 0, duration: 900 });
+        } else {
+            overviewCount.textContent = String(attentionRecords.length);
+        }
+    }
+
+    // Update counter sub-tab
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    setTxt('doc-scope-count-all', totalTracked);
+    setTxt('doc-scope-count-manpower', mpRecords.length);
+    setTxt('doc-scope-count-unit', unitRecords.length);
+    setTxt('doc-scope-count-attention', attentionRecords.length);
+
+    // Hitung sebaran per Jenis Dokumen (yang terisi tanggalnya)
+    const countTypeFilled = (k) => records.filter(r => r.docKey === k && r.dateStr).length;
+    const komFilledTotal = records.filter(r => r.source === 'unit' && r.dateStr).length;
+    const stageItems = [
+        { key: 'PERMIT_BIB',        label: 'Permit BIB',  color: '#2563EB', count: countTypeFilled('PERMIT_BIB') },
+        { key: 'PERMIT_TIA',        label: 'Permit TIA',  color: '#10B981', count: countTypeFilled('PERMIT_TIA') },
+        { key: 'MCU',               label: 'MCU',         color: '#84CC16', count: countTypeFilled('MCU') },
+        { key: 'SIO',               label: 'SIO',         color: '#A855F7', count: countTypeFilled('SIO') },
+        { key: 'SIMPOL',            label: 'SIMPOL',      color: '#F43F5E', count: countTypeFilled('SIMPOL') },
+        { key: 'LOTOTO',            label: 'LOTOTO',      color: '#FB923C', count: countTypeFilled('LOTOTO') },
+        { key: 'KETINGGIAN',        label: 'Ketinggian',  color: '#EC4899', count: countTypeFilled('KETINGGIAN') },
+        { key: 'KOMISIONING_GROUP', label: 'Komisioning', color: '#0EA5E9', count: komFilledTotal }
+    ];
+
+    const pad2 = (n) => (n > 0 && n < 10) ? `0${n}` : String(n);
+
+    // 1. RENDER 4 KARTU ANALITIK ATAS (REFERENSI FOTO 1)
+    const topHost = document.getElementById('dokumen-analisis-top-cards');
+    if (topHost && rebuildCharts) {
+        topHost.innerHTML = `
+            <!-- Kartu 1: Ringkasan (Summary) -->
+            <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <h4 class="text-xs font-extrabold text-gray-800 tracking-tight">Ringkasan</h4>
+                    <span class="text-[9.5px] font-semibold text-gray-400">${mpCount} MP • ${unitCount} Unit</span>
+                </div>
+                <div class="space-y-3 my-auto">
+                    <div class="flex items-center gap-3">
+                        <span class="w-10 h-10 rounded-full bg-[#FF8A5B] text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <i class="fa-regular fa-folder-open text-sm"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-[10px] font-medium text-gray-500 leading-tight">Total Dokumen Terpantau</p>
+                            <p class="text-lg font-extrabold text-gray-900 leading-tight font-mono mt-0.5">${totalTracked.toLocaleString('id-ID')}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="w-10 h-10 rounded-full bg-[#F43F7E] text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <i class="fa-solid fa-clock-rotate-left text-sm"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-[10px] font-medium text-gray-500 leading-tight">Perlu Tindak Lanjut</p>
+                            <p class="text-lg font-extrabold text-gray-900 leading-tight font-mono mt-0.5">${attentionRecords.length.toLocaleString('id-ID')}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="w-10 h-10 rounded-full bg-[#10B981] text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <i class="fa-solid fa-shield-halved text-sm"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <p class="text-[10px] font-medium text-gray-500 leading-tight">Kepatuhan Valid (${lowCount})</p>
+                            <p class="text-lg font-extrabold text-gray-900 leading-tight font-mono mt-0.5">${compliancePct}%</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kartu 2: Status Dokumen (Donut Score) -->
+            <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <h4 class="text-xs font-extrabold text-gray-800 tracking-tight">Status Dokumen</h4>
+                    <span class="text-[9.5px] font-semibold text-gray-400">Aktif &amp; Exp</span>
+                </div>
+                <div class="flex items-center gap-3.5 my-auto">
+                    <div class="relative w-[108px] h-[108px] shrink-0">
+                        <canvas id="doc-chart-status"></canvas>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                            <span class="text-[9.5px] font-medium text-gray-400 leading-none">Total</span>
+                            <span class="text-lg font-extrabold text-gray-900 font-mono leading-tight mt-0.5">${filledCount}</span>
+                        </div>
+                    </div>
+                    <div class="flex-1 min-w-0 space-y-2">
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('urgent')"
+                            class="w-full text-left hover:bg-gray-50 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors">
+                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#FB7185] shrink-0"></span><span class="truncate">Expired &amp; Kritis</span></p>
+                            <p class="text-xs font-extrabold text-gray-900 pl-3.5 font-mono">${pad2(expCritCount)}</p>
+                        </button>
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('low')"
+                            class="w-full text-left hover:bg-gray-50 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors">
+                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#10B981] shrink-0"></span><span class="truncate">Valid / Aman</span></p>
+                            <p class="text-xs font-extrabold text-gray-900 pl-3.5 font-mono">${pad2(lowCount)}</p>
+                        </button>
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('normal')"
+                            class="w-full text-left hover:bg-gray-50 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors">
+                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"></span><span class="truncate">Warning</span></p>
+                            <p class="text-xs font-extrabold text-gray-900 pl-3.5 font-mono">${pad2(normalCount)}</p>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kartu 3: Jenis Dokumen (Multi-Segment Donut Stages) -->
+            <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <h4 class="text-xs font-extrabold text-gray-800 tracking-tight">Jenis Dokumen</h4>
+                    <span class="text-[9.5px] font-semibold text-gray-400">MP &amp; Unit</span>
+                </div>
+                <div class="flex items-center gap-3 my-auto">
+                    <div class="relative w-[104px] h-[104px] shrink-0">
+                        <canvas id="doc-chart-types"></canvas>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                            <span class="text-[9.5px] font-medium text-gray-400 leading-none">Terisi</span>
+                            <span class="text-lg font-extrabold text-gray-900 font-mono leading-tight mt-0.5">${filledCount}</span>
+                        </div>
+                    </div>
+                    <div class="flex-1 min-w-0 grid grid-cols-2 gap-x-2 gap-y-1.5">
+                        ${stageItems.map(st => `
+                            <button type="button" onclick="quickFilterDocAnalisisByType('${st.key}')"
+                                class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors min-w-0">
+                                <p class="flex items-center gap-1 text-[9.5px] text-gray-500 truncate">
+                                    <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${st.color};"></span>
+                                    <span class="truncate">${st.label}</span>
+                                </p>
+                                <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(st.count)}</p>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kartu 4: Prioritas (Donut Priority) -->
+            <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <h4 class="text-xs font-extrabold text-gray-800 tracking-tight">Prioritas</h4>
+                    <span class="text-[9.5px] font-semibold text-gray-400">Early Warning</span>
+                </div>
+                <div class="flex items-center gap-3 my-auto">
+                    <div class="relative w-[104px] h-[104px] shrink-0">
+                        <canvas id="doc-chart-priority"></canvas>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                            <span class="text-[9.5px] font-medium text-gray-400 leading-none">Total</span>
+                            <span class="text-lg font-extrabold text-gray-900 font-mono leading-tight mt-0.5">${totalTracked}</span>
+                        </div>
+                    </div>
+                    <div class="flex-1 min-w-0 grid grid-cols-2 gap-x-2 gap-y-2">
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('urgent')"
+                            class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] shrink-0"></span>Urgent</p>
+                            <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(urgentCount)}</p>
+                        </button>
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('low')"
+                            class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#CBD5E1] shrink-0"></span>Low</p>
+                            <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(lowCount)}</p>
+                        </button>
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('high')"
+                            class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#FACC15] shrink-0"></span>High</p>
+                            <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(highCount)}</p>
+                        </button>
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('none')"
+                            class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#E5E7EB] shrink-0"></span>None</p>
+                            <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(noneCount)}</p>
+                        </button>
+                        <button type="button" onclick="quickFilterDocAnalisisByPriority('normal')"
+                            class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors col-span-2">
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shrink-0"></span>Normal (Warning)</p>
+                            <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(normalCount)}</p>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        // Render 3 Donut Charts (Chart.js)
+        if (typeof Chart !== 'undefined') {
+            const makeDocDonut = (instanceKey, canvasId, labels, dataArr, colors, cutout = '68%') => {
+                kpiDestroyChart(instanceKey);
+                const cv = document.getElementById(canvasId);
+                if (!cv) return;
+                const hasData = dataArr.some(v => v > 0);
+                kpiSeChartInstances[instanceKey] = new Chart(cv.getContext('2d'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: hasData ? labels : ['Belum Ada Data'],
+                        datasets: [{
+                            data: hasData ? dataArr : [1],
+                            backgroundColor: hasData ? colors : ['#E5E7EB'],
+                            borderWidth: hasData ? 2.5 : 0,
+                            borderColor: '#FFFFFF',
+                            hoverOffset: 3
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { enabled: hasData }
+                        }
+                    }
+                });
+            };
+
+            makeDocDonut(
+                'docStatus',
+                'doc-chart-status',
+                ['Expired & Kritis', 'Valid / Aman', 'Warning'],
+                [expCritCount, lowCount, normalCount],
+                ['#FB7185', '#10B981', '#FBBF24'],
+                '68%'
+            );
+
+            makeDocDonut(
+                'docTypes',
+                'doc-chart-types',
+                stageItems.map(s => s.label),
+                stageItems.map(s => s.count),
+                stageItems.map(s => s.color),
+                '65%'
+            );
+
+            makeDocDonut(
+                'docPriority',
+                'doc-chart-priority',
+                ['Urgent (Expired)', 'High (Kritis)', 'Normal (Warning)', 'Low (Aman)', 'None (Kosong)'],
+                [urgentCount, highCount, normalCount, lowCount, noneCount],
+                ['#EF4444', '#FACC15', '#38BDF8', '#CBD5E1', '#E5E7EB'],
+                '68%'
+            );
+        }
+    }
+
+    // 2. FILTER & SORT DATASET UNTUK TABLE / BOARD
+    const listEl = document.getElementById('dokumen-warning-list');
+    if (!listEl) return;
+
+    const searchQ = (document.getElementById('doc-analisis-search')?.value || '').trim().toLowerCase();
+    const typeFilter = document.getElementById('doc-analisis-type-filter')?.value || 'ALL';
+    const prioFilter = document.getElementById('doc-analisis-priority-filter')?.value || 'ALL';
+
+    let filtered = records.filter(r => {
+        if (docAnalisisScope === 'manpower' && r.source !== 'manpower') return false;
+        if (docAnalisisScope === 'unit' && r.source !== 'unit') return false;
+        if (docAnalisisScope === 'attention' && !r.isAttention) return false;
+        if (typeFilter !== 'ALL' && r.docKey !== typeFilter) return false;
+        if (prioFilter !== 'ALL' && r.priority !== prioFilter) return false;
+        if (searchQ) {
+            const hay = `${r.title} ${r.code} ${r.meta} ${r.docLabel} ${r.sourceLabel} ${r.subText}`.toLowerCase();
+            if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+    });
+
+    const dirMul = docAnalisisSort.dir === 'asc' ? 1 : -1;
+    filtered.sort((a, b) => {
+        if (docAnalisisSort.col === 'title') return a.title.localeCompare(b.title, 'id') * dirMul;
+        if (docAnalisisSort.col === 'date') {
+            const da = a.dateStr || '9999-12-31';
+            const db = b.dateStr || '9999-12-31';
+            return da.localeCompare(db) * dirMul;
+        }
+        if (docAnalisisSort.col === 'doc') return a.docLabel.localeCompare(b.docLabel, 'id') * dirMul;
+        if (docAnalisisSort.col === 'source') return a.sourceLabel.localeCompare(b.sourceLabel, 'id') * dirMul;
+        // Default: priority rank lalu sisa hari paling mendesak
+        if (a.priorityRank !== b.priorityRank) return (a.priorityRank - b.priorityRank) * dirMul;
+        const diffA = a.diffDays === null ? 99999 : a.diffDays;
+        const diffB = b.diffDays === null ? 99999 : b.diffDays;
+        if (diffA !== diffB) return (diffA - diffB) * dirMul;
+        return a.title.localeCompare(b.title, 'id');
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `
+            <div class="p-10 text-center">
+                <span class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 inline-flex items-center justify-center mb-2.5">
+                    <i class="fa-solid fa-circle-check text-xl"></i>
+                </span>
+                <p class="text-xs font-bold text-gray-800">Tidak Ada Data Dokumen yang Cocok</p>
+                <p class="text-[10.5px] text-gray-400 mt-1">Ubah filter atau pastikan data di menu Data Manpower &amp; Komisioning Unit sudah terisi.</p>
+            </div>
+        `;
+        return;
+    }
+
+    // MODE BOARD (Kanban 4 Kolom Prioritas — Referensi Tab Board Foto 1)
+    if (docAnalisisViewMode === 'board') {
+        const columns = [
+            { key: 'urgent', title: 'Urgent (Expired)', dot: 'bg-red-500', badge: 'bg-red-50 text-red-700' },
+            { key: 'high',   title: 'High (Kritis)',    dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700' },
+            { key: 'normal', title: 'Normal (Warning)', dot: 'bg-sky-400', badge: 'bg-sky-50 text-sky-700' },
+            { key: 'low',    title: 'Valid / Aman',     dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
+        ];
+        listEl.innerHTML = `
+            <div class="p-3.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-gray-50/40 flex-1">
+                ${columns.map(col => {
+                    const colItems = filtered.filter(r => r.priority === col.key);
+                    return `
+                        <div class="rounded-xl bg-white/80 border border-gray-200/80 p-2.5 flex flex-col max-h-[540px]">
+                            <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100">
+                                <span class="flex items-center gap-1.5 text-[11px] font-extrabold text-gray-800">
+                                    <span class="w-2 h-2 rounded-full ${col.dot}"></span>
+                                    <span>${col.title}</span>
+                                </span>
+                                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold font-mono ${col.badge}">${colItems.length}</span>
+                            </div>
+                            <div class="space-y-2 overflow-y-auto pr-0.5 flex-1">
+                                ${colItems.length ? colItems.slice(0, 40).map(r => {
+                                    const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
+                                    const actFn = r.source === 'manpower'
+                                        ? `openManpowerDetailModal(${Number(r.id)})`
+                                        : `openKomisioningDetailModal(${Number(r.id)})`;
+                                    return `
+                                        <button type="button" onclick="${actFn}"
+                                            class="w-full text-left p-2.5 rounded-xl bg-white border border-gray-200/85 hover:border-teal-400 shadow-2xs hover:shadow-sm transition-all space-y-1.5">
+                                            <div class="flex items-center justify-between gap-1.5">
+                                                <span class="px-2 py-0.5 rounded-full text-[8.5px] font-bold ${pillCls}">${escapeHtml(r.docShort)}</span>
+                                                <span class="text-[9px] font-semibold text-gray-400">${r.source === 'manpower' ? 'Karyawan' : 'Unit'}</span>
+                                            </div>
+                                            <p class="text-[11px] font-bold text-gray-900 truncate">${escapeHtml(r.title)}</p>
+                                            <p class="text-[9.5px] text-gray-500 truncate">${escapeHtml(r.code)} • ${escapeHtml(r.meta)}</p>
+                                            <div class="pt-1 border-t border-gray-100 flex items-center justify-between text-[9.5px]">
+                                                <span class="font-mono text-gray-600">${r.dateStr ? formatDateID(r.dateStr) : '-'}</span>
+                                                <span class="font-bold ${r.priority === 'urgent' ? 'text-red-600' : (r.priority === 'high' ? 'text-amber-600' : (r.priority === 'normal' ? 'text-sky-600' : 'text-emerald-600'))}">${escapeHtml(r.subText)}</span>
+                                            </div>
+                                        </button>
+                                    `;
+                                }).join('') : '<p class="py-6 text-center text-[10px] text-gray-400">Tidak ada dokumen</p>'}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+        return;
+    }
+
+    // MODE TABLE (Referensi Foto 1 — Clean Table + Stage Pills + Flag Priority + Pagination)
+    const totalPages = Math.max(1, Math.ceil(filtered.length / DOC_ANALISIS_PAGE_SIZE));
+    if (docAnalisisPage > totalPages) docAnalisisPage = totalPages;
+    const startIdx = (docAnalisisPage - 1) * DOC_ANALISIS_PAGE_SIZE;
+    const pageRows = filtered.slice(startIdx, startIdx + DOC_ANALISIS_PAGE_SIZE);
+
+    const sortIcon = (col) => {
+        if (docAnalisisSort.col !== col) return '<i class="fa-solid fa-sort text-[8.5px] text-gray-300 ml-1"></i>';
+        return docAnalisisSort.dir === 'asc'
+            ? '<i class="fa-solid fa-sort-up text-[8.5px] text-teal-600 ml-1"></i>'
+            : '<i class="fa-solid fa-sort-down text-[8.5px] text-teal-600 ml-1"></i>';
+    };
+
+    listEl.innerHTML = `
+        <div class="flex-1 overflow-x-auto">
+            <table class="w-full text-left border-collapse text-[11px] min-w-[780px]">
+                <thead>
+                    <tr class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-200">
+                        <th class="py-2.5 px-4 cursor-pointer select-none" onclick="toggleDocAnalisisSort('title')">Nama / No Unit ${sortIcon('title')}</th>
+                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('date')">Berlaku s/d ${sortIcon('date')}</th>
+                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('priority')">Sisa Hari ${sortIcon('priority')}</th>
+                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('doc')">Dokumen ${sortIcon('doc')}</th>
+                        <th class="py-2.5 px-3 text-center cursor-pointer select-none" onclick="toggleDocAnalisisSort('priority')">Prioritas ${sortIcon('priority')}</th>
+                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('source')">Sumber ${sortIcon('source')}</th>
+                        <th class="py-2.5 px-3">Jabatan / Model</th>
+                        <th class="py-2.5 px-4 text-right">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    ${pageRows.map(r => {
+                        const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
+                        const initials = r.source === 'manpower'
+                            ? (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(r.title) : r.title.slice(0, 2).toUpperCase())
+                            : '';
+                        const avatarHtml = r.source === 'manpower'
+                            ? `<span class="w-7 h-7 rounded-full bg-teal-50 text-teal-700 border border-teal-200/70 text-[9.5px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initials)}</span>`
+                            : `<span class="w-7 h-7 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 text-[10px] flex items-center justify-center shrink-0"><i class="fa-solid fa-truck-front"></i></span>`;
+                        const statusTxtCls = r.priority === 'urgent'
+                            ? 'text-red-600 font-extrabold'
+                            : (r.priority === 'high' ? 'text-amber-600 font-bold'
+                                : (r.priority === 'normal' ? 'text-sky-600 font-semibold'
+                                    : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
+                        const actFn = r.source === 'manpower'
+                            ? `openManpowerDetailModal(${Number(r.id)})`
+                            : `openKomisioningDetailModal(${Number(r.id)})`;
+
+                        return `
+                            <tr class="bg-white hover:bg-gray-50/70 transition-colors">
+                                <td class="py-2.5 px-4 whitespace-nowrap">
+                                    <button type="button" onclick="${actFn}" class="flex items-center gap-2.5 text-left group focus:outline-none">
+                                        ${avatarHtml}
+                                        <div class="min-w-0">
+                                            <p class="font-bold text-gray-900 group-hover:text-teal-600 truncate max-w-[200px]">${escapeHtml(r.title)}</p>
+                                            <p class="text-[9.5px] text-gray-400 font-mono truncate">${escapeHtml(r.code)}</p>
+                                        </div>
+                                    </button>
+                                </td>
+                                <td class="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">
+                                    ${r.dateStr ? formatDateID(r.dateStr) : '<span class="text-gray-300">-</span>'}
+                                </td>
+                                <td class="py-2.5 px-3 font-mono whitespace-nowrap ${statusTxtCls}">
+                                    ${escapeHtml(r.subText)}
+                                </td>
+                                <td class="py-2.5 px-3 whitespace-nowrap">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9.5px] font-bold shadow-2xs ${pillCls}">
+                                        ${escapeHtml(r.docShort)}
+                                    </span>
+                                </td>
+                                <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                                    ${renderDocPriorityFlagHtml(r.priority)}
+                                </td>
+                                <td class="py-2.5 px-3 whitespace-nowrap">
+                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9.5px] font-semibold ${r.source === 'manpower' ? 'bg-gray-100 text-gray-700' : 'bg-sky-50 text-sky-700'}">
+                                        <i class="fa-solid ${r.source === 'manpower' ? 'fa-user' : 'fa-truck-front'} text-[8.5px]"></i>
+                                        <span>${escapeHtml(r.sourceLabel)}</span>
+                                    </span>
+                                </td>
+                                <td class="py-2.5 px-3 text-gray-600 whitespace-nowrap max-w-[200px] truncate" title="${escapeHtml(r.meta)}">
+                                    ${escapeHtml(r.meta)}
+                                </td>
+                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                    <button type="button" onclick="${actFn}"
+                                        class="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:border-teal-500 text-[10px] font-semibold text-gray-700 hover:text-teal-700 transition-colors">
+                                        Perbarui
+                                    </button>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+        </div>
+        <div class="px-4 py-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-gray-500 bg-gray-50/50">
+            <span>Menampilkan <strong>${startIdx + 1}–${Math.min(startIdx + pageRows.length, filtered.length)}</strong> dari <strong>${filtered.length}</strong> dokumen</span>
+            ${totalPages > 1 ? `
+                <div class="inline-flex items-center gap-1.5">
+                    <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage - 1})" ${docAnalisisPage <= 1 ? 'disabled' : ''}
+                        class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
+                        <i class="fa-solid fa-chevron-left text-[9px]"></i>
+                    </button>
+                    <span class="px-2 font-mono font-bold text-gray-700">${docAnalisisPage} / ${totalPages}</span>
+                    <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage + 1})" ${docAnalisisPage >= totalPages ? 'disabled' : ''}
+                        class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
+                        <i class="fa-solid fa-chevron-right text-[9px]"></i>
+                    </button>
+                </div>
+            ` : ''}
+        </div>
+    `;
+
+    if (typeof initUniversalTableDragScroll === 'function') {
+        initUniversalTableDragScroll();
+    }
+}

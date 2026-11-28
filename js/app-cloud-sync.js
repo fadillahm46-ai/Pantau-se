@@ -751,6 +751,97 @@ async function deleteAbsensiRecordsFromSupabase(recordKeys = []) {
 }
 
 /* =====================================================================
+ * 3A2. PUSH & DELETE KPI PENGAWAS & PAPAN GL (URUTAN, VISIBILITAS, FOTO DRIVE)
+ * ===================================================================== */
+
+async function pushKpiPengawasRecordToSupabase(mp, weekKey, rec) {
+    if (!mp || !weekKey || !rec) return null;
+    const recordKey = `${mp.id}::${weekKey}`;
+    schedulePersistLocalCache();
+    if (!isSupabaseConfigured()) return null;
+    try {
+        const payload = {
+            record_key: recordKey,
+            mp_id: Number(mp.id) || null,
+            nrp: String(mp.nrp || ''),
+            week_key: String(weekKey),
+            sap: (rec.sap !== null && rec.sap !== undefined && rec.sap !== '') ? Number(rec.sap) : null,
+            closing_rate: (rec.closing_rate !== null && rec.closing_rate !== undefined && rec.closing_rate !== '') ? Number(rec.closing_rate) : null,
+            sqi: (rec.sqi !== null && rec.sqi !== undefined && rec.sqi !== '') ? Number(rec.sqi) : null,
+            atr_individu: (rec.atr_individu !== null && rec.atr_individu !== undefined && rec.atr_individu !== '') ? Number(rec.atr_individu) : null,
+            atr_anak_asuh: (rec.atr_anak_asuh !== null && rec.atr_anak_asuh !== undefined && rec.atr_anak_asuh !== '') ? Number(rec.atr_anak_asuh) : null,
+            status: String(rec.status || 'MTD Daily'),
+            updated_at_label: String(rec.updatedAt || '')
+        };
+        await supabaseUpsert('kpi_pengawas', payload, 'record_key', { returnData: false });
+        emitPantauRealtimeBroadcast('kpi_pengawas', 'UPSERT', payload);
+        return true;
+    } catch (err) {
+        console.warn('Gagal sinkron kpi_pengawas ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteKpiPengawasRecordsFromSupabase(recordKeys) {
+    schedulePersistLocalCache();
+    if (!isSupabaseConfigured()) return null;
+    const cleanKeys = (Array.isArray(recordKeys) ? recordKeys : [recordKeys])
+        .map(k => String(k || '').trim())
+        .filter(Boolean);
+    if (!cleanKeys.length) return true;
+    try {
+        for (let i = 0; i < cleanKeys.length; i += 40) {
+            const chunk = cleanKeys.slice(i, i + 40);
+            const inExpr = chunk.map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('kpi_pengawas', `record_key=in.(${encodeURIComponent(inExpr)})`);
+        }
+        cleanKeys.forEach(k => emitPantauRealtimeBroadcast('kpi_pengawas', 'DELETE', { record_key: k }));
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus kpi_pengawas di Supabase:', err);
+        return null;
+    }
+}
+
+async function pushKpiPengawasBoardToSupabase(entries) {
+    schedulePersistLocalCache();
+    if (!isSupabaseConfigured()) return null;
+    const list = (Array.isArray(entries) ? entries : [entries]).filter(Boolean);
+    if (!list.length) return true;
+    const activeActor = typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor() : null;
+    const updatedBy = String(activeActor?.nama || 'Admin SE');
+    try {
+        const rows = list.map((item) => {
+            // HARD GUARD: Hanya URL Google Drive/https yang boleh masuk Supabase (ZERO base64)
+            const safePhotoUrl = sanitizeSafeMediaUrl(item.photo_url || '');
+            return {
+                mp_id: Number(item.mp_id) || null,
+                nrp: String(item.nrp || '').trim(),
+                nama: String(item.nama || '').trim(),
+                display_order: Number.isFinite(Number(item.display_order)) ? Number(item.display_order) : 999,
+                is_visible: item.is_visible !== false,
+                photo_media_code: String(item.photo_media_code || ''),
+                photo_url: safePhotoUrl,
+                photo_drive_file_id: String(item.photo_drive_file_id || ''),
+                updated_by: updatedBy
+            };
+        }).filter(r => r.nrp);
+
+        if (!rows.length) return true;
+        await supabaseUpsert('kpi_pengawas_board', rows, 'nrp', { returnData: false });
+        if (rows.length <= 5) {
+            rows.forEach(r => emitPantauRealtimeBroadcast('kpi_pengawas_board', 'UPSERT', r));
+        } else {
+            emitPantauRealtimeBroadcast('kpi_pengawas_board', 'REFRESH', { count: rows.length });
+        }
+        return true;
+    } catch (err) {
+        console.warn('Gagal sinkron kpi_pengawas_board ke Supabase:', err);
+        return null;
+    }
+}
+
+/* =====================================================================
  * 3B. PRIORITAS UTAMA: PUSH & REALTIME BERANDA (PUSAT INFORMASI & CHAT)
  * ===================================================================== */
 
@@ -1165,6 +1256,8 @@ function persistLocalCacheNow() {
             masterKodeSpiState: typeof masterKodeSpiState !== 'undefined' ? masterKodeSpiState : [],
             manpowerState: typeof manpowerState !== 'undefined' ? stripTransientFromArray(manpowerState, 'manpower') : [],
             rosterState: typeof rosterState !== 'undefined' ? rosterState : [],
+            kpiPengawasStore: typeof kpiPengawasStore !== 'undefined' ? kpiPengawasStore : {},
+            kpiPengawasBoardState: typeof getKpiPengawasBoardMap === 'function' ? getKpiPengawasBoardMap() : {},
             informasiState: typeof informasiState !== 'undefined' ? informasiState.slice(0, 120) : []
         };
         const serialized = JSON.stringify(snapshot);
@@ -1226,6 +1319,14 @@ function hydrateStateFromLocalCache() {
                     rosterState = snap.rosterState;
                     hydratedAny = true;
                 }
+                if (snap.kpiPengawasStore && typeof snap.kpiPengawasStore === 'object' && Object.keys(snap.kpiPengawasStore).length && typeof kpiPengawasStore !== 'undefined') {
+                    Object.assign(kpiPengawasStore, snap.kpiPengawasStore);
+                    hydratedAny = true;
+                }
+                if (snap.kpiPengawasBoardState && typeof snap.kpiPengawasBoardState === 'object' && Object.keys(snap.kpiPengawasBoardState).length && typeof hydrateKpiPengawasBoardFromSupabase === 'function') {
+                    hydrateKpiPengawasBoardFromSupabase(Object.values(snap.kpiPengawasBoardState), false);
+                    hydratedAny = true;
+                }
                 if ((!Array.isArray(informasiState) || !informasiState.length) && Array.isArray(snap.informasiState) && snap.informasiState.length) {
                     informasiState = snap.informasiState;
                     hydratedAny = true;
@@ -1268,6 +1369,7 @@ const TABLE_SELECT_QUERIES = {
     atr_monthly: 'select=record_key,atr,nc,s,i,a,updated_at&limit=1500',
     atr_punishment_history: 'select=id,mp_id,nrp,nama,year,month_idx,tanggal,kategori,tingkat,no_surat,keterangan,eviden_media_code,eviden_photo_url,eviden_drive_file_id,eviden_photo_name,updated_at&order=id.desc&limit=500',
     kpi_pengawas: 'select=record_key,sap,closing_rate,sqi,atr_individu,atr_anak_asuh,status,updated_at_label,updated_at&limit=800',
+    kpi_pengawas_board: 'select=id,mp_id,nrp,nama,display_order,is_visible,photo_media_code,photo_url,photo_drive_file_id,updated_by,updated_at&order=display_order.asc,id.asc',
     // Lazy Group: Utilitas
     komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
     hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc&limit=1500',
@@ -1439,6 +1541,11 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 };
             });
             return rows.length > 0;
+        case 'kpi_pengawas_board':
+            if (typeof hydrateKpiPengawasBoardFromSupabase === 'function') {
+                hydrateKpiPengawasBoardFromSupabase(rows, !isDelta);
+            }
+            return rows.length > 0;
         case 'hm_ua_daily':
             rows.forEach((r) => {
                 if (!r.record_key) return;
@@ -1554,10 +1661,14 @@ function refreshViewsForGroup(group) {
         safeCallView('renderMasterDataAll');
         safeCallView('renderRosterTable');
         safeCallView('renderRosterLegend');
+        safeCallView('renderInputKpiPengawasTable');
+        safeCallView('renderDashboardKpiPengawas');
+        safeCallView('renderDokumenAnalisis');
     } else if (group === 'performa') {
         safeCallView('renderPerformaManpower');
         safeCallView('renderAtrMonthlyTable');
         safeCallView('renderPunishmentHistoryTable');
+        safeCallView('renderInputKpiPengawasTable');
         safeCallView('renderDashboardKpiPengawas');
     } else if (group === 'utilitas') {
         safeCallView('renderKomisioningTable');
@@ -1566,6 +1677,7 @@ function refreshViewsForGroup(group) {
         safeCallView('renderBigCraneTimeframeTable');
         safeCallView('renderBigCraneTable');
         safeCallView('renderMasterDataAll');
+        safeCallView('renderDokumenAnalisis');
     } else if (group === 'operasional') {
         safeCallView('renderOpsLtWtTable');
         safeCallView('renderOpsLiftingTable');
@@ -1732,9 +1844,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
             if (!masterFresh) {
                 tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi');
             }
-            tables.push('manpower', 'roster_bulanan', 'roster_pic');
+            tables.push('manpower', 'roster_bulanan', 'roster_pic', 'kpi_pengawas_board', 'kpi_pengawas');
         } else if (group === 'performa') {
-            tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas'];
+            tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas', 'kpi_pengawas_board'];
         } else if (group === 'utilitas') {
             tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe'];
         } else if (group === 'operasional') {
@@ -1744,6 +1856,8 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
         const hasLocalDataForTable = (tbl) => {
             if (tbl === 'manpower') return Array.isArray(manpowerState) && manpowerState.length > 0;
             if (tbl === 'roster_bulanan') return Array.isArray(rosterState) && rosterState.length > 0;
+            if (tbl === 'kpi_pengawas_board') return typeof getKpiPengawasBoardMap === 'function' && Object.keys(getKpiPengawasBoardMap()).length > 0;
+            if (tbl === 'kpi_pengawas') return typeof kpiPengawasStore !== 'undefined' && Object.keys(kpiPengawasStore).length > 0;
             if (tbl === 'komisioning_unit') return Array.isArray(komisioningState) && komisioningState.length > 0;
             if (tbl === 'atr_punishment_history') return Array.isArray(punishmentHistoryState) && punishmentHistoryState.length > 0;
             if (tbl === 'rental_bib') return Array.isArray(rentalBibState) && rentalBibState.length > 0;
@@ -1801,6 +1915,7 @@ function getGroupsNeededForSection(section, subSection = '') {
     if (sec === 'master') return sub === 'unit' ? ['utilitas'] : [];
     if (sec === 'dashboard') {
         if (sub === 'kpi-pengawas') return ['performa'];
+        if (sub === 'dokumen-analisis') return ['utilitas'];
         if (sub === 'big-crane') return ['utilitas'];
         return ['operasional'];
     }
@@ -2214,6 +2329,45 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
             manpowerState = mergeArrayByKey(manpowerState, [mapped], x => String(x.nrp || x.id));
             updateTableWatermark('manpower', record.updated_at || new Date().toISOString());
             refreshViewsForGroup('core');
+            schedulePersistLocalCache();
+        }
+        return;
+    }
+
+    // 4B. KPI PENGAWAS & PAPAN GL (REALTIME SINKRON POSISI, VISIBILITAS, FOTO DRIVE, & SKOR)
+    if (table === 'kpi_pengawas') {
+        if (cleanOp === 'REFRESH') {
+            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => {});
+            return;
+        }
+        if (cleanOp === 'DELETE') {
+            const delKey = String(record?.record_key || oldRecord?.record_key || '').trim();
+            if (delKey && typeof kpiPengawasStore !== 'undefined' && kpiPengawasStore[delKey]) {
+                delete kpiPengawasStore[delKey];
+            }
+            safeCallView('renderInputKpiPengawasTable');
+            safeCallView('renderDashboardKpiPengawas');
+            schedulePersistLocalCache();
+            return;
+        }
+        if (record && record.record_key) {
+            applyFetchedTableRows('kpi_pengawas', [record], true);
+            safeCallView('renderInputKpiPengawasTable');
+            safeCallView('renderDashboardKpiPengawas');
+            schedulePersistLocalCache();
+        }
+        return;
+    }
+
+    if (table === 'kpi_pengawas_board') {
+        if (cleanOp === 'REFRESH') {
+            syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => {});
+            return;
+        }
+        if (record && (record.nrp || record.mp_id)) {
+            applyFetchedTableRows('kpi_pengawas_board', [record], true);
+            safeCallView('renderInputKpiPengawasTable');
+            safeCallView('renderDashboardKpiPengawas');
             schedulePersistLocalCache();
         }
         return;

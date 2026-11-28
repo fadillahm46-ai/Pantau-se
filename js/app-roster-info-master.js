@@ -2112,12 +2112,35 @@ function selectRosterColumn(dayNum, event) {
 
 function handleRosterColHeaderMouseDown(event, dayNum) {
     if (event.button !== 0) return;
-    event.preventDefault();
+    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
+    const isShift = Boolean(event.shiftKey);
+    const allowColDrag = Boolean(rosterTouchBlockMode || isCtrl || isShift);
+
     if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
-    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
-    const isShift = Boolean(event.shiftKey);
+
+    if (!allowColDrag) {
+        // Saat Mode Blok OFF: biarkan klik tahan & tarik menggeser tabel ke samping; klik biasa tetap memilih kolom
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const onUp = (upEv) => {
+            window.removeEventListener('mouseup', onUp);
+            if (Math.hypot(upEv.clientX - startX, upEv.clientY - startY) < 6) {
+                rosterGridDragBase = new Set();
+                selectRosterColumnRange(Number(dayNum), Number(dayNum), null);
+                const firstCell = getRosterGridInputByPos(0, dayNum);
+                if (firstCell) {
+                    activeRosterGridInputEl = firstCell;
+                    firstCell.focus({ preventScroll: true });
+                }
+            }
+        };
+        window.addEventListener('mouseup', onUp);
+        return;
+    }
+
+    event.preventDefault();
     if (isShift && rosterGridAnchor) {
         selectRosterColumnRange(rosterGridAnchor.day, Number(dayNum), null);
     } else {
@@ -2282,21 +2305,31 @@ function handleRosterGridMouseDown(event, inputEl) {
     // Jika Mode Blok aktif, langsung cegah fokus teks agar kursor langsung geser blok
     if (rosterTouchBlockMode) {
         event.preventDefault();
+        rosterGridSelection.clear();
+        rosterGridSelection.add(key);
+        rosterGridAnchor = pos;
+        rosterGridCursor = pos;
+        rosterGridDragBase = new Set();
+        isRosterGridDragging = true;
+        rosterDragState.active = true;
+        rosterDragState.viaTouch = false;
+        rosterDragState.mode = 'cell';
+        rosterDragState.moved = false;
+        rosterDragState.startX = event.clientX;
+        rosterDragState.startY = event.clientY;
+        activeRosterGridInputEl = inputEl;
+        refreshRosterSelectionStyles();
+        return;
     }
 
-    // Klik biasa: mulai seleksi tunggal + siap drag kursor mulus ala Excel
+    // Mode Blok OFF: klik biasa memilih & mengedit sel tunggal; klik tahan + tarik kiri/kanan menggeser tabel horizontal
     rosterGridSelection.clear();
     rosterGridSelection.add(key);
     rosterGridAnchor = pos;
     rosterGridCursor = pos;
     rosterGridDragBase = new Set();
-    isRosterGridDragging = true;
-    rosterDragState.active = true;
-    rosterDragState.viaTouch = false;
-    rosterDragState.mode = 'cell';
-    rosterDragState.moved = false;
-    rosterDragState.startX = event.clientX;
-    rosterDragState.startY = event.clientY;
+    isRosterGridDragging = false;
+    rosterDragState.active = false;
     activeRosterGridInputEl = inputEl;
     refreshRosterSelectionStyles();
 }
@@ -3616,14 +3649,32 @@ function toggleGenericTableSort(tableId, colIndex, type = 'text') {
 /* =====================================================================
  * 8. MODAL KONFIRMASI HAPUS DATA (REUSABLE)
  * ===================================================================== */
-function openConfirmDeleteModal({ title, message, confirmText, onConfirm }) {
+function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, onConfirm }) {
     pendingConfirmDeleteAction = typeof onConfirm === 'function' ? onConfirm : null;
+    const rowEl = document.getElementById('confirm-delete-row');
     const titleEl = document.getElementById('confirm-delete-title');
     const msgEl = document.getElementById('confirm-delete-message');
+    const btnIconEl = document.getElementById('btn-confirm-delete-icon');
     const btnTextEl = document.getElementById('btn-confirm-delete-text');
 
     if (titleEl) titleEl.textContent = title || 'Konfirmasi Hapus Data';
-    if (msgEl) msgEl.innerHTML = message || 'Apakah Anda yakin ingin menghapus data ini?';
+    const hasMessage = message === undefined ? true : Boolean(String(message || '').trim());
+    if (msgEl) {
+        if (hasMessage) {
+            msgEl.innerHTML = message === undefined ? 'Apakah Anda yakin ingin menghapus data ini?' : message;
+            msgEl.classList.remove('hidden');
+        } else {
+            msgEl.innerHTML = '';
+            msgEl.classList.add('hidden');
+        }
+    }
+    if (rowEl) {
+        rowEl.classList.toggle('items-center', !hasMessage);
+        rowEl.classList.toggle('items-start', hasMessage);
+    }
+    if (btnIconEl) {
+        btnIconEl.className = `fa-solid ${confirmIcon || 'fa-trash-can'}`;
+    }
     if (btnTextEl) btnTextEl.textContent = confirmText || 'Ya, Hapus';
 
     const modal = document.getElementById('modal-confirm-delete');
@@ -3714,29 +3765,8 @@ function normalizeExcelDate(val) {
 }
 
 function showToast(message, type = 'info') {
-    const container = document.getElementById('toast-container');
-    if (!container) return;
-
-    const styles = {
-        success: { bg: 'bg-emerald-600', icon: 'fa-circle-check' },
-        error: { bg: 'bg-red-600', icon: 'fa-circle-exclamation' },
-        info: { bg: 'bg-gray-800', icon: 'fa-circle-info' }
-    };
-    const st = styles[type] || styles.info;
-
-    const el = document.createElement('div');
-    el.className = `pointer-events-auto ${st.bg} text-white px-3.5 py-2.5 rounded-xl shadow-lg flex items-center gap-2.5 text-xs font-medium transition-all duration-300 opacity-0 translate-y-2`;
-    el.innerHTML = `<i class="fa-solid ${st.icon} shrink-0"></i><span class="leading-snug">${escapeHtml(message)}</span>`;
-    container.appendChild(el);
-
-    requestAnimationFrame(() => {
-        el.classList.remove('opacity-0', 'translate-y-2');
-    });
-
-    setTimeout(() => {
-        el.classList.add('opacity-0', 'translate-y-2');
-        setTimeout(() => el.remove(), 300);
-    }, 3400);
+    // Notifikasi toast melayang dinonaktifkan sepenuhnya sesuai preferensi UI bersih
+    return;
 }
 
 /* =====================================================================

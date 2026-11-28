@@ -118,10 +118,14 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
             return m ? m[1] : findMpIdByNrpText(getCellText(0));
         }
         case 'input-kpi-pengawas-tbody': {
-            const m = html.match(/updateKpiField\((\d+)/);
+            const attrId = tr.getAttribute('data-kpi-mp-id');
+            if (attrId) return attrId;
+            const m = html.match(/(?:toggleCloseKpiWeek|startEditKpiCell|updateKpiField)\((\d+)/);
             return m ? m[1] : findMpIdByNrpText(getCellText(0));
         }
         case 'dashboard-kpi-pengawas-tbody': {
+            const attrId = tr.getAttribute('data-kpi-mp-id');
+            if (attrId) return attrId;
             return findMpIdByNrpText(getCellText(0));
         }
         case 'hm-unit-tbody': {
@@ -409,14 +413,22 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         case 'dashboard-kpi-pengawas-tbody': {
             const selId = tbodyId === 'input-kpi-pengawas-tbody' ? 'input-kpi-week-filter' : 'dash-kpi-week-filter';
             const wkKey = document.getElementById(selId)?.value || getCurrentCalendarWeekInfo().key;
+            const deletedRecordKeys = [];
+            const removedMps = [];
             numSet.forEach(mpId => {
                 const k = `${mpId}::${wkKey}`;
-                kpiPengawasStore[k] = {
-                    sap: null, closing_rate: null, sqi: null, atr_individu: null, atr_anak_asuh: null,
-                    status: 'MTD Daily', updatedAt: formatDateID(getTodayISO())
-                };
+                delete kpiPengawasStore[k];
+                deletedRecordKeys.push(k);
+                const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+                if (mp) removedMps.push(mp);
                 deletedCount++;
             });
+            if (removedMps.length && typeof hideKpiPengawasFromBoard === 'function') {
+                hideKpiPengawasFromBoard(removedMps);
+            }
+            if (deletedRecordKeys.length && typeof deleteKpiPengawasRecordsFromSupabase === 'function') {
+                deleteKpiPengawasRecordsFromSupabase(deletedRecordKeys);
+            }
             renderInputKpiPengawasTable();
             renderDashboardKpiPengawas();
             break;

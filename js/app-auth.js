@@ -227,6 +227,9 @@ function buildSessionFromManpower(mp) {
         nama: String(mp.nama || nrpClean).trim(),
         jabatan: String(mp.jabatan || 'Karyawan').trim(),
         perusahaan: String(mp.perusahaan || '').trim(),
+        domisili: String(mp.domisili || '').trim(),
+        kontak: String(mp.kontak || '').trim(),
+        email: String(mp.email || '').trim(),
         roleLabel,
         signedInAt: new Date().toISOString()
     };
@@ -367,6 +370,7 @@ function applyAuthenticatedSessionToApp(sessionObj) {
             : (sessionObj.roleLabel || 'Admin Support Equipment');
     }
     if (sideAvatar) sideAvatar.textContent = sessionObj.avatar || buildInitialsFromName(sessionObj.nama);
+    if (typeof syncSidebarUserAvatarPhoto === 'function') syncSidebarUserAvatarPhoto();
 
     hidePantauLoginScreen();
     if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
@@ -382,8 +386,8 @@ function applyAuthenticatedSessionToApp(sessionObj) {
  * 4. TAMPILAN LAYAR SIGN IN (DESAIN BERSIH & MODERN SEPERTI REFERENSI)
  * ===================================================================== */
 
-const PANTAU_AUTH_HERO_URL = 'https://lh3.googleusercontent.com/d/1_Vjd7dVrMCm4EK0Clug3zNyXEeYCUx9A';
-const PANTAU_AUTH_HERO_FALLBACK = 'https://drive.google.com/thumbnail?id=1_Vjd7dVrMCm4EK0Clug3zNyXEeYCUx9A&sz=w1200';
+const PANTAU_AUTH_HERO_URL = 'https://lh3.googleusercontent.com/d/1qlu1Q7Zmxgl-GIRUCPzXilNfY1xRUg3a';
+const PANTAU_AUTH_HERO_FALLBACK = 'https://drive.google.com/thumbnail?id=1qlu1Q7Zmxgl-GIRUCPzXilNfY1xRUg3a&sz=w1200';
 
 function ensurePantauLoginScreenElement() {
     let screen = document.getElementById('pantau-auth-screen');
@@ -391,18 +395,18 @@ function ensurePantauLoginScreenElement() {
 
     screen = document.createElement('div');
     screen.id = 'pantau-auth-screen';
-    screen.className = 'fixed inset-0 w-full max-w-full z-[9999] hidden flex-col md:items-center md:justify-center p-0 md:p-6 bg-[#F5F5F5] md:bg-gradient-to-br md:from-[#F7F4EF] md:via-[#F2F7F5] md:to-[#E3F0EC] overflow-x-hidden overflow-y-auto';
+    screen.className = 'fixed inset-0 w-full max-w-full z-[9999] hidden flex-col md:items-center md:justify-center p-0 md:p-6 bg-[#F3F9F7] md:bg-gradient-to-br md:from-[#F7F4EF] md:via-[#F2F7F5] md:to-[#E3F0EC] overflow-x-hidden overflow-y-auto';
     screen.innerHTML = `
-        <div id="auth-card-shell" class="w-full max-w-full min-h-[100dvh] md:min-h-0 md:w-auto md:max-w-[860px] flex flex-col md:flex-row md:items-stretch bg-[#F5F5F5] md:bg-white rounded-none md:rounded-[28px] shadow-none md:shadow-[0_24px_64px_-16px_rgba(15,76,92,0.2)] border-0 md:border md:border-gray-100 overflow-hidden">
+        <div id="auth-card-shell" class="w-full max-w-full min-h-[100dvh] md:min-h-0 md:w-auto md:max-w-[860px] flex flex-col md:flex-row md:items-stretch bg-transparent md:bg-white rounded-none md:rounded-[28px] shadow-none md:shadow-[0_24px_64px_-16px_rgba(15,76,92,0.2)] border-0 md:border md:border-gray-100 overflow-hidden">
 
-            <!-- KIRI (Desktop) / TENGAH (HP): Foto Utama PANTAU SE -->
-            <div id="auth-hero-col" class="flex-1 md:flex-none w-full max-w-full md:w-[400px] lg:w-[430px] shrink-0 bg-[#F5F5F5] flex items-center justify-center px-3 md:px-0 py-6 md:py-0 overflow-hidden">
+            <!-- KIRI (Desktop: latar bersih seperti referensi) / ATAS (HP: PNG transparan tanpa kotak latar) -->
+            <div id="auth-hero-col" class="flex-1 md:flex-none w-full max-w-full md:w-[400px] lg:w-[430px] shrink-0 bg-transparent md:bg-[#F7F8F8] flex items-center justify-center px-5 md:px-0 py-6 md:py-0 overflow-hidden">
                 <img
                     id="auth-hero-image"
                     src="${PANTAU_AUTH_HERO_URL}"
                     onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${PANTAU_AUTH_HERO_FALLBACK}';}"
                     alt="PANTAU SE — Support Equipment"
-                    class="block w-full max-w-[380px] md:max-w-full h-[210px] sm:h-[240px] md:h-auto object-cover object-center select-none"
+                    class="block w-full max-w-[340px] sm:max-w-[370px] md:max-w-full h-[175px] sm:h-[200px] md:h-auto object-cover object-center select-none"
                 >
             </div>
 
@@ -601,10 +605,15 @@ function showPantauLoginScreen() {
     screen.classList.remove('hidden');
     screen.classList.add('flex');
     document.body.classList.add('overflow-hidden');
-    setTimeout(() => {
-        const inp = document.getElementById('auth-input-username');
-        if (inp) inp.focus();
-    }, 50);
+    if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('auth');
+    const sp = document.getElementById('pantau-splash-screen');
+    const splashStillVisible = sp && !sp.classList.contains('is-hidden');
+    if (!splashStillVisible && window.innerWidth >= 768) {
+        setTimeout(() => {
+            const inp = document.getElementById('auth-input-username');
+            if (inp) inp.focus();
+        }, 50);
+    }
 }
 
 function hidePantauLoginScreen() {
@@ -614,6 +623,7 @@ function hidePantauLoginScreen() {
         screen.classList.remove('flex');
     }
     document.body.classList.remove('overflow-hidden');
+    if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('app');
 }
 
 function setPantauLoginError(message = '') {
@@ -921,6 +931,11 @@ async function handlePantauLoginSubmit(event) {
         const eyeIcon = document.getElementById('auth-toggle-pwd-icon');
         if (eyeIcon) eyeIcon.className = 'fa-regular fa-eye text-[15px]';
 
+        // Langsung masuk ke Menu Utama / Dashboard dengan animasi muncul 1 per 1 & count-up (tanpa loading screen ulang)
+        if (typeof triggerDashboardEntranceAnimation === 'function') {
+            triggerDashboardEntranceAnimation();
+        }
+
         if (typeof showToast === 'function') {
             showToast(`Selamat datang, ${res.session.nama}!`, 'success');
         }
@@ -934,26 +949,29 @@ async function handlePantauLoginSubmit(event) {
 }
 
 function confirmPantauLogout() {
-    const userName = pantauAuthCurrentSession?.nama || 'akun ini';
-    if (typeof openConfirmDeleteModal === 'function') {
-        openConfirmDeleteModal({
-            title: 'Keluar dari Akun?',
-            message: `Anda sedang masuk sebagai <strong>${escapeHtml(userName)}</strong>. Jika keluar, Anda perlu memasukkan NRP &amp; Password kembali untuk masuk.`,
-            confirmText: 'Ya, Keluar',
-            onConfirm: async () => {
-                if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
-                if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
-                await persistAuthSession(null);
-                showPantauLoginScreen();
-                if (typeof showToast === 'function') {
-                    showToast('Anda telah keluar dari akun.', 'info');
-                }
-            }
-        });
-    } else {
-        if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
-        persistAuthSession(null).then(() => showPantauLoginScreen());
+    const modal = document.getElementById('modal-confirm-logout');
+    if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        return;
     }
+    executePantauLogout();
+}
+
+function closePantauLogoutModal() {
+    const modal = document.getElementById('modal-confirm-logout');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+async function executePantauLogout() {
+    closePantauLogoutModal();
+    if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
+    if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
+    await persistAuthSession(null);
+    showPantauLoginScreen();
 }
 
 function getPantauAuthSession() {
@@ -969,6 +987,9 @@ async function initPantauAuthGate() {
     const localSession = readAuthFromLocalStorage();
     if (localSession) {
         applyAuthenticatedSessionToApp(localSession);
+        if (typeof playPantauSplashIntro === 'function') {
+            playPantauSplashIntro({ source: 'boot' });
+        }
         // Pastikan salinan cadangan di IndexedDB juga selalu sinkron + storage persistent
         writeAuthToIndexedDb(localSession).catch(() => { });
         requestDurableBrowserStorage();
@@ -980,12 +1001,18 @@ async function initPantauAuthGate() {
     if (idbSession) {
         writeAuthToLocalStorage(idbSession);
         applyAuthenticatedSessionToApp(idbSession);
+        if (typeof playPantauSplashIntro === 'function') {
+            playPantauSplashIntro({ source: 'boot' });
+        }
         requestDurableBrowserStorage();
         return;
     }
 
-    // Belum pernah login (atau aplikasi/data baru saja dihapus) -> tampilkan layar Sign in
+    // Belum pernah login -> siapkan layar Sign in di balik splash, lalu putar splash 1x saat buka aplikasi
     showPantauLoginScreen();
+    if (typeof playPantauSplashIntro === 'function') {
+        playPantauSplashIntro({ source: 'boot' });
+    }
 }
 
 // Pasang layar login secara sinkron sebelum first-paint bila belum ada sesi di localStorage (bebas kedipan)

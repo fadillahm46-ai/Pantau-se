@@ -816,10 +816,267 @@ function computeKpiSeWeekMetrics(weekObjOrNum) {
     };
 }
 
+/* =====================================================================
+ * MOBILE GLOSSY THEME-COLOR, SPLASH INTRO, STAGGER & COUNT-UP ENGINE
+ * ===================================================================== */
+let _pantauSplashActive = false;
+let _pantauSplashPlayed = false;
+
+function syncMobileThemeColor(mode = 'app') {
+    const color = mode === 'auth' ? '#EDF5F3' : '#F3F9F7';
+    let meta = document.getElementById('pantau-theme-color-meta') || document.querySelector('meta[name="theme-color"]');
+    if (!meta && document.head) {
+        meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        meta.id = 'pantau-theme-color-meta';
+        document.head.appendChild(meta);
+    }
+    if (meta && meta.getAttribute('content') !== color) {
+        meta.setAttribute('content', color);
+    }
+    const msMeta = document.querySelector('meta[name="msapplication-navbutton-color"]');
+    if (msMeta && msMeta.getAttribute('content') !== color) {
+        msMeta.setAttribute('content', color);
+    }
+}
+
+function animateNumericElement(el, targetValue, options = {}) {
+    if (!el) return;
+    const {
+        decimals = 0,
+        suffix = '',
+        prefix = '',
+        duration = 960,
+        forceFromOne = false
+    } = options;
+
+    const target = Number(targetValue);
+    if (!Number.isFinite(target)) return;
+
+    const prevTarget = el.dataset.pantauNumTarget !== undefined ? Number(el.dataset.pantauNumTarget) : null;
+    el.dataset.pantauNumTarget = String(target);
+    el.dataset.pantauNumDecimals = String(decimals);
+    el.dataset.pantauNumSuffix = suffix;
+    el.dataset.pantauNumPrefix = prefix;
+
+    const formatVal = (v) => `${prefix}${decimals > 0 ? v.toFixed(decimals) : Math.round(v)}${suffix}`;
+
+    if (el._pantauAnimRaf) {
+        cancelAnimationFrame(el._pantauAnimRaf);
+        el._pantauAnimRaf = null;
+    }
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (target <= 0 || reducedMotion || _pantauSplashActive) {
+        el.textContent = formatVal(target);
+        return;
+    }
+
+    // Jika nilainya tidak berubah & tidak dipaksa replay, langsung tampilkan agar tidak berkedip
+    if (!forceFromOne && prevTarget !== null && Math.abs(prevTarget - target) < 0.001) {
+        el.textContent = formatVal(target);
+        return;
+    }
+
+    // Mulai menghitung dari 1 menuju angka asli (atau dari 0.1 bila angka asli < 1)
+    const startVal = target >= 1 ? 1 : 0.1;
+    if (Math.abs(target - startVal) < 0.001) {
+        el.textContent = formatVal(target);
+        return;
+    }
+
+    const startTime = performance.now();
+    const tick = (now) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / duration);
+        const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+        const current = startVal + (target - startVal) * eased;
+        el.textContent = formatVal(progress >= 1 ? target : current);
+        if (progress < 1) {
+            el._pantauAnimRaf = requestAnimationFrame(tick);
+        } else {
+            el._pantauAnimRaf = null;
+        }
+    };
+    el.textContent = formatVal(startVal);
+    el._pantauAnimRaf = requestAnimationFrame(tick);
+}
+
+function replayDashboardCountUp() {
+    const pctIds = ['kpi-lt-val', 'kpi-wt-val', 'kpi-wash-val', 'kpi-ua-val'];
+    pctIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const raw = el.dataset.pantauNumTarget !== undefined
+            ? Number(el.dataset.pantauNumTarget)
+            : parseFloat(String(el.textContent || '0').replace(/[^0-9.\-]/g, ''));
+        if (Number.isFinite(raw) && raw > 0) {
+            setTimeout(() => {
+                animateNumericElement(el, raw, { decimals: 1, suffix: '%', duration: 980, forceFromOne: true });
+            }, 90 + idx * 70);
+        }
+    });
+
+    const intIds = ['overview-job-count', 'overview-bib-count', 'overview-standby-count', 'overview-warning-count'];
+    intIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const raw = el.dataset.pantauNumTarget !== undefined
+            ? Number(el.dataset.pantauNumTarget)
+            : parseInt(String(el.textContent || '0').replace(/[^0-9\-]/g, ''), 10);
+        if (Number.isFinite(raw) && raw > 0) {
+            setTimeout(() => {
+                animateNumericElement(el, raw, { decimals: 0, duration: 920, forceFromOne: true });
+            }, 340 + idx * 75);
+        }
+    });
+}
+
+function triggerDashboardEntranceAnimation() {
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+
+    const cleanupTargets = [];
+    const applyStagger = (nodes, cls, baseDelay, stepDelay) => {
+        nodes.forEach((node, idx) => {
+            if (!node) return;
+            node.classList.remove('pantau-stagger-card', 'pantau-stagger-nav');
+            void node.offsetWidth;
+            node.style.setProperty('--pantau-delay', `${baseDelay + idx * stepDelay}ms`);
+            node.classList.add(cls);
+            cleanupTargets.push(node);
+        });
+    };
+
+    // 1. Stagger item menu (Sidebar Desktop atau Bottom Nav Mobile)
+    const isMobile = window.innerWidth < 1024;
+    if (isMobile) {
+        const dockBtns = Array.from(document.querySelectorAll('#mobile-bottom-nav .mob-nav-btn'));
+        applyStagger(dockBtns, 'pantau-stagger-nav', 40, 55);
+    } else {
+        const sidebarItems = Array.from(document.querySelectorAll('#desktop-sidebar .nav-sidebar-item')).filter(
+            (el) => !el.classList.contains('hidden') && el.offsetParent !== null
+        );
+        applyStagger(sidebarItems, 'pantau-stagger-nav', 30, 48);
+    }
+
+    // 2. Stagger kartu & grafik pada section yang sedang tampil (prioritas Dashboard KPI SE)
+    const kpiSub = document.getElementById('sub-kpi-se');
+    const isKpiSeVisible = kpiSub && !kpiSub.classList.contains('hidden') && !document.getElementById('section-dashboard')?.classList.contains('hidden');
+
+    if (isKpiSeVisible) {
+        const filterBar = kpiSub.children[0];
+        const activePanel = kpiSub.querySelector('.kpi-se-tab-panel:not(.hidden)');
+        const panelCards = activePanel
+            ? Array.from(activePanel.querySelectorAll('.rounded-xl, .rounded-2xl')).filter(el => el.offsetParent !== null).slice(0, 10)
+            : [];
+        const orderedCards = [filterBar, ...panelCards].filter(Boolean);
+
+        applyStagger(orderedCards, 'pantau-stagger-card', 45, 58);
+        if (typeof renderAllKpiSeSubDashboards === 'function') {
+            setTimeout(() => renderAllKpiSeSubDashboards(), 120);
+        }
+    } else {
+        const activeSection = document.querySelector('.spa-section:not(.hidden)');
+        if (activeSection) {
+            const directCards = Array.from(activeSection.querySelectorAll(':scope > div:not(.hidden), :scope > div:not(.hidden) > div:not(.hidden)'))
+                .filter((el) => el.offsetParent !== null)
+                .slice(0, 10);
+            applyStagger(directCards, 'pantau-stagger-card', 55, 68);
+        }
+    }
+
+    // Bersihkan class animasi setelah selesai agar hover & sticky bekerja penuh tanpa side effect
+    setTimeout(() => {
+        cleanupTargets.forEach((node) => {
+            node.classList.remove('pantau-stagger-card', 'pantau-stagger-nav');
+            node.style.removeProperty('--pantau-delay');
+        });
+    }, 1650);
+}
+
+function playPantauSplashIntro(opts = {}) {
+    const force = Boolean(opts.force);
+    const splash = document.getElementById('pantau-splash-screen');
+    const logo = document.getElementById('pantau-splash-logo');
+    if (!splash || !logo) {
+        triggerDashboardEntranceAnimation();
+        return;
+    }
+    if (!force && _pantauSplashPlayed) return;
+    _pantauSplashPlayed = true;
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+        splash.classList.add('is-hidden');
+        _pantauSplashActive = false;
+        return;
+    }
+
+    _pantauSplashActive = true;
+    syncMobileThemeColor('app');
+
+    // Reset state agar animasi bisa diputar ulang mulus (mis. setelah login)
+    splash.classList.remove('is-hidden', 'is-fading-out', 'is-playing', 'is-exiting');
+    logo.classList.remove('is-entering', 'is-exiting');
+    void logo.offsetWidth;
+
+    // Fase 1: Masuk Zoom In-Out (dari kecil -> besar -> settle halus)
+    splash.classList.add('is-playing');
+    logo.classList.add('is-entering');
+
+    // Fase 2: Keluar meluncur cepat ke kiri layar seperti ditarik + motion blur
+    setTimeout(() => {
+        splash.classList.add('is-exiting');
+        logo.classList.remove('is-entering');
+        void logo.offsetWidth;
+        logo.classList.add('is-exiting');
+    }, 940);
+
+    // Fase 3: Backdrop memudar & tampilkan halaman aktif (Dashboard stagger / atau Login Screen bila belum login)
+    setTimeout(() => {
+        _pantauSplashActive = false;
+        splash.classList.add('is-fading-out');
+        const authScreen = document.getElementById('pantau-auth-screen');
+        const isAuthVisible = authScreen && !authScreen.classList.contains('hidden');
+        if (isAuthVisible) {
+            if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('auth');
+            const authHero = document.getElementById('auth-hero-image');
+            const authForm = document.getElementById('auth-form-col');
+            [authHero, authForm].forEach((node, idx) => {
+                if (!node) return;
+                node.classList.remove('pantau-stagger-card');
+                void node.offsetWidth;
+                node.style.setProperty('--pantau-delay', `${40 + idx * 110}ms`);
+                node.classList.add('pantau-stagger-card');
+                setTimeout(() => {
+                    node.classList.remove('pantau-stagger-card');
+                    node.style.removeProperty('--pantau-delay');
+                }, 900);
+            });
+            if (window.innerWidth >= 768) {
+                setTimeout(() => document.getElementById('auth-input-username')?.focus(), 320);
+            }
+        } else {
+            triggerDashboardEntranceAnimation();
+        }
+    }, 1160);
+
+    // Fase 4: Sembunyikan elemen splash sepenuhnya
+    setTimeout(() => {
+        splash.classList.add('is-hidden');
+        splash.classList.remove('is-fading-out', 'is-playing', 'is-exiting');
+        logo.classList.remove('is-entering', 'is-exiting');
+    }, 1620);
+}
+
 function updateKpiCardTrend(valId, prevId, trendId, currVal, prevVal) {
-    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt(valId, `${currVal.toFixed(1)}%`);
-    setTxt(prevId, `${prevVal.toFixed(1)}%`);
+    const valEl = document.getElementById(valId);
+    if (valEl) {
+        animateNumericElement(valEl, Number(currVal || 0), { decimals: 1, suffix: '%', duration: 950 });
+    }
+    const prevEl = document.getElementById(prevId);
+    if (prevEl) prevEl.textContent = `${prevVal.toFixed(1)}%`;
     const diff = Number((currVal - prevVal).toFixed(1));
     const trendEl = document.getElementById(trendId);
     if (!trendEl) return;
@@ -884,6 +1141,12 @@ function initCharts() {
                 responsive: true,
                 maintainAspectRatio: false,
                 cutout: '66%',
+                animation: {
+                    duration: 1050,
+                    easing: 'easeOutQuart',
+                    animateRotate: true,
+                    animateScale: true
+                },
                 plugins: {
                     legend: {
                         position: 'bottom',
@@ -929,6 +1192,10 @@ function initCharts() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: {
+                    duration: 1050,
+                    easing: 'easeOutQuart'
+                },
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: {
@@ -987,11 +1254,11 @@ function applyDashboardFilters(silent = false) {
     updateKpiCardTrend('kpi-ua-val', 'kpi-ua-prev', 'kpi-ua-trend', currMetrics.ua, prevMetrics.ua);
 
     const jobEl = document.getElementById('overview-job-count');
-    if (jobEl) jobEl.textContent = String(currMetrics.jobs);
+    if (jobEl) animateNumericElement(jobEl, Number(currMetrics.jobs || 0), { decimals: 0, duration: 920 });
     const bibEl = document.getElementById('overview-bib-count');
-    if (bibEl) bibEl.textContent = String(currMetrics.bibRequests);
+    if (bibEl) animateNumericElement(bibEl, Number(currMetrics.bibRequests || 0), { decimals: 0, duration: 920 });
     const sbEl = document.getElementById('overview-standby-count');
-    if (sbEl) sbEl.textContent = String(currMetrics.standbyUnits);
+    if (sbEl) animateNumericElement(sbEl, Number(currMetrics.standbyUnits || 0), { decimals: 0, duration: 920 });
 
     const badgeEl = document.getElementById('kpi-se-live-badge');
     if (badgeEl) {
@@ -1028,6 +1295,10 @@ function applyDashboardFilters(silent = false) {
         bookingLineChartInstance.data.datasets[1].label = ds.targetLabel;
         bookingLineChartInstance.data.datasets[1].data = ds.target;
         bookingLineChartInstance.update();
+    }
+
+    if (typeof renderAllKpiSeSubDashboards === 'function') {
+        renderAllKpiSeSubDashboards();
     }
 
     if (!silent) {
@@ -1335,6 +1606,15 @@ function getUnitCategoryGroup(noUnit, modelTipe = '', explicitCat = '') {
     return isLtOrWt ? 'lt_wt' : 'lifting';
 }
 
+function syncHmUaDateInputs(dateVal) {
+    const resolved = dateVal || getTodayISO();
+    const hmDateInput = document.getElementById('hmua-filter-date');
+    const uaDateInput = document.getElementById('ua-unit-filter-date');
+    if (hmDateInput && hmDateInput.value !== resolved) hmDateInput.value = resolved;
+    if (uaDateInput && uaDateInput.value !== resolved) uaDateInput.value = resolved;
+    renderHmUaTables();
+}
+
 /**
  * Merender tabel HM Unit dan UA Unit secara realtime mengambil daftar patokan unit dari komisioningState.
  */
@@ -1342,10 +1622,14 @@ function renderHmUaTables() {
     seedInitialHmUaData();
 
     const dateInput = document.getElementById('hmua-filter-date');
-    if (dateInput && !dateInput.value) {
-        dateInput.value = getTodayISO();
+    const uaDateInput = document.getElementById('ua-unit-filter-date');
+    const activeDateIso = dateInput?.value || uaDateInput?.value || getTodayISO();
+    if (dateInput && dateInput.value !== activeDateIso) {
+        dateInput.value = activeDateIso;
     }
-    const activeDateIso = dateInput?.value || getTodayISO();
+    if (uaDateInput && uaDateInput.value !== activeDateIso) {
+        uaDateInput.value = activeDateIso;
+    }
     const activeDateLabel = formatDateID(activeDateIso);
 
     const countBadge = document.getElementById('hmua-unit-count');
@@ -2326,7 +2610,9 @@ function applyPendingHmUaUpload() {
 
     if (latestDate) {
         const dateInput = document.getElementById('hmua-filter-date');
+        const uaDateInput = document.getElementById('ua-unit-filter-date');
         if (dateInput) dateInput.value = latestDate;
+        if (uaDateInput) uaDateInput.value = latestDate;
     }
 
     resetHmUaUploadState();

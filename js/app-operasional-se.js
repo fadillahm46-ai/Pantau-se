@@ -626,6 +626,7 @@ function applyPendingOpsLtWtUpload() {
     resetOpsLtWtUploadState();
     closeOpsLtWtUploadModal();
     renderOpsLtWtTable();
+    if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
 
     if (saveMode === 'replace_all') {
         showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
@@ -993,6 +994,7 @@ function applyPendingOpsLiftingUpload() {
     resetOpsLiftingUploadState();
     closeOpsLiftingUploadModal();
     renderOpsLiftingTable();
+    if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
 
     if (saveMode === 'replace_all') {
         showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
@@ -1062,19 +1064,66 @@ function isRosterExcludedTable(tableEl) {
 function scrollTableContainerTop(tableEl) {
     const wrap = tableEl?.closest('.overflow-auto, .overflow-x-auto');
     if (wrap) wrap.scrollTop = 0;
+    const card = wrap?.parentElement;
+    if (card && typeof card.getBoundingClientRect === 'function') {
+        const rect = card.getBoundingClientRect();
+        if (rect.top < 56) {
+            window.scrollBy({ top: rect.top - 64, behavior: 'smooth' });
+        }
+    }
 }
 
-function getOrCreatePaginationHost(tableEl) {
+function syncStickyTableFooterVisibility(footerWrap) {
+    if (!footerWrap) return;
+    const hasVisible = Array.from(footerWrap.children).some(ch => !ch.classList.contains('hidden'));
+    footerWrap.classList.toggle('is-empty', !hasVisible);
+}
+
+function getOrCreateStickyTableFooter(tableEl) {
     if (!tableEl || isRosterExcludedTable(tableEl)) return null;
     const scrollWrap = tableEl.closest('.overflow-auto, .overflow-x-auto') || tableEl.parentElement;
     if (!scrollWrap || !scrollWrap.parentElement) return null;
 
-    if (scrollWrap.nextElementSibling && scrollWrap.nextElementSibling.classList.contains('table-pagination-bar')) {
+    const card = scrollWrap.parentElement;
+    card.classList.add('has-sticky-table-footer');
+
+    if (scrollWrap.nextElementSibling && scrollWrap.nextElementSibling.classList.contains('table-sticky-footer')) {
         return scrollWrap.nextElementSibling;
     }
-    const bar = document.createElement('div');
-    bar.className = 'table-pagination-bar hidden px-4 py-2 bg-[#FAF8F4] border-t border-gray-200 flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 shrink-0';
-    scrollWrap.insertAdjacentElement('afterend', bar);
+
+    const footerWrap = document.createElement('div');
+    footerWrap.className = 'table-sticky-footer';
+
+    // Gabungkan strip legenda/footer statis yang sudah ada tepat setelah scrollWrap ke dalam footer freeze yang sama
+    const trailingSiblings = [];
+    let sib = scrollWrap.nextElementSibling;
+    while (sib) {
+        const nextSib = sib.nextElementSibling;
+        if (sib.tagName === 'DIV' && !sib.classList.contains('table-sticky-footer')) {
+            trailingSiblings.push(sib);
+        }
+        sib = nextSib;
+    }
+
+    scrollWrap.insertAdjacentElement('afterend', footerWrap);
+    trailingSiblings.forEach(el => {
+        el.classList.add('table-footer-legend');
+        footerWrap.appendChild(el);
+    });
+    syncStickyTableFooterVisibility(footerWrap);
+    return footerWrap;
+}
+
+function getOrCreatePaginationHost(tableEl) {
+    const footerWrap = getOrCreateStickyTableFooter(tableEl);
+    if (!footerWrap) return null;
+
+    let bar = footerWrap.querySelector(':scope > .table-pagination-bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'table-pagination-bar hidden px-4 py-2 bg-[#FAF8F4] border-t border-gray-200 flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 shrink-0';
+        footerWrap.insertBefore(bar, footerWrap.firstChild);
+    }
     return bar;
 }
 
@@ -1119,6 +1168,7 @@ function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, o
         host.classList.add('hidden');
         host.classList.remove('flex');
         host.innerHTML = '';
+        syncStickyTableFooterVisibility(host.parentElement);
         return;
     }
 
@@ -1160,6 +1210,7 @@ function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, o
 
     host.classList.remove('hidden');
     host.classList.add('flex');
+    syncStickyTableFooterVisibility(host.parentElement);
     host.innerHTML = `
         <div class="text-[10.5px] text-gray-600">
             Menampilkan <strong class="text-gray-800 font-mono">${startNum.toLocaleString('id-ID')}–${endNum.toLocaleString('id-ID')}</strong> dari <strong class="text-gray-800 font-mono">${totalItems.toLocaleString('id-ID')}</strong> baris
@@ -1290,5 +1341,177 @@ function initUniversalTablePagination() {
         applyUniversalPaginationToTbody(tbody, false);
     };
 
+    document.querySelectorAll('main table').forEach(tableEl => {
+        if (!isRosterExcludedTable(tableEl)) {
+            const fw = getOrCreateStickyTableFooter(tableEl);
+            syncStickyTableFooterVisibility(fw);
+        }
+    });
     document.querySelectorAll('table tbody').forEach(observeTbody);
+    initUniversalTableDragScroll();
+}
+
+/* =====================================================================
+ * UNIVERSAL DRAG-TO-SCROLL HORIZONTAL UNTUK SEMUA TABEL LEBAR
+ * - Klik tahan kursor lalu tarik ke kiri/kanan untuk menggeser tabel
+ * - Otomatis menghormati Mode Blok & Ctrl/Shift seleksi pada Roster SE
+ * - Tidak mengganggu klik normal (sort kolom, tombol, checkbox, edit sel)
+ * ===================================================================== */
+let universalTableDragScrollInitialized = false;
+
+function initUniversalTableDragScroll() {
+    if (universalTableDragScrollInitialized || typeof document === 'undefined') return;
+    universalTableDragScrollInitialized = true;
+
+    let dragState = null;
+    let suppressClickUntil = 0;
+    let glideRaf = null;
+
+    const stopGlide = () => {
+        if (glideRaf) {
+            cancelAnimationFrame(glideRaf);
+            glideRaf = null;
+        }
+    };
+
+    const canWrapScrollX = (wrap) => {
+        if (!wrap || !wrap.querySelector('table')) return false;
+        return wrap.scrollWidth > wrap.clientWidth + 2;
+    };
+
+    const syncHoverCursor = (wrap) => {
+        if (!wrap) return;
+        const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
+        const blockModeOn = isRosterWrap && typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
+        wrap.classList.toggle('table-drag-scrollable', canWrapScrollX(wrap) && !blockModeOn);
+    };
+
+    // Perbarui kursor grab saat kursor masuk ke area tabel yang melampaui layar
+    document.addEventListener('mouseover', (e) => {
+        const wrap = e.target?.closest?.('.overflow-x-auto, .overflow-auto');
+        if (wrap && wrap.querySelector('table')) {
+            syncHoverCursor(wrap);
+        }
+    }, true);
+
+    // Cegah klik tidak sengaja (sort / buka detail) sesaat setelah selesai menarik tabel
+    document.addEventListener('click', (e) => {
+        if (performance.now() < suppressClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+
+    document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        stopGlide();
+
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+
+        const wrap = target.closest('.overflow-x-auto, .overflow-auto');
+        if (!canWrapScrollX(wrap)) return;
+
+        // Jangan bajak native scrollbar di sisi bawah / kanan container
+        const rect = wrap.getBoundingClientRect();
+        if (e.clientY >= rect.top + wrap.clientHeight || e.clientX >= rect.left + wrap.clientWidth) {
+            return;
+        }
+
+        // Hormati kontrol form interaktif (kecuali input sel roster saat Mode Blok OFF)
+        const isRosterInput = target.matches('input.roster-grid-input');
+        if (!isRosterInput && target.closest('input, textarea, select, option, [contenteditable="true"]')) {
+            return;
+        }
+
+        // Pada Roster SE: bila Mode Blok AKTIF atau Ctrl/Shift ditekan atau drag tombol nomor baris -> biarkan fitur blok sel bekerja penuh
+        const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
+        if (isRosterWrap) {
+            const blockModeOn = typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
+            if (blockModeOn || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            if (target.closest('.roster-row-select-btn')) return;
+        }
+
+        dragState = {
+            wrap,
+            startX: e.clientX,
+            startY: e.clientY,
+            startScrollLeft: wrap.scrollLeft,
+            moved: false,
+            lastX: e.clientX,
+            lastTime: performance.now(),
+            velocity: 0
+        };
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!dragState) return;
+        if ((e.buttons & 1) === 0) {
+            finishTableDragScroll();
+            return;
+        }
+
+        const dx = e.clientX - dragState.startX;
+        const dy = e.clientY - dragState.startY;
+
+        if (!dragState.moved) {
+            if (Math.abs(dx) < 6) return;
+            // Bila gerakan jauh lebih dominan vertikal, jangan paksa drag horizontal
+            if (Math.abs(dy) > Math.abs(dx) * 1.4) {
+                dragState = null;
+                return;
+            }
+            dragState.moved = true;
+            dragState.wrap.classList.add('is-table-drag-scrolling');
+            document.body.classList.add('table-drag-panning');
+            if (document.activeElement && document.activeElement.matches && document.activeElement.matches('input.roster-grid-input')) {
+                try { document.activeElement.blur(); } catch (_) { /* ignore */ }
+            }
+            if (window.getSelection) {
+                try { window.getSelection().removeAllRanges(); } catch (_) { /* ignore */ }
+            }
+        }
+
+        e.preventDefault();
+        const now = performance.now();
+        const dt = Math.max(1, now - dragState.lastTime);
+        const stepDx = e.clientX - dragState.lastX;
+        dragState.velocity = (stepDx / dt) * 16; // px per frame (~60fps)
+        dragState.lastX = e.clientX;
+        dragState.lastTime = now;
+
+        dragState.wrap.scrollLeft = dragState.startScrollLeft - dx;
+    });
+
+    const finishTableDragScroll = () => {
+        if (!dragState) return;
+        const { wrap, moved, velocity } = dragState;
+        dragState = null;
+
+        wrap.classList.remove('is-table-drag-scrolling');
+        document.body.classList.remove('table-drag-panning');
+
+        if (moved) {
+            suppressClickUntil = performance.now() + 140;
+            // Momentum glide halus saat dilepas setelah tarikan cepat
+            let v = Math.max(-42, Math.min(42, velocity || 0));
+            if (Math.abs(v) > 2.2) {
+                const step = () => {
+                    wrap.scrollLeft -= v;
+                    v *= 0.88;
+                    if (Math.abs(v) > 0.6) {
+                        glideRaf = requestAnimationFrame(step);
+                    } else {
+                        glideRaf = null;
+                    }
+                };
+                glideRaf = requestAnimationFrame(step);
+            }
+        }
+    };
+
+    window.addEventListener('mouseup', finishTableDragScroll);
+    window.addEventListener('blur', finishTableDragScroll);
+    document.addEventListener('wheel', stopGlide, { passive: true });
+    document.addEventListener('touchstart', stopGlide, { passive: true });
 }

@@ -157,9 +157,16 @@ function renderManpowerTable() {
     renderPerformaManpower();
     renderInputKpiPengawasTable();
     renderDashboardKpiPengawas();
+    if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
+        renderProfilSection();
+    }
 }
 
 function renderDokumenAnalisis() {
+    if (typeof renderDokumenAnalisisDashboard === 'function') {
+        renderDokumenAnalisisDashboard(true);
+        return;
+    }
     const listEl = document.getElementById('dokumen-warning-list');
     const sidebarBadge = document.getElementById('sidebar-warning-badge');
     const overviewCount = document.getElementById('overview-warning-count');
@@ -207,7 +214,13 @@ function renderDokumenAnalisis() {
     warnings.sort((a, b) => (a.ev.diffDays ?? 999) - (b.ev.diffDays ?? 999));
 
     if (sidebarBadge) sidebarBadge.textContent = String(warnings.length);
-    if (overviewCount) overviewCount.textContent = String(warnings.length);
+    if (overviewCount) {
+        if (typeof animateNumericElement === 'function') {
+            animateNumericElement(overviewCount, warnings.length, { decimals: 0, duration: 900 });
+        } else {
+            overviewCount.textContent = String(warnings.length);
+        }
+    }
 
     if (!listEl) return;
 
@@ -457,6 +470,17 @@ function switchAbsensiSubView(view) {
         }
         if (btn) btn.className = v === view ? activeBtn : inactiveBtn;
     });
+
+    // Sembunyikan tombol Upload Absensi saat berada di tab Absensi Monthly
+    const uploadBtn = document.getElementById('btn-absensi-open-upload');
+    if (uploadBtn) {
+        const showUpload = view === 'monitoring';
+        uploadBtn.classList.toggle('hidden', !showUpload);
+        uploadBtn.classList.toggle('inline-flex', showUpload);
+    }
+    if (typeof syncMobileActionGroupVisibility === 'function') {
+        syncMobileActionGroupVisibility();
+    }
 
     if (view === 'monitoring') renderPerformaManpower();
     if (view === 'monthly') renderAbsensiMonthlyTable();
@@ -2260,7 +2284,7 @@ async function applyPendingAbsensiUpload() {
     }
 
     if (rowsToSync.length > 0 && typeof pushAbsensiRecordsToSupabase === 'function') {
-        await pushAbsensiRecordsToSupabase(rowsToSync).catch(() => {});
+        await pushAbsensiRecordsToSupabase(rowsToSync).catch(() => { });
     }
 
     resetAbsensiUploadState();
@@ -2321,7 +2345,7 @@ function handleEditAbsensiSubmit(event) {
     absensiRecordsState[key] = rec;
 
     if (typeof pushAbsensiRecordsToSupabase === 'function') {
-        pushAbsensiRecordsToSupabase([{ recordKey: key, ...rec }]).catch(() => {});
+        pushAbsensiRecordsToSupabase([{ recordKey: key, ...rec }]).catch(() => { });
     }
 
     closeEditAbsensiModal();
@@ -2332,11 +2356,33 @@ function handleEditAbsensiSubmit(event) {
 /* =====================================================================
  * 4B. INPUT KPI PENGAWAS & DASHBOARD KPI PENGAWAS (GL OTOMATIS & WEEK KALENDER)
  * ===================================================================== */
-function getGroupLeaderManpowerList() {
-    return manpowerState.filter(mp => {
+function getGroupLeaderManpowerList(includeHidden = false) {
+    const base = manpowerState.filter(mp => {
         const role = String(mp.jabatan || '').trim().toLowerCase();
-        return role === 'group leader' || role.includes('group leader');
+        return role === 'section' || role.includes('section head') || role === 'group leader' || role.includes('group leader') || role.includes('pengawas') || role === 'gl';
     });
+    const boardMap = typeof getKpiPengawasBoardMap === 'function' ? getKpiPengawasBoardMap() : {};
+    const filtered = includeHidden ? base : base.filter(mp => {
+        const k = String(mp.nrp || mp.id || '').trim().toLowerCase();
+        const cfg = boardMap[k];
+        return !(cfg && cfg.is_visible === false);
+    });
+    filtered.sort((a, b) => {
+        const ka = String(a.nrp || a.id || '').trim().toLowerCase();
+        const kb = String(b.nrp || b.id || '').trim().toLowerCase();
+        const oa = boardMap[ka]?.display_order;
+        const ob = boardMap[kb]?.display_order;
+        const hasOa = Number.isFinite(Number(oa));
+        const hasOb = Number.isFinite(Number(ob));
+        if (hasOa && hasOb && Number(oa) !== Number(ob)) return Number(oa) - Number(ob);
+        if (hasOa && !hasOb) return -1;
+        if (!hasOa && hasOb) return 1;
+        const aSec = String(a.jabatan || '').toLowerCase().includes('section') ? 0 : 1;
+        const bSec = String(b.jabatan || '').toLowerCase().includes('section') ? 0 : 1;
+        if (aSec !== bSec) return aSec - bSec;
+        return String(a.nama || '').localeCompare(String(b.nama || ''), 'id');
+    });
+    return filtered;
 }
 
 function getOrInitKpiRecord(mp, weekObj) {
@@ -2515,6 +2561,13 @@ function commitKpiCellEdit(mpId, weekKey, field, cellUid) {
     if (!inputEl || inputEl.dataset.cancelled === '1') return;
     updateKpiField(mpId, weekKey, field, inputEl.value);
     restoreKpiCellDisplay(mpId, weekKey, field, cellUid);
+
+    const weeks = getAvailableCalendarWeeks();
+    const weekObj = weeks.find(w => w.key === weekKey) || getCurrentCalendarWeekInfo();
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    if (mp && typeof pushKpiPengawasRecordToSupabase === 'function') {
+        pushKpiPengawasRecordToSupabase(mp, weekKey, getOrInitKpiRecord(mp, weekObj));
+    }
 }
 
 function toggleCloseKpiWeek(mpId, weekKey) {
@@ -2526,6 +2579,10 @@ function toggleCloseKpiWeek(mpId, weekKey) {
     const rec = getOrInitKpiRecord(mp, weekObj);
     rec.status = rec.status === 'Closed' ? 'MTD Daily' : 'Closed';
     rec.updatedAt = formatDateID(getTodayISO());
+
+    if (typeof pushKpiPengawasRecordToSupabase === 'function') {
+        pushKpiPengawasRecordToSupabase(mp, weekKey, rec);
+    }
 
     renderInputKpiPengawasTable();
     renderDashboardKpiPengawas();
@@ -2542,7 +2599,15 @@ function renderInputKpiPengawasTable() {
     const weekObj = getAvailableCalendarWeeks().find(w => w.key === selectedWeekKey) || getCurrentCalendarWeekInfo();
     const query = (document.getElementById('input-kpi-search')?.value || '').trim().toLowerCase();
 
-    let rows = getGroupLeaderManpowerList().map(mp => ({
+    const allGlList = getGroupLeaderManpowerList(true);
+    const visibleGlList = getGroupLeaderManpowerList(false);
+    const hiddenGlCount = Math.max(0, allGlList.length - visibleGlList.length);
+    const restoreBtn = document.getElementById('btn-restore-kpi-pengawas');
+    const restoreLbl = document.getElementById('btn-restore-kpi-pengawas-label');
+    if (restoreBtn) restoreBtn.classList.toggle('hidden', hiddenGlCount <= 0);
+    if (restoreLbl && hiddenGlCount > 0) restoreLbl.textContent = `Pulihkan (${hiddenGlCount})`;
+
+    let rows = visibleGlList.map(mp => ({
         mp,
         rec: getOrInitKpiRecord(mp, weekObj)
     })).filter(({ mp }) => {
@@ -2562,7 +2627,10 @@ function renderInputKpiPengawasTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Belum ada personil berjabatan Group Leader di Data Manpower.</td></tr>';
+        const emptyMsg = hiddenGlCount > 0 && !query
+            ? `Semua pengawas (${hiddenGlCount}) sedang dihapus dari papan KPI. Klik tombol Pulihkan (${hiddenGlCount}) untuk menampilkan kembali.`
+            : 'Belum ada personil berjabatan Group Leader / Section Head di Data Manpower.';
+        tbody.innerHTML = `<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">${emptyMsg}</td></tr>`;
         return;
     }
 
@@ -2577,7 +2645,7 @@ function renderInputKpiPengawasTable() {
             : `<button type="button" onclick="toggleCloseKpiWeek(${Number(mp.id)}, '${weekObj.key}')" class="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white border border-teal-200 text-[9px] font-semibold transition-colors">Closing</button>`;
 
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                    <tr data-kpi-mp-id="${Number(mp.id)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-3 whitespace-nowrap">
                             <p class="text-gray-800 font-medium">${escapeHtml(mp.nama)}${outBadge}</p>
                             <p class="text-[9px] text-gray-400 mt-0.5">${escapeHtml(mp.nrp)} • ${escapeHtml(mp.jabatan)} • ${escapeHtml(mp.perusahaan)}</p>
@@ -2637,6 +2705,10 @@ function renderDashboardKpiPengawas() {
         setTxt('kpi-pengawas-avg-atr-anak', '0%');
     }
 
+    if (typeof renderKpiGlVisualBoard === 'function') {
+        renderKpiGlVisualBoard(rows, weekObj);
+    }
+
     if (!tbody) return;
 
     if (dashKpiSortState.column && dashKpiSortState.direction !== 'none') {
@@ -2665,7 +2737,7 @@ function renderDashboardKpiPengawas() {
             : 'bg-amber-100 text-amber-700';
 
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                    <tr data-kpi-mp-id="${Number(mp.id)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(mp.nrp)}</td>
                         <td class="py-3 px-4 text-gray-800 whitespace-nowrap">${escapeHtml(mp.nama)}${outBadge}</td>
                         <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${escapeHtml(mp.jabatan)} • ${escapeHtml(mp.perusahaan)}</td>
