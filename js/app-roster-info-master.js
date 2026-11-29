@@ -3593,6 +3593,169 @@ function downloadRosterAllExcel() {
     showToast(`Berhasil mengunduh Roster ${subLabel} berwarna (${rows.length} personil • ${MONTH_NAMES_ID[monthIdx]} ${year}).`, 'success');
 }
 
+let pendingRosterExcelUpload = null;
+
+function resetRosterUploadModalState() {
+    pendingRosterExcelUpload = null;
+    const fileInput = document.getElementById('roster-excel-file');
+    const nameEl = document.getElementById('roster-excel-filename');
+    const wrapEl = document.getElementById('roster-upload-review-wrap');
+    const statsEl = document.getElementById('roster-upload-stats');
+    const warnEl = document.getElementById('roster-upload-warnings');
+    const prevEl = document.getElementById('roster-upload-preview');
+    const metaEl = document.getElementById('roster-upload-preview-meta');
+    const hintEl = document.getElementById('roster-upload-footer-hint');
+    const btn = document.getElementById('btn-apply-roster-upload');
+    const modeSel = document.getElementById('roster-upload-save-mode');
+    if (fileInput) fileInput.value = '';
+    if (nameEl) nameEl.textContent = 'Pilih File Roster (.xlsx, .xls, .csv)';
+    if (wrapEl) wrapEl.classList.add('hidden');
+    if (statsEl) statsEl.innerHTML = '';
+    if (warnEl) { warnEl.classList.add('hidden'); warnEl.innerHTML = ''; }
+    if (prevEl) prevEl.innerHTML = '';
+    if (metaEl) metaEl.textContent = '';
+    if (hintEl) hintEl.textContent = 'Belum ada file dipilih.';
+    if (btn) btn.disabled = true;
+    if (modeSel) modeSel.value = 'overwrite';
+}
+
+function renderRosterUploadPreview() {
+    const staged = pendingRosterExcelUpload;
+    const wrapEl = document.getElementById('roster-upload-review-wrap');
+    const statsEl = document.getElementById('roster-upload-stats');
+    const warnEl = document.getElementById('roster-upload-warnings');
+    const prevEl = document.getElementById('roster-upload-preview');
+    const metaEl = document.getElementById('roster-upload-preview-meta');
+    const hintEl = document.getElementById('roster-upload-footer-hint');
+    const btn = document.getElementById('btn-apply-roster-upload');
+    if (!staged || !Array.isArray(staged.parsedRows) || !staged.parsedRows.length) {
+        if (wrapEl) wrapEl.classList.add('hidden');
+        if (btn) btn.disabled = true;
+        return;
+    }
+
+    const saveMode = document.getElementById('roster-upload-save-mode')?.value || 'overwrite';
+    const rows = staged.parsedRows;
+    let estNew = 0;
+    let estUpdate = 0;
+    let estSkip = 0;
+    let estRemove = 0;
+
+    if (saveMode === 'replace_all') {
+        estNew = rows.length;
+        estRemove = rosterState.length;
+    } else {
+        rows.forEach(item => {
+            const existing = rosterState.find(r =>
+                (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
+                (item.nama !== '-' && String(r.nama).trim().toLowerCase() === item.nama.toLowerCase())
+            );
+            if (existing) {
+                if (saveMode === 'append') estSkip++;
+                else estUpdate++;
+            } else {
+                estNew++;
+            }
+        });
+    }
+
+    // Deteksi kode roster di Excel yang belum terdaftar di Master Kode Roster
+    const unknownCodes = new Set();
+    rows.forEach(item => {
+        Object.values(item.monthSched || {}).forEach(code => {
+            const c = String(code || '').trim().toUpperCase();
+            if (!c || c === '-') return;
+            if (typeof validateMasterRosterCode === 'function' && !validateMasterRosterCode(c).valid) {
+                unknownCodes.add(c);
+            }
+        });
+    });
+
+    if (wrapEl) wrapEl.classList.remove('hidden');
+    if (statsEl) {
+        const periodTxt = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`;
+        const fourthCard = saveMode === 'replace_all'
+            ? `<div class="p-2.5 rounded-xl bg-red-50 border border-red-200 text-center"><p class="text-xs font-extrabold font-mono text-red-700">${estRemove}</p><p class="text-[9px] font-semibold text-red-600 mt-0.5">Data Lama Diganti</p></div>`
+            : (saveMode === 'append'
+                ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-center"><p class="text-xs font-extrabold font-mono text-amber-700">${estSkip}</p><p class="text-[9px] font-semibold text-amber-700 mt-0.5">Dilewati (Sudah Ada)</p></div>`
+                : `<div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-center"><p class="text-xs font-extrabold font-mono text-sky-700">${estUpdate}</p><p class="text-[9px] font-semibold text-sky-700 mt-0.5">Diperbarui</p></div>`);
+        statsEl.innerHTML = `
+            <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-center">
+                <p class="text-xs font-extrabold font-mono text-teal-700">${rows.length}</p>
+                <p class="text-[9px] font-semibold text-teal-700 mt-0.5">Total Personil</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-center">
+                <p class="text-[11px] font-extrabold text-gray-800 truncate">${escapeHtml(periodTxt)}</p>
+                <p class="text-[9px] font-semibold text-gray-500 mt-0.5">${staged.dayColCount} Kolom Tgl</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                <p class="text-xs font-extrabold font-mono text-emerald-700">${estNew}</p>
+                <p class="text-[9px] font-semibold text-emerald-700 mt-0.5">${saveMode === 'replace_all' ? 'Masuk Baru' : 'Personil Baru'}</p>
+            </div>
+            ${fourthCard}
+        `;
+    }
+
+    if (warnEl) {
+        if (unknownCodes.size > 0) {
+            const listTxt = Array.from(unknownCodes).slice(0, 10).join(', ');
+            warnEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-600"></i><strong>Info Kode Khusus:</strong> Ditemukan ${unknownCodes.size} kode belum terdaftar di Master Data Kode Roster (<strong>${escapeHtml(listTxt)}${unknownCodes.size > 10 ? ', ...' : ''}</strong>). Data tetap bisa diimport, lalu daftarkan kode tsb di <em>Master Data → Kode Roster</em> agar prioritas unitnya terbaca di Roster Daily.`;
+            warnEl.classList.remove('hidden');
+        } else {
+            warnEl.classList.add('hidden');
+            warnEl.innerHTML = '';
+        }
+    }
+
+    if (metaEl) {
+        metaEl.textContent = `Menampilkan ${Math.min(rows.length, 15)} dari ${rows.length} personil`;
+    }
+
+    if (prevEl) {
+        const sample = rows.slice(0, 15);
+        prevEl.innerHTML = `
+            <table class="w-full text-left border-collapse text-[10px] min-w-[560px]">
+                <thead class="bg-gray-50 border-b border-gray-200 text-[9px] font-bold uppercase text-gray-600 sticky top-0">
+                    <tr>
+                        <th class="py-1.5 px-2 text-center w-8">No</th>
+                        <th class="py-1.5 px-2">NRP</th>
+                        <th class="py-1.5 px-2">Nama</th>
+                        <th class="py-1.5 px-2">Jabatan</th>
+                        <th class="py-1.5 px-2">Unit</th>
+                        <th class="py-1.5 px-2">Lokasi</th>
+                        <th class="py-1.5 px-2 text-center">OFF</th>
+                        <th class="py-1.5 px-2 text-center">Jadwal</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    ${sample.map((item, idx) => {
+            const filledDays = Object.keys(item.monthSched || {}).length;
+            const offDisp = typeof formatRosterOffDayShort === 'function' ? formatRosterOffDayShort(item.offDay || '-') : (item.offDay || '-');
+            return `
+                            <tr class="hover:bg-teal-50/30">
+                                <td class="py-1.5 px-2 text-center font-mono text-gray-400">${idx + 1}</td>
+                                <td class="py-1.5 px-2 font-mono text-teal-700 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
+                                <td class="py-1.5 px-2 font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.nama)}</td>
+                                <td class="py-1.5 px-2 text-gray-600 whitespace-nowrap">${escapeHtml(item.jabatan || '-')}</td>
+                                <td class="py-1.5 px-2 font-mono text-gray-700 whitespace-nowrap">${escapeHtml(item.unit || '-')}</td>
+                                <td class="py-1.5 px-2 text-gray-600 whitespace-nowrap">${escapeHtml(item.lokasi || '-')}</td>
+                                <td class="py-1.5 px-2 text-center font-semibold text-red-600 whitespace-nowrap">${escapeHtml(offDisp)}</td>
+                                <td class="py-1.5 px-2 text-center font-mono text-gray-600 whitespace-nowrap">${filledDays}/${staged.daysInMonth} hr</td>
+                            </tr>
+                        `;
+        }).join('')}
+                </tbody>
+            </table>
+            ${rows.length > 15 ? `<p class="px-3 py-1.5 bg-gray-50 border-t border-gray-100 text-[9.5px] text-gray-500 text-center">+ ${rows.length - 15} personil lainnya siap diimport...</p>` : ''}
+        `;
+    }
+
+    if (hintEl) {
+        hintEl.textContent = `Siap mengimport ${rows.length} personil ke ${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}. Klik Konfirmasi untuk menyimpan.`;
+    }
+    if (btn) btn.disabled = false;
+}
+
 function handleRosterExcelUpload(event) {
     const file = event.target?.files?.[0];
     if (!file) return;
@@ -3607,11 +3770,14 @@ function handleRosterExcelUpload(event) {
         return;
     }
 
+    const nameEl = document.getElementById('roster-excel-filename');
+    if (nameEl) nameEl.textContent = file.name;
+
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const defaultJabatan = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.defaultJabatan || 'Operator Crane';
 
     const reader = new FileReader();
-    reader.onload = async function (e) {
+    reader.onload = function (e) {
         try {
             const data = new Uint8Array(e.target.result);
             const wb = XLSX.read(data, { type: 'array' });
@@ -3692,83 +3858,26 @@ function handleRosterExcelUpload(event) {
             }
 
             if (!parsedRows.length) {
+                resetRosterUploadModalState();
+                const hintEl = document.getElementById('roster-upload-footer-hint');
+                if (hintEl) hintEl.textContent = 'File kosong atau header NRP / NAMA tidak ditemukan.';
                 showToast('File Roster kosong atau header NRP/NAMA tidak ditemukan.', 'error');
                 return;
             }
 
-            const saveMode = document.getElementById('roster-upload-save-mode')?.value || 'overwrite';
-            let added = 0;
-            let updated = 0;
-            let skipped = 0;
-            let nextId = rosterState.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
-
-            let removedNrps = [];
-            if (saveMode === 'overwrite' && activeRosterSubMenu === 'all') {
-                const prevNrps = rosterState.map(r => String(r.nrp || '').trim()).filter(n => n && n !== '-');
-                updated = rosterState.length;
-                rosterState = parsedRows.map(item => ({
-                    id: nextId++,
-                    nrp: item.nrp,
-                    nama: item.nama,
-                    jabatan: item.jabatan,
-                    unit: item.unit,
-                    lokasi: item.lokasi || '-',
-                    offDay: item.offDay,
-                    scheduleByMonth: { [ymKey]: item.monthSched }
-                }));
-                added = rosterState.length;
-                const nextNrpSet = new Set(rosterState.map(r => String(r.nrp || '').trim().toLowerCase()));
-                removedNrps = prevNrps.filter(n => !nextNrpSet.has(n.toLowerCase()));
-            } else {
-                parsedRows.forEach(item => {
-                    const existing = rosterState.find(r =>
-                        (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
-                        (item.nama !== '-' && String(r.nama).trim().toLowerCase() === item.nama.toLowerCase())
-                    );
-                    if (existing) {
-                        if (saveMode === 'append') {
-                            skipped++;
-                        } else {
-                            existing.nama = item.nama;
-                            existing.jabatan = item.jabatan;
-                            if (item.unit && item.unit !== '-') existing.unit = item.unit;
-                            if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
-                            if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
-                            if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
-                            existing.scheduleByMonth[ymKey] = item.monthSched;
-                            updated++;
-                        }
-                    } else {
-                        rosterState.push({
-                            id: nextId++,
-                            nrp: item.nrp,
-                            nama: item.nama,
-                            jabatan: item.jabatan,
-                            unit: item.unit,
-                            lokasi: item.lokasi || '-',
-                            offDay: item.offDay,
-                            scheduleByMonth: { [ymKey]: item.monthSched }
-                        });
-                        added++;
-                    }
-                });
-            }
-
-            if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {
-                await deleteRosterRowsFromSupabase(removedNrps).catch(() => { });
-            }
-            if (typeof pushRosterRowsToSupabase === 'function') {
-                const ok = await pushRosterRowsToSupabase(rosterState);
-                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                    alert('Peringatan: Data Roster SE gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
-                }
-            }
-            renderRosterTable();
-            renderManpowerTable();
-            closeRosterUploadModal();
-            showToast(formatUploadResultToast(`Roster SE (${daysInMonth} hari)`, { added, updated, skipped }, saveMode), 'success');
+            pendingRosterExcelUpload = {
+                fileName: file.name,
+                monthIdx,
+                year,
+                ymKey,
+                daysInMonth,
+                dayColCount: Object.keys(dayCols).length,
+                parsedRows
+            };
+            renderRosterUploadPreview();
         } catch (err) {
             console.error('Gagal membaca Excel Roster:', err);
+            resetRosterUploadModalState();
             showToast('File Excel Roster tidak dapat dibaca.', 'error');
         } finally {
             event.target.value = '';
@@ -3777,8 +3886,103 @@ function handleRosterExcelUpload(event) {
     reader.readAsArrayBuffer(file);
 }
 
+async function applyPendingRosterExcelUpload() {
+    const staged = pendingRosterExcelUpload;
+    if (!staged || !Array.isArray(staged.parsedRows) || !staged.parsedRows.length) return;
+    if (!hasRosterEditAccess(activeRosterSubMenu).allowed) {
+        closeRosterUploadModal();
+        requireRosterEditAccess(activeRosterSubMenu);
+        return;
+    }
+
+    const saveMode = document.getElementById('roster-upload-save-mode')?.value || 'overwrite';
+    const { ymKey, daysInMonth, parsedRows } = staged;
+
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        let nextId = rosterState.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
+        let removedNrps = [];
+
+        if (saveMode === 'replace_all') {
+            const prevNrps = rosterState.map(r => String(r.nrp || '').trim()).filter(n => n && n !== '-');
+            updated = rosterState.length;
+            rosterState = parsedRows.map(item => ({
+                id: nextId++,
+                nrp: item.nrp,
+                nama: item.nama,
+                jabatan: item.jabatan,
+                unit: item.unit,
+                lokasi: item.lokasi || '-',
+                offDay: item.offDay,
+                scheduleByMonth: { [ymKey]: item.monthSched }
+            }));
+            added = rosterState.length;
+            const nextNrpSet = new Set(rosterState.map(r => String(r.nrp || '').trim().toLowerCase()));
+            removedNrps = prevNrps.filter(n => !nextNrpSet.has(n.toLowerCase()));
+        } else {
+            parsedRows.forEach(item => {
+                const existing = rosterState.find(r =>
+                    (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
+                    (item.nama !== '-' && String(r.nama).trim().toLowerCase() === item.nama.toLowerCase())
+                );
+                if (existing) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                    } else {
+                        existing.nama = item.nama;
+                        existing.jabatan = item.jabatan;
+                        if (item.unit && item.unit !== '-') existing.unit = item.unit;
+                        if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
+                        if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
+                        if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
+                        existing.scheduleByMonth[ymKey] = item.monthSched;
+                        updated++;
+                    }
+                } else {
+                    rosterState.push({
+                        id: nextId++,
+                        nrp: item.nrp,
+                        nama: item.nama,
+                        jabatan: item.jabatan,
+                        unit: item.unit,
+                        lokasi: item.lokasi || '-',
+                        offDay: item.offDay,
+                        scheduleByMonth: { [ymKey]: item.monthSched }
+                    });
+                    added++;
+                }
+            });
+        }
+
+        if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {
+            await deleteRosterRowsFromSupabase(removedNrps).catch(() => { });
+        }
+        if (typeof pushRosterRowsToSupabase === 'function') {
+            const ok = await pushRosterRowsToSupabase(rosterState);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Roster SE gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
+        renderRosterTable();
+        if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+        if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+        renderManpowerTable();
+        closeRosterUploadModal();
+        showToast(formatUploadResultToast(`Roster SE (${daysInMonth} hari)`, { added, updated, skipped }, saveMode), 'success');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-roster-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
+}
+
 function openRosterUploadModal() {
     if (!requireRosterEditAccess(activeRosterSubMenu, null, () => openRosterUploadModal())) return;
+    resetRosterUploadModalState();
     const modal = document.getElementById('modal-roster-upload');
     if (modal) {
         modal.classList.remove('hidden');
@@ -3787,6 +3991,7 @@ function openRosterUploadModal() {
 }
 
 function closeRosterUploadModal() {
+    resetRosterUploadModalState();
     const modal = document.getElementById('modal-roster-upload');
     if (modal) {
         modal.classList.add('hidden');
