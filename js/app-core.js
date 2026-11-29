@@ -306,6 +306,42 @@ let masterJabatanState = [
     { id: 12, nama: 'Washingman' }
 ];
 
+function normalizeJabatanCanonicalKey(rawJabatan) {
+    const clean = String(rawJabatan || '').trim().toLowerCase()
+        .replace(/[&/+,._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!clean) return '';
+    if (/\bsection\b|\bsec\s*head\b/.test(clean)) return 'section';
+    if (/\bgroup\s*leader\b|\bgl\b/.test(clean)) return 'group_leader';
+    if (/\badmin/.test(clean)) return 'admin';
+    if (/\bcrane\b/.test(clean)) return 'operator_crane';
+    if (/\btelehandler\b/.test(clean)) return 'operator_telehandler';
+    if (/\bforklift\b/.test(clean)) return 'operator_forklift';
+    if (/\bexca|\bexcavator|\bdozer|\bpc\s*\d|\bdz\s*\d|\bd\d{2,3}\b/.test(clean)) return 'operator_exca_dozer';
+    if (/\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
+    if (/\bdriver\b|\btruck\b/.test(clean) && !/\bcrane\b/.test(clean)) return 'driver_truck';
+    if (/\brigger\b|\blowboy\b|\bhelper\b/.test(clean)) return 'rigger_helper_lowboy';
+    if (/\boil\s*man\b|\boilman\b/.test(clean)) return 'oilman';
+    if (/\bwash\s*man\b|\bwashing\s*man\b|\bwashman\b|\bwashingman\b/.test(clean)) return 'washingman';
+    return clean;
+}
+
+function matchesMasterJabatan(actualJabatan, filterJabatan) {
+    const fRaw = String(filterJabatan || '').trim();
+    if (!fRaw || fRaw.toLowerCase() === 'all') return true;
+    const aRaw = String(actualJabatan || '').trim();
+    if (!aRaw) return false;
+    const aNorm = aRaw.toLowerCase().replace(/[&/+,._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const fNorm = fRaw.toLowerCase().replace(/[&/+,._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (aNorm === fNorm) return true;
+    const aCat = normalizeJabatanCanonicalKey(aRaw);
+    const fCat = normalizeJabatanCanonicalKey(fRaw);
+    if (aCat && fCat && aCat === fCat) return true;
+    if (fNorm.length >= 4 && aNorm.includes(fNorm)) return true;
+    return false;
+}
+
 let masterPerusahaanState = [
     { id: 1, kode: 'PPA', keterangan: 'PT Putra Perkasa Abadi' },
     { id: 2, kode: 'BJM', keterangan: 'PT BJM Support' },
@@ -2917,6 +2953,7 @@ async function applyPendingHmUaUpload() {
             if (uaDateInput) uaDateInput.value = latestDate;
         }
 
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data HM/UA tersimpan!');
         resetHmUaUploadState();
         closeHmUaUploadModal();
         renderHmUaTables();
@@ -4146,6 +4183,7 @@ async function handleKomisioningExcelImport() {
                 alert('Peringatan: Data Komisioning Unit gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
         }
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Komisioning tersimpan!');
         closeKomisioningModal();
         if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
         else renderKomisioningTable();

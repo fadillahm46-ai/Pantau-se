@@ -697,7 +697,12 @@ function renderPerformaManpower() {
             bapak_asuh: String(mp.bapak_asuh || '').trim()
         };
     }).filter(r => {
-        if (atrRoleFilter !== 'all' && r.jabatan !== atrRoleFilter) return false;
+        if (atrRoleFilter !== 'all') {
+            const matchedRole = typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(r.jabatan, atrRoleFilter)
+                : String(r.jabatan || '').trim().toLowerCase() === String(atrRoleFilter).trim().toLowerCase();
+            if (!matchedRole) return false;
+        }
         if (atrQuery) {
             const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
             if (!hay.includes(atrQuery)) return false;
@@ -1322,7 +1327,12 @@ function downloadAtrMonitoringExcel() {
             bapak_asuh: String(mp.bapak_asuh || '').trim() || '-'
         };
     }).filter(r => {
-        if (atrRoleFilter !== 'all' && r.jabatan !== atrRoleFilter) return false;
+        if (atrRoleFilter !== 'all') {
+            const matchedRole = typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(r.jabatan, atrRoleFilter)
+                : String(r.jabatan || '').trim().toLowerCase() === String(atrRoleFilter).trim().toLowerCase();
+            if (!matchedRole) return false;
+        }
         if (atrQuery) {
             const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
             if (!hay.includes(atrQuery)) return false;
@@ -1824,6 +1834,7 @@ async function applyPendingAtrUpload() {
             }
         }
 
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data ATR tersimpan!');
         resetAtrUploadState();
         closeAtrUploadModal();
         renderPerformaManpower();
@@ -2335,6 +2346,7 @@ async function applyPendingAbsensiUpload() {
             }
         }
 
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Absensi tersimpan!');
         resetAbsensiUploadState();
         closeAbsensiUploadModal();
         renderPerformaManpower();
@@ -3589,34 +3601,84 @@ async function handleManpowerExcelImport() {
         let added = 0;
         let updated = 0;
         let skipped = 0;
-
-        pendingExcelManpower.forEach(item => {
-            const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
-            if (existingIdx !== -1) {
-                if (saveMode === 'append') {
-                    skipped++;
-                    return;
-                }
-                manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
-                updated++;
-            } else {
-                const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
-                manpowerState.push({ id: nextId, atr: 100.0, ...item });
-                added++;
-            }
-        });
-
-        const importedNrps = new Set(pendingExcelManpower.map(i => String(i.nrp || '').trim().toLowerCase()));
+        let removedNrps = [];
+        const rowsToImport = [...pendingExcelManpower];
         pendingExcelManpower = [];
-        if (typeof pushManpowerRowsToSupabase === 'function') {
-            const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
-            if (affected.length) {
-                const ok = await pushManpowerRowsToSupabase(affected);
+
+        if (saveMode === 'replace_all') {
+            const prevMap = new Map();
+            const prevNrps = [];
+            manpowerState.forEach(m => {
+                const cleanNrp = String(m.nrp || '').trim();
+                if (!cleanNrp) return;
+                prevMap.set(cleanNrp.toLowerCase(), m);
+                prevNrps.push(cleanNrp);
+            });
+
+            const dedupNew = new Map();
+            rowsToImport.forEach(item => {
+                const k = String(item.nrp || '').trim().toLowerCase();
+                if (k) dedupNew.set(k, item);
+            });
+
+            let nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+            const replacedList = [];
+            dedupNew.forEach((item, key) => {
+                const prev = prevMap.get(key);
+                if (prev) {
+                    replacedList.push({ ...prev, ...item });
+                    updated++;
+                } else {
+                    replacedList.push({ id: nextId++, atr: 100.0, ...item });
+                    added++;
+                }
+            });
+
+            removedNrps = prevNrps.filter(n => !dedupNew.has(n.toLowerCase()));
+            manpowerState = replacedList;
+
+            if (removedNrps.length && typeof deleteManpowerRowsFromSupabase === 'function') {
+                if (typeof reportUploadProgress === 'function') {
+                    reportUploadProgress(15, `Menghapus ${removedNrps.length} NRP lama di Supabase...`);
+                }
+                await deleteManpowerRowsFromSupabase(removedNrps).catch(() => { });
+            }
+            if (typeof pushManpowerRowsToSupabase === 'function' && manpowerState.length) {
+                const ok = await pushManpowerRowsToSupabase(manpowerState);
                 if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
                     alert('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
                 }
             }
+        } else {
+            rowsToImport.forEach(item => {
+                const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
+                if (existingIdx !== -1) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                        return;
+                    }
+                    manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
+                    updated++;
+                } else {
+                    const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+                    manpowerState.push({ id: nextId, atr: 100.0, ...item });
+                    added++;
+                }
+            });
+
+            const importedNrps = new Set(rowsToImport.map(i => String(i.nrp || '').trim().toLowerCase()));
+            if (typeof pushManpowerRowsToSupabase === 'function') {
+                const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
+                if (affected.length) {
+                    const ok = await pushManpowerRowsToSupabase(affected);
+                    if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                        alert('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                    }
+                }
+            }
         }
+
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Manpower tersimpan!');
         closeManpowerModal();
         if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
         else renderManpowerTable();

@@ -153,6 +153,9 @@ function getAllSelectableKeysForTable(tableEl) {
     if (tbodyId === 'ops-lifting-tbody' && Array.isArray(window.opsLiftingFilteredIds)) {
         return window.opsLiftingFilteredIds;
     }
+    if (tbodyId === 'roster-table-body' && Array.isArray(window.rosterFilteredIds)) {
+        return window.rosterFilteredIds;
+    }
     const tbody = tableEl?.querySelector('tbody');
     if (!tbody) return [];
     return Array.from(tbody.querySelectorAll('input.bulk-row-cb'))

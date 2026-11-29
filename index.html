@@ -4459,16 +4459,16 @@
                     </div>
 
                     <div>
-                        <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls)</p>
+                        <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
                         <label for="mp-excel-file"
                             class="flex flex-col items-center justify-center p-6 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
                             <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
                             <span id="mp-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
-                                (.xlsx / .xls)</span>
+                                (.xlsx / .xls / .csv)</span>
                             <span id="mp-excel-summary"
                                 class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
                         </label>
-                        <input id="mp-excel-file" type="file" accept=".xlsx,.xls"
+                        <input id="mp-excel-file" type="file" accept=".xlsx,.xls,.csv"
                             onchange="handleManpowerExcelFileChange(event)" class="hidden">
                     </div>
 
@@ -4479,6 +4479,7 @@
                             class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                             <option value="overwrite">Timpa Data Lama (Update NRP sama + Tambah baru)</option>
                             <option value="append">Tambah Data Baru Saja (NRP lama dipertahankan)</option>
+                            <option value="replace_all">Ganti Semua Data (Hapus NRP lama yang tidak ada di file ini)</option>
                         </select>
                     </div>
                 </div>
@@ -5722,56 +5723,50 @@
     </div>
 
     <!-- ===================================================================== -->
-    <!-- 4K. MODAL UPLOAD ROSTER SE (TEMPLATE, PREVIEW REVIEW, & KONFIRMASI)   -->
+    <!-- 4K. MODAL UPLOAD ROSTER SE (3 TAHAP: TEMPLATE, FILE+REVIEW, MODE)     -->
     <!-- ===================================================================== -->
     <div id="modal-roster-upload"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
                         <i class="fa-solid fa-file-excel text-teal-600"></i>
                         <span>Upload Roster SE</span>
                     </h3>
-                    <p class="text-[10px] text-gray-500 mt-0.5">Pilih file Excel, periksa pratinjau data terlebih dahulu, lalu klik <strong>Konfirmasi &amp; Import</strong>.</p>
+                    <p class="text-[10px] text-gray-500 mt-0.5">Ikuti 3 tahap di bawah, review pratinjau data, lalu klik <strong>Import &amp; Simpan</strong>.</p>
                 </div>
                 <button type="button" onclick="closeRosterUploadModal()"
                     class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
                     <i class="fa-solid fa-xmark text-xs"></i>
                 </button>
             </div>
-            <div class="flex-1 overflow-y-auto p-5 space-y-3.5">
-                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200">
+            <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+                <!-- Tahap 1: Unduh Template Excel -->
+                <div class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
                     <div class="min-w-0">
-                        <span class="block text-xs font-semibold text-gray-700">1. Template Excel Roster</span>
-                        <span class="block text-[10px] text-gray-500">Format kolom: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF, Tgl 1–31</span>
+                        <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
+                        <p class="text-[10px] text-teal-700 mt-0.5">Kolom: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF, Tgl 1–31.</p>
                     </div>
                     <button type="button" onclick="downloadRosterExcelTemplate()"
-                        class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
+                        class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
                         <i class="fa-solid fa-download"></i>
-                        <span>Download Template</span>
+                        <span>Template</span>
                     </button>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                        <label for="roster-upload-save-mode" class="block text-xs font-semibold text-gray-700 mb-1">2. Mode Simpan</label>
-                        <select id="roster-upload-save-mode" onchange="renderRosterUploadPreview()"
-                            class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                            <option value="overwrite">Timpa &amp; Perbarui Data Bulan Ini (Update sama + Tambah baru)</option>
-                            <option value="append">Tambah Data Baru Bulan Ini (Data bulan ini dipertahankan)</option>
-                            <option value="replace_all">Ganti Semua Data Bulan Ini (Bulan lain tetap aman)</option>
-                        </select>
-                    </div>
-                    <div class="flex flex-col justify-end">
-                        <label for="roster-excel-file"
-                            class="cursor-pointer flex items-center justify-center gap-2 px-3 py-2 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/50 hover:bg-teal-50 text-center transition-colors">
-                            <i class="fa-solid fa-cloud-arrow-up text-teal-600 text-sm"></i>
-                            <span id="roster-excel-filename" class="text-xs font-bold text-teal-800 truncate">Pilih File Roster (.xlsx, .xls, .csv)</span>
-                        </label>
-                        <input id="roster-excel-file" type="file" accept=".xlsx,.xls,.csv"
-                            onchange="handleRosterExcelUpload(event)" class="hidden">
-                    </div>
+                <!-- Tahap 2: Pilih File Excel -->
+                <div>
+                    <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
+                    <label for="roster-excel-file"
+                        class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
+                        <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
+                        <span id="roster-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel (.xlsx, .xls, .csv)</span>
+                        <span id="roster-excel-summary"
+                            class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
+                    </label>
+                    <input id="roster-excel-file" type="file" accept=".xlsx,.xls,.csv"
+                        onchange="handleRosterExcelUpload(event)" class="hidden">
                 </div>
 
                 <!-- Ringkasan Review Sebelum Konfirmasi -->
@@ -5786,19 +5781,30 @@
                             </span>
                             <span id="roster-upload-preview-meta" class="text-[10px] text-gray-500 font-medium"></span>
                         </div>
-                        <div id="roster-upload-preview" class="max-h-60 overflow-auto"></div>
+                        <div id="roster-upload-preview" class="max-h-56 overflow-auto"></div>
                     </div>
+                </div>
+
+                <!-- Tahap 3: Mode Simpan Data -->
+                <div>
+                    <label for="roster-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
+                    <select id="roster-upload-save-mode" onchange="renderRosterUploadPreview()"
+                        class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        <option value="overwrite">Timpa &amp; Perbarui Data Bulan Ini (Update sama + Tambah baru)</option>
+                        <option value="append">Tambah Data Baru Bulan Ini (Data bulan ini dipertahankan)</option>
+                        <option value="replace_all">Ganti Semua Data Bulan Ini (Bulan lain tetap aman)</option>
+                    </select>
                 </div>
             </div>
             <div class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-between gap-2 shrink-0">
-                <span id="roster-upload-footer-hint" class="text-[10px] text-gray-500">Belum ada file dipilih.</span>
-                <div class="flex items-center gap-2">
+                <span id="roster-upload-footer-hint" class="text-[10px] text-gray-500 truncate">Belum ada file dipilih.</span>
+                <div class="flex items-center gap-2 shrink-0">
                     <button type="button" onclick="closeRosterUploadModal()"
                         class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">Batal</button>
                     <button type="button" id="btn-apply-roster-upload" disabled onclick="applyPendingRosterExcelUpload()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-colors">
-                        <i class="fa-solid fa-check"></i>
-                        <span>Konfirmasi &amp; Import Roster</span>
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-all">
+                        <i class="fa-solid fa-file-import"></i>
+                        <span>Import &amp; Simpan</span>
                     </button>
                 </div>
             </div>

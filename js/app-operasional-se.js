@@ -678,6 +678,7 @@ async function applyPendingOpsLtWtUpload() {
         }
 
         resetOpsLtWtUploadState();
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data LT/WT tersimpan!');
         closeOpsLtWtUploadModal();
         renderOpsLtWtTable();
         if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
@@ -1076,6 +1077,7 @@ async function applyPendingOpsLiftingUpload() {
         }
 
         resetOpsLiftingUploadState();
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Lifting tersimpan!');
         closeOpsLiftingUploadModal();
         renderOpsLiftingTable();
         if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
@@ -1150,7 +1152,8 @@ let universalPaginationInitialized = false;
 
 function isRosterExcludedTable(tableEl) {
     if (!tableEl) return true;
-    return Boolean(tableEl.closest('#section-roster') || tableEl.id === 'table-roster');
+    if (tableEl.id === 'table-roster') return false;
+    return Boolean(tableEl.closest('#section-roster'));
 }
 
 function scrollTableContainerTop(tableEl) {
@@ -1415,7 +1418,7 @@ function initUniversalTablePagination() {
     if (universalPaginationInitialized) return;
     universalPaginationInitialized = true;
 
-    ['table-ops-ltwt', 'table-ops-lifting'].forEach(id => {
+    ['table-ops-ltwt', 'table-ops-lifting', 'table-roster'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.dataset.manualPagination = 'true';
     });

@@ -922,10 +922,16 @@ function toggleRosterSort(column) {
     renderRosterTable();
 }
 
+let rosterTablePage = 1;
+let rosterTablePageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+let rosterTableLastSig = '';
+
 function renderRosterTable() {
     const thead = document.getElementById('roster-table-head');
     const tbody = document.getElementById('roster-table-body');
+    const tableEl = document.getElementById('table-roster');
     if (!thead || !tbody) return;
+    if (tableEl) tableEl.dataset.manualPagination = 'true';
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
@@ -999,17 +1005,39 @@ function renderRosterTable() {
         });
     }
 
+    window.rosterFilteredIds = rows.map(r => String(r.id));
+
     if (rows.length === 0) {
+        rosterTablePage = 1;
         const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'kategori ini';
         const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
         tbody.innerHTML = `<tr><td colspan="${daysInMonth + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>. Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.</td></tr>`;
         renderRosterShiftSummaryFooter([]);
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, 0, 1, rosterTablePageSize, () => { });
+        }
         syncRosterEditToolbarState();
         renderRosterInfoPanel();
         return;
     }
 
-    tbody.innerHTML = rows.map((r, idx) => {
+    const searchQuery = (document.getElementById('roster-search')?.value || '').trim().toLowerCase();
+    const pageSig = `${ymKey}|${activeRosterSubMenu}|${searchQuery}|${rosterSortState.column || ''}|${rosterSortState.direction || ''}|${rows.length}`;
+    if (pageSig !== rosterTableLastSig) {
+        rosterTablePage = 1;
+        rosterTableLastSig = pageSig;
+    }
+    const effSize = typeof resolveEffectivePageSize === 'function'
+        ? resolveEffectivePageSize(rosterTablePageSize, rows.length)
+        : (rosterTablePageSize === 'all' ? Math.max(1, rows.length) : (parseInt(rosterTablePageSize, 10) || 50));
+    const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
+    if (rosterTablePage > totalPages) rosterTablePage = totalPages;
+    if (rosterTablePage < 1) rosterTablePage = 1;
+    const startIdx = (rosterTablePage - 1) * effSize;
+    const pageRows = rows.slice(startIdx, startIdx + effSize);
+
+    tbody.innerHTML = pageRows.map((r, idx) => {
+        const displayNo = startIdx + idx + 1;
         const rowBg = idx % 2 === 1 ? 'bg-gray-50' : 'bg-white';
         const sched = r.scheduleByMonth?.[ymKey] || {};
         const offRaw = r.offDay || detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-';
@@ -1024,7 +1052,7 @@ function renderRosterTable() {
         return `
                     <tr class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
                         <td class="py-2 px-1.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
-                            <button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${idx + 1}</button>
+                            <button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${displayNo}</button>
                         </td>
                         <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[88px] min-w-[88px] max-w-[88px] whitespace-nowrap">
                             <button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="font-mono text-teal-700 ${canEditRow ? 'hover:underline cursor-pointer' : 'cursor-not-allowed opacity-90'} text-left truncate max-w-full">${escapeHtml(r.nrp)}</button>
@@ -1129,6 +1157,20 @@ function renderRosterTable() {
     }).join('');
 
     renderRosterShiftSummaryFooter(rows);
+    if (tableEl && typeof renderSharedPaginationBar === 'function') {
+        renderSharedPaginationBar(tableEl, rows.length, rosterTablePage, rosterTablePageSize, (nextPage) => {
+            rosterTablePage = nextPage;
+            renderRosterTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        }, (nextSize) => {
+            rosterTablePageSize = nextSize;
+            rosterTablePage = 1;
+            renderRosterTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        });
+    }
     syncRosterEditToolbarState();
     clearRosterGridSelection(false);
     updateRosterUndoButton();
@@ -3621,6 +3663,7 @@ function resetRosterUploadModalState() {
     pendingRosterExcelUpload = null;
     const fileInput = document.getElementById('roster-excel-file');
     const nameEl = document.getElementById('roster-excel-filename');
+    const summaryEl = document.getElementById('roster-excel-summary');
     const wrapEl = document.getElementById('roster-upload-review-wrap');
     const statsEl = document.getElementById('roster-upload-stats');
     const warnEl = document.getElementById('roster-upload-warnings');
@@ -3630,7 +3673,8 @@ function resetRosterUploadModalState() {
     const btn = document.getElementById('btn-apply-roster-upload');
     const modeSel = document.getElementById('roster-upload-save-mode');
     if (fileInput) fileInput.value = '';
-    if (nameEl) nameEl.textContent = 'Pilih File Roster (.xlsx, .xls, .csv)';
+    if (nameEl) nameEl.textContent = 'Pilih file Excel (.xlsx, .xls, .csv)';
+    if (summaryEl) { summaryEl.classList.add('hidden'); summaryEl.textContent = ''; }
     if (wrapEl) wrapEl.classList.add('hidden');
     if (statsEl) statsEl.innerHTML = '';
     if (warnEl) { warnEl.classList.add('hidden'); warnEl.innerHTML = ''; }
@@ -3701,6 +3745,12 @@ function renderRosterUploadPreview() {
     });
 
     if (wrapEl) wrapEl.classList.remove('hidden');
+    const summaryEl = document.getElementById('roster-excel-summary');
+    if (summaryEl) {
+        const periodTxt = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`.trim();
+        summaryEl.textContent = `${rows.length} personil terbaca • ${periodTxt} (${staged.dayColCount} kolom tgl)`;
+        summaryEl.classList.remove('hidden');
+    }
     if (statsEl) {
         const periodTxt = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`;
         const fourthCard = saveMode === 'replace_all'
@@ -4060,6 +4110,9 @@ async function applyPendingRosterExcelUpload() {
         if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
         if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
         renderManpowerTable();
+        if (typeof finishUploadProgressVisual === 'function') {
+            await finishUploadProgressVisual('Roster berhasil tersimpan!');
+        }
         closeRosterUploadModal();
         showToast(formatUploadResultToast(`Roster SE (${daysInMonth} hari)`, { added, updated, skipped }, saveMode), 'success');
     };
@@ -5891,8 +5944,13 @@ function renderMasterManpowerTable() {
     const companyFilter = document.getElementById('master-mp-company-filter')?.value || 'all';
 
     const rows = manpowerState.filter(mp => {
-        if (roleFilter !== 'all' && mp.jabatan !== roleFilter) return false;
-        if (companyFilter !== 'all' && mp.perusahaan !== companyFilter) return false;
+        if (roleFilter !== 'all') {
+            const matchedRole = typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(mp.jabatan, roleFilter)
+                : String(mp.jabatan || '').trim().toLowerCase() === String(roleFilter).trim().toLowerCase();
+            if (!matchedRole) return false;
+        }
+        if (companyFilter !== 'all' && String(mp.perusahaan || '').trim().toUpperCase() !== String(companyFilter).trim().toUpperCase()) return false;
         if (!query) return true;
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
@@ -5967,8 +6025,11 @@ function confirmDeleteMasterManpower(mpId) {
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
             manpowerState = manpowerState.filter(m => Number(m.id) !== Number(mpId));
+            if (typeof deleteManpowerRowsFromSupabase === 'function' && mp.nrp) {
+                deleteManpowerRowsFromSupabase([mp.nrp]);
+            }
             syncAllMasterConnections(false);
-            showToast(`Manpower ${mp.nama} dihapus dari Master Data.`, 'info');
+            showToast(`Manpower ${mp.nama} dihapus dari Master Data & Supabase.`, 'info');
         }
     });
 }
@@ -5986,7 +6047,11 @@ function renderMasterJabatanTable() {
 
     tbody.innerHTML = rows.map((j, idx) => {
         const docList = getAllowedDocsForRole(j.nama).map(k => DOC_RULES[k]?.label || k).join(', ');
-        const mpCount = manpowerState.filter(m => m.jabatan === j.nama).length;
+        const mpCount = manpowerState.filter(m =>
+            typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(m.jabatan, j.nama)
+                : String(m.jabatan || '').trim().toLowerCase() === String(j.nama || '').trim().toLowerCase()
+        ).length;
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
@@ -6899,6 +6964,9 @@ async function handleMasterItemExcelImport() {
             showToast(formatUploadResultToast('Master Kode SPI', { added, updated, skipped }, saveMode), 'success');
         }
 
+        if (typeof finishUploadProgressVisual === 'function') {
+            await finishUploadProgressVisual('Master Data berhasil tersimpan!');
+        }
         resetMasterItemExcelState();
         closeMasterItemModal();
         syncAllMasterConnections(false);

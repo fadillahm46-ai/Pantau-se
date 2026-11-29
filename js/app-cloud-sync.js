@@ -507,6 +507,8 @@ async function pushMasterKodeRosterToSupabase(rows = null) {
                     throw upsertErr;
                 }
             }
+            const doneCount = Math.min(payload.length, i + batch.length);
+            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan Kode Roster (${doneCount}/${payload.length})...`);
         }
         _pantauWatermarks._masterSavedAt = Date.now();
         saveSyncWatermarks();
@@ -569,7 +571,10 @@ async function pushMasterKodeSpiToSupabase(rows = null) {
         seen.forEach((v) => mapped.push(v));
         if (!mapped.length) return [];
         for (let i = 0; i < mapped.length; i += 100) {
-            await supabaseUpsert('master_kode_spi', mapped.slice(i, i + 100), 'tahun,bulan', { returnData: false });
+            const batch = mapped.slice(i, i + 100);
+            await supabaseUpsert('master_kode_spi', batch, 'tahun,bulan', { returnData: false });
+            const doneCount = Math.min(mapped.length, i + batch.length);
+            reportUploadProgress(Math.round(15 + (doneCount / mapped.length) * 80), `Menyimpan Kode SPI (${doneCount}/${mapped.length})...`);
         }
         _pantauWatermarks._masterSavedAt = Date.now();
         saveSyncWatermarks();
@@ -763,23 +768,107 @@ function dedupSupabaseRowsByKey(rows, keyField) {
     return Array.from(map.values());
 }
 
+let _pantauUploadProgressController = null;
+
+function reportUploadProgress(pct, label = null) {
+    if (_pantauUploadProgressController && typeof _pantauUploadProgressController.update === 'function') {
+        _pantauUploadProgressController.update(pct, label);
+    }
+}
+
+async function finishUploadProgressVisual(doneLabel = 'Selesai tersimpan!') {
+    if (_pantauUploadProgressController && typeof _pantauUploadProgressController.complete === 'function') {
+        await _pantauUploadProgressController.complete(doneLabel);
+    }
+}
+
 async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Menyimpan ke Supabase...') {
     const btn = btnId ? document.getElementById(btnId) : null;
-    const prevHtml = btn ? btn.innerHTML : null;
     const prevDisabled = btn ? btn.disabled : false;
+    const footerEl = btn ? (btn.closest('.border-t') || btn.parentElement) : null;
+    const hiddenChildren = [];
+    let progressWrap = null;
+    let fillEl = null;
+    let pctEl = null;
+    let labelEl = null;
+    let currentPct = 0;
+    let trickleTimer = null;
+    let completedVisually = false;
     let succeeded = false;
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>${loadingLabel}</span>`;
+
+    const applyProgress = (rawPct, nextLabel = null) => {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
+        if (clamped > currentPct) currentPct = clamped;
+        if (fillEl) fillEl.style.width = `${currentPct}%`;
+        if (pctEl) pctEl.textContent = `${currentPct}%`;
+        if (nextLabel && labelEl) labelEl.textContent = String(nextLabel);
+    };
+
+    if (btn) btn.disabled = true;
+
+    if (footerEl) {
+        Array.from(footerEl.children).forEach(child => {
+            hiddenChildren.push({ el: child, prevDisplay: child.style.display });
+            child.style.display = 'none';
+        });
+
+        progressWrap = document.createElement('div');
+        progressWrap.className = 'pantau-upload-progress-wrap';
+        progressWrap.innerHTML = `
+            <div class="pantau-upload-progress-head">
+                <span class="pantau-upload-progress-label"></span>
+                <span class="pantau-upload-progress-pct">0%</span>
+            </div>
+            <div class="pantau-upload-progress-track">
+                <div class="pantau-upload-progress-fill"></div>
+            </div>
+        `;
+        labelEl = progressWrap.querySelector('.pantau-upload-progress-label');
+        pctEl = progressWrap.querySelector('.pantau-upload-progress-pct');
+        fillEl = progressWrap.querySelector('.pantau-upload-progress-fill');
+        if (labelEl) labelEl.textContent = loadingLabel;
+        footerEl.appendChild(progressWrap);
+
+        // Mulai dengan animasi lembut agar ujung kapsul hijau & persentase langsung terlihat
+        applyProgress(8, loadingLabel);
+        trickleTimer = setInterval(() => {
+            if (currentPct < 88) {
+                const step = Math.max(1, Math.round((90 - currentPct) * 0.14));
+                applyProgress(Math.min(88, currentPct + step));
+            }
+        }, 140);
     }
+
+    const prevController = _pantauUploadProgressController;
+    _pantauUploadProgressController = {
+        update: (pct, lbl) => applyProgress(pct, lbl),
+        complete: async (doneLabel = 'Selesai tersimpan!') => {
+            if (completedVisually) return;
+            completedVisually = true;
+            if (trickleTimer) { clearInterval(trickleTimer); trickleTimer = null; }
+            applyProgress(100, doneLabel);
+            await new Promise(resolve => setTimeout(resolve, 260));
+        }
+    };
+
     try {
         const res = await asyncTask();
         succeeded = true;
+        if (!completedVisually && progressWrap && document.body.contains(progressWrap)) {
+            await _pantauUploadProgressController.complete('Selesai tersimpan!');
+        }
         return res;
     } finally {
-        if (btn && prevHtml !== null) {
-            btn.innerHTML = prevHtml;
-            if (!succeeded) btn.disabled = prevDisabled;
+        if (trickleTimer) { clearInterval(trickleTimer); trickleTimer = null; }
+        _pantauUploadProgressController = prevController;
+        if (progressWrap && progressWrap.parentNode) {
+            progressWrap.parentNode.removeChild(progressWrap);
+        }
+        hiddenChildren.forEach(({ el, prevDisplay }) => {
+            el.style.display = prevDisplay;
+        });
+        if (btn && !succeeded) {
+            btn.disabled = prevDisabled;
         }
     }
 }
@@ -811,6 +900,8 @@ async function pushRosterRowsToSupabase(rows = null) {
                     throw upsertErr;
                 }
             }
+            const doneCount = Math.min(payload.length, i + batch.length);
+            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan Roster (${doneCount}/${payload.length} personil)...`);
         }
         if (payload.length <= 20) {
             payload.forEach((row) => emitPantauRealtimeBroadcast('roster_bulanan', 'UPSERT', row));
@@ -859,12 +950,15 @@ async function pushManpowerRowsToSupabase(rows = null) {
         if (!payload.length) return [];
         const idByNrp = new Map();
         for (let i = 0; i < payload.length; i += 100) {
-            const saved = await supabaseUpsert('manpower', payload.slice(i, i + 100), 'nrp', { returnData: true });
+            const batch = payload.slice(i, i + 100);
+            const saved = await supabaseUpsert('manpower', batch, 'nrp', { returnData: true });
             if (Array.isArray(saved)) {
                 saved.forEach((r) => {
                     if (r && r.nrp && r.id) idByNrp.set(String(r.nrp).trim().toLowerCase(), Number(r.id));
                 });
             }
+            const doneCount = Math.min(payload.length, i + batch.length);
+            reportUploadProgress(Math.round(20 + (doneCount / payload.length) * 75), `Menyimpan Manpower (${doneCount}/${payload.length} orang)...`);
         }
         if (idByNrp.size > 0 && typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
             manpowerState.forEach((mp) => {
@@ -1505,12 +1599,15 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
 
         const idByDedup = new Map();
         for (let i = 0; i < payload.length; i += 200) {
-            const saved = await supabaseUpsert('operasional_lt_wt', payload.slice(i, i + 200), 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
+            const batch = payload.slice(i, i + 200);
+            const saved = await supabaseUpsert('operasional_lt_wt', batch, 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
             if (Array.isArray(saved)) {
                 saved.forEach((s) => {
                     if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
                 });
             }
+            const doneCount = Math.min(payload.length, i + batch.length);
+            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan LT/WT (${doneCount}/${payload.length} data)...`);
         }
         if (idByDedup.size > 0 && typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) {
             opsLtWtState.forEach((item) => {
@@ -1639,12 +1736,15 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
 
         const idByDedup = new Map();
         for (let i = 0; i < payload.length; i += 200) {
-            const saved = await supabaseUpsert('operasional_lifting', payload.slice(i, i + 200), 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
+            const batch = payload.slice(i, i + 200);
+            const saved = await supabaseUpsert('operasional_lifting', batch, 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
             if (Array.isArray(saved)) {
                 saved.forEach((s) => {
                     if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
                 });
             }
+            const doneCount = Math.min(payload.length, i + batch.length);
+            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan Lifting (${doneCount}/${payload.length} data)...`);
         }
         if (idByDedup.size > 0 && typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) {
             opsLiftingState.forEach((item) => {
