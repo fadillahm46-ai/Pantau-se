@@ -467,6 +467,145 @@ function mapSupabaseToKomisioning(r) {
 }
 
 let _pantauRosterLokasiSupported = true;
+let _pantauMasterKodeUnitTargetSupported = true;
+
+function mapMasterKodeRosterToSupabase(k, includeUnitTarget = _pantauMasterKodeUnitTargetSupported) {
+    const row = {
+        kode: String(k.kode || '').trim().toUpperCase(),
+        arti_sistem: String(k.artiSistem || k.arti_sistem || 'SHIFT_1').trim().toUpperCase(),
+        keterangan: String(k.keterangan || '').trim()
+    };
+    if (includeUnitTarget) {
+        row.unit_target = String(k.unitTarget ?? k.unit_target ?? '').trim().toUpperCase();
+    }
+    return row;
+}
+
+async function pushMasterKodeRosterToSupabase(rows = null) {
+    if (!isSupabaseConfigured()) return null;
+    try {
+        const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof masterKodeRosterState !== 'undefined' ? masterKodeRosterState : []));
+        let payload = dedupSupabaseRowsByKey(
+            src.map(k => mapMasterKodeRosterToSupabase(k, _pantauMasterKodeUnitTargetSupported)).filter(x => x.kode),
+            'kode'
+        );
+        if (!payload.length) return [];
+        for (let i = 0; i < payload.length; i += 100) {
+            const batch = payload.slice(i, i + 100);
+            try {
+                await supabaseUpsert('master_kode_roster', batch, 'kode', { returnData: false });
+            } catch (upsertErr) {
+                const msg = String(upsertErr?.message || '');
+                if (_pantauMasterKodeUnitTargetSupported && (msg.includes('unit_target') || msg.includes('PGRST204') || msg.includes('42703'))) {
+                    _pantauMasterKodeUnitTargetSupported = false;
+                    payload = dedupSupabaseRowsByKey(
+                        src.map(k => mapMasterKodeRosterToSupabase(k, false)).filter(x => x.kode),
+                        'kode'
+                    );
+                    await supabaseUpsert('master_kode_roster', payload.slice(i, i + 100), 'kode', { returnData: false });
+                } else {
+                    throw upsertErr;
+                }
+            }
+        }
+        _pantauWatermarks._masterSavedAt = Date.now();
+        saveSyncWatermarks();
+        emitPantauRealtimeBroadcast('master_kode_roster', 'REFRESH', { count: payload.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan master_kode_roster ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteMasterKodeRosterFromSupabase(kodeList = []) {
+    if (!isSupabaseConfigured()) return null;
+    const cleanKodes = Array.from(new Set(
+        (Array.isArray(kodeList) ? kodeList : [kodeList])
+            .map(k => String(k || '').trim().toUpperCase())
+            .filter(Boolean)
+    ));
+    if (!cleanKodes.length) return true;
+    try {
+        for (let i = 0; i < cleanKodes.length; i += 50) {
+            const chunk = cleanKodes.slice(i, i + 50);
+            const inExpr = chunk.map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
+            await supabaseDelete('master_kode_roster', `kode=in.(${encodeURIComponent(inExpr)})`);
+        }
+        _pantauWatermarks._masterSavedAt = Date.now();
+        saveSyncWatermarks();
+        emitPantauRealtimeBroadcast('master_kode_roster', 'REFRESH', { count: cleanKodes.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus master_kode_roster di Supabase:', err);
+        return null;
+    }
+}
+
+async function pushMasterKodeSpiToSupabase(rows = null) {
+    if (!isSupabaseConfigured()) return null;
+    try {
+        const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof masterKodeSpiState !== 'undefined' ? masterKodeSpiState : []));
+        const mapped = [];
+        const seen = new Map();
+        src.forEach((s) => {
+            if (!s) return;
+            const tahun = parseInt(s.tahun, 10);
+            const bulan = parseInt(s.bulan, 10);
+            const kodePengawas = String(s.kodePengawas ?? s.kode_pengawas ?? '').trim().toUpperCase();
+            const kodeOperator = String(s.kodeOperator ?? s.kode_operator ?? '').trim().toUpperCase();
+            if (isNaN(tahun) || isNaN(bulan) || bulan < 0 || bulan > 11 || (!kodePengawas && !kodeOperator)) return;
+            const key = `${tahun}-${bulan}`;
+            seen.set(key, {
+                tahun,
+                bulan,
+                kode_pengawas: kodePengawas || '-',
+                kode_operator: kodeOperator || '-',
+                keterangan: String(s.keterangan || '').trim()
+            });
+        });
+        seen.forEach((v) => mapped.push(v));
+        if (!mapped.length) return [];
+        for (let i = 0; i < mapped.length; i += 100) {
+            await supabaseUpsert('master_kode_spi', mapped.slice(i, i + 100), 'tahun,bulan', { returnData: false });
+        }
+        _pantauWatermarks._masterSavedAt = Date.now();
+        saveSyncWatermarks();
+        emitPantauRealtimeBroadcast('master_kode_spi', 'REFRESH', { count: mapped.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan master_kode_spi ke Supabase:', err);
+        return null;
+    }
+}
+
+async function deleteMasterKodeSpiFromSupabase(items = []) {
+    if (!isSupabaseConfigured()) return null;
+    const list = (Array.isArray(items) ? items : [items]).filter(Boolean);
+    if (!list.length) return true;
+    try {
+        for (const item of list) {
+            const tahun = parseInt(item.tahun, 10);
+            const bulan = parseInt(item.bulan, 10);
+            if (!isNaN(tahun) && !isNaN(bulan) && bulan >= 0 && bulan <= 11) {
+                await supabaseDelete('master_kode_spi', `tahun=eq.${tahun}&bulan=eq.${bulan}`);
+            } else if (Number(item.id) > 0 && Number(item.id) < 1e12) {
+                await supabaseDelete('master_kode_spi', `id=eq.${Number(item.id)}`);
+            }
+        }
+        _pantauWatermarks._masterSavedAt = Date.now();
+        saveSyncWatermarks();
+        emitPantauRealtimeBroadcast('master_kode_spi', 'REFRESH', { count: list.length });
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menghapus master_kode_spi di Supabase:', err);
+        return null;
+    }
+}
 
 function mapSupabaseToRoster(r) {
     const sched = parseMaybeJson(r.schedule_by_month, {});
@@ -2164,7 +2303,8 @@ const TABLE_SELECT_QUERIES = {
     // Master (TTL 15 menit)
     master_jabatan: 'select=id,nama,updated_at&order=id.asc',
     master_perusahaan: 'select=id,kode,keterangan,updated_at&order=id.asc',
-    master_kode_roster: 'select=id,kode,arti_sistem,keterangan,updated_at&order=id.asc',
+    master_kode_roster: 'select=id,kode,arti_sistem,unit_target,keterangan,updated_at&order=id.asc',
+    master_kode_roster_fallback: 'select=id,kode,arti_sistem,keterangan,updated_at&order=id.asc',
     master_kode_spi: 'select=id,tahun,bulan,kode_pengawas,kode_operator,keterangan,updated_at&order=tahun.asc,bulan.asc',
     // Priority #1: Beranda
     pusat_informasi: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at_label,edited_by,likes,reactions,shares,updated_at&order=id.desc&limit=120',
@@ -2267,7 +2407,13 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             return true;
         case 'master_kode_roster':
             if (rows.length || !isDelta) {
-                const mapped = rows.map(r => ({ id: r.id, kode: r.kode, artiSistem: r.arti_sistem || 'SHIFT_1', keterangan: r.keterangan || '' }));
+                const mapped = rows.map(r => ({
+                    id: r.id,
+                    kode: String(r.kode || '').trim().toUpperCase(),
+                    artiSistem: r.arti_sistem || 'SHIFT_1',
+                    unitTarget: String(r.unit_target || '').trim().toUpperCase(),
+                    keterangan: r.keterangan || ''
+                }));
                 masterKodeRosterState = isDelta ? mergeArrayByKey(masterKodeRosterState, mapped, x => x.id) : mapped;
             }
             return true;
@@ -2694,7 +2840,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
             const useDelta = Boolean(deltaOnly && !isMaster && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
             const baseQuery = (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
                 ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
-                : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
+                : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
+                    ? TABLE_SELECT_QUERIES.master_kode_roster_fallback
+                    : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
             const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
             return supabaseSelect(tbl, qs)
                 .catch(async (err) => {
@@ -2702,6 +2850,11 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
                     if (tbl === 'roster_bulanan' && _pantauRosterLokasiSupported && (msg.includes('lokasi') || msg.includes('42703') || msg.includes('(400)'))) {
                         _pantauRosterLokasiSupported = false;
                         const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.roster_bulanan_fallback, useDelta);
+                        return supabaseSelect(tbl, fbQs);
+                    }
+                    if (tbl === 'master_kode_roster' && _pantauMasterKodeUnitTargetSupported && (msg.includes('unit_target') || msg.includes('42703') || msg.includes('(400)'))) {
+                        _pantauMasterKodeUnitTargetSupported = false;
+                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.master_kode_roster_fallback, useDelta);
                         return supabaseSelect(tbl, fbQs);
                     }
                     throw err;
@@ -3102,7 +3255,13 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
         return;
     }
 
-    // 3. ROSTER BULANAN & ROSTER PIC
+    // 3. ROSTER BULANAN, ROSTER PIC, MASTER KODE ROSTER, & MASTER KODE SPI
+    if (table === 'master_kode_roster' || table === 'master_kode_spi') {
+        _pantauWatermarks._masterSavedAt = 0;
+        syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => { });
+        return;
+    }
+
     if (table === 'roster_bulanan') {
         if (cleanOp === 'REFRESH') {
             syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => { });
@@ -3113,6 +3272,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
             if (nrp) {
                 rosterState = rosterState.filter(r => String(r.nrp || '').trim() !== nrp);
                 safeCallView('renderRosterTable');
+                safeCallView('renderRosterPersonalCalendar');
+                safeCallView('renderRosterDailyView');
                 schedulePersistLocalCache();
             }
             return;
@@ -3122,6 +3283,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
             rosterState = mergeArrayByKey(rosterState, [mapped], x => String(x.nrp || x.id));
             updateTableWatermark('roster_bulanan', record.updated_at || new Date().toISOString());
             safeCallView('renderRosterTable');
+            safeCallView('renderRosterPersonalCalendar');
+            safeCallView('renderRosterDailyView');
             schedulePersistLocalCache();
         }
         return;
@@ -3568,8 +3731,8 @@ async function pushCurrentStateToSupabase(showFeedback = true) {
     try {
         await supabaseUpsert('master_jabatan', masterJabatanState.map((j) => ({ nama: j.nama })), 'nama');
         await supabaseUpsert('master_perusahaan', masterPerusahaanState.map((p) => ({ kode: p.kode, keterangan: p.keterangan || '' })), 'kode');
-        await supabaseUpsert('master_kode_roster', masterKodeRosterState.map((k) => ({ kode: k.kode, arti_sistem: k.artiSistem || 'SHIFT_1', keterangan: k.keterangan || '' })), 'kode');
-        await supabaseUpsert('master_kode_spi', masterKodeSpiState.map((s) => ({ tahun: s.tahun, bulan: s.bulan, kode_pengawas: s.kodePengawas, kode_operator: s.kodeOperator, keterangan: s.keterangan || '' })), 'tahun,bulan');
+        await pushMasterKodeRosterToSupabase(masterKodeRosterState);
+        await pushMasterKodeSpiToSupabase(masterKodeSpiState);
 
         await supabaseUpsert('manpower', manpowerState.map(mapManpowerRowToSupabase), 'nrp');
 

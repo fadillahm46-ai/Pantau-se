@@ -5,21 +5,70 @@
 
         const DAYS_FULL_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
-        function getRosterUnitForDate(row, ymKey, dayNum) {
-            if (!row) return '-';
+        /**
+         * Menentukan unit aktif personil pada tanggal tertentu berdasarkan hierarki prioritas:
+         *   1. Kode Roster Khusus di Master Data (exact match kode yang memiliki unitTarget, mis. DS08 -> WT2645) — PRIORITAS TERTINGGI
+         *      (Mengalihkan MP Batangan ke unit target DAN menarik MP SPARE/Cadangan mengisi unit target)
+         *   2. Override unit manual per tanggal di Roster Personal (row.unitByMonth[ymKey][dayNum])
+         *   3. Acuan Dasar: Unit Batangan di kolom UNIT (sebelah JABATAN). Jika SPARE / '-', masuk STANDBY.
+         */
+        function getRosterUnitAssignmentForDate(row, ymKey, dayNum) {
+            if (!row) return { unit: '-', source: 'none', priority: 9, code: '', isCustom: false, isSpare: true };
+            const rawCode = String(row.scheduleByMonth?.[ymKey]?.[dayNum] || '').trim().toUpperCase();
+            const codeUnit = (typeof resolveRosterCodeTargetUnit === 'function')
+                ? resolveRosterCodeTargetUnit(rawCode)
+                : '';
+            const baseUnit = String(row.unit || '-').trim() || '-';
+            const baseIsSpare = typeof isRosterSpareUnit === 'function'
+                ? isRosterSpareUnit(baseUnit)
+                : (!baseUnit || baseUnit === '-');
+
+            // Prioritas 1: Kode Settingan Khusus yang terdaftar di Master Data Kode Roster
+            if (codeUnit && codeUnit !== '-') {
+                const matchedMaster = Array.isArray(komisioningState)
+                    ? komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(codeUnit))
+                    : null;
+                const canonical = matchedMaster?.no_unit || codeUnit;
+                return {
+                    unit: canonical,
+                    source: 'code',
+                    priority: 1,
+                    code: rawCode,
+                    isCustom: baseIsSpare || normalizeUnitKey(canonical) !== normalizeUnitKey(baseUnit),
+                    isSpare: false
+                };
+            }
+
+            // Prioritas 2: Override Manual per Tanggal (Roster Personal)
             const overrideVal = row.unitByMonth?.[ymKey]?.[dayNum];
             if (overrideVal !== undefined && overrideVal !== null && String(overrideVal).trim() !== '') {
-                return String(overrideVal).trim();
+                const cleanOv = String(overrideVal).trim();
+                const ovSpare = typeof isRosterSpareUnit === 'function'
+                    ? isRosterSpareUnit(cleanOv)
+                    : (!cleanOv || cleanOv === '-');
+                return {
+                    unit: ovSpare ? '-' : cleanOv,
+                    source: 'override',
+                    priority: 2,
+                    code: rawCode,
+                    isCustom: !ovSpare && (baseIsSpare || normalizeUnitKey(cleanOv) !== normalizeUnitKey(baseUnit)),
+                    isSpare: ovSpare
+                };
             }
-            return String(row.unit || '-').trim() || '-';
+
+            // Prioritas 3: Unit Batangan (kolom UNIT) atau SPARE -> Standby
+            if (baseIsSpare) {
+                return { unit: '-', source: 'spare', priority: 4, code: rawCode, isCustom: false, isSpare: true };
+            }
+            return { unit: baseUnit, source: 'batangan', priority: 3, code: rawCode, isCustom: false, isSpare: false };
+        }
+
+        function getRosterUnitForDate(row, ymKey, dayNum) {
+            return getRosterUnitAssignmentForDate(row, ymKey, dayNum).unit;
         }
 
         function hasCustomRosterUnitForDate(row, ymKey, dayNum) {
-            if (!row || !row.unitByMonth || !row.unitByMonth[ymKey]) return false;
-            const overrideVal = row.unitByMonth[ymKey][dayNum];
-            if (overrideVal === undefined || overrideVal === null || String(overrideVal).trim() === '') return false;
-            const defaultUnit = String(row.unit || '-').trim() || '-';
-            return normalizeUnitKey(overrideVal) !== normalizeUnitKey(defaultUnit);
+            return getRosterUnitAssignmentForDate(row, ymKey, dayNum).isCustom;
         }
 
         function setRosterUnitForDate(row, ymKey, dayNum, unitVal) {
@@ -208,6 +257,7 @@
                             <span><i class="fa-solid fa-briefcase mr-1 text-gray-400"></i>${escapeHtml(row.jabatan || '-')}</span>
                             <span>•</span>
                             <span><i class="fa-solid fa-truck-monster mr-1 text-teal-600"></i>Unit: <strong class="font-mono text-gray-700">${escapeHtml(row.unit || '-')}</strong></span>
+                            ${row.lokasi && row.lokasi !== '-' ? `<span>•</span><span><i class="fa-solid fa-location-dot mr-1 text-sky-600"></i>${escapeHtml(row.lokasi)}</span>` : ''}
                             <span>•</span>
                             <span title="${escapeHtml(offFullTitle)}"><i class="fa-solid fa-calendar-day mr-1 text-red-500"></i>Hari OFF: <strong class="text-red-700">${escapeHtml(offLabel)}</strong></span>
                         </div>
@@ -253,7 +303,9 @@
                 const isWorkingShift = arti === 'SHIFT_1' || arti === 'SHIFT_2' || (code && (code.startsWith('D') || code.startsWith('N')));
                 const isNonWork = Boolean(code) && !isWorkingShift;
 
-                const unitForDay = String(row.unit || '-').trim() || '-';
+                const unitAssign = getRosterUnitAssignmentForDate(row, ymKey, d);
+                const unitForDay = unitAssign.isSpare ? (String(row.unit || '-').trim() || '-') : unitAssign.unit;
+                const isSpecialCodeUnit = unitAssign.source === 'code' && !isNonWork;
 
                 let cardBg = 'bg-white border-gray-300';
                 let codeBadgeCls = 'bg-gray-100 text-gray-600';
@@ -332,17 +384,28 @@
                     codeBadgeCls = 'bg-gray-100 border border-gray-300 text-gray-900';
                 }
 
-                const unitLabel = (!unitForDay || unitForDay === '-') ? 'Non-Unit' : unitForDay;
+                const unitLabel = (!unitForDay || unitForDay === '-') ? 'SPARE / Non-Unit' : unitForDay;
+                const unitTitle = isNonWork
+                    ? `Unit: ${unitLabel} (Non-Operasi)`
+                    : (isSpecialCodeUnit
+                        ? `Settingan Khusus Kode ${code} → Unit ${unitLabel} (Prioritas dari Batangan ${row.unit || '-'})`
+                        : `Settingan unit: ${unitLabel}`);
+                const effectiveUnitPillCls = isSpecialCodeUnit && !isColoredCard
+                    ? 'bg-indigo-50 border border-indigo-300 text-indigo-800'
+                    : unitPillCls;
+                const effectiveUnitIconCls = isSpecialCodeUnit && !isColoredCard
+                    ? 'text-indigo-600'
+                    : unitIconCls;
                 const unitBadgeHtml = (!isColoredCard && isNonWork)
                     ? `
-                        <div class="w-full px-2 py-1 rounded-lg bg-gray-50 border border-dashed border-gray-300 text-gray-400 text-[12.5px] font-mono font-semibold flex items-center gap-1.5" title="Unit: ${escapeHtml(unitLabel)} (Non-Operasi)">
+                        <div class="w-full px-2 py-1 rounded-lg bg-gray-50 border border-dashed border-gray-300 text-gray-400 text-[12.5px] font-mono font-semibold flex items-center gap-1.5" title="${escapeHtml(unitTitle)}">
                             <i class="fa-solid fa-truck-monster text-[10px] shrink-0"></i>
                             <span class="truncate">${escapeHtml(unitLabel)}</span>
                         </div>
                     `
                     : `
-                        <div class="w-full px-2 py-1 rounded-lg ${unitPillCls} text-[13px] font-mono font-bold flex items-center gap-1.5" title="${isNonWork ? `Unit: ${escapeHtml(unitLabel)} (Non-Operasi)` : `Settingan unit: ${escapeHtml(unitLabel)}`}">
-                            <i class="fa-solid fa-truck-monster text-[11px] ${unitIconCls} shrink-0"></i>
+                        <div class="w-full px-2 py-1 rounded-lg ${effectiveUnitPillCls} text-[13px] font-mono font-bold flex items-center gap-1.5" title="${escapeHtml(unitTitle)}">
+                            <i class="fa-solid ${isSpecialCodeUnit ? 'fa-star' : 'fa-truck-monster'} text-[11px] ${effectiveUnitIconCls} shrink-0"></i>
                             <span class="truncate">${escapeHtml(unitLabel)}</span>
                         </div>
                     `;
@@ -550,10 +613,14 @@
 
                 if (arti !== targetArti) return;
 
-                const unitOnDay = getRosterUnitForDate(r, dt.ymKey, dt.dayNum);
-                const cleanUnit = String(unitOnDay || '').trim();
+                // Prioritas Settingan:
+                // 1) Kode Roster Khusus dari Master Data (mis. DS08 -> WT2645) — mengalahkan unit batangan & menarik MP SPARE
+                // 2) Override unit manual per tanggal
+                // 3) Unit Batangan (kolom UNIT). Jika SPARE / '-', masuk STANDBY.
+                const assign = getRosterUnitAssignmentForDate(r, dt.ymKey, dt.dayNum);
+                const cleanUnit = String(assign.unit || '').trim();
 
-                if (!cleanUnit || cleanUnit === '-') {
+                if (assign.isSpare || !cleanUnit || cleanUnit === '-') {
                     standbyAuto.push(`${prefix}_${personLine}`);
                     return;
                 }
@@ -563,7 +630,14 @@
                     crewByUnit[uKey] = { operators: [], oilmen: [], washmen: [], helpers: [] };
                 }
 
-                const entry = { row: r, mp, line: personLine };
+                const entry = {
+                    row: r,
+                    mp,
+                    line: personLine,
+                    priority: assign.priority,
+                    source: assign.source,
+                    code: rawCode
+                };
                 if (roleSlot === 'operator') {
                     crewByUnit[uKey].operators.push(entry);
                 } else if (roleSlot === 'oilman') {
@@ -575,6 +649,16 @@
                 } else if (roleSlot === 'helper') {
                     crewByUnit[uKey].helpers.push(entry);
                 }
+            });
+
+            // Urutkan tiap slot unit berdasarkan prioritas:
+            // Priority 1 (Kode Khusus Master Data) > Priority 2 (Override Tanggal) > Priority 3 (Unit Batangan)
+            const sortByPriority = (a, b) => (a.priority - b.priority) || String(a.row?.nama || '').localeCompare(String(b.row?.nama || ''), 'id');
+            Object.values(crewByUnit).forEach(crew => {
+                crew.operators.sort(sortByPriority);
+                crew.oilmen.sort(sortByPriority);
+                crew.washmen.sort(sortByPriority);
+                crew.helpers.sort(sortByPriority);
             });
 
             return { dt, shiftCode, crewByUnit, standbyAuto, tidakHadirAuto, induksiAuto };
@@ -614,10 +698,17 @@
             }
 
             // Tambahkan unit apa pun yang sedang dipakai di Roster ALL untuk kategori format ini
+            // (kecuali SPARE dan kode bay Oil Storage/Washpad yang sudah punya seksi sendiri di format LT/WT)
+            const bayKeySet = new Set([
+                ...DEFAULT_OIL_STORAGE_BAYS.map(b => normalizeHullKey(b.code)),
+                ...DEFAULT_WASHPAD_BAYS.map(b => normalizeHullKey(b.code))
+            ]);
             rosterState.forEach(r => {
                 if (!classifyRosterRoleForDailyFormat(r.jabatan, formatKey)) return;
-                const uDay = dt ? getRosterUnitForDate(r, dt.ymKey, dt.dayNum) : (r.unit || '-');
-                if (!uDay || uDay === '-') return;
+                const assign = dt ? getRosterUnitAssignmentForDate(r, dt.ymKey, dt.dayNum) : null;
+                const uDay = assign ? assign.unit : (r.unit || '-');
+                if (!uDay || uDay === '-' || (typeof isRosterSpareUnit === 'function' && isRosterSpareUnit(uDay))) return;
+                if (formatKey === 'ltwt' && bayKeySet.has(normalizeHullKey(uDay))) return;
                 const master = komisioningState.find(u => normalizeHullKey(u.no_unit) === normalizeHullKey(uDay));
                 pushUnit(master?.no_unit || uDay, master?.model_tipe || '');
             });

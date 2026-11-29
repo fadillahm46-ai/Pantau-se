@@ -578,13 +578,13 @@ function jumpSearchToAtr(nrp, subView = 'monitoring') {
 function jumpSearchToAbsensi(nrp) {
     navigateTo('performa', 'absensi');
     const inp = document.getElementById('absensi-monitoring-search');
-    if (inp) { inp.value = nrp || ''; renderPerformaManpower(); }
+    if (inp) { inp.value = nrp || ''; inp.dispatchEvent(new Event('input', { bubbles: true })); }
 }
 
 function jumpSearchToRosterAll(nrp) {
     navigateTo('roster', 'all');
     const inp = document.getElementById('roster-search');
-    if (inp) { inp.value = nrp || ''; renderRosterTable(); }
+    if (inp) { inp.value = nrp || ''; inp.dispatchEvent(new Event('input', { bubbles: true })); }
 }
 
 function jumpSearchToRosterPersonal(mpId) {
@@ -1606,8 +1606,8 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'master-jab-actions', selectors: ['#master-tab-jabatan button[onclick="openMasterItemModal(\'jabatan\')"]'] },
     { key: 'master-comp-actions', selectors: ['#master-tab-perusahaan button[onclick="openMasterItemModal(\'perusahaan\')"]'] },
     { key: 'master-unit-actions', selectors: ['#master-tab-unit button[onclick="openMasterItemModal(\'unit\')"]'] },
-    { key: 'master-koderoster-actions', selectors: ['#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\')"]'] },
-    { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] }
+    { key: 'master-koderoster-actions', selectors: ['#master-tab-kode-roster button[onclick="downloadMasterKodeRosterExcel()"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\', null, \'excel\')"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\')"]'] },
+    { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="downloadMasterKodeSpiExcel()"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\', null, \'excel\')"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] }
 ];
 
 const MOBILE_FILTER_GROUP_SPECS = [
@@ -2684,6 +2684,74 @@ function initPantauThemeSystem() {
 }
 
 /* =====================================================================
+ * 5B. TOMBOL CLEAR (X) UNIVERSAL PADA SEMUA KOLOM SEARCHING
+ * ===================================================================== */
+
+function attachClearButtonToSearchInput(inputEl) {
+    if (!inputEl || inputEl.dataset.clearBtnAttached === '1') return;
+    const parent = inputEl.parentElement;
+    if (!parent) return;
+    // Lewati input yang sudah memiliki tombol clear khusus (mis. roster-daily-search, global-search-input)
+    if (parent.querySelector('button[id*="clear"], .pantau-search-clear-btn')) {
+        inputEl.dataset.clearBtnAttached = '1';
+        return;
+    }
+
+    inputEl.dataset.clearBtnAttached = '1';
+    if (getComputedStyle(parent).position === 'static') {
+        parent.classList.add('relative');
+    }
+    inputEl.classList.add('has-search-clear-btn');
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pantau-search-clear-btn hidden';
+    btn.title = 'Hapus teks pencarian';
+    btn.setAttribute('aria-label', 'Hapus teks pencarian');
+    btn.innerHTML = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+
+    const syncVisibility = () => {
+        const hasVal = String(inputEl.value || '').length > 0;
+        btn.classList.toggle('hidden', !hasVal);
+    };
+
+    btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+    });
+    btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!inputEl.value) return;
+        inputEl.value = '';
+        syncVisibility();
+        inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+        inputEl.focus();
+    });
+
+    inputEl.addEventListener('input', syncVisibility);
+    inputEl.addEventListener('change', syncVisibility);
+    inputEl.addEventListener('focus', syncVisibility);
+    inputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && inputEl.value) {
+            e.preventDefault();
+            inputEl.value = '';
+            syncVisibility();
+            inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    });
+
+    parent.appendChild(btn);
+    syncVisibility();
+}
+
+function initUniversalSearchClearButtons(root = document) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const selector = 'input[type="text"][id*="search"], input[type="search"], input[type="text"][placeholder^="Cari "]';
+    root.querySelectorAll(selector).forEach(attachClearButtonToSearchInput);
+}
+
+/* =====================================================================
  * 6. APPLY ROLE & NAVIGASI TERPADU (DIPANGGIL SAAT LOGIN / GANTI ROLE / INIT)
  * ===================================================================== */
 
@@ -2706,11 +2774,13 @@ function applyRoleAccessAndNavigationUi() {
 if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', () => {
         initPantauThemeSystem();
+        initUniversalSearchClearButtons();
         initMobileMinimalToolbars();
         initMobileDockScrollGlass();
         initMobileKeyboardChatGuard();
         initDesktopHoverSidebar();
         setTimeout(() => {
+            initUniversalSearchClearButtons();
             applyRoleAccessAndNavigationUi();
         }, 40);
     });

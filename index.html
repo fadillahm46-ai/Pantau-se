@@ -3987,10 +3987,22 @@
                                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                 </div>
                             </div>
-                            <button type="button" onclick="openMasterItemModal('kode-roster')"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
-                                <i class="fa-solid fa-plus"></i><span>Tambah Kode Roster</span>
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" onclick="downloadMasterKodeRosterExcel()"
+                                    title="Download Master Kode Roster ke Excel"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors">
+                                    <i class="fa-solid fa-download text-teal-600"></i><span>Export</span>
+                                </button>
+                                <button type="button" onclick="openMasterItemModal('kode-roster', null, 'excel')"
+                                    title="Upload daftar Kode Roster dari Excel"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
+                                    <i class="fa-solid fa-file-excel"></i><span>Upload Excel</span>
+                                </button>
+                                <button type="button" onclick="openMasterItemModal('kode-roster')"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
+                                    <i class="fa-solid fa-plus"></i><span>Tambah Kode Roster</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="flex-1 overflow-x-auto">
                             <table id="table-master-kode-roster" class="w-full text-left border-collapse min-w-[680px]">
@@ -4000,6 +4012,7 @@
                                         <th class="py-3 px-4 font-normal whitespace-nowrap w-12 text-center">NO</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">KODE ROSTER</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">PEMBACAAN SISTEM</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">UNIT SETTINGAN KHUSUS</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">KETERANGAN</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap text-center">AKSI</th>
                                     </tr>
@@ -4024,10 +4037,22 @@
                                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                 </div>
                             </div>
-                            <button type="button" onclick="openMasterItemModal('kode-spi')"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
-                                <i class="fa-solid fa-plus"></i><span>Tambah / Update Kode SPI</span>
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" onclick="downloadMasterKodeSpiExcel()"
+                                    title="Download Master Kode SPI ke Excel"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors">
+                                    <i class="fa-solid fa-download text-teal-600"></i><span>Export</span>
+                                </button>
+                                <button type="button" onclick="openMasterItemModal('kode-spi', null, 'excel')"
+                                    title="Upload daftar Kode SPI bulanan dari Excel"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
+                                    <i class="fa-solid fa-file-excel"></i><span>Upload Excel</span>
+                                </button>
+                                <button type="button" onclick="openMasterItemModal('kode-spi')"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
+                                    <i class="fa-solid fa-plus"></i><span>Tambah / Update Kode SPI</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="flex-1 overflow-x-auto">
                             <table id="table-master-kode-spi" class="w-full text-left border-collapse min-w-[680px]">
@@ -5357,8 +5382,8 @@
     <!-- ===================================================================== -->
     <div id="modal-master-item"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
+        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 id="modal-master-title" class="text-sm font-bold text-gray-800 truncate">Tambah Master Data</h3>
                     <p id="modal-master-subtitle" class="text-[10px] text-gray-500 truncate mt-0.5">Perubahan otomatis
@@ -5369,7 +5394,24 @@
                     <i class="fa-solid fa-xmark text-xs"></i>
                 </button>
             </div>
-            <form id="form-master-item" onsubmit="handleMasterItemSubmit(event)" class="p-5 space-y-3.5">
+
+            <!-- Mode Switcher: Isi Manual vs Upload Excel (Aktif untuk Kode Roster & Kode SPI saat Tambah) -->
+            <div id="master-mode-switcher" class="hidden px-5 pt-3 shrink-0">
+                <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100">
+                    <button type="button" id="btn-master-mode-manual" onclick="switchMasterItemModalMode('manual')"
+                        class="py-1.5 px-3 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-keyboard"></i>
+                        <span>Isi Manual</span>
+                    </button>
+                    <button type="button" id="btn-master-mode-excel" onclick="switchMasterItemModalMode('excel')"
+                        class="py-1.5 px-3 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-file-excel"></i>
+                        <span>Upload Excel</span>
+                    </button>
+                </div>
+            </div>
+
+            <form id="form-master-item" onsubmit="handleMasterItemSubmit(event)" class="p-5 space-y-3.5 overflow-y-auto">
                 <input type="hidden" id="master-item-type" value="">
                 <input type="hidden" id="master-item-edit-id" value="">
 
@@ -5469,10 +5511,20 @@
                         </div>
                     </div>
                     <div>
+                        <label for="master-kode-roster-unit-target"
+                            class="block text-xs font-semibold text-gray-700 mb-1">Unit Settingan Khusus <span
+                                class="text-gray-400 font-normal">(Opsional — Prioritas Roster Daily)</span></label>
+                        <input id="master-kode-roster-unit-target" type="text" list="master-kode-unit-datalist"
+                            autocomplete="off" placeholder="Kosongkan untuk kode reguler (DWS/NWS), atau isi No Unit mis. WT2645 / LT2535"
+                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        <datalist id="master-kode-unit-datalist"></datalist>
+                        <p class="text-[9.5px] text-gray-500 mt-1 leading-relaxed">Jika diisi (mis. kode <strong>DS08</strong> &rarr; Unit <strong>WT2645</strong>), maka personil dengan kode tersebut pada tanggal tertentu akan <strong>diprioritaskan ke unit ini</strong> di Roster Daily, Roster Personal, &amp; Info Settingan (menggantikan unit batangan atau menarik MP SPARE).</p>
+                    </div>
+                    <div>
                         <label for="master-kode-roster-ket"
                             class="block text-xs font-semibold text-gray-700 mb-1">Keterangan Kode *</label>
                         <input id="master-kode-roster-ket" type="text"
-                            placeholder="Contoh: SHIFT 1 / SHIFT 2 / LIBUR / CUTI / INDUKSI / MCU / TRAINING"
+                            placeholder="Contoh: SHIFT 1 / SHIFT 2 / Settingan Khusus Unit 08 / LIBUR / CUTI"
                             class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                     </div>
                 </div>
@@ -5538,6 +5590,61 @@
                     </button>
                 </div>
             </form>
+
+            <!-- Panel Upload Excel Master (Kode Roster & Kode SPI) -->
+            <div id="master-item-excel-panel" class="hidden flex-1 flex-col min-h-0">
+                <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+                    <div
+                        class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
+                            <p id="master-excel-template-desc" class="text-[10px] text-teal-700 mt-0.5">Format kolom sesuai Master Data.</p>
+                        </div>
+                        <button type="button" onclick="downloadMasterItemExcelTemplate()"
+                            class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
+                            <i class="fa-solid fa-download"></i>
+                            <span>Template</span>
+                        </button>
+                    </div>
+
+                    <div>
+                        <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
+                        <label for="master-excel-file"
+                            class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
+                            <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
+                            <span id="master-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel (.xlsx, .xls, .csv)</span>
+                            <span id="master-excel-summary"
+                                class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
+                        </label>
+                        <input id="master-excel-file" type="file" accept=".xlsx,.xls,.csv"
+                            onchange="handleMasterItemExcelFileChange(event)" class="hidden">
+                    </div>
+
+                    <div id="master-excel-preview" class="hidden rounded-xl border border-gray-200 overflow-hidden"></div>
+
+                    <div>
+                        <label for="master-excel-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
+                        <select id="master-excel-save-mode"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            <option value="overwrite">Timpa Data Lama (Update data sama + Tambah baru)</option>
+                            <option value="append">Tambah Data Baru Saja (Data lama dipertahankan)</option>
+                            <option value="replace_all">Ganti Semua Data (Hapus data lama, ganti isi file ini)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-end gap-2 shrink-0">
+                    <button type="button" onclick="closeMasterItemModal()"
+                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">
+                        Batal
+                    </button>
+                    <button type="button" id="btn-import-master-excel" disabled onclick="handleMasterItemExcelImport()"
+                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-all inline-flex items-center gap-2">
+                        <i class="fa-solid fa-file-import"></i>
+                        <span>Import &amp; Simpan</span>
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 

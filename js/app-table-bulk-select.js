@@ -328,15 +328,26 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'master-kode-roster-tbody': {
             const before = masterKodeRosterState.length;
+            const deletedKodes = masterKodeRosterState
+                .filter(k => numSet.has(Number(k.id)))
+                .map(k => k.kode)
+                .filter(Boolean);
             masterKodeRosterState = masterKodeRosterState.filter(k => !numSet.has(Number(k.id)));
             deletedCount = before - masterKodeRosterState.length;
+            if (deletedKodes.length && typeof deleteMasterKodeRosterFromSupabase === 'function') {
+                deleteMasterKodeRosterFromSupabase(deletedKodes);
+            }
             syncAllMasterConnections(false);
             break;
         }
         case 'master-kode-spi-tbody': {
             const before = masterKodeSpiState.length;
+            const deletedItems = masterKodeSpiState.filter(s => numSet.has(Number(s.id)));
             masterKodeSpiState = masterKodeSpiState.filter(s => !numSet.has(Number(s.id)));
             deletedCount = before - masterKodeSpiState.length;
+            if (deletedItems.length && typeof deleteMasterKodeSpiFromSupabase === 'function') {
+                deleteMasterKodeSpiFromSupabase(deletedItems);
+            }
             syncAllMasterConnections(false);
             break;
         }

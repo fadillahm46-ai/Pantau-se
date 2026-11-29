@@ -2359,6 +2359,45 @@ html[data-pantau-theme="cloud-ice"] #pantau-splash-screen {
         linear-gradient(160deg, #EFF2F7 0%, #E6EEF8 50%, #D9E4F5 100%);
 }
 
+/* Tombol Clear (X) Universal pada Semua Kolom Searching */
+input.has-search-clear-btn {
+    padding-right: 1.9rem !important;
+}
+
+.pantau-search-clear-btn {
+    position: absolute;
+    right: 0.45rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 9999px;
+    border: none;
+    background: rgba(148, 163, 184, 0.22);
+    color: #64748B;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    line-height: 1;
+    z-index: 5;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.pantau-search-clear-btn.hidden {
+    display: none !important;
+}
+
+.pantau-search-clear-btn:hover {
+    background: rgba(100, 116, 139, 0.30);
+    color: #1E293B;
+}
+
+.pantau-search-clear-btn:active {
+    transform: translateY(-50%) scale(0.92);
+}
+
 /* =========================================================================
  * 11. GRACEFUL FALLBACK & ACCESSIBILITY (Reduced Motion / No Backdrop Blur)
  * ========================================================================= */
