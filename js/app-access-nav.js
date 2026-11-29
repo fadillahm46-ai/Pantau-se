@@ -592,11 +592,31 @@ function jumpSearchToRosterPersonal(mpId) {
     navigateTo('roster', 'roster-personal');
     const searchEl = document.getElementById('roster-personal-search');
     if (searchEl) searchEl.value = '';
+    const matchRow = mp
+        ? rosterState.find(r => String(r.nrp).trim().toLowerCase() === String(mp.nrp).trim().toLowerCase())
+        : null;
+    if (matchRow && typeof isRosterRowInMonth === 'function' && typeof getLatestRosterMonthForRow === 'function') {
+        const mSel = document.getElementById('roster-personal-month');
+        const ySel = document.getElementById('roster-personal-year');
+        const curYm = `${ySel?.value || '2026'}-${mSel?.value ?? '10'}`;
+        if (!isRosterRowInMonth(matchRow, curYm)) {
+            const latest = getLatestRosterMonthForRow(matchRow);
+            if (latest && mSel && ySel) {
+                if (!Array.from(ySel.options).some(o => Number(o.value) === latest.year)) {
+                    const opt = document.createElement('option');
+                    opt.value = String(latest.year);
+                    opt.textContent = String(latest.year);
+                    ySel.appendChild(opt);
+                }
+                mSel.value = String(latest.monthIdx);
+                ySel.value = String(latest.year);
+            }
+        }
+    }
     if (typeof populateRosterPersonalSelect === 'function') populateRosterPersonalSelect(false);
     const sel = document.getElementById('roster-personal-person');
-    if (sel && mp) {
-        const matchRow = rosterState.find(r => String(r.nrp).trim().toLowerCase() === String(mp.nrp).trim().toLowerCase());
-        if (matchRow) sel.value = String(matchRow.id);
+    if (sel && matchRow) {
+        sel.value = String(matchRow.id);
     }
     if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
 }

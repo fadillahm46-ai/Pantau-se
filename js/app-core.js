@@ -193,6 +193,92 @@ function buildInitialMonthlyRosterSchedule(offDayStr, overrides = {}) {
 // Roster aktif bulanan (kosong saat awal produksi — diisi dari Supabase / input & upload Excel)
 let rosterState = [];
 
+function getRosterRowMonthKeys(row) {
+    const sbm = row && typeof row.scheduleByMonth === 'object' && row.scheduleByMonth !== null
+        ? row.scheduleByMonth
+        : null;
+    if (!sbm) return [];
+    return Object.keys(sbm).filter(k => /^\d{4}-\d{1,2}$/.test(k) && sbm[k] && typeof sbm[k] === 'object');
+}
+
+function isRosterRowInMonth(row, ymKey) {
+    if (!row || !ymKey) return false;
+    const keys = getRosterRowMonthKeys(row);
+    // Fallback untuk baris legacy yang sama sekali belum punya key bulan agar tetap terlihat & bisa dikelola/dihapus
+    if (keys.length === 0) return true;
+    return Object.prototype.hasOwnProperty.call(row.scheduleByMonth, ymKey) &&
+        row.scheduleByMonth[ymKey] &&
+        typeof row.scheduleByMonth[ymKey] === 'object';
+}
+
+function getLatestRosterMonthForRow(row) {
+    const keys = getRosterRowMonthKeys(row);
+    if (!keys.length) return null;
+    keys.sort((a, b) => {
+        const [ya, ma] = a.split('-').map(Number);
+        const [yb, mb] = b.split('-').map(Number);
+        return (yb - ya) || (mb - ma);
+    });
+    const [year, monthIdx] = keys[0].split('-').map(Number);
+    return { year, monthIdx, ymKey: keys[0] };
+}
+
+function deleteRosterRowsForMonth(rowIds, ymKey) {
+    const idSet = new Set(Array.from(rowIds || []).map(v => Number(v)));
+    if (!idSet.size || !ymKey) {
+        return { deletedCount: 0, keptInOtherMonthsCount: 0, permanentlyRemovedCount: 0, updatedRows: [], removedNrps: [] };
+    }
+
+    const updatedRows = [];
+    const removedNrps = [];
+    const nextRoster = [];
+    let deletedCount = 0;
+    let keptInOtherMonthsCount = 0;
+    let permanentlyRemovedCount = 0;
+
+    rosterState.forEach(r => {
+        if (!idSet.has(Number(r.id))) {
+            nextRoster.push(r);
+            return;
+        }
+        const hadMonth = isRosterRowInMonth(r, ymKey);
+        if (r.scheduleByMonth && Object.prototype.hasOwnProperty.call(r.scheduleByMonth, ymKey)) {
+            delete r.scheduleByMonth[ymKey];
+        }
+        if (r.unitByMonth && Object.prototype.hasOwnProperty.call(r.unitByMonth, ymKey)) {
+            delete r.unitByMonth[ymKey];
+        }
+        if (hadMonth) deletedCount++;
+
+        const remainingKeys = getRosterRowMonthKeys(r);
+        if (remainingKeys.length > 0) {
+            // Masih punya roster di bulan lain (mis. Desember) -> tetap simpan, hanya update schedule_by_month di Supabase
+            nextRoster.push(r);
+            updatedRows.push(r);
+            keptInOtherMonthsCount++;
+        } else {
+            // Sudah tidak punya roster di bulan mana pun -> hapus baris personil dari rosterState & Supabase
+            const cleanNrp = String(r.nrp || '').trim();
+            if (cleanNrp && cleanNrp !== '-') removedNrps.push(cleanNrp);
+            permanentlyRemovedCount++;
+        }
+    });
+
+    rosterState = nextRoster;
+
+    if (updatedRows.length > 0 && typeof pushRosterRowsToSupabase === 'function') {
+        pushRosterRowsToSupabase(updatedRows).catch(() => { });
+    }
+    if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {
+        deleteRosterRowsFromSupabase(removedNrps).catch(() => { });
+    }
+    if (typeof schedulePersistLocalCache === 'function') {
+        schedulePersistLocalCache();
+    }
+
+    return { deletedCount, keptInOtherMonthsCount, permanentlyRemovedCount, updatedRows, removedNrps };
+}
+
 function isPersonOutOfRoster(mp) {
     if (!mp || !Array.isArray(rosterState) || rosterState.length === 0) return false;
     const nrp = String(mp.nrp || '').trim().toLowerCase();

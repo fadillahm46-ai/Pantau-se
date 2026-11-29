@@ -150,15 +150,19 @@
             const sel = document.getElementById('roster-personal-person');
             if (!sel) return;
             const query = (document.getElementById('roster-personal-search')?.value || '').trim().toLowerCase();
+            const monthIdx = parseInt(document.getElementById('roster-personal-month')?.value ?? '10', 10);
+            const year = parseInt(document.getElementById('roster-personal-year')?.value || '2026', 10);
+            const ymKey = `${year}-${monthIdx}`;
             const prevVal = sel.value;
 
             const filtered = rosterState.filter(r => {
+                if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
                 if (!query) return true;
-                return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit}`.toLowerCase().includes(query);
+                return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
             });
 
             if (!filtered.length) {
-                sel.innerHTML = '<option value="">— Tidak ada personil di Roster —</option>';
+                sel.innerHTML = '<option value="">— Tidak ada personil pada bulan ini —</option>';
                 sel.value = '';
             } else {
                 sel.innerHTML = filtered.map(r =>
@@ -202,17 +206,22 @@
 
             populateRosterPersonalSelect(false);
 
-            const personSel = document.getElementById('roster-personal-person');
-            const rowId = Number(personSel?.value || 0);
-            const row = rosterState.find(r => Number(r.id) === rowId) || rosterState[0] || null;
             const monthIdx = parseInt(document.getElementById('roster-personal-month')?.value ?? '10', 10);
             const year = parseInt(document.getElementById('roster-personal-year')?.value || '2026', 10);
             const ymKey = `${year}-${monthIdx}`;
             const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+            const monthRows = rosterState.filter(r =>
+                typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true
+            );
+
+            const personSel = document.getElementById('roster-personal-person');
+            const rowId = Number(personSel?.value || 0);
+            const row = monthRows.find(r => Number(r.id) === rowId) || monthRows[0] || null;
 
             if (!row) {
-                profileEl.innerHTML = '<p class="text-xs text-gray-400">Belum ada personil terdaftar pada Roster SE. Tambahkan personil di <strong>Roster ALL</strong> terlebih dahulu.</p>';
-                gridEl.innerHTML = '<div class="col-span-7 py-12 text-center text-xs text-gray-400">Kalender kosong karena belum ada data personil Roster.</div>';
+                const periodLabel = `${(typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[monthIdx]) ? MONTH_NAMES_ID[monthIdx] : ''} ${year}`.trim();
+                profileEl.innerHTML = `<p class="text-xs text-gray-400">Belum ada personil terdaftar pada Roster bulan <strong>${escapeHtml(periodLabel)}</strong>. Tambahkan personil atau upload di <strong>Roster ALL</strong> terlebih dahulu.</p>`;
+                gridEl.innerHTML = `<div class="col-span-7 py-12 text-center text-xs text-gray-400">Kalender ${escapeHtml(periodLabel)} kosong karena belum ada data personil Roster pada bulan ini.</div>`;
                 return;
             }
 
@@ -587,6 +596,7 @@
             const induksiAuto = [];
 
             rosterState.forEach(r => {
+                if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, dt.ymKey)) return;
                 const roleSlot = classifyRosterRoleForDailyFormat(r.jabatan, formatKey);
                 if (!roleSlot) return;
 
@@ -704,6 +714,7 @@
                 ...DEFAULT_WASHPAD_BAYS.map(b => normalizeHullKey(b.code))
             ]);
             rosterState.forEach(r => {
+                if (dt && typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, dt.ymKey)) return;
                 if (!classifyRosterRoleForDailyFormat(r.jabatan, formatKey)) return;
                 const assign = dt ? getRosterUnitAssignmentForDate(r, dt.ymKey, dt.dayNum) : null;
                 const uDay = assign ? assign.unit : (r.unit || '-');

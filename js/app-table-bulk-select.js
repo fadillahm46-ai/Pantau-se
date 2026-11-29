@@ -184,7 +184,14 @@ function getBulkDeleteLabel(tbodyId) {
         'rental-bib-tbody': 'data Rental BIB',
         'crane-timeframe-tbody': 'jadwal Time Frame Big Crane',
         'punishment-history-tbody': 'riwayat Punishment',
-        'roster-table-body': 'baris Roster SE',
+        'roster-table-body': (() => {
+            if (typeof getRosterActiveMonthYear === 'function' && typeof MONTH_NAMES_ID !== 'undefined') {
+                const { monthIdx, year } = getRosterActiveMonthYear();
+                const period = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
+                return `baris Roster bulan ${period} (bulan lain tetap aman)`;
+            }
+            return 'baris Roster SE bulan aktif';
+        })(),
         'master-jabatan-tbody': 'Master Jabatan',
         'master-perusahaan-tbody': 'Master Perusahaan',
         'master-kode-roster-tbody': 'Master Kode Roster',
@@ -299,12 +306,18 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
                 const canDel = verifyRosterBulkDeleteAccess(numSet, () => executeBulkDeleteForTable(tableEl, keys));
                 if (!canDel) return;
             }
-            const removedNrps = rosterState.filter(r => numSet.has(Number(r.id))).map(r => r.nrp);
-            const before = rosterState.length;
-            rosterState = rosterState.filter(r => !numSet.has(Number(r.id)));
-            deletedCount = before - rosterState.length;
-            if (removedNrps.length && typeof deleteRosterRowsFromSupabase === 'function') {
-                deleteRosterRowsFromSupabase(removedNrps);
+            const activeInfo = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear() : null;
+            if (activeInfo && typeof deleteRosterRowsForMonth === 'function') {
+                const res = deleteRosterRowsForMonth(Array.from(numSet), activeInfo.ymKey);
+                deletedCount = res.deletedCount;
+            } else {
+                const removedNrps = rosterState.filter(r => numSet.has(Number(r.id))).map(r => r.nrp);
+                const before = rosterState.length;
+                rosterState = rosterState.filter(r => !numSet.has(Number(r.id)));
+                deletedCount = before - rosterState.length;
+                if (removedNrps.length && typeof deleteRosterRowsFromSupabase === 'function') {
+                    deleteRosterRowsFromSupabase(removedNrps);
+                }
             }
             renderRosterTable();
             renderManpowerTable();
