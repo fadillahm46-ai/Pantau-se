@@ -836,7 +836,7 @@ function getFilteredRosterRows() {
     return rosterState.filter(r => {
         if (!matchesRosterSubMenu(r.jabatan, activeRosterSubMenu)) return false;
         if (!query) return true;
-        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit}`.toLowerCase().includes(query);
+        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
     });
 }
 
@@ -889,7 +889,7 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
             <td class="py-2 px-2.5 sm:sticky sm:left-[132px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
             </td>
-            <td colspan="2" class="py-2 px-2 bg-white whitespace-nowrap"></td>
+            <td colspan="4" class="py-2 px-2 bg-white whitespace-nowrap"></td>
             ${shift1Cells}
         </tr>
         <tr class="roster-summary-s2 bg-[#006740] text-white">
@@ -902,7 +902,7 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
             <td class="py-2 px-2.5 sm:sticky sm:left-[132px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
             </td>
-            <td colspan="2" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
+            <td colspan="4" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
             ${shift2Cells}
         </tr>
     `;
@@ -930,6 +930,14 @@ function renderRosterTable() {
 
     renderRosterLegend();
 
+    const lokasiDatalist = document.getElementById('roster-lokasi-datalist');
+    if (lokasiDatalist) {
+        const uniqLokasi = Array.from(new Set(
+            rosterState.map(r => String(r.lokasi || '').trim()).filter(v => v && v !== '-')
+        )).sort((a, b) => a.localeCompare(b, 'id'));
+        lokasiDatalist.innerHTML = uniqLokasi.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+    }
+
     const getIconCls = (col) => {
         if (rosterSortState.column === col && rosterSortState.direction === 'desc') return 'fa-sort-down text-teal-600';
         if (rosterSortState.column === col && rosterSortState.direction === 'asc') return 'fa-sort-up text-teal-600';
@@ -945,8 +953,14 @@ function renderRosterTable() {
                     <th rowspan="2" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[132px] z-20 bg-gray-50 w-[148px] min-w-[148px] max-w-[148px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NAMA</span><i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></div>
                     </th>
+                    <th rowspan="2" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>JABATAN</span><i class="fa-solid ${getIconCls('jabatan')} text-[8px]"></i></div>
+                    </th>
                     <th rowspan="2" onclick="toggleRosterSort('unit')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[92px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>UNIT</span><i class="fa-solid ${getIconCls('unit')} text-[8px]"></i></div>
+                    </th>
+                    <th rowspan="2" onclick="toggleRosterSort('lokasi')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[116px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>LOKASI</span><i class="fa-solid ${getIconCls('lokasi')} text-[8px]"></i></div>
                     </th>
                     <th rowspan="2" onclick="toggleRosterSort('off')" class="py-2 px-2 text-center cursor-pointer select-none hover:bg-gray-100 bg-red-50/70 text-red-700 min-w-[78px] whitespace-nowrap">
                         <div class="flex items-center justify-center gap-1"><span>OFF</span><i class="fa-solid ${getIconCls('off')} text-[8px]"></i></div>
@@ -985,7 +999,7 @@ function renderRosterTable() {
 
     if (rows.length === 0) {
         const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'kategori ini';
-        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 5}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong>. Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong>. Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.</td></tr>`;
         renderRosterShiftSummaryFooter([]);
         syncRosterEditToolbarState();
         renderRosterInfoPanel();
@@ -1015,8 +1029,10 @@ function renderRosterTable() {
                         <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[132px] z-10 ${rowBg} group-hover:bg-teal-50 w-[148px] min-w-[148px] max-w-[148px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                             <button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ganti nama dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer' : 'cursor-not-allowed'} group/name max-w-full block">
                                 <p class="text-gray-800 font-medium truncate ${canEditRow ? 'group-hover/name:text-teal-700' : ''}">${escapeHtml(r.nama)}</p>
-                                <p class="text-[8.5px] text-gray-400 truncate">${escapeHtml(r.jabatan || '-')}</p>
                             </button>
+                        </td>
+                        <td id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
+                            <button type="button" onclick="openRosterJabatanInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah jabatan dari Master Data Jabatan' : lockedHint)}" class="text-left text-[10px] text-gray-700 truncate max-w-full block ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'}">${escapeHtml(r.jabatan || '-')}</button>
                         </td>
                         <td id="roster-unit-cell-${r.id}" class="p-0 whitespace-nowrap">
                             <input
@@ -1035,6 +1051,24 @@ function renderRosterTable() {
                                 onkeydown="handleRosterUnitDirectKeydown(event, this)"
                                 onblur="commitRosterUnitDirectInput(this)"
                                 class="roster-grid-input w-full min-w-[88px] h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
+                            >
+                        </td>
+                        <td id="roster-lokasi-cell-${r.id}" class="p-0 whitespace-nowrap">
+                            <input
+                                type="text"
+                                id="roster-lokasi-input-${r.id}"
+                                list="roster-lokasi-datalist"
+                                data-row-id="${Number(r.id)}"
+                                data-prev="${escapeHtml(r.lokasi || '-')}"
+                                value="${escapeHtml(r.lokasi || '-')}"
+                                autocomplete="off"
+                                spellcheck="false"
+                                ${canEditRow ? '' : 'readonly'}
+                                title="${escapeHtml(canEditRow ? "Ketik langsung Lokasi penempatan (atau '-' untuk kosong)" : lockedHint)}"
+                                ${canEditRow ? 'onfocus="this.select()"' : `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"`}
+                                onkeydown="handleRosterLokasiDirectKeydown(event, this)"
+                                onblur="commitRosterLokasiDirectInput(this)"
+                                class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
                             >
                         </td>
                         <td id="roster-off-cell-${r.id}" class="py-2 px-2 text-center whitespace-nowrap ${offDisplay !== '-' ? 'bg-red-50/70' : ''}">
@@ -1702,6 +1736,47 @@ function commitRosterPersonEdit(rowId, mpId) {
     renderRosterTable();
     renderManpowerTable();
     showToast(`Baris roster diubah ke ${mp.nama} (${mp.nrp}).`, 'success');
+}
+
+function openRosterJabatanInlineEdit(rowId) {
+    const row = rosterState.find(r => Number(r.id) === Number(rowId));
+    const cell = document.getElementById(`roster-jabatan-cell-${rowId}`);
+    if (!row || !cell) return;
+    if (!requireRosterEditAccess(null, row, () => openRosterJabatanInlineEdit(rowId))) return;
+
+    const currentJab = String(row.jabatan || '').trim();
+    const jabatanList = Array.isArray(masterJabatanState)
+        ? masterJabatanState.map(j => String(j?.nama || j || '').trim()).filter(Boolean)
+        : [];
+    if (currentJab && !jabatanList.some(j => j.toLowerCase() === currentJab.toLowerCase())) {
+        jabatanList.unshift(currentJab);
+    }
+    const opts = ['<option value="">-</option>'].concat(
+        jabatanList.map(j => {
+            const selected = j.toLowerCase() === currentJab.toLowerCase() ? 'selected' : '';
+            return `<option value="${escapeHtml(j)}" ${selected}>${escapeHtml(j)}</option>`;
+        })
+    ).join('');
+
+    cell.innerHTML = `
+                <select
+                    id="roster-jabatan-select-${rowId}"
+                    onchange="commitRosterJabatanEdit(${Number(rowId)}, this.value)"
+                    onblur="renderRosterTable()"
+                    class="w-40 px-1.5 py-1 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                >${opts}</select>
+            `;
+    document.getElementById(`roster-jabatan-select-${rowId}`)?.focus();
+}
+
+function commitRosterJabatanEdit(rowId, jabatanVal) {
+    const row = rosterState.find(r => Number(r.id) === Number(rowId));
+    if (row && !hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
+    if (row) {
+        row.jabatan = String(jabatanVal || '').trim();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+    }
+    renderRosterTable();
 }
 
 function openRosterUnitInlineEdit(rowId) {
@@ -2558,8 +2633,10 @@ function handleRosterUnitDirectKeydown(event, inputEl) {
         event.preventDefault();
         if (commitRosterUnitDirectInput(inputEl)) {
             const rowId = Number(inputEl.dataset.rowId);
+            const lokasiInput = document.getElementById(`roster-lokasi-input-${rowId}`);
             const firstDay = document.getElementById(`roster-day-input-${rowId}-1`);
-            if (firstDay) firstDay.focus();
+            if (lokasiInput) lokasiInput.focus();
+            else if (firstDay) firstDay.focus();
             else inputEl.blur();
         }
     } else if (event.key === 'Escape') {
@@ -2568,6 +2645,43 @@ function handleRosterUnitDirectKeydown(event, inputEl) {
         inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
         inputEl.blur();
     }
+}
+
+function handleRosterLokasiDirectKeydown(event, inputEl) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        if (commitRosterLokasiDirectInput(inputEl)) {
+            const rowId = Number(inputEl.dataset.rowId);
+            const firstDay = document.getElementById(`roster-day-input-${rowId}-1`);
+            if (firstDay) firstDay.focus();
+            else inputEl.blur();
+        }
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        inputEl.value = inputEl.dataset.prev || '-';
+        inputEl.blur();
+    }
+}
+
+function commitRosterLokasiDirectInput(inputEl) {
+    if (!inputEl) return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const prevVal = String(inputEl.dataset.prev || '-').trim() || '-';
+    const nextVal = String(inputEl.value || '').trim() || '-';
+    const row = rosterState.find(r => Number(r.id) === rowId);
+    if (!row) return false;
+    if (!hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevVal;
+        return false;
+    }
+
+    inputEl.value = nextVal;
+    inputEl.dataset.prev = nextVal;
+    if (String(row.lokasi || '-').trim() !== nextVal) {
+        row.lokasi = nextVal;
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+    }
+    return true;
 }
 
 function commitRosterUnitDirectInput(inputEl) {
@@ -3123,6 +3237,8 @@ function openAddRosterRowModal() {
             komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.no_unit)} — ${escapeHtml(u.model_tipe)}</option>`)
         ).join('');
     }
+    const lokasiEl = document.getElementById('roster-add-lokasi');
+    if (lokasiEl) lokasiEl.value = '';
     const offEl = document.getElementById('roster-add-off-day');
     if (offEl) offEl.value = 'Senin 1';
 
@@ -3139,6 +3255,7 @@ function handleAddRosterRowSubmit(event) {
     event.preventDefault();
     const mpId = Number(document.getElementById('roster-add-mp')?.value);
     const unitVal = document.getElementById('roster-add-unit')?.value || '-';
+    const lokasiVal = String(document.getElementById('roster-add-lokasi')?.value || '').trim() || '-';
     const offDayVal = document.getElementById('roster-add-off-day')?.value || 'Senin 1';
     const mp = manpowerState.find(m => Number(m.id) === mpId);
     if (!mp) return;
@@ -3158,6 +3275,7 @@ function handleAddRosterRowSubmit(event) {
     const offLabel = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(normalizedOff) : normalizedOff;
     if (existing) {
         existing.unit = unitVal;
+        existing.lokasi = lokasiVal !== '-' ? lokasiVal : (existing.lokasi || '-');
         existing.jabatan = mp.jabatan;
         existing.offDay = normalizedOff;
         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
@@ -3171,6 +3289,7 @@ function handleAddRosterRowSubmit(event) {
             nama: mp.nama,
             jabatan: mp.jabatan,
             unit: unitVal,
+            lokasi: lokasiVal,
             offDay: normalizedOff,
             scheduleByMonth: { [ymKey]: monthSched }
         });
@@ -3211,8 +3330,8 @@ function downloadRosterExcelTemplate() {
     }
     const { monthIdx, year, daysInMonth } = getRosterActiveMonthYear();
     const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
-    const row1 = ['NO', 'NRP', 'NAMA', 'UNIT', 'OFF'];
-    const row2 = ['', '', '', '', ''];
+    const row1 = ['NO', 'NRP', 'NAMA', 'JABATAN', 'UNIT', 'LOKASI', 'OFF'];
+    const row2 = ['', '', '', '', '', '', ''];
     for (let d = 1; d <= daysInMonth; d++) {
         row1.push(d);
         row2.push(DAYS_SHORT_ID[new Date(year, monthIdx, d).getDay()]);
@@ -3220,7 +3339,7 @@ function downloadRosterExcelTemplate() {
 
     const ws = XLSX.utils.aoa_to_sheet([row1, row2]);
     ws['!cols'] = [
-        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 12 }, { wch: 11 },
+        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 20 }, { wch: 12 }, { wch: 16 }, { wch: 11 },
         ...Array.from({ length: daysInMonth }, () => ({ wch: 7 }))
     ];
     const wb = XLSX.utils.book_new();
@@ -3260,8 +3379,8 @@ function downloadRosterAllExcel() {
         return;
     }
 
-    const row1 = ['NO', 'NRP', 'NAMA', 'JABATAN', 'UNIT', 'OFF'];
-    const row2 = ['', '', '', '', '', ''];
+    const row1 = ['NO', 'NRP', 'NAMA', 'JABATAN', 'UNIT', 'LOKASI', 'OFF'];
+    const row2 = ['', '', '', '', '', '', ''];
     for (let d = 1; d <= daysInMonth; d++) {
         row1.push(d);
         row2.push(DAYS_SHORT_ID[new Date(year, monthIdx, d).getDay()]);
@@ -3280,6 +3399,7 @@ function downloadRosterAllExcel() {
             String(r.nama || '').toUpperCase(),
             String(r.jabatan || '-'),
             String(r.unit || '-').toUpperCase(),
+            String(r.lokasi || '-'),
             String(offDisplay || '-').toUpperCase()
         ];
         for (let d = 1; d <= daysInMonth; d++) {
@@ -3292,8 +3412,8 @@ function downloadRosterAllExcel() {
         return line;
     });
 
-    const summaryShift1 = ['SHIFT 1', '', '', 'Siang (DWS)', '', ''];
-    const summaryShift2 = ['SHIFT 2', '', '', 'Malam (NWS)', '', ''];
+    const summaryShift1 = ['SHIFT 1', '', '', 'Siang (DWS)', '', '', ''];
+    const summaryShift2 = ['SHIFT 2', '', '', 'Malam (NWS)', '', '', ''];
     for (let d = 1; d <= daysInMonth; d++) {
         summaryShift1.push(shift1Counts[d]);
         summaryShift2.push(shift2Counts[d]);
@@ -3301,7 +3421,7 @@ function downloadRosterAllExcel() {
 
     const aoa = [row1, row2, ...dataRows, summaryShift1, summaryShift2];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    const totalCols = 6 + daysInMonth;
+    const totalCols = 7 + daysInMonth;
     const totalRows = aoa.length;
     const s1RowIdx = 2 + dataRows.length;
     const s2RowIdx = s1RowIdx + 1;
@@ -3327,8 +3447,8 @@ function downloadRosterAllExcel() {
 
     // 1. Styling Header (Baris 0 & 1)
     for (let c = 0; c < totalCols; c++) {
-        const isDayCol = c >= 6;
-        const dNum = c - 5;
+        const isDayCol = c >= 7;
+        const dNum = c - 6;
         const dow = isDayCol ? new Date(year, monthIdx, dNum).getDay() : -1;
         const isWeekend = dow === 0 || dow === 6;
         const hdrFill = isWeekend ? 'FEE2E2' : 'E5E7EB';
@@ -3347,8 +3467,8 @@ function downloadRosterAllExcel() {
     for (let i = 0; i < dataRows.length; i++) {
         const rIdx = 2 + i;
         for (let c = 0; c < totalCols; c++) {
-            if (c < 6) {
-                const isLeft = (c === 2 || c === 3);
+            if (c < 7) {
+                const isLeft = (c === 2 || c === 3 || c === 5);
                 ensureCellStyle(rIdx, c, {
                     font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '000000' } },
                     fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFF' } },
@@ -3384,7 +3504,7 @@ function downloadRosterAllExcel() {
         });
     }
 
-    // Merge vertikal kolom A-F di header & merge label SHIFT 1 / SHIFT 2 di footer
+    // Merge vertikal kolom A-G di header & merge label SHIFT 1 / SHIFT 2 di footer
     ws['!merges'] = [
         { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
         { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
@@ -3392,14 +3512,15 @@ function downloadRosterAllExcel() {
         { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } },
         { s: { r: 0, c: 4 }, e: { r: 1, c: 4 } },
         { s: { r: 0, c: 5 }, e: { r: 1, c: 5 } },
+        { s: { r: 0, c: 6 }, e: { r: 1, c: 6 } },
         { s: { r: s1RowIdx, c: 0 }, e: { r: s1RowIdx, c: 2 } },
-        { s: { r: s1RowIdx, c: 3 }, e: { r: s1RowIdx, c: 5 } },
+        { s: { r: s1RowIdx, c: 3 }, e: { r: s1RowIdx, c: 6 } },
         { s: { r: s2RowIdx, c: 0 }, e: { r: s2RowIdx, c: 2 } },
-        { s: { r: s2RowIdx, c: 3 }, e: { r: s2RowIdx, c: 5 } }
+        { s: { r: s2RowIdx, c: 3 }, e: { r: s2RowIdx, c: 6 } }
     ];
 
     ws['!cols'] = [
-        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 20 }, { wch: 11 }, { wch: 10 },
+        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 20 }, { wch: 11 }, { wch: 16 }, { wch: 10 },
         ...Array.from({ length: daysInMonth }, () => ({ wch: 6.5 }))
     ];
     ws['!rows'] = Array.from({ length: totalRows }, (_, idx) => ({ hpt: idx < 2 ? 20 : 19 }));
@@ -3449,9 +3570,10 @@ function handleRosterExcelUpload(event) {
 
             const nrpCol = findCol(['NRP', 'NIK']);
             const namaCol = findCol(['NAMA', 'NAMA MANPOWER', 'NAME']);
+            const jabatanCol = findCol(['JABATAN', 'ROLE', 'POSITION', 'POSISI']);
             const unitCol = findCol(['UNIT', 'NO UNIT']);
+            const lokasiCol = findCol(['LOKASI', 'LOCATION', 'AREA', 'CLUSTER', 'PIT', 'SITE', 'PENEMPATAN']);
             const offCol = findCol(['OFF', 'HARI OFF', 'OFF DAY']);
-            const jabatanCol = findCol(['JABATAN', 'ROLE', 'POSITION']);
 
             const dayCols = {};
             headerRow.forEach((h, idx) => {
@@ -3495,11 +3617,15 @@ function handleRosterExcelUpload(event) {
                     offDay = detectOffDayFromSchedule(year, monthIdx, monthSched, daysInMonth);
                 }
 
+                const excelJabatan = jabatanCol >= 0 ? String(row[jabatanCol] || '').trim() : '';
+                const excelLokasi = lokasiCol >= 0 ? String(row[lokasiCol] || '').trim() : '';
+
                 parsedRows.push({
                     nrp: nrp || matchedMp?.nrp || '-',
                     nama: nama || matchedMp?.nama || '-',
-                    jabatan: matchedMp?.jabatan || (jabatanCol >= 0 ? String(row[jabatanCol] || '').trim() : '') || defaultJabatan,
+                    jabatan: (excelJabatan && excelJabatan !== '-' ? excelJabatan : '') || matchedMp?.jabatan || defaultJabatan,
                     unit: unitCol >= 0 ? (String(row[unitCol] || '').trim().toUpperCase() || '-') : '-',
+                    lokasi: (excelLokasi && excelLokasi !== '-') ? excelLokasi : '-',
                     offDay: offDay || '-',
                     monthSched
                 });
@@ -3526,6 +3652,7 @@ function handleRosterExcelUpload(event) {
                     nama: item.nama,
                     jabatan: item.jabatan,
                     unit: item.unit,
+                    lokasi: item.lokasi || '-',
                     offDay: item.offDay,
                     scheduleByMonth: { [ymKey]: item.monthSched }
                 }));
@@ -3545,6 +3672,7 @@ function handleRosterExcelUpload(event) {
                             existing.nama = item.nama;
                             existing.jabatan = item.jabatan;
                             if (item.unit && item.unit !== '-') existing.unit = item.unit;
+                            if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
                             if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
                             if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                             existing.scheduleByMonth[ymKey] = item.monthSched;
@@ -3557,6 +3685,7 @@ function handleRosterExcelUpload(event) {
                             nama: item.nama,
                             jabatan: item.jabatan,
                             unit: item.unit,
+                            lokasi: item.lokasi || '-',
                             offDay: item.offDay,
                             scheduleByMonth: { [ymKey]: item.monthSched }
                         });

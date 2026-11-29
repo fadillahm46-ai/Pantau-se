@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS public.roster_bulanan (
     nama               TEXT NOT NULL,
     jabatan            TEXT DEFAULT '',
     unit               TEXT DEFAULT '-',
+    lokasi             TEXT DEFAULT '-',         -- Lokasi penempatan personil / unit (mis. KGU Utara, Workshop, dll.)
     off_day            TEXT DEFAULT '-',         -- Contoh: 'Senin 1', 'Kamis 2'
     schedule_by_month  JSONB NOT NULL DEFAULT '{}'::JSONB, -- { "2026-10": { "1": "DWS", "2": "OFF", ... } }
     unit_by_month      JSONB NOT NULL DEFAULT '{}'::JSONB, -- Override unit per tanggal: { "2026-10": { "1": "CR-80A" } }
@@ -134,6 +135,9 @@ CREATE TABLE IF NOT EXISTS public.roster_bulanan (
 
 ALTER TABLE public.roster_bulanan
     ADD COLUMN IF NOT EXISTS unit_by_month JSONB NOT NULL DEFAULT '{}'::JSONB;
+
+ALTER TABLE public.roster_bulanan
+    ADD COLUMN IF NOT EXISTS lokasi TEXT DEFAULT '-';
 
 CREATE INDEX IF NOT EXISTS idx_roster_jabatan ON public.roster_bulanan (jabatan);
 

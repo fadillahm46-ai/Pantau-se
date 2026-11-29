@@ -13,7 +13,7 @@ const OPS_LTWT_COLUMNS = [
     { key: 'noId', label: 'No ID', aliases: ['no id', 'noid', 'id', 'id job', 'job id'] },
     { key: 'timestamp', label: 'Timestamp', aliases: ['timestamp', 'time stamp', 'waktu input', 'created at'] },
     { key: 'jenisJob', label: 'Jenis Job', aliases: ['jenis job', 'jenisjob', 'job', 'kategori job', 'tipe job', 'pekerjaan'] },
-    { key: 'plan', label: 'Plan', aliases: ['plan', 'rencana', 'plan job', 'tgl plan'] },
+    { key: 'plan', label: 'Plan', aliases: ['plan', 'rencana', 'plan job', 'tgl plan', 'plan/unplan', 'plan / unplan', 'schedule', 'kategori', 'jenis plan'] },
     { key: 'waktu', label: 'Waktu', aliases: ['waktu', 'jam', 'jam plan', 'time'] },
     { key: 'shift', label: 'Shift', aliases: ['shift', 'shif'] },
     { key: 'typeUnit', label: 'Type Unit', aliases: ['type unit', 'tipe unit', 'type', 'model unit'] },
@@ -26,8 +26,8 @@ const OPS_LTWT_COLUMNS = [
     { key: 'start', label: 'Start', aliases: ['start', 'jam start', 'mulai', 'start time'] },
     { key: 'end', label: 'End', aliases: ['end', 'jam end', 'selesai', 'finish', 'end time'] },
     { key: 'durasi', label: 'Durasi', aliases: ['durasi', 'duration', 'lama'] },
-    { key: 'status', label: 'Status', aliases: ['status', 'status job', 'keterangan status'] },
-    { key: 'temuanKendala', label: 'Temuan/Kendala', aliases: ['temuan/kendala', 'temuan / kendala', 'temuan', 'kendala', 'catatan', 'remarks'] },
+    { key: 'status', label: 'Status', aliases: ['status', 'status job', 'keterangan status', 'status ach', 'pencapaian', 'ach'] },
+    { key: 'temuanKendala', label: 'Temuan/Kendala', aliases: ['temuan/kendala', 'temuan / kendala', 'temuan', 'kendala', 'catatan', 'remarks', 'pica', 'problem', 'keterangan', 'alasan', 'issue'] },
     { key: 'armada', label: 'Armada', aliases: ['armada', 'unit armada', 'lt/wt', 'unit se'] },
     { key: 'opt', label: 'OPT', aliases: ['opt', 'operator', 'driver'] },
     { key: 'mp1', label: 'MP 1', aliases: ['mp 1', 'mp1', 'manpower 1', 'helper 1', 'oilman 1', 'washingman 1'] },
@@ -467,6 +467,13 @@ function parseOpsLtWtWorkbook(workbook) {
         const { headerRowIdx, colMap, score } = detectHeaderRowAndMap(aoa, OPS_LTWT_COLUMNS);
         if (headerRowIdx < 0 || score < 3) return;
 
+        // Deteksi opsional 3 kolom SOP Opportunity (Ada Operator, Unit Turun, Unit Swing) jika ada di file Excel
+        const headerRow = Array.isArray(aoa[headerRowIdx]) ? aoa[headerRowIdx] : [];
+        const findOptCol = (aliases) => headerRow.findIndex(c => aliases.includes(normalizeOpsHeaderKey(c)));
+        const adaOpCol = findOptCol(['ada operator', 'ada opt', 'operator ada', 'opt ada']);
+        const unitTurunCol = findOptCol(['unit turun', 'turun']);
+        const unitSwingCol = findOptCol(['unit swing', 'swing']);
+
         let sheetCount = 0;
         for (let r = headerRowIdx + 1; r < aoa.length; r++) {
             const row = aoa[r];
@@ -481,12 +488,29 @@ function parseOpsLtWtWorkbook(workbook) {
             const tglAction = formatOpsExcelDateCell(getRaw('tglAction'), false);
 
             // Lewati baris kosong total atau baris subtotal/footer tanpa data utama
-            if (!noId && !noUnit && !armada && !jenisJobRaw && !tglAction) {
+            if (!noId && !noUnit && !armada && !jenisJobRaw && !tglAction && !status) {
                 continue;
             }
-            if (!noId && !noUnit && !armada) {
+            if (!noId && !noUnit && !armada && !status) {
                 skippedRows++;
                 continue;
+            }
+
+            const rawPlan = getRaw('plan');
+            const planFormatted = (rawPlan instanceof Date || (typeof rawPlan === 'number' && rawPlan > 25000 && rawPlan < 80000))
+                ? formatOpsExcelDateCell(rawPlan, false)
+                : formatOpsTextCell(rawPlan);
+
+            let temuanKendala = formatOpsTextCell(getRaw('temuanKendala'));
+            const adaOperatorVal = adaOpCol >= 0 ? formatOpsTextCell(row[adaOpCol]) : '';
+            const unitTurunVal = unitTurunCol >= 0 ? formatOpsTextCell(row[unitTurunCol]) : '';
+            const unitSwingVal = unitSwingCol >= 0 ? formatOpsTextCell(row[unitSwingCol]) : '';
+            const sopParts = [];
+            if (adaOperatorVal && !/ada\s*(operator|opt)/i.test(temuanKendala)) sopParts.push(`Ada Operator: ${adaOperatorVal}`);
+            if (unitTurunVal && !/unit\s*turun/i.test(temuanKendala)) sopParts.push(`Unit Turun: ${unitTurunVal}`);
+            if (unitSwingVal && !/unit\s*swing/i.test(temuanKendala)) sopParts.push(`Unit Swing: ${unitSwingVal}`);
+            if (sopParts.length) {
+                temuanKendala = temuanKendala ? `${temuanKendala} | ${sopParts.join(', ')}` : sopParts.join(', ');
             }
 
             merged.push({
@@ -494,7 +518,7 @@ function parseOpsLtWtWorkbook(workbook) {
                 noId: noId || '-',
                 timestamp: formatOpsExcelDateCell(getRaw('timestamp'), true),
                 jenisJob: jenisJobRaw || sheetName,
-                plan: formatOpsTextCell(getRaw('plan')),
+                plan: planFormatted,
                 waktu: formatOpsExcelTimeCell(getRaw('waktu')),
                 shift: formatOpsTextCell(getRaw('shift')),
                 typeUnit: formatOpsTextCell(getRaw('typeUnit')),
@@ -508,7 +532,10 @@ function parseOpsLtWtWorkbook(workbook) {
                 end: formatOpsExcelTimeCell(getRaw('end')),
                 durasi: formatOpsExcelTimeCell(getRaw('durasi')),
                 status,
-                temuanKendala: formatOpsTextCell(getRaw('temuanKendala')),
+                temuanKendala,
+                adaOperator: adaOperatorVal,
+                unitTurun: unitTurunVal,
+                unitSwing: unitSwingVal,
                 armada,
                 opt: formatOpsTextCell(getRaw('opt')),
                 mp1: formatOpsTextCell(getRaw('mp1')),

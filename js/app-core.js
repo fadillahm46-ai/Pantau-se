@@ -841,7 +841,8 @@ function computeKpiSeWeekMetrics(weekObjOrNum) {
 
     const isDone = (st) => {
         const s = String(st || '').trim().toLowerCase();
-        return s === 'done' || s === 'close' || s === 'closed' || s === 'selesai' || s === 'complete' || s === 'completed';
+        if (!s || s.includes('non_ach') || s.includes('non ach') || s.includes('not ach')) return false;
+        return s === 'ach' || s === 'achieved' || s === 'achieve' || s === 'done' || s === 'close' || s === 'closed' || s === 'selesai' || s === 'complete' || s === 'completed';
     };
     const calcPct = (arr) => arr.length ? Number(((arr.filter(r => isDone(r.status)).length / arr.length) * 100).toFixed(1)) : 0;
 

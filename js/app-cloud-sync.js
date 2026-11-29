@@ -151,7 +151,46 @@ function buildSupabaseHeaders(extra = {}) {
 async function supabaseSelect(table, query = 'select=*') {
     if (!isSupabaseConfigured()) return null;
     const cfg = getPantauSeConfig();
-    const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}?${query}`, {
+    const baseUrl = `${cfg.SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}`;
+    const rawQuery = String(query || 'select=*');
+
+    // Supabase PostgREST membatasi maksimal 1.000 baris per 1 HTTP GET (server max_rows).
+    // Jika query meminta limit > 1000 (dan tidak menetapkan offset manual), otomatis lakukan pagination per 1.000 baris
+    // agar tabel besar seperti operasional_lt_wt (1.778+ baris) tidak terpotong saat refresh!
+    const hasManualOffset = /(?:^|&)offset=\d+/i.test(rawQuery);
+    const limitMatch = rawQuery.match(/(?:^|&)limit=(\d+)/i);
+    const requestedLimit = limitMatch ? parseInt(limitMatch[1], 10) : null;
+    const pageSize = 1000;
+
+    if (!hasManualOffset && requestedLimit && requestedLimit > pageSize) {
+        const cleanQuery = rawQuery
+            .replace(/(^|&)limit=\d+/gi, '$1')
+            .replace(/^&+|&+$/g, '')
+            .replace(/&{2,}/g, '&');
+        const allRows = [];
+        let offset = 0;
+
+        while (allRows.length < requestedLimit) {
+            const chunkLimit = Math.min(pageSize, requestedLimit - allRows.length);
+            const pagedQuery = `${cleanQuery ? `${cleanQuery}&` : ''}limit=${chunkLimit}&offset=${offset}`;
+            const res = await fetch(`${baseUrl}?${pagedQuery}`, {
+                method: 'GET',
+                headers: buildSupabaseHeaders()
+            });
+            if (!res.ok) {
+                const errText = await res.text().catch(() => '');
+                throw new Error(`Supabase SELECT ${table} gagal (${res.status}): ${errText}`);
+            }
+            const batch = await res.json();
+            if (!Array.isArray(batch) || batch.length === 0) break;
+            allRows.push(...batch);
+            if (batch.length < chunkLimit) break;
+            offset += batch.length;
+        }
+        return allRows;
+    }
+
+    const res = await fetch(`${baseUrl}?${rawQuery}`, {
         method: 'GET',
         headers: buildSupabaseHeaders()
     });
@@ -165,6 +204,7 @@ async function supabaseSelect(table, query = 'select=*') {
 /**
  * Default: Prefer `return=minimal` agar Supabase tidak mengirim balik payload penuh (hemat egress 50-90%).
  * Isi `{ returnData: true }` HANYA bila pemanggil membutuhkan `id` baru dari database.
+ * Opsional `returnCols: 'id,dedup_key'` membatasi kolom respons agar hemat egress ~90% pada batch upload besar.
  */
 async function supabaseUpsert(table, rows, onConflict = '', options = {}) {
     if (!isSupabaseConfigured()) return null;
@@ -172,8 +212,12 @@ async function supabaseUpsert(table, rows, onConflict = '', options = {}) {
     if (rawList.length === 0) return [];
     const safePayload = sanitizeSupabasePayloadNoPhotos(rawList, table);
     const returnData = Boolean(options && options.returnData);
+    const returnCols = (returnData && options && options.returnCols) ? String(options.returnCols).trim() : '';
     const cfg = getPantauSeConfig();
-    const qs = onConflict ? `?on_conflict=${encodeURIComponent(onConflict)}` : '';
+    const qsParts = [];
+    if (onConflict) qsParts.push(`on_conflict=${encodeURIComponent(onConflict)}`);
+    if (returnCols) qsParts.push(`select=${encodeURIComponent(returnCols)}`);
+    const qs = qsParts.length ? `?${qsParts.join('&')}` : '';
     const prefer = onConflict
         ? `resolution=merge-duplicates,return=${returnData ? 'representation' : 'minimal'}`
         : `return=${returnData ? 'representation' : 'minimal'}`;
@@ -422,12 +466,15 @@ function mapSupabaseToKomisioning(r) {
     };
 }
 
+let _pantauRosterLokasiSupported = true;
+
 function mapSupabaseToRoster(r) {
     const sched = parseMaybeJson(r.schedule_by_month, {});
     const units = parseMaybeJson(r.unit_by_month, {});
     return {
         id: Number(r.id), nrp: String(r.nrp || ''), nama: String(r.nama || ''),
         jabatan: String(r.jabatan || ''), unit: String(r.unit || '-'),
+        lokasi: String(r.lokasi || '-'),
         offDay: String(r.off_day || '-'),
         scheduleByMonth: (sched && typeof sched === 'object') ? sched : {},
         unitByMonth: (units && typeof units === 'object') ? units : {}
@@ -508,8 +555,8 @@ function mapPunishmentToSupabaseRow(rec) {
     };
 }
 
-function mapRosterRowToSupabase(r) {
-    return {
+function mapRosterRowToSupabase(r, includeLokasi = _pantauRosterLokasiSupported) {
+    const row = {
         nrp: String(r.nrp || '').trim(),
         nama: String(r.nama || '').trim(),
         jabatan: r.jabatan || '',
@@ -518,6 +565,10 @@ function mapRosterRowToSupabase(r) {
         schedule_by_month: r.scheduleByMonth || {},
         unit_by_month: r.unitByMonth || {}
     };
+    if (includeLokasi) {
+        row.lokasi = String(r.lokasi || '-').trim() || '-';
+    }
+    return row;
 }
 
 function mapManpowerRowToSupabase(m) {
@@ -598,14 +649,29 @@ async function pushRosterRowsToSupabase(rows = null) {
     if (!isSupabaseConfigured()) return null;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof rosterState !== 'undefined' ? rosterState : []));
-        const payload = dedupSupabaseRowsByKey(
-            src.map(mapRosterRowToSupabase).filter(x => x.nrp && x.nrp !== '-'),
+        let payload = dedupSupabaseRowsByKey(
+            src.map(r => mapRosterRowToSupabase(r, _pantauRosterLokasiSupported)).filter(x => x.nrp && x.nrp !== '-'),
             'nrp'
         );
         if (!payload.length) return [];
         // Chunk per 100 baris agar payload hemat & tidak timeout
         for (let i = 0; i < payload.length; i += 100) {
-            await supabaseUpsert('roster_bulanan', payload.slice(i, i + 100), 'nrp', { returnData: false });
+            const batch = payload.slice(i, i + 100);
+            try {
+                await supabaseUpsert('roster_bulanan', batch, 'nrp', { returnData: false });
+            } catch (upsertErr) {
+                const msg = String(upsertErr?.message || '');
+                if (_pantauRosterLokasiSupported && (msg.includes('lokasi') || msg.includes('PGRST204') || msg.includes('42703'))) {
+                    _pantauRosterLokasiSupported = false;
+                    payload = dedupSupabaseRowsByKey(
+                        src.map(r => mapRosterRowToSupabase(r, false)).filter(x => x.nrp && x.nrp !== '-'),
+                        'nrp'
+                    );
+                    await supabaseUpsert('roster_bulanan', payload.slice(i, i + 100), 'nrp', { returnData: false });
+                } else {
+                    throw upsertErr;
+                }
+            }
         }
         if (payload.length <= 20) {
             payload.forEach((row) => emitPantauRealtimeBroadcast('roster_bulanan', 'UPSERT', row));
@@ -1299,8 +1365,8 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
         }
 
         const idByDedup = new Map();
-        for (let i = 0; i < payload.length; i += 100) {
-            const saved = await supabaseUpsert('operasional_lt_wt', payload.slice(i, i + 100), 'dedup_key', { returnData: true });
+        for (let i = 0; i < payload.length; i += 200) {
+            const saved = await supabaseUpsert('operasional_lt_wt', payload.slice(i, i + 200), 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
             if (Array.isArray(saved)) {
                 saved.forEach((s) => {
                     if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
@@ -1433,8 +1499,8 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
         }
 
         const idByDedup = new Map();
-        for (let i = 0; i < payload.length; i += 100) {
-            const saved = await supabaseUpsert('operasional_lifting', payload.slice(i, i + 100), 'dedup_key', { returnData: true });
+        for (let i = 0; i < payload.length; i += 200) {
+            const saved = await supabaseUpsert('operasional_lifting', payload.slice(i, i + 200), 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
             if (Array.isArray(saved)) {
                 saved.forEach((s) => {
                     if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
@@ -1879,7 +1945,7 @@ function schedulePatchInformasiSocial(item) {
 
 const PANTAU_CLOUD_CACHE_KEY = 'pantau_se_cloud_cache_v2';
 const PANTAU_BERANDA_CACHE_KEY = 'pantau_se_beranda_cache_v1';
-const PANTAU_WATERMARK_KEY = 'pantau_se_sync_watermarks_v2';
+const PANTAU_WATERMARK_KEY = 'pantau_se_sync_watermarks_v3';
 const PANTAU_MASTER_TTL_MS = 15 * 60 * 1000; // Master data jarang berubah: cache 15 menit
 const PANTAU_REFRESH_COOLDOWN_MS = 5000;
 
@@ -2106,25 +2172,26 @@ const TABLE_SELECT_QUERIES = {
     pusat_informasi_komentar: 'select=id,informasi_id,author_key,author_name,author_role,author_type,text,time_label,media_code,media_url&order=id.asc&limit=500',
     // Core (Semua role)
     manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc',
-    roster_bulanan: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc',
+    roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc',
+    roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc',
     roster_pic: 'select=id,submenu_key,pic_nrp,pic_nama,updated_by,updated_at&order=id.asc',
     // Lazy Group: Performa
-    absensi_harian: 'select=record_key,mp_id,tanggal,code,shift,cekin,status,note,updated_at&order=tanggal.desc&limit=2000',
-    atr_weekly: 'select=record_key,atr,nc,s,i,a,periode,updated_at&limit=1500',
-    atr_monthly: 'select=record_key,atr,nc,s,i,a,updated_at&limit=1500',
+    absensi_harian: 'select=record_key,mp_id,tanggal,code,shift,cekin,status,note,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
+    atr_weekly: 'select=record_key,atr,nc,s,i,a,periode,updated_at&order=record_key.asc&limit=3000',
+    atr_monthly: 'select=record_key,atr,nc,s,i,a,updated_at&order=record_key.asc&limit=3000',
     atr_punishment_history: 'select=id,mp_id,nrp,nama,year,month_idx,tanggal,kategori,tingkat,no_surat,keterangan,eviden_media_code,eviden_photo_url,eviden_drive_file_id,eviden_photo_name,updated_at&order=id.desc&limit=500',
     kpi_pengawas: 'select=record_key,sap,closing_rate,sqi,atr_individu,atr_anak_asuh,status,updated_at_label,updated_at&limit=800',
     kpi_pengawas_board: 'select=id,mp_id,nrp,nama,display_order,is_visible,photo_media_code,photo_url,photo_drive_file_id,updated_by,updated_at&order=display_order.asc,id.asc',
     // Lazy Group: Utilitas
     komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
-    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc&limit=2000',
-    ua_weekly_upload: 'select=record_key,total,shift_count,updated_at&limit=1500',
-    ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&limit=1500',
+    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
+    ua_weekly_upload: 'select=record_key,total,shift_count,updated_at&order=record_key.asc&limit=3000',
+    ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&order=record_key.asc&limit=3000',
     rental_bib: 'select=id,tanggal,no_unit,shift,hm_awal,hm_akhir,total_hm,hm_charge,rental_rate,total,job,operator,pic_dept,updated_at&order=tanggal.desc,id.desc&limit=500',
     big_crane_timeframe: 'select=id,no_unit,user_dept,pekerjaan,lokasi,status,month_idx,year,planning,aktual,updated_at&order=id.asc&limit=400',
     // Lazy Group: Operasional
-    operasional_lt_wt: 'select=id,dedup_key,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=2000',
-    operasional_lifting: 'select=id,dedup_key,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=2000'
+    operasional_lt_wt: 'select=id,dedup_key,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=10000',
+    operasional_lifting: 'select=id,dedup_key,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=10000'
 };
 
 function getActiveRoleTypeForSync() {
@@ -2625,8 +2692,21 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
         const jobs = tables.map((tbl) => {
             const isMaster = tbl.startsWith('master_');
             const useDelta = Boolean(deltaOnly && !isMaster && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
-            const qs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES[tbl] || 'select=*', useDelta);
-            return supabaseSelect(tbl, qs).then((rows) => ({ tbl, rows, useDelta }));
+            const baseQuery = (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
+                ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
+                : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
+            const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
+            return supabaseSelect(tbl, qs)
+                .catch(async (err) => {
+                    const msg = String(err?.message || '');
+                    if (tbl === 'roster_bulanan' && _pantauRosterLokasiSupported && (msg.includes('lokasi') || msg.includes('42703') || msg.includes('(400)'))) {
+                        _pantauRosterLokasiSupported = false;
+                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.roster_bulanan_fallback, useDelta);
+                        return supabaseSelect(tbl, fbQs);
+                    }
+                    throw err;
+                })
+                .then((rows) => ({ tbl, rows, useDelta }));
         });
 
         const settled = await Promise.allSettled(jobs);

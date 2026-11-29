@@ -3287,7 +3287,7 @@
                                             <i
                                                 class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                                             <input id="roster-search" type="text" oninput="renderRosterTable()"
-                                                placeholder="Cari NRP, nama, unit..."
+                                                placeholder="Cari NRP, nama, jabatan, unit, lokasi..."
                                                 class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                         </div>
                                         <select id="roster-filter-month" onchange="renderRosterTable()"
@@ -3386,11 +3386,12 @@
                                 </div>
                                 <datalist id="roster-kode-datalist"></datalist>
                                 <datalist id="roster-unit-datalist"></datalist>
+                                <datalist id="roster-lokasi-datalist"></datalist>
 
                                 <div class="flex-1 overflow-x-auto">
                                     <table id="table-roster" class="w-full text-left border-separate border-spacing-0">
                                         <thead id="roster-table-head">
-                                            <!-- Dirender dinamis 2 baris: NO, NRP, NAMA, UNIT, OFF, Tgl 1..28/29/30/31 + Hari -->
+                                            <!-- Dirender dinamis 2 baris: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF, Tgl 1..28/29/30/31 + Hari -->
                                         </thead>
                                         <tbody id="roster-table-body" class="text-[10px] font-normal">
                                             <!-- Dirender otomatis oleh JS -->
@@ -3602,28 +3603,6 @@
                         <!-- Kalender Bulanan (View Only — Sinkron Roster ALL) -->
                         <div
                             class="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                            <div
-                                class="px-4 py-2 bg-gray-50/80 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                                <div class="flex flex-wrap items-center gap-1.5 text-[9.5px] font-bold">
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-white border border-gray-300 text-gray-900">DWS
-                                        / Siang</span>
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-[#006740] border border-[#004A2E] text-white">NWS
-                                        / Malam</span>
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-[#FF0000] border border-[#CC0000] text-white">OFF</span>
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-[#00B0F0] border border-[#008EC4] text-gray-950">CUTI</span>
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-[#FFC000] border border-[#D9A300] text-gray-950">INDK</span>
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-[#7030A0] border border-[#532178] text-white">MCU</span>
-                                    <span
-                                        class="px-2.5 py-0.5 rounded-md bg-[#FFFF00] border border-[#D4C400] text-gray-950">TR</span>
-                                </div>
-                            </div>
-
                             <div class="p-3 sm:p-4 flex-1 overflow-x-auto">
                                 <div class="min-w-[680px]">
                                     <div class="grid grid-cols-7 gap-2 mb-2">
@@ -5591,6 +5570,12 @@
                         Data)</label>
                     <select id="roster-add-unit"
                         class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"></select>
+                </div>
+                <div>
+                    <label for="roster-add-lokasi" class="block text-xs font-semibold text-gray-700 mb-1">Lokasi</label>
+                    <input id="roster-add-lokasi" type="text" list="roster-lokasi-datalist" autocomplete="off"
+                        placeholder="Contoh: KGU Utara, KGU Tengah, Workshop..."
+                        class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
                 </div>
                 <div>
                     <label for="roster-add-off-day" class="block text-xs font-semibold text-gray-700 mb-1">Hari OFF

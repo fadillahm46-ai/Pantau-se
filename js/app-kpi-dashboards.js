@@ -155,7 +155,9 @@ function kpiGetLiftingRowDateIso(r) {
 
 function kpiGetLtWtRowDateIso(r) {
     if (!r) return '';
-    return kpiParseDateIso(r.tglAction) || kpiParseDateIso(r.plan) || kpiParseDateIso(r.timestamp);
+    // Prioritaskan tanggal operasional (plan) agar shift malam awal (mis. Tgl Action 21 Nov utk Plan 22 Nov)
+    // tetap masuk minggu operasional yang benar. Jika plan berupa teks non-tanggal, fallback ke tglAction -> timestamp.
+    return kpiParseDateIso(r.plan) || kpiParseDateIso(r.tglAction) || kpiParseDateIso(r.timestamp);
 }
 
 function kpiToDateObj(dateVal) {
@@ -301,32 +303,47 @@ function kpiParseTimeToMinutes(raw) {
 }
 
 function kpiParseDurationToMinutes(raw, startRaw = '', endRaw = '') {
+    const st = kpiParseTimeToMinutes(startRaw);
+    const en = kpiParseTimeToMinutes(endRaw);
+    let timeDiff = 0;
+    if (st !== null && en !== null) {
+        let diff = en - st;
+        if (diff < 0) diff += 1440;
+        if (diff > 0 && diff <= 720) timeDiff = diff;
+    }
+
     const s = String(raw ?? '').trim().toLowerCase();
     if (s && s !== '-' && s !== '0') {
         const colon = s.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
         if (colon) {
-            return parseInt(colon[1], 10) * 60 + parseInt(colon[2], 10) + (colon[3] ? Math.round(parseInt(colon[3], 10) / 60) : 0);
+            const mins = parseInt(colon[1], 10) * 60 + parseInt(colon[2], 10) + (colon[3] ? Math.round(parseInt(colon[3], 10) / 60) : 0);
+            if (mins > 0) return mins;
         }
         const hMatch = s.match(/(\d+(?:[.,]\d+)?)\s*(?:jam|hr|hrs|hour|j)\b/);
         const mMatch = s.match(/(\d+(?:[.,]\d+)?)\s*(?:menit|mnt|min|m)\b/);
         if (hMatch || mMatch) {
             const hrs = hMatch ? parseFloat(hMatch[1].replace(',', '.')) : 0;
             const mins = mMatch ? parseFloat(mMatch[1].replace(',', '.')) : 0;
-            return Math.round(hrs * 60 + mins);
+            return Math.max(0, Math.round(hrs * 60 + mins));
         }
         const num = parseFloat(s.replace(',', '.'));
         if (Number.isFinite(num) && num > 0) {
-            return num <= 24 ? Math.round(num * 60) : Math.round(num);
+            if (timeDiff > 0) {
+                const asMin = Math.round(num);
+                const asHr = Math.round(num * 60);
+                const asDay = Math.round(num * 1440);
+                const errMin = Math.abs(asMin - timeDiff);
+                const errHr = Math.abs(asHr - timeDiff);
+                const errDay = num < 1 ? Math.abs(asDay - timeDiff) : Infinity;
+                if (errDay <= errMin && errDay <= errHr && errDay <= 5) return asDay;
+                if (errMin <= errHr) return asMin;
+                return asHr;
+            }
+            if (num < 1) return Math.round(num * 1440);
+            return num <= 12 ? Math.round(num * 60) : Math.round(num);
         }
     }
-    const st = kpiParseTimeToMinutes(startRaw);
-    const en = kpiParseTimeToMinutes(endRaw);
-    if (st !== null && en !== null) {
-        let diff = en - st;
-        if (diff < 0) diff += 1440;
-        if (diff >= 0 && diff <= 720) return diff;
-    }
-    return 0;
+    return timeDiff;
 }
 
 function kpiFormatMinutesToHHMM(totalMin) {
@@ -479,13 +496,84 @@ function classifyLiftingDeptGroup(row) {
     return 'Non Plant PPA';
 }
 
+const LIFTING_SCHEDULE_RULE_HOURS = 6;
+const LIFTING_SCHEDULE_RULE_MS = LIFTING_SCHEDULE_RULE_HOURS * 60 * 60 * 1000;
+
+function isLiftingPpaPlantRow(row) {
+    if (!row) return false;
+    const comp = String(row.perusahaan || '').trim().toUpperCase();
+    const dept = String(row.departemen || '').trim().toUpperCase();
+    const isPpa = comp === 'PPA' || comp.includes('PUTRA PERKASA');
+    const isPlant = dept === 'PLANT' || dept.includes('PLANT');
+    return isPpa && isPlant;
+}
+
+function getLiftingRequestAndPlanMs(row) {
+    const rawTs = String(row?.timestamp || '').trim();
+    const reqMs = (rawTs && kpiParseTimeToMinutes(rawTs) !== null) ? kpiParseFullDateTimeMs(rawTs) : null;
+
+    const baseDateIso = kpiGetLiftingRowDateIso(row);
+    let planMs = null;
+    if (baseDateIso && kpiParseTimeToMinutes(row?.jamPelaksanaan) !== null) {
+        planMs = kpiParseFullDateTimeMs(baseDateIso, row.jamPelaksanaan);
+        // Shift 2 lintas tengah malam (mis. req 28 Nov 21:00, plan 01:00 -> 29 Nov 01:00)
+        if (reqMs !== null && planMs !== null && planMs < reqMs - (60 * 60 * 1000)) {
+            planMs += 86400000;
+        }
+    }
+    return { reqMs, planMs, baseDateIso };
+}
+
 function classifyLiftingDelay(row) {
-    const planMin = kpiParseTimeToMinutes(row.jamPelaksanaan);
-    const actMin = kpiParseTimeToMinutes(row.jamStartAktual);
-    if (planMin === null || actMin === null) {
+    const actTimeMin = kpiParseTimeToMinutes(row?.jamStartAktual);
+    if (actTimeMin === null) {
         return { bucket: 'nodelay', delayMin: 0 };
     }
-    let diff = actMin - planMin;
+
+    const { reqMs, planMs, baseDateIso } = getLiftingRequestAndPlanMs(row);
+
+    // Hitung timestamp mulai aktual (mendukung format tanggal+jam maupun jam saja + shift malam lintas tengah malam)
+    let actMs = null;
+    if (kpiParseDateIso(row.jamStartAktual)) {
+        actMs = kpiParseFullDateTimeMs(row.jamStartAktual);
+    } else if (baseDateIso) {
+        actMs = kpiParseFullDateTimeMs(baseDateIso, row.jamStartAktual);
+        if (actMs !== null) {
+            if (reqMs !== null && actMs < reqMs - (60 * 60 * 1000)) {
+                actMs += 86400000;
+            } else if (reqMs === null && planMs !== null) {
+                if (actMs < planMs - (12 * 60 * 60 * 1000)) actMs += 86400000;
+                else if (actMs > planMs + (12 * 60 * 60 * 1000)) actMs -= 86400000;
+            }
+        }
+    }
+
+    // Aturan 6 jam dari jam request:
+    //   targetMs = max(planMs, reqMs + 6 jam)
+    //   - Jika user req jam 10:00 dan planning 13:00 (< 6 jam -> Unschedule),
+    //     batas no-delay mengikuti aturan 6 jam (16:00): dikerjakan jam 15:00 = NO DELAY;
+    //     dikerjakan jam 16:30 = DELAY <1 HOUR (+30m); dikerjakan jam 17:15 = DELAY BY CT (+1:15).
+    const rule6hMs = reqMs !== null ? (reqMs + LIFTING_SCHEDULE_RULE_MS) : null;
+    let targetMs = null;
+    if (planMs !== null && rule6hMs !== null) {
+        targetMs = Math.max(planMs, rule6hMs);
+    } else if (planMs !== null) {
+        targetMs = planMs;
+    } else if (rule6hMs !== null) {
+        targetMs = rule6hMs;
+    }
+
+    if (actMs !== null && targetMs !== null) {
+        const diffMin = Math.round((actMs - targetMs) / 60000);
+        if (diffMin <= 0) return { bucket: 'nodelay', delayMin: 0 };
+        if (diffMin < 60) return { bucket: 'under1h', delayMin: diffMin };
+        return { bucket: 'delayct', delayMin: diffMin };
+    }
+
+    // Fallback bila tanggal tidak lengkap: bandingkan jam saja
+    const planMin = kpiParseTimeToMinutes(row?.jamPelaksanaan);
+    if (planMin === null) return { bucket: 'nodelay', delayMin: 0 };
+    let diff = actTimeMin - planMin;
     if (diff < -720) diff += 1440;
     if (diff > 720) diff -= 1440;
     if (diff <= 0) return { bucket: 'nodelay', delayMin: 0 };
@@ -494,11 +582,10 @@ function classifyLiftingDelay(row) {
 }
 
 function isLiftingScheduled(row) {
-    const reqMs = kpiParseFullDateTimeMs(row.timestamp);
-    const execMs = kpiParseFullDateTimeMs(row.tglPelaksanaan, row.jamPelaksanaan);
-    if (reqMs !== null && execMs !== null) {
-        const diffHrs = (execMs - reqMs) / (1000 * 60 * 60);
-        return diffHrs >= 4;
+    const { reqMs, planMs } = getLiftingRequestAndPlanMs(row);
+    if (reqMs !== null && planMs !== null) {
+        const diffHrs = (planMs - reqMs) / (1000 * 60 * 60);
+        return diffHrs >= LIFTING_SCHEDULE_RULE_HOURS;
     }
     const kat = String(row.kategori || '').toLowerCase();
     if (kat.includes('unsched') || kat.includes('urgent') || kat.includes('dadak')) return false;
@@ -524,33 +611,41 @@ function renderKpiSeLiftingDashboard() {
     const stCounts = { total: weekRows.length, progress: 0, pending: 0, completed: 0, canceled: 0 };
     weekRows.forEach(r => { stCounts[classifyLiftingStatus(r.status)]++; });
 
-    // 2. Data Perusahaan & Dept Plant
+    // 2. Data Perusahaan (Top 7 + ke-8 Lainnya) & Dept Plant (khusus Perusahaan PPA + Departemen PLANT -> Section Top 7 + ke-8 Lainnya)
     const compMap = {};
     const deptMap = {};
     weekRows.forEach(r => {
-        const comp = String(r.perusahaan || 'Lainnya').trim().toUpperCase() || 'LAINNYA';
+        const comp = String(r.perusahaan || 'LAINNYA').trim().toUpperCase() || 'LAINNYA';
         const durMin = kpiParseDurationToMinutes(r.durasiAktual || r.durasiRequest, r.jamStartAktual, r.jamEndAktual);
         if (!compMap[comp]) compMap[comp] = { name: comp, count: 0, mins: 0 };
         compMap[comp].count++;
         compMap[comp].mins += durMin;
 
-        const deptName = String(r.section || r.departemen || 'LAINNYA').trim().toUpperCase() || 'LAINNYA';
-        if (!deptMap[deptName]) deptMap[deptName] = { name: deptName, count: 0, mins: 0 };
-        deptMap[deptName].count++;
-        deptMap[deptName].mins += durMin;
+        // Tabel Dept Plant: khusus dari perusahaan PPA & departemen PLANT, dikelompokkan berdasarkan Section
+        if (isLiftingPpaPlantRow(r)) {
+            const secName = String(r.section || 'LAINNYA').trim().toUpperCase() || 'LAINNYA';
+            if (!deptMap[secName]) deptMap[secName] = { name: secName, count: 0, mins: 0 };
+            deptMap[secName].count++;
+            deptMap[secName].mins += durMin;
+        }
     });
 
-    const compListRaw = Object.values(compMap).sort((a, b) => b.count - a.count);
-    const topComp = compListRaw.slice(0, 6);
-    if (compListRaw.length > 6) {
-        const rest = compListRaw.slice(6).reduce((acc, c) => ({ name: 'Lainnya', count: acc.count + c.count, mins: acc.mins + c.mins }), { name: 'Lainnya', count: 0, mins: 0 });
+    const compListRaw = Object.values(compMap).sort((a, b) => (b.count - a.count) || (b.mins - a.mins));
+    const topComp = compListRaw.slice(0, 7);
+    if (compListRaw.length > 7) {
+        const rest = compListRaw.slice(7).reduce((acc, c) => ({ name: 'Lainnya', count: acc.count + c.count, mins: acc.mins + c.mins }), { name: 'Lainnya', count: 0, mins: 0 });
         topComp.push(rest);
     }
-    const compColors = ['#2563EB', '#EAB308', '#10B981', '#7C3AED', '#111827', '#EC4899', '#94A3B8'];
+    const compColors = ['#2563EB', '#EAB308', '#10B981', '#7C3AED', '#111827', '#EC4899', '#06B6D4', '#94A3B8'];
     const totalCompOrders = Math.max(1, weekRows.length);
 
-    const deptList = Object.values(deptMap).sort((a, b) => b.count - a.count).slice(0, 8);
-    const totalDeptOrders = Math.max(1, deptList.reduce((s, d) => s + d.count, 0));
+    const deptListRaw = Object.values(deptMap).sort((a, b) => (b.count - a.count) || (b.mins - a.mins));
+    const deptList = deptListRaw.slice(0, 7);
+    if (deptListRaw.length > 7) {
+        const restDept = deptListRaw.slice(7).reduce((acc, d) => ({ name: 'Lainnya', count: acc.count + d.count, mins: acc.mins + d.mins }), { name: 'Lainnya', count: 0, mins: 0 });
+        deptList.push(restDept);
+    }
+    const totalDeptOrders = Math.max(1, deptListRaw.reduce((s, d) => s + d.count, 0));
 
     // 3. Weekly Trend Order (Minggu -> Sabtu) vs Minggu Lalu
     const daysOrder = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
@@ -612,7 +707,7 @@ function renderKpiSeLiftingDashboard() {
             const { bucket, delayMin } = classifyLiftingDelay(r);
             const durMin = kpiParseDurationToMinutes(r.durasiAktual || r.durasiRequest, r.jamStartAktual, r.jamEndAktual);
             out[bucket].count++;
-            out[bucket].mins += bucket === 'nodelay' ? durMin : Math.max(delayMin, durMin);
+            out[bucket].mins += bucket === 'nodelay' ? durMin : delayMin;
         });
         const total = active.length;
         const pct = (n) => total > 0 ? Number(((n / total) * 100).toFixed(1)) : 0;
@@ -777,7 +872,7 @@ function renderKpiSeLiftingDashboard() {
                             </div>
                         </div>
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between">
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&gt; 4 Jam) vs Unscheduled (&lt; 4 Jam)</p>
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&ge; 6 Jam) vs Unscheduled (&lt; 6 Jam)</p>
                             <div class="relative h-32 w-full flex-1">
                                 <canvas id="kpi-lift-sch-bar"></canvas>
                             </div>
@@ -1015,7 +1110,7 @@ function renderKpiSeLiftingDashboard() {
         kpiSeChartInstances.liftSchBar = new Chart(c5.getContext('2d'), {
             type: 'bar',
             data: {
-                labels: ['SCH (> 4 JAM)', 'UNSCH (< 4 JAM)'],
+                labels: ['SCH (≥ 6 JAM)', 'UNSCH (< 6 JAM)'],
                 datasets: [{
                     data: [schCount, unschCount],
                     backgroundColor: ['#10B981', '#F43F5E'],
@@ -1089,53 +1184,222 @@ function renderKpiSeLiftingDashboard() {
 }
 
 /* ---------------------------------------------------------------------
- * 4. DASHBOARD LT / WT — SIMETRIS SEJAJAR & JUDUL TABEL MERAH (FOTO 3 & 4)
+ * 4. DASHBOARD LT / WT — SIMETRIS SEJAJAR & JUDUL TABEL MERAH (5 ATURAN KPI)
+ *    1. Donut Event Job      : Request status SERVICE -> Schedule; selain SERVICE (BD, WASHING REQUEST) -> Unschedule
+ *    2. Donut Duration Job   : Total waktu Schedule (schJobs + req SERVICE) vs Unschedule (req selain SERVICE)
+ *    3. Donut Durasi Unsch   : Pecah durasi ke 4 kategori dari Request BD/Washing Req (GREASING, ADD OIL, CLEAN AIR CLEANER, WASHING REQUEST)
+ *    4. Bar ACH + Tabel PICA : Murni schJobs (tanpa Request, SERVICE, BD) utk 5 kategori + PICA (RAIN, UNSAFE_ACCESS, CROWDED, LT_WT_BD) dari non_ach
+ *    5. Pie Opportunity      : Khusus WSC (bukan ROM, bukan Non-Coal, bukan Request) berstatus ACH/ACHIEVED/DONE yang jamStart-jamEnd beririsan
+ *                              Shift 1 (11:55-13:10) / Shift 2 (23:55-01:10); SESUAI REGULASI hanya jika adaOperator=YA & unitTurun=YA & unitSwing=YA
  * --------------------------------------------------------------------- */
 
-function classifyLtWtJobCategory(row) {
-    const primary = `${row.jenisJob || ''} ${row.plan || ''} ${row.lokasi || ''}`.toLowerCase();
-    if (primary.includes('wash') || primary.includes('cuci')) {
-        if (primary.includes('non coal') || primary.includes('non-coal') || primary.includes('noncoal') || primary.includes('non_coal')) return 'WASHING NON COAL';
-        return 'WASHING COAL';
-    }
-    if (primary.includes('grease') || primary.includes('greasing') || primary.includes('gemuk')) return 'GREASING';
-    if (primary.includes('air cleaner') || primary.includes('cleaner') || primary.includes('filter')) return 'AIR CLEANER';
-    if (primary.includes('top up') || primary.includes('topup') || primary.includes('add oil') || primary.includes('oli') || primary.includes('oil')) return 'TOP UP OIL';
+function isLtWtNonAchStatus(statusRaw) {
+    const s = String(statusRaw || '').trim().toUpperCase();
+    if (!s || s === '-') return false;
+    return /\bNON[\s_\-]?ACH|\bNOT[\s_\-]?ACH|\bNO[\s_\-]?ACH|TIDAK\s*ACH|TIDAK\s*TERCAPAI|BELUM|CANCEL|BATAL|FAIL|TUNDA|NOT\s*DONE/.test(s);
+}
 
-    const fallback = `${row.sourceSheet || ''} ${row.armada || ''}`.toLowerCase();
-    if (fallback.includes('water') || /\bwt\b|^wt[\s\-0-9]/i.test(fallback)) return 'WASHING COAL';
+function isLtWtAchievedStatus(statusRaw) {
+    const s = String(statusRaw || '').trim().toUpperCase();
+    if (!s || s === '-') return false;
+    if (isLtWtNonAchStatus(s)) return false;
+    return /\bACH(IEVED|IEVE)?\b|\bDONE\b|\bSELESAI\b|\bOK\b|\bCLOSE[D]?\b|\bCOMPLET(E|ED)\b|\bTERCAPAI\b|\bSESUAI\b/.test(s);
+}
+
+function isLtWtServiceRow(row) {
+    const st = String(row.status || '').trim().toUpperCase();
+    if (!st || isLtWtNonAchStatus(st) || /LT[\s_\/\-]*WT/i.test(st)) return false;
+    return /\b(SERVICE|SERVIS|SRV|PM\s*SERVICE)\b/.test(st);
+}
+
+function isLtWtBreakdownRow(row) {
+    const st = String(row.status || '').trim().toUpperCase();
+    if (!st || isLtWtNonAchStatus(st) || /LT[\s_\/\-]*WT/i.test(st)) return false;
+    return /\b(BD|BREAKDOWN|BREAK\s*DOWN)\b/.test(st);
+}
+
+function isLtWtWashingRequestRow(row) {
+    const st = String(row.status || '').trim().toUpperCase();
+    const jj = String(row.jenisJob || '').trim().toUpperCase();
+    const pl = String(row.plan || '').trim().toUpperCase();
+    const sh = String(row.sourceSheet || '').trim().toUpperCase();
+    if (/WASH(ING)?\s*REQ(UEST)?|REQ(UEST)?\s*WASH(ING)?|CUCI\s*REQ(UEST)?/.test(`${st} ${jj} ${pl} ${sh}`)) return true;
+    return false;
+}
+
+function isLtWtJobRequestRow(row) {
+    // Hanya item yang benar-benar berasal dari sheet/job Job Request (Unscheduled).
+    // PENTING: Baris status SERVICE/BREAKDOWN/PARKIR di sheet Schedule (Small Track, Big Digger, Air Cleaner,
+    // Top Up Oil, Washing Coal/ROM/Non-Coal) adalah bagian dari schJobs, BUKAN Job Request!
+    const sheet = String(row.sourceSheet || '').trim().toUpperCase();
+    const jj = String(row.jenisJob || '').trim().toUpperCase();
+    const pl = String(row.plan || '').trim().toUpperCase();
+    const st = String(row.status || '').trim().toUpperCase();
+    const noId = String(row.noId || '').trim().toUpperCase();
+
+    if (/\b(JOB\s*REQUEST|REQUEST|REQ|UNSCH|UNSCHEDULE|UNSCHEDULED|UNPLAN|UNPLANNED)\b/.test(sheet)) return true;
+    if (/\b(JOB\s*REQUEST|REQUEST|REQ|UNSCH|UNSCHEDULE|UNSCHEDULED|UNPLAN|UNPLANNED)\b/.test(jj)) return true;
+    if (/(?:^|[\-_])REQ(?:[\-_]|$)/.test(noId)) return true;
+    if (/\b(UNSCH|UNSCHEDULE|UNSCHEDULED|UNPLAN|UNPLANNED|NON[\s\-]?PLAN|REQUEST|JOB\s*REQUEST|DADAK)\b/.test(pl)) return true;
+    if (isLtWtWashingRequestRow(row) || /\b(REQUEST|UNSCH|UNSCHEDULE)\b/.test(st)) return true;
+    return false;
+}
+
+function classifyLtWtScheduleCategory(row) {
+    // Prioritaskan sourceSheet, jenisJob, dan kode No ID agar tidak tercampur kata di lokasi/cluster.
+    const noId = String(row.noId || '').trim().toUpperCase();
+    const primary = `${row.sourceSheet || ''} ${row.jenisJob || ''}`.toUpperCase();
+
+    if (/SMALL\s*TRACK|BIG\s*DIGGER|GREAS|GEMUK/.test(primary) || /\bLT\-GRS\b/.test(noId)) return 'GREASING';
+    if (/AIR\s*CLEANER|CLEANER|FILTER/.test(primary) || /\bLT\-CAC\b/.test(noId)) return 'AIR CLEANER';
+    if (/TOP\s*UP|TOPUP|ADD\s*OIL|\bOLI\b|\bOIL\b/.test(primary) || /\bLT\-TUO\b/.test(noId)) return 'TOP UP OIL';
+    if (/NON[\s_\-]?COAL|\bWSNC\b|\bWNC\b|OVERBURDEN/.test(primary) || /\bWT\-WNC\b/.test(noId)) return 'WASHING NON COAL';
+    if (/WASH|CUCI|\bCOAL\b|\bROM\b|\bWSC\b/.test(primary) || /\bWT\-WSC\b/.test(noId)) return 'WASHING COAL';
+
+    const fallback = `${row.plan || ''} ${row.armada || ''}`.toUpperCase();
+    if (fallback.includes('WATER') || /\bWT\b|^WT[\s\-0-9]/.test(fallback)) return 'WASHING COAL';
     return 'GREASING';
 }
 
-function isLtWtUnscheduleRow(row) {
-    const s = `${row.plan || ''} ${row.jenisJob || ''} ${row.status || ''}`.toLowerCase();
-    return s.includes('unsch') || s.includes('unplan') || s.includes('non plan') || s.includes('non-plan') || s.includes('request') || s.includes('dadak') || s.includes('breakdown') || s.includes('add oil');
-}
+function classifyLtWtUnscheduleBreakdownBucket(row) {
+    // Aturan 3: Memecah durasi Unschedule (Job Request selain SERVICE) ke 4 kategori:
+    // GREASING, ADD OIL, CLEAN AIR CLEANER, WASHING REQUEST.
+    if (isLtWtWashingRequestRow(row)) return 'washingReq';
 
-function isLtWtDoneRow(row) {
-    const s = String(row.status || '').toLowerCase();
-    if (!s) return true;
-    if (s.includes('cancel') || s.includes('batal') || s.includes('belum') || s.includes('tidak') || s.includes('fail') || s.includes('tunda')) return false;
-    return s.includes('done') || s.includes('selesai') || s.includes('ok') || s.includes('close') || s.includes('complete') || s.includes('tercapai') || s.includes('sesuai');
+    const kendala = String(row.temuanKendala || '').toUpperCase();
+    const armada = String(row.armada || '').trim().toUpperCase();
+
+    // 1. Cek tag kategori resmi dari laporan BD (...) terlebih dulu agar tidak tercampur catatan di bawahnya
+    const bdTagMatch = kendala.match(/BD\s*\(([^)]+)\)/);
+    if (bdTagMatch && bdTagMatch[1]) {
+        const tag = bdTagMatch[1];
+        if (/GREAS(ING)?\s*\/\s*ADJUST|ADJUST\s*TRACK|^GREAS/.test(tag)) return 'greasing';
+        if (/ADD\s*OIL|TOP\s*UP|OIL|OLI/.test(tag)) return 'addOil';
+        if (/AIR\s*CLEANER|CLEANER/.test(tag)) return 'airCleaner';
+        if (/WASH|CUCI/.test(tag)) return 'washingReq';
+    }
+
+    // 2. Unit Water Truck (WT...) pada Job Request BD/Washing masuk kelompok WASHING REQUEST
+    if (/^WT[\s\-0-9]|\bWT\b|WATER\s*TRUCK/.test(armada)) return 'washingReq';
+
+    // 3. Fallback kata kunci pada jenisJob / temuan / lokasi
+    const txt = `${row.jenisJob || ''} ${kendala} ${row.plan || ''} ${row.lokasi || ''}`.toUpperCase();
+    if (/WASH|CUCI|KACHER|\bWSC\b|\bWSNC\b/.test(txt)) return 'washingReq';
+    if (/AIR\s*CLEANER|CLEAN\s*AIR|CLEANER|FILTER/.test(txt)) return 'airCleaner';
+    if (/ADD\s*OIL|TOP\s*UP|TOPUP|\bOLI\b|\bOIL\b|\bHYD\b|COOLANT|COLANT|COLLENT/.test(txt)) return 'addOil';
+    if (/GREAS|GEMUK|ADJUST\s*TRACK|\bTRACK\b/.test(txt)) return 'greasing';
+    return 'greasing';
 }
 
 function classifyLtWtProblem(row) {
-    const s = `${row.temuanKendala || ''} ${row.status || ''}`.toLowerCase();
-    if (s.includes('rain') || s.includes('hujan') || s.includes('slippery')) return 'rain';
-    if (s.includes('unsafe') || s.includes('akses') || s.includes('access') || s.includes('bahaya')) return 'unsafe';
-    if (s.includes('crowd') || s.includes('antri') || s.includes('ramai') || s.includes('macet') || s.includes('sibuk')) return 'crowded';
-    if (s.includes('bd') || s.includes('breakdown') || s.includes('service') || s.includes('rusak') || s.includes('repair')) return 'bd';
+    const s = `${row.temuanKendala || ''} ${row.status || ''}`.toUpperCase();
+    // Prioritas 1: RAIN (termasuk akses licin / hujan yang tercatat di dalam UNSAFE ACCESS (akses licin / hujan))
+    if (/\bRAIN\b|HUJAN|SLIPPERY|LICIN/.test(s)) return 'rain';
+    // Prioritas 2: CROWDED (termasuk typo crodit / waktu tidak cukup / tidak sempat / antri)
+    if (/CROWD|CRODIT|ANTRI|RAMAI|MACET|SIBUK|PADAT|WAKTU\s*TIDAK\s*(?:SEMPAT|CUKUP)/.test(s)) return 'crowded';
+    // Prioritas 3: LT/WT BD/SERVICE
+    if (/LT[\s_\/\-]*WT[\s_\/\-]*(BD|SERV|BREAK)|\bLT_WT_BD\b|\bLT\s*BD\b|\bWT\s*BD\b|BREAKDOWN|\bBD\b|SERVICE|RUSAK|REPAIR/.test(s)) return 'bd';
+    // Prioritas 4: UNSAFE ACCESS (termasuk tidak ada akses, tebing, sloping, atau fallback Non ACH lainnya)
+    if (/UNSAFE[\s_\-]?ACCESS|UNSAFE|AKSES|ACCESS|BAHAYA|AMBLAS|LONGSOR|TEBING|SLOPING|GA\s*ADA\s*DI|TIDAK\s*ADA\s*DI/.test(s)) return 'unsafe';
+    return 'unsafe';
+}
+
+function isPureWashingCoalWscRow(row) {
+    // Khusus Washing Coal (WSC): BUKAN ROM, BUKAN Non-Coal, BUKAN Request, dan berstatus ACH/ACHIEVED/DONE
+    if (isLtWtJobRequestRow(row)) return false;
+    if (!isLtWtAchievedStatus(row.status)) return false;
+
+    const sheetJob = `${row.sourceSheet || ''} ${row.jenisJob || ''}`.toUpperCase();
+    if (/\bROM\b/.test(sheetJob)) return false;
+    if (/NON[\s_\-]?COAL|\bWSNC\b|\bWNC\b|OVERBURDEN/.test(sheetJob)) return false;
+    if (/\bREQUEST\b|\bUNSCH/.test(sheetJob)) return false;
+
+    const noId = String(row.noId || '').trim().toUpperCase();
+    if (/\bWT\-WNC\b/.test(noId)) return false;
+    if (/WASH(ING)?\s*COAL|CUCI\s*COAL|\bWSC\b/.test(sheetJob)) return true;
+    return classifyLtWtScheduleCategory(row) === 'WASHING COAL';
+}
+
+function doesExecutionOverlapOpportunityWindow(startRaw, endRaw) {
+    // Jendela Opportunity:
+    //   Shift 1: 11:55 (715) - 13:10 (790)
+    //   Shift 2: 23:55 (1435) - 01:10 (1510 / 0..70)
+    const st = kpiParseTimeToMinutes(startRaw);
+    if (st === null) return false;
+    const enParsed = kpiParseTimeToMinutes(endRaw);
+    const en = enParsed !== null ? enParsed : st;
+
+    const a = st;
+    const b = en < st ? (en + 1440) : en;
+    const overlaps = (x1, x2, y1, y2) => (x1 <= y2 && x2 >= y1);
+
+    const hitShift1 = overlaps(a, b, 715, 790);
+    const hitShift2 = overlaps(a, b, 1435, 1510) || overlaps(a, b, 0, 70);
+    return hitShift1 || hitShift2;
+}
+
+function normalizeSopYaTidak(rawVal) {
+    const s = String(rawVal ?? '').trim().toUpperCase();
+    if (!s || s === '-') return '';
+    if (/^(TIDAK|TDK|NO|N|FALSE|0|BELUM|BLM|NON|X)$/.test(s)) return 'TIDAK';
+    if (/^(YA|YES|Y|ADA|TRUE|1|OK|SESUAI|SUDAH|SDH)$/.test(s)) return 'YA';
     return '';
 }
 
-function isWithinOpportunityWindow(startRaw, endRaw) {
-    const st = kpiParseTimeToMinutes(startRaw);
-    const en = kpiParseTimeToMinutes(endRaw);
-    if (st === null) return false;
-    const inShift1 = st >= 715 && (en !== null ? en <= 790 : st <= 790);
-    const stInS2 = st >= 1435 || st <= 70;
-    const enInS2 = en === null ? true : (en >= 1435 || en <= 70);
-    return inShift1 || (stInS2 && enInS2);
+function evaluateLtWtOpportunitySop(row) {
+    const noteRaw = String(row.temuanKendala || '').trim();
+    const note = noteRaw.toUpperCase();
+
+    const extractTagged = (labelRegex) => {
+        const m = note.match(labelRegex);
+        if (!m || !m[1]) return '';
+        return normalizeSopYaTidak(m[1]);
+    };
+
+    // 1. adaOperator
+    let adaOperator = normalizeSopYaTidak(row.adaOperator);
+    if (!adaOperator) {
+        adaOperator = extractTagged(/(?:ADA\s*OPERATOR|ADA\s*OPT|OPERATOR\s*ADA)\s*[:=\-]?\s*(YA|YES|ADA|TIDAK|TDK|NO)\b/);
+    }
+    if (!adaOperator) {
+        if (/TIDAK\s*ADA\s*(OPERATOR|OPT)|TANPA\s*(OPERATOR|OPT)|NO\s*(OPERATOR|OPT)|(OPERATOR|OPT)\s*(TIDAK\s*ADA|KOSONG|ABSEN|BELUM\s*ADA)|TDK\s*ADA\s*(OPERATOR|OPT)/.test(note)) {
+            adaOperator = 'TIDAK';
+        } else {
+            adaOperator = 'YA';
+        }
+    }
+
+    // 2. unitTurun
+    let unitTurun = normalizeSopYaTidak(row.unitTurun);
+    if (!unitTurun) {
+        unitTurun = extractTagged(/(?:UNIT\s*TURUN)\s*[:=\-]?\s*(YA|YES|TIDAK|TDK|NO)\b/);
+    }
+    if (!unitTurun) {
+        if (/TIDAK\s*(?:BISA\s*)?TURUN|TDK\s*(?:BISA\s*)?TURUN|BELUM\s*TURUN|BLM\s*TURUN|NO\s*TURUN|NON\s*TURUN|MASIH\s*DI\s*ATAS/.test(note)) {
+            unitTurun = 'TIDAK';
+        } else {
+            unitTurun = 'YA';
+        }
+    }
+
+    // 3. unitSwing — Hanya YA bila secara eksplisit terkonfirmasi SWING/YA (sesuai standar audit SOP Opportunity)
+    let unitSwing = normalizeSopYaTidak(row.unitSwing);
+    if (!unitSwing) {
+        unitSwing = extractTagged(/(?:UNIT\s*SWING)\s*[:=\-]?\s*(YA|YES|TIDAK|TDK|NO)\b/);
+    }
+    if (!unitSwing) {
+        if (/TIDAK\s*(?:BISA\s*|MAU\s*)?SWING|TDK\s*(?:BISA\s*|MAU\s*)?SWING|BELUM\s*SWING|BLM\s*SWING|NO\s*SWING|NON\s*SWING|GAGAL\s*SWING/.test(note)) {
+            unitSwing = 'TIDAK';
+        } else if (/\bSWING\b/.test(note)) {
+            unitSwing = 'YA';
+        } else {
+            unitSwing = 'TIDAK';
+        }
+    }
+
+    // SESUAI REGULASI hanya jika ketiganya bernilai YA
+    const compliant = (adaOperator === 'YA' && unitTurun === 'YA' && unitSwing === 'YA');
+    return { adaOperator, unitTurun, unitSwing, compliant };
 }
 
 function renderKpiSeLtWtDashboard() {
@@ -1166,32 +1430,58 @@ function renderKpiSeLtWtDashboard() {
     const oppRows = [];
 
     weekRows.forEach(r => {
-        const cat = classifyLtWtJobCategory(r);
-        const isUnsch = isLtWtUnscheduleRow(r);
-        const isDone = isLtWtDoneRow(r);
         const mins = kpiParseDurationToMinutes(r.durasi, r.start, r.end);
+        const isReq = isLtWtJobRequestRow(r);
+        const isSrv = isLtWtServiceRow(r);
 
-        if (isUnsch) {
-            unschEvent++;
-            unschMins += mins;
-            if (cat === 'GREASING') unschBreak.greasing += mins;
-            else if (cat === 'TOP UP OIL') unschBreak.addOil += mins;
-            else if (cat === 'AIR CLEANER') unschBreak.airCleaner += mins;
-            else unschBreak.washingReq += mins;
-        } else {
+        if (isReq) {
+            if (isSrv) {
+                // Aturan 1 & 2: Job Request berstatus SERVICE masuk ke kelompok Schedule (Event & Durasi),
+                // namun TIDAK masuk schJobs (Aturan 4: Bar Chart ACH KPI Schedule & PICA).
+                schEvent++;
+                schMins += mins;
+            } else {
+                // Aturan 1 & 2: Job Request selain SERVICE (BD, WASHING REQUEST, dll.) masuk Unschedule.
+                unschEvent++;
+                unschMins += mins;
+
+                // Aturan 3: Donut Durasi Unschedule memecah seluruh durasi unschedule (BD & WASHING REQUEST)
+                // ke 4 kategori: GREASING, ADD OIL, CLEAN AIR CLEANER, WASHING REQUEST.
+                const bucket = classifyLtWtUnscheduleBreakdownBucket(r);
+                if (unschBreak[bucket] !== undefined) {
+                    unschBreak[bucket] += mins;
+                }
+            }
+            return;
+        }
+
+        // Murni schJobs (dari 7 sheet Schedule: Small Track, Big Digger, Air Cleaner, Top Up Oil, Washing Coal/ROM/Non-Coal)
+        const isNonAch = isLtWtNonAchStatus(r.status);
+        if (!isNonAch) {
             schEvent++;
-            schMins += mins;
+        }
+        schMins += mins;
+
+        // Aturan 4: Bar Chart ACH KPI Schedule + Tabel KPI & PICA
+        // Status ACHIEVED, PARKIR, SERVICE, dan BREAKDOWN pada sheet Schedule tidak dihitung gagal;
+        // HANYA item berstatus NON_ACH yang mengurangi ACH% dan masuk matriks kendala PICA.
+        const cat = classifyLtWtScheduleCategory(r);
+        if (catStats[cat]) {
             catStats[cat].total++;
-            if (isDone) catStats[cat].done++;
-            else {
-                const prob = classifyLtWtProblem(r);
-                if (prob && catStats[cat][prob] !== undefined) catStats[cat][prob]++;
+            if (!isNonAch) {
+                catStats[cat].done++;
+            } else {
+                const prob = classifyLtWtProblem(r) || 'unsafe';
+                if (catStats[cat][prob] !== undefined) {
+                    catStats[cat][prob]++;
+                }
             }
         }
 
-        if (cat === 'WASHING COAL') {
-            const compliant = isWithinOpportunityWindow(r.start, r.end);
-            const kendalaLow = String(r.temuanKendala || '').toLowerCase();
+        // Aturan 5: Pie Chart Opportunity — khusus WSC (bukan ROM, bukan Non-Coal, bukan Request)
+        // berstatus ACH/ACHIEVED/DONE yang jamStart-jamEnd beririsan jendela Opportunity
+        if (isPureWashingCoalWscRow(r) && doesExecutionOverlapOpportunityWindow(r.start, r.end)) {
+            const sop = evaluateLtWtOpportunitySop(r);
             oppRows.push({
                 tanggal: kpiGetLtWtRowDateIso(r),
                 cluster: r.cluster || r.lokasi || '-',
@@ -1199,13 +1489,26 @@ function renderKpiSeLtWtDashboard() {
                 unitCoal: r.noUnit || '-',
                 start: r.start || '-',
                 finish: r.end || '-',
-                compliant,
-                adaOperator: kendalaLow.includes('no opt') || kendalaLow.includes('tanpa opt') ? 'TIDAK' : 'YA',
-                unitTurun: kendalaLow.includes('tidak turun') ? 'TIDAK' : 'YA',
-                unitSwing: kendalaLow.includes('swing') ? 'YA' : 'TIDAK'
+                compliant: sop.compliant,
+                adaOperator: sop.adaOperator,
+                unitTurun: sop.unitTurun,
+                unitSwing: sop.unitSwing
             });
         }
     });
+
+    const picaTotals = catMatrixMeta.reduce((acc, item) => {
+        const st = catStats[item.key];
+        acc.rain += st.rain;
+        acc.unsafe += st.unsafe;
+        acc.crowded += st.crowded;
+        acc.bd += st.bd;
+        acc.total += (st.rain + st.unsafe + st.crowded + st.bd);
+        return acc;
+    }, { rain: 0, unsafe: 0, crowded: 0, bd: 0, total: 0 });
+
+    // Urutkan tabel PICA Opportunity terbaru dulu
+    oppRows.sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || String(b.start || '').localeCompare(String(a.start || '')));
 
     const catPcts = catKeys.map(k => {
         const st = catStats[k];
@@ -1432,6 +1735,59 @@ function renderKpiSeLtWtDashboard() {
                 </div>
             </div>
 
+            <!-- BAGIAN A2: PICA — RINGKASAN MATRIKS KENDALA SCHEDULE LT & WT (JUMLAH UNIT) -->
+            <div class="rounded-xl bg-white border border-amber-200/90 shadow-2xs overflow-hidden">
+                <div class="px-4 py-2.5 bg-gradient-to-r from-amber-50 to-orange-50/70 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[10.5px] font-extrabold text-amber-900 flex items-center gap-1.5">
+                        <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+                        PICA &mdash; Ringkasan Matriks Kendala Schedule LT &amp; WT
+                    </span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white border border-amber-200 text-[9px] font-bold text-amber-800">Matriks Kendala Schedule</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-[10px] min-w-[640px]">
+                        <thead>
+                            <tr class="bg-gradient-to-r from-[#EA580C] to-[#F97316] text-white text-[8.5px] font-extrabold uppercase tracking-wider">
+                                <th class="py-2 px-3 text-center w-10">No</th>
+                                <th class="py-2 px-3">Scheduled</th>
+                                <th class="py-2 px-2.5 text-center">Rain</th>
+                                <th class="py-2 px-2.5 text-center">Unsafe Access</th>
+                                <th class="py-2 px-2.5 text-center">Crowded</th>
+                                <th class="py-2 px-2.5 text-center">LT/WT BD/Service</th>
+                                <th class="py-2 px-3 text-center">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            ${catMatrixMeta.map((item, idx) => {
+        const st = catStats[item.key];
+        const rowTotal = st.rain + st.unsafe + st.crowded + st.bd;
+        return `
+                                    <tr class="hover:bg-amber-50/30">
+                                        <td class="py-2 px-3 text-center font-mono font-semibold text-gray-500">${idx + 1}</td>
+                                        <td class="py-2 px-3 font-extrabold text-gray-800 uppercase whitespace-nowrap">${escapeHtml(item.label)}</td>
+                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${st.rain}</td>
+                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.unsafe ? 'bg-amber-50/80 text-amber-700' : 'text-gray-400'}">${st.unsafe}</td>
+                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.crowded ? 'bg-purple-50/70 text-purple-700' : 'text-gray-400'}">${st.crowded}</td>
+                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.bd ? 'bg-sky-50/70 text-blue-700' : 'text-gray-400'}">${st.bd}</td>
+                                        <td class="py-2 px-3 text-center font-mono font-extrabold ${rowTotal ? 'text-gray-900' : 'text-gray-400'}">${rowTotal}</td>
+                                    </tr>
+                                `;
+    }).join('')}
+                        </tbody>
+                        <tfoot>
+                            <tr class="bg-amber-50/90 border-t-2 border-amber-200 font-extrabold text-gray-900">
+                                <td colspan="2" class="py-2.5 px-3 text-right uppercase text-[9.5px] tracking-wide">Total Kasus Kendala (PICA)</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.rain}</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.unsafe}</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.crowded}</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.bd}</td>
+                                <td class="py-2.5 px-3 text-center font-mono text-red-600">${picaTotals.total} <span class="text-[9px] font-bold">unit</span></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
             <!-- BAGIAN B: WASHING COAL OPPORTUNITY & KEPATUHAN REGULASI + PICA (JUDUL MERAH) -->
             <div class="rounded-xl bg-white border border-gray-200/90 p-4 shadow-2xs space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-gray-100">
@@ -1507,7 +1863,7 @@ function renderKpiSeLtWtDashboard() {
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
-                                ${oppRows.length ? oppRows.slice(0, 40).map(o => `
+                                ${oppRows.length ? oppRows.map(o => `
                                     <tr class="hover:bg-red-50/25">
                                         <td class="py-1.5 px-2.5 text-center font-mono text-gray-700 whitespace-nowrap">${escapeHtml(formatDateSlash(o.tanggal))}</td>
                                         <td class="py-1.5 px-2.5 text-center font-bold text-gray-800 uppercase whitespace-nowrap">${escapeHtml(o.cluster)}</td>
