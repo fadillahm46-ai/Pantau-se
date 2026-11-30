@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=overlays-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>PANTAU SE — Pusat Administrasi & Navigasi Terpadu Support Equipment</title>
     <meta name="theme-color" id="pantau-theme-color-meta" content="#F4F4F5">
     <meta name="msapplication-navbutton-color" content="#F4F4F5">
@@ -854,7 +854,14 @@
                     <span class="truncate">Master Data</span>
                 </button>
 
-                <!-- Menu Paling Bawah: Pengaturan Tema Tampilan (Semua Role) -->
+                <!-- Menu Profil (Tampil di sidebar desktop khusus akun Manpower untuk edit foto, kontak, email & tema) -->
+                <button type="button" id="sidebar-btn-profil" onclick="navigateTo('profil')"
+                    class="nav-sidebar-item hidden w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none transition-all duration-200">
+                    <i class="fa-solid fa-user w-4 text-center shrink-0"></i>
+                    <span class="truncate">Profil</span>
+                </button>
+
+                <!-- Menu Paling Bawah: Pengaturan Tema Tampilan (Semua Role selain Driver) -->
                 <div id="sidebar-group-tema" class="pt-2 mt-2 border-t border-gray-200/70">
                     <button type="button" id="sidebar-btn-tema" onclick="openPantauThemeModal()"
                         title="Pilih Tema Tampilan"
@@ -867,7 +874,9 @@
 
             <!-- Sidebar Footer: User Profile & Logout -->
             <div class="sidebar-footer-wrap p-3 border-t border-gray-100">
-                <div class="sidebar-footer-card flex items-center gap-2.5 px-1.5 py-0.5">
+                <div id="sidebar-footer-card"
+                    onclick="if(typeof getNormalizedAccessRole==='function' && getNormalizedAccessRole()==='karyawan') navigateTo('profil');"
+                    class="sidebar-footer-card flex items-center gap-2.5 px-1.5 py-0.5 rounded-xl transition-colors">
                     <div id="sidebar-user-avatar"
                         class="w-8 h-8 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
                         AD
@@ -876,7 +885,7 @@
                         <p id="sidebar-user-name" class="text-xs font-bold text-gray-800 truncate">Admin SE</p>
                         <p id="sidebar-user-role" class="text-[8px] text-gray-500 truncate">Admin Support Equipment</p>
                     </div>
-                    <button type="button" onclick="confirmPantauLogout()" title="Keluar Akun"
+                    <button type="button" onclick="event.stopPropagation(); confirmPantauLogout()" title="Keluar Akun"
                         class="sidebar-logout-btn w-7 h-7 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 flex items-center justify-center shrink-0 transition-colors">
                         <i class="fa-solid fa-right-from-bracket text-[11px]"></i>
                     </button>
@@ -887,7 +896,7 @@
         <!-- ================================================================= -->
         <!-- 2. MAIN CONTENT AREA                                              -->
         <!-- ================================================================= -->
-        <div id="app-main-shell" class="flex-1 flex flex-col lg:pl-[76px] min-w-0 min-h-screen">
+        <div id="app-main-shell" class="flex-1 flex flex-col lg:pl-[76px] min-w-0 min-h-[100dvh]">
 
             <!-- Top Sticky Header -->
             <header
@@ -4336,9 +4345,9 @@
             <form id="form-manpower" onsubmit="handleManpowerSubmit(event)" class="flex-1 flex flex-col min-h-0">
                 <input type="hidden" id="mp-edit-id" value="">
 
-                <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
+                <div id="mp-form-scroll-body" class="flex-1 overflow-y-auto px-5 py-3 space-y-2.5">
                     <!-- Baris 1: NRP & Nama Lengkap -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                             <label for="mp-nrp" class="block text-xs font-semibold text-gray-700 mb-1">NRP *</label>
                             <input id="mp-nrp" type="text" required placeholder="Contoh: 21045108"
@@ -4353,7 +4362,7 @@
                     </div>
 
                     <!-- Baris 2: Jabatan / Role, Perusahaan, Domisili -->
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <div>
                             <label for="mp-jabatan" class="block text-xs font-semibold text-gray-700 mb-1">Jabatan /
                                 Role *</label>
@@ -4369,7 +4378,9 @@
                                 <option value="Operator Exca & Dozer">Operator Exca &amp; Dozer</option>
                                 <option value="Operator LT & WT">Operator LT &amp; WT</option>
                                 <option value="Driver Truck">Driver Truck</option>
+                                <option value="Driver Elf">Driver Elf</option>
                                 <option value="Rigger">Rigger</option>
+                                <option value="Helper Lowboy">Helper Lowboy</option>
                                 <option value="Oilman">Oilman</option>
                                 <option value="Washingman">Washingman</option>
                             </select>
@@ -4398,7 +4409,7 @@
                     </div>
 
                     <!-- Baris 3: Kontak & Email -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                             <label for="mp-kontak" class="block text-xs font-semibold text-gray-700 mb-1">Kontak</label>
                             <input id="mp-kontak" type="text" placeholder="Contoh: 0812-5541-8890"
@@ -4427,58 +4438,68 @@
                         </div>
                     </div>
 
-                    <!-- Masa Berlaku Dokumen (Tampil dinamis sesuai Jabatan / Role) -->
-                    <div id="mp-docs-section" class="hidden pt-3 border-t border-gray-100 space-y-3">
-                        <h4 class="text-xs font-bold text-gray-800">Masa Berlaku Dokumen</h4>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <!-- Masa Berlaku Dokumen (Exp / ID Card & Sertifikat — selalu tersedia di Edit Data) -->
+                    <div id="mp-docs-section" class="hidden pt-2.5 mt-1 border-t border-teal-100 bg-teal-50/30 -mx-1 px-3 py-2.5 rounded-xl space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <h4 class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                                <i class="fa-regular fa-id-card text-teal-600"></i>
+                                <span>Masa Berlaku Dokumen (Exp / ID Card)</span>
+                            </h4>
+                            <label class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-teal-700 cursor-pointer select-none">
+                                <input id="mp-docs-show-all" type="checkbox" onchange="updateDocumentFieldsByRole()"
+                                    class="w-3.5 h-3.5 rounded border-teal-300 text-teal-600 focus:ring-teal-500 cursor-pointer accent-teal-600">
+                                <span>Semua Dokumen</span>
+                            </label>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div data-doc-field="PERMIT_BIB">
                                 <label for="mp-exp-permit-bib"
-                                    class="block text-[8px] font-semibold text-gray-600 mb-1">Permit BIB</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Permit BIB (Exp ID Card)</label>
                                 <input id="mp-exp-permit-bib" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="PERMIT_TIA">
                                 <label for="mp-exp-permit-tia"
-                                    class="block text-[8px] font-semibold text-gray-600 mb-1">Permit TIA</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Permit TIA (Exp ID Card)</label>
                                 <input id="mp-exp-permit-tia" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="MCU">
-                                <label for="mp-mcu-awal" class="block text-[8px] font-semibold text-gray-600 mb-1">Awal
+                                <label for="mp-mcu-awal" class="block text-[9px] font-semibold text-gray-700 mb-1">Awal
                                     MCU</label>
                                 <input id="mp-mcu-awal" type="date" onchange="autoFillMcuUlangFromAwal()"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="MCU">
-                                <label for="mp-mcu-ulang" class="block text-[8px] font-semibold text-gray-600 mb-1">MCU
+                                <label for="mp-mcu-ulang" class="block text-[9px] font-semibold text-gray-700 mb-1">MCU
                                     Ulang <span class="text-teal-600 font-normal">(+9 bln)</span></label>
                                 <input id="mp-mcu-ulang" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="LOTOTO">
                                 <label for="mp-exp-lototo"
-                                    class="block text-[8px] font-semibold text-gray-600 mb-1">LOTOTO</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">LOTOTO</label>
                                 <input id="mp-exp-lototo" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="SIMPOL">
                                 <label for="mp-exp-simpol"
-                                    class="block text-[8px] font-semibold text-gray-600 mb-1">SIMPOL</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">SIMPOL</label>
                                 <input id="mp-exp-simpol" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="SIO">
                                 <label for="mp-exp-sio"
-                                    class="block text-[8px] font-semibold text-gray-600 mb-1">SIO</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">SIO</label>
                                 <input id="mp-exp-sio" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="KETINGGIAN" class="sm:col-span-2">
                                 <label for="mp-exp-ketinggian"
-                                    class="block text-[8px] font-semibold text-gray-600 mb-1">Sertifikat
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Sertifikat
                                     Ketinggian</label>
                                 <input id="mp-exp-ketinggian" type="date"
-                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                         </div>
                     </div>

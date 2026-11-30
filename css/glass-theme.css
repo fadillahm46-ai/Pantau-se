@@ -1228,6 +1228,12 @@ body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock.is-4-cols {
     max-width: 296px;
 }
 
+body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock.is-3-cols {
+    width: min(56vw, 240px);
+    min-width: 196px;
+    max-width: 240px;
+}
+
 /* Specular Glossy Top Sheen pada Dock */
 body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock::before {
     content: "";
@@ -1559,29 +1565,46 @@ body.theme-glass #pantau-auth-screen #auth-form-col {
     }
 
     /* Mode Ngetik di HP: Sembunyikan Bottom Nav (tidak ikut naik di atas keyboard) */
-    body.theme-glass.is-mobile-keyboard-open #mobile-bottom-nav {
+    body.theme-glass.is-mobile-keyboard-open #mobile-bottom-nav,
+    body.is-mobile-keyboard-open #mobile-bottom-nav {
         opacity: 0 !important;
         pointer-events: none !important;
         transform: translate3d(0, 125%, 0) !important;
     }
 
-    /* Ruang Obrolan HP: tinggi kartu chat dipaskan via JS ke area di atas keyboard (kolom ketik otomatis ikut naik) */
+    /* Ruang Obrolan HP: pastikan flex parent & tinggi kartu chat fit di atas keyboard agar kolom ketik selalu terlihat */
     body.theme-glass #informasi-chat-view {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
 
-    body.theme-glass.is-mobile-chat-typing #info-chat-composer-bar {
-        padding-bottom: 0.625rem;
+    body.is-mobile-chat-typing #app-main-shell {
+        min-height: 0 !important;
     }
 
-    /* Fallback untuk browser/iOS yang mengecilkan layout viewport saat keyboard terbuka */
-    body.theme-glass.is-mobile-chat-typing:not(.is-mobile-chat-overlay-kb) main {
+    body.is-mobile-chat-typing main {
+        padding-bottom: 0.375rem !important;
+        min-height: 0 !important;
+    }
+
+    body.is-mobile-chat-typing #section-informasi {
+        flex: 0 0 auto !important;
+        min-height: 0 !important;
+    }
+
+    body.is-mobile-chat-typing #informasi-chat-view {
+        flex: 0 0 auto !important;
+        min-height: 0 !important;
+        height: calc(var(--mobile-vv-height, 100dvh) - var(--mobile-chat-top, 58px) - 6px) !important;
+        max-height: calc(var(--mobile-vv-height, 100dvh) - var(--mobile-chat-top, 58px) - 6px) !important;
+    }
+
+    body.is-mobile-chat-typing #info-chat-pinned-post {
+        max-height: 20dvh !important;
+    }
+
+    body.is-mobile-chat-typing #info-chat-composer-bar {
         padding-bottom: 0.5rem !important;
-    }
-
-    body.theme-glass.is-mobile-chat-typing:not(.is-mobile-chat-overlay-kb) #informasi-chat-view {
-        height: calc(var(--mobile-vv-height, 100dvh) - 4.25rem) !important;
     }
 }
 

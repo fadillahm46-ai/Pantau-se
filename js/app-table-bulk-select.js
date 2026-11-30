@@ -927,8 +927,50 @@ function decorateTableFooterWithBulkSelect(tableEl) {
     });
 }
 
+function stripBulkSelectFromTable(tableEl) {
+    if (!tableEl) return;
+    const st = getBulkTableState(tableEl);
+    st.selected.clear();
+    st.lastClickedKey = null;
+
+    tableEl.querySelectorAll('[data-bulk-col="1"]').forEach(el => el.remove());
+    tableEl.querySelectorAll('[data-bulk-sticky-shifted="1"]').forEach(el => {
+        el.style.left = '';
+        delete el.dataset.bulkStickyShifted;
+    });
+    tableEl.querySelectorAll('[data-bulk-colspan-adjusted="1"]').forEach(el => {
+        const cur = Number(el.getAttribute('colspan') || '1');
+        if (cur > 1) el.setAttribute('colspan', String(cur - 1));
+        delete el.dataset.bulkColspanAdjusted;
+    });
+    tableEl.querySelectorAll('tfoot tr[data-bulk-col-handled="1"]').forEach(tr => {
+        const mergeCell = tr.querySelector('[data-bulk-merge-col="1"]');
+        if (mergeCell) {
+            const cur = Number(mergeCell.getAttribute('colspan') || '1');
+            if (cur > 1) mergeCell.setAttribute('colspan', String(cur - 1));
+        } else {
+            const onlyCell = tr.children.length === 1 ? tr.children[0] : null;
+            if (onlyCell && Number(onlyCell.getAttribute('colspan') || '1') > 1) {
+                onlyCell.setAttribute('colspan', String(Number(onlyCell.getAttribute('colspan')) - 1));
+            }
+        }
+        delete tr.dataset.bulkColHandled;
+    });
+    updateBulkActionBarUi(tableEl);
+}
+
+function refreshAllBulkSelectTablesForRole() {
+    document.querySelectorAll('table').forEach(tableEl => {
+        refreshBulkSelectForTable(tableEl);
+    });
+}
+
 function refreshBulkSelectForTable(tableEl) {
     if (!tableEl) return;
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) {
+        stripBulkSelectFromTable(tableEl);
+        return;
+    }
     decorateTableHeaderWithBulkSelect(tableEl);
     decorateTableBodyWithBulkSelect(tableEl);
     decorateTableFooterWithBulkSelect(tableEl);

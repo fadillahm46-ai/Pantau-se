@@ -1,4 +1,4 @@
-﻿/**
+/**
  * PANTAU SE â€” Service Worker (PWA)
  * - Pre-cache App Shell (HTML, JS lokal, manifest, ikon)
  * - Bypass total untuk request API Supabase, Google Apps Script (GAS), & Drive
@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.97';
+const CACHE_VERSION = 'v1.0.104';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 

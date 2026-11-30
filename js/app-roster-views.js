@@ -157,17 +157,75 @@ function getPersonInitials(nama) {
  * 11A. ROSTER PERSONAL — KALENDER BULANAN PER PERSONIL
  * ===================================================================== */
 
+let _rosterPersonalForceSelf = true;
+let _rosterPersonalListenersBound = false;
+
+function ensureRosterPersonalControlListeners() {
+    if (_rosterPersonalListenersBound || typeof document === 'undefined') return;
+    const personSel = document.getElementById('roster-personal-person');
+    const searchEl = document.getElementById('roster-personal-search');
+    if (personSel || searchEl) {
+        _rosterPersonalListenersBound = true;
+        personSel?.addEventListener('change', () => { _rosterPersonalForceSelf = false; });
+        searchEl?.addEventListener('input', () => { _rosterPersonalForceSelf = false; });
+    }
+}
+
+function resetRosterPersonalDefaultToSelf() {
+    _rosterPersonalForceSelf = true;
+    const searchEl = document.getElementById('roster-personal-search');
+    if (searchEl) searchEl.value = '';
+}
+
+function getOwnRosterRowByActor() {
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
+    const nrpLower = String(teamInfo?.nrp || actor?.nrp || '').trim().toLowerCase();
+    if (!nrpLower || nrpLower === 'admin' || !Array.isArray(rosterState)) return null;
+    return rosterState.find(r => String(r.nrp || '').trim().toLowerCase() === nrpLower) || null;
+}
+
+function isRosterRowAllowedForTeam(row, teamInfo) {
+    if (!row || !teamInfo?.isManpower || !Array.isArray(teamInfo.allowedRosterSubTabs)) return true;
+    if (teamInfo.nrp && String(row.nrp || '').trim().toLowerCase() === teamInfo.nrp.toLowerCase()) return true;
+    return teamInfo.allowedRosterSubTabs.some(k => typeof matchesRosterSubMenu === 'function' && matchesRosterSubMenu(row.jabatan, k));
+}
+
 function populateRosterPersonalSelect(triggerRender = false) {
+    ensureRosterPersonalControlListeners();
     const sel = document.getElementById('roster-personal-person');
     if (!sel) return;
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
     const query = (document.getElementById('roster-personal-search')?.value || '').trim().toLowerCase();
-    const monthIdx = parseInt(document.getElementById('roster-personal-month')?.value ?? '10', 10);
-    const year = parseInt(document.getElementById('roster-personal-year')?.value || '2026', 10);
+    const monthSel = document.getElementById('roster-personal-month');
+    const yearSel = document.getElementById('roster-personal-year');
+
+    const ownRow = getOwnRosterRowByActor();
+    if (_rosterPersonalForceSelf && ownRow && monthSel && yearSel && typeof isRosterRowInMonth === 'function' && typeof getLatestRosterMonthForRow === 'function') {
+        const curYm = `${yearSel.value || '2026'}-${monthSel.value ?? '10'}`;
+        if (!isRosterRowInMonth(ownRow, curYm)) {
+            const latest = getLatestRosterMonthForRow(ownRow);
+            if (latest) {
+                if (!Array.from(yearSel.options).some(o => Number(o.value) === latest.year)) {
+                    const opt = document.createElement('option');
+                    opt.value = String(latest.year);
+                    opt.textContent = String(latest.year);
+                    yearSel.appendChild(opt);
+                }
+                monthSel.value = String(latest.monthIdx);
+                yearSel.value = String(latest.year);
+            }
+        }
+    }
+
+    const monthIdx = parseInt(monthSel?.value ?? '10', 10);
+    const year = parseInt(yearSel?.value || '2026', 10);
     const ymKey = `${year}-${monthIdx}`;
     const prevVal = sel.value;
 
     const filtered = rosterState.filter(r => {
         if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
+        if (teamInfo?.isManpower && !isRosterRowAllowedForTeam(r, teamInfo)) return false;
         if (!query) return true;
         return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
     });
@@ -179,8 +237,14 @@ function populateRosterPersonalSelect(triggerRender = false) {
         sel.innerHTML = filtered.map(r =>
             `<option value="${Number(r.id)}">${escapeHtml(r.nama)} (${escapeHtml(r.nrp)}) — ${escapeHtml(r.jabatan || '-')}</option>`
         ).join('');
-        if (prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
+        const ownInFiltered = ownRow ? filtered.find(r => Number(r.id) === Number(ownRow.id)) : null;
+        if (_rosterPersonalForceSelf && ownInFiltered) {
+            sel.value = String(ownInFiltered.id);
+            _rosterPersonalForceSelf = false;
+        } else if (prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
             sel.value = prevVal;
+        } else if (ownInFiltered) {
+            sel.value = String(ownInFiltered.id);
         } else {
             sel.value = String(filtered[0].id);
         }
@@ -363,8 +427,10 @@ function renderRosterPersonalCalendar() {
     const periodLabel = `${(typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[monthIdx]) ? MONTH_NAMES_ID[monthIdx] : ''} ${year}`.trim();
     if (calTitleEl) calTitleEl.textContent = periodLabel;
 
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
     const monthRows = rosterState.filter(r =>
-        typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true
+        (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true) &&
+        (!teamInfo?.isManpower || isRosterRowAllowedForTeam(r, teamInfo))
     );
 
     const personSel = document.getElementById('roster-personal-person');
@@ -1540,12 +1606,14 @@ function updateRosterDailyUiMeta(sourceMode = null) {
         rosterDailyState.viewSource = 'unsaved';
     }
 
-    // Perbarui tab aktif 3 format
+    // Perbarui tab aktif 3 format (pertahankan status hidden/visible berdasarkan role)
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const isScopedDaily = Boolean(teamInfo?.isManpower && Array.isArray(teamInfo.allowedDailyFormats));
     document.querySelectorAll('.roster-daily-format-btn').forEach(btn => {
-        const isAct = btn.getAttribute('data-daily-format') === fmt;
-        btn.className = isAct
-            ? 'roster-daily-format-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center justify-center'
-            : 'roster-daily-format-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center justify-center';
+        const btnKey = btn.getAttribute('data-daily-format');
+        const visible = !isScopedDaily || teamInfo.allowedDailyFormats.includes(btnKey);
+        const isAct = btnKey === fmt;
+        btn.className = `${visible ? 'inline-flex' : 'hidden'} roster-daily-format-btn px-3 py-1.5 rounded-lg text-xs ${isAct ? 'font-semibold bg-white text-teal-600 shadow-sm' : 'font-medium text-gray-600 hover:text-gray-800'} transition-all items-center justify-center`;
     });
 
     const hintEl = document.getElementById('roster-daily-format-hint');
@@ -1816,11 +1884,60 @@ function resolveRosterDailyDisplayForContext(fmt) {
     return { text: buildDefaultRosterDailyTemplate(fmt), source: 'system_default' };
 }
 
+function syncRosterDailyFormatsForUser(applyDefaultFormat = false) {
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const isScoped = Boolean(teamInfo?.isManpower && Array.isArray(teamInfo.allowedDailyFormats));
+    const isViewOnly = Boolean(teamInfo?.viewOnly);
+
+    if (applyDefaultFormat) {
+        rosterDailyState.activeFormat = teamInfo?.defaultDailyFormat || 'ltwt';
+    } else if (isScoped && !teamInfo.allowedDailyFormats.includes(rosterDailyState.activeFormat)) {
+        rosterDailyState.activeFormat = teamInfo.defaultDailyFormat || 'ltwt';
+    }
+
+    document.querySelectorAll('.roster-daily-format-btn[data-daily-format]').forEach(btn => {
+        const key = btn.getAttribute('data-daily-format');
+        const visible = !isScoped || teamInfo.allowedDailyFormats.includes(key);
+        btn.classList.toggle('hidden', !visible);
+        btn.classList.toggle('inline-flex', visible);
+    });
+
+    const editBtns = [
+        document.getElementById('btn-roster-daily-save-default'),
+        document.getElementById('btn-roster-daily-save-daily'),
+        document.querySelector('#roster-view-daily button[onclick="syncRosterDailyFromRoster(true)"]'),
+        document.querySelector('#roster-view-daily button[onclick="resetRosterDailyTemplate()"]')
+    ];
+    editBtns.forEach(btn => {
+        if (!btn) return;
+        btn.classList.toggle('hidden', isViewOnly);
+        btn.classList.toggle('inline-flex', !isViewOnly);
+    });
+
+    const spiPill = document.getElementById('roster-daily-spi-pill');
+    if (spiPill) {
+        spiPill.disabled = isViewOnly;
+        spiPill.classList.toggle('pointer-events-none', isViewOnly);
+        spiPill.classList.toggle('cursor-default', isViewOnly);
+        spiPill.title = isViewOnly ? 'Kode SPI bulan aktif (View Only)' : 'Klik untuk memperbarui Kode SPI bulan aktif di Master Data';
+    }
+
+    const textarea = document.getElementById('roster-daily-preview');
+    if (textarea) {
+        textarea.readOnly = isViewOnly;
+    }
+
+    if (typeof syncMobileActionGroupVisibility === 'function') {
+        syncMobileActionGroupVisibility();
+    }
+}
+
 function renderRosterDailyView() {
     const textarea = document.getElementById('roster-daily-preview');
     if (!textarea) return;
 
     ensureRosterDailyCloudHydrated();
+    syncRosterDailyFormatsForUser(false);
 
     const fmt = rosterDailyState.activeFormat || 'ltwt';
     const resolved = resolveRosterDailyDisplayForContext(fmt);
@@ -1836,6 +1953,10 @@ function renderRosterDailyView() {
 
 function switchRosterDailyFormat(formatKey) {
     if (!ROSTER_DAILY_FORMAT_META[formatKey]) return;
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    if (teamInfo?.isManpower && Array.isArray(teamInfo.allowedDailyFormats) && !teamInfo.allowedDailyFormats.includes(formatKey)) {
+        formatKey = teamInfo.defaultDailyFormat;
+    }
     flushRosterDailyLiveUnitSync(true);
     rosterDailyState.activeFormat = formatKey;
     renderRosterDailyView();
@@ -1847,6 +1968,7 @@ function onRosterDailyControlChange() {
 }
 
 function onRosterDailyPreviewManualEdit() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     const textarea = document.getElementById('roster-daily-preview');
     if (!textarea) return;
     const { fmt, logKey } = getRosterDailyActiveContext();
@@ -1892,6 +2014,7 @@ function onRosterDailyPreviewManualEdit() {
 }
 
 function saveRosterDailyAsDefault() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     flushRosterDailyLiveUnitSync(true);
     const textarea = document.getElementById('roster-daily-preview');
     if (!textarea) return;
@@ -1950,6 +2073,7 @@ function saveRosterDailyAsDefault() {
 }
 
 function saveRosterDailyNonDefault() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     flushRosterDailyLiveUnitSync(true);
     const textarea = document.getElementById('roster-daily-preview');
     if (!textarea) return;
@@ -1997,6 +2121,7 @@ function saveRosterDailyNonDefault() {
 }
 
 function syncRosterDailyFromRoster(showFeedback = false) {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     if (rosterDailyLiveUnitSyncTimer) {
         clearTimeout(rosterDailyLiveUnitSyncTimer);
         rosterDailyLiveUnitSyncTimer = null;
@@ -2034,6 +2159,7 @@ function syncRosterDailyFromRoster(showFeedback = false) {
 }
 
 function resetRosterDailyTemplate() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     if (rosterDailyLiveUnitSyncTimer) {
         clearTimeout(rosterDailyLiveUnitSyncTimer);
         rosterDailyLiveUnitSyncTimer = null;
@@ -2364,6 +2490,7 @@ function clearRosterDailySearch() {
 }
 
 function openActiveMonthKodeSpiModal() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     const dt = getRosterDailyTargetDate();
     const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
     if (spi.found && spi.record) {

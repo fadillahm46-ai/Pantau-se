@@ -252,6 +252,9 @@ function clearRosterPicUnlockedGrants() {
 
 function hasRosterEditAccess(scopeKey = activeRosterSubMenu) {
     const actor = getCurrentRosterActor();
+    if (actor.type === 'karyawan') {
+        return { allowed: false, reason: 'view_only', scopeKey, pic: null, actor };
+    }
     const pic = getRosterPicForScope(scopeKey);
     if (actor.isAdmin) {
         return { allowed: true, reason: 'admin', scopeKey, pic, actor };
@@ -271,6 +274,9 @@ function hasRosterEditAccess(scopeKey = activeRosterSubMenu) {
 
 function hasRosterRowEditAccess(row) {
     const actor = getCurrentRosterActor();
+    if (actor.type === 'karyawan') {
+        return { allowed: false, reason: 'view_only', scopeKey: activeRosterSubMenu, pic: null, actor };
+    }
     if (actor.isAdmin) {
         const sc = activeRosterSubMenu !== 'all' ? activeRosterSubMenu : getRosterSubMenuKeyForJabatan(row?.jabatan);
         return { allowed: true, reason: 'admin', scopeKey: sc, pic: getRosterPicForScope(sc), actor };
@@ -285,6 +291,9 @@ function requireRosterEditAccess(scopeKey = activeRosterSubMenu, row = null, onA
     const check = row ? hasRosterRowEditAccess(row) : hasRosterEditAccess(scopeKey);
     if (check.allowed) {
         return true;
+    }
+    if (check.reason === 'view_only') {
+        return false;
     }
     if (check.reason === 'no_pic') {
         if (check.scopeKey === 'all') {
@@ -331,6 +340,7 @@ function lockRosterPicAccess(scopeKey = activeRosterSubMenu) {
 }
 
 function openRosterPicPasswordModal(scopeKey = activeRosterSubMenu, picOverride = null, onAuthorized = null) {
+    if (getCurrentRosterActor().type === 'karyawan') return;
     const pic = picOverride || getRosterPicForScope(scopeKey);
     const subLabel = ROSTER_SUBMENU_CONFIG[scopeKey]?.label || scopeKey;
     if (!pic || !pic.nrp) {
@@ -570,7 +580,27 @@ function renderRosterPicBar() {
     ensureRosterPicConfigLoaded();
 
     const actor = getCurrentRosterActor();
+    const isViewOnlyUser = actor.type === 'karyawan';
     const isAllTab = activeRosterSubMenu === 'all';
+
+    if (isViewOnlyUser) {
+        const pic = getRosterPicForScope(activeRosterSubMenu);
+        const picBadgeHtml = pic ? `
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-gray-800 shadow-2xs">
+                <i class="fa-solid fa-user-tie text-teal-600 text-[10px]"></i>
+                <span class="text-gray-500 font-semibold">PIC :</span>
+                <span class="font-bold text-gray-900">${escapeHtml(pic.nama)}</span>
+            </span>
+        ` : '';
+        wrap.innerHTML = `
+            ${picBadgeHtml}
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-bold">
+                <i class="fa-regular fa-eye text-[9px]"></i>
+                <span>Mode Lihat Saja (View Only)</span>
+            </span>
+        `;
+        return;
+    }
 
     if (isAllTab) {
         const ownedTabs = !actor.isAdmin && actor.nrp
@@ -699,21 +729,58 @@ function renderRosterPicBar() {
     wrap.innerHTML = `${picBadgeHtml}${rightHtml}${dotLegendHtml}`;
 }
 
+function syncRosterCategoryBarForUser() {
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const isScoped = Boolean(teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs));
+    if (isScoped && !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+        activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+    }
+
+    document.querySelectorAll('.roster-subtab-btn[data-roster-subtab]').forEach(btn => {
+        const key = btn.getAttribute('data-roster-subtab');
+        const visible = !isScoped || teamInfo.allowedRosterSubTabs.includes(key);
+        btn.classList.toggle('hidden', !visible);
+        const isAct = key === activeRosterSubMenu;
+        btn.className = `${visible ? '' : 'hidden '}roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs ${isAct ? 'font-semibold bg-white text-teal-600 shadow-sm' : 'font-medium text-gray-600 hover:text-gray-800'} transition-all`;
+    });
+}
+
 function syncRosterEditToolbarState() {
+    const actor = getCurrentRosterActor();
+    const isViewOnlyUser = actor.type === 'karyawan';
     const scopeAccess = hasRosterEditAccess(activeRosterSubMenu);
-    const canEditActiveScope = scopeAccess.allowed;
+    const canEditActiveScope = !isViewOnlyUser && scopeAccess.allowed;
     const addIcon = document.getElementById('btn-roster-add-person-icon');
     const upIcon = document.getElementById('btn-roster-upload-icon');
     const addBtn = document.getElementById('btn-roster-add-person');
     const upBtn = document.getElementById('btn-roster-upload');
     const blockBtn = document.getElementById('btn-roster-block-mode');
+    const undoBtn = document.getElementById('btn-roster-undo');
+    const selStatus = document.getElementById('roster-selection-status');
+    const infoToggleBtn = document.getElementById('btn-toggle-roster-info');
+    const infoDrawerWrap = document.getElementById('roster-info-drawer-wrap');
+
+    if (addBtn) addBtn.classList.toggle('hidden', isViewOnlyUser);
+    if (upBtn) upBtn.classList.toggle('hidden', isViewOnlyUser);
+    if (infoToggleBtn) infoToggleBtn.classList.toggle('hidden', isViewOnlyUser);
+    if (infoDrawerWrap) infoDrawerWrap.classList.toggle('hidden', isViewOnlyUser);
+
+    if (isViewOnlyUser) {
+        if (blockBtn) blockBtn.classList.add('hidden');
+        if (undoBtn) undoBtn.classList.add('hidden');
+        if (selStatus) selStatus.classList.add('hidden');
+        if (typeof rosterTouchBlockMode !== 'undefined' && rosterTouchBlockMode) {
+            rosterTouchBlockMode = false;
+            document.getElementById('table-roster')?.classList.remove('roster-touch-block-mode');
+        }
+        return;
+    }
 
     if (addIcon) addIcon.className = canEditActiveScope ? 'fa-solid fa-user-plus' : 'fa-solid fa-lock text-[9px]';
     if (upIcon) upIcon.className = canEditActiveScope ? 'fa-solid fa-file-excel' : 'fa-solid fa-lock text-[9px]';
     if (addBtn) addBtn.title = canEditActiveScope ? 'Tambah personil ke roster' : 'Perlu akses PIC / Password PIC untuk menambah personil';
     if (upBtn) upBtn.title = canEditActiveScope ? 'Upload file Excel roster' : 'Perlu akses PIC / Password PIC untuk upload roster';
     if (blockBtn) {
-        const actor = getCurrentRosterActor();
         const hasAnyRowAccess = canEditActiveScope || (activeRosterSubMenu === 'all' && !actor.isAdmin && getRosterPicSubMenuKeys().some(k => hasRosterEditAccess(k).allowed));
         blockBtn.classList.toggle('hidden', !hasAnyRowAccess);
         if (!hasAnyRowAccess && rosterTouchBlockMode) {
@@ -848,9 +915,13 @@ function getRosterCodeShiftNumber(rawCode) {
 function getFilteredRosterRows() {
     const { ymKey } = getRosterActiveMonthYear();
     const query = (document.getElementById('roster-search')?.value || '').trim().toLowerCase();
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const effectiveSubMenu = (teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu))
+        ? teamInfo.defaultRosterSubTab
+        : activeRosterSubMenu;
     return rosterState.filter(r => {
         if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
-        if (!matchesRosterSubMenu(r.jabatan, activeRosterSubMenu)) return false;
+        if (!matchesRosterSubMenu(r.jabatan, effectiveSubMenu)) return false;
         if (!query) return true;
         return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
     });
@@ -966,6 +1037,9 @@ function renderRosterTable() {
         return 'fa-sort text-gray-300';
     };
 
+    const isViewOnlyUser = getCurrentRosterActor().type === 'karyawan';
+    syncRosterCategoryBarForUser();
+
     thead.innerHTML = `
                 <tr class="bg-gray-50 text-[10px] font-semibold text-gray-600">
                     <th rowspan="2" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
@@ -990,14 +1064,20 @@ function renderRosterTable() {
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
         const isWknd = dow === 0 || dow === 6;
-        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d} (Ctrl/Shift untuk gabung)" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'} py-1.5 px-1 text-center font-mono cursor-pointer hover:bg-sky-100 transition-colors min-w-[48px] whitespace-nowrap">${d}</th>`;
+        const thAttrs = isViewOnlyUser
+            ? `class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'} py-1.5 px-1 text-center font-mono min-w-[48px] whitespace-nowrap"`
+            : `onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d} (Ctrl/Shift untuk gabung)" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'} py-1.5 px-1 text-center font-mono cursor-pointer hover:bg-sky-100 transition-colors min-w-[48px] whitespace-nowrap"`;
+        return `<th data-col-day="${d}" ${thAttrs}>${d}</th>`;
     }).join('')}
                 </tr>
                 <tr class="text-[8.5px] font-medium">
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
         const isWknd = dow === 0 || dow === 6;
-        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d}" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-600' : 'bg-gray-50 text-gray-500'} py-1 px-1 text-center cursor-pointer hover:bg-sky-100 transition-colors whitespace-nowrap">${DAYS_SHORT_ID[dow]}</th>`;
+        const thAttrs = isViewOnlyUser
+            ? `class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-600' : 'bg-gray-50 text-gray-500'} py-1 px-1 text-center whitespace-nowrap"`
+            : `onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d}" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-600' : 'bg-gray-50 text-gray-500'} py-1 px-1 text-center cursor-pointer hover:bg-sky-100 transition-colors whitespace-nowrap"`;
+        return `<th data-col-day="${d}" ${thAttrs}>${DAYS_SHORT_ID[dow]}</th>`;
     }).join('')}
                 </tr>
             `;
@@ -1025,13 +1105,13 @@ function renderRosterTable() {
         rosterTablePage = 1;
         const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'kategori ini';
         const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
-        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>. Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>.${isViewOnlyUser ? '' : ' Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.'}</td></tr>`;
         renderRosterShiftSummaryFooter([]);
         if (tableEl && typeof renderSharedPaginationBar === 'function') {
             renderSharedPaginationBar(tableEl, 0, 1, rosterTablePageSize, () => { });
         }
         syncRosterEditToolbarState();
-        renderRosterInfoPanel();
+        if (!isViewOnlyUser) renderRosterInfoPanel();
         return;
     }
 
@@ -1059,25 +1139,49 @@ function renderRosterTable() {
         const offTitle = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(offRaw) : offRaw;
         const rowAccess = hasRosterRowEditAccess(r);
         const canEditRow = rowAccess.allowed;
-        const lockedHint = rowAccess.pic
-            ? `Terkunci — hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
-            : 'Terkunci — PIC roster belum ditentukan. Hubungi Admin.';
+        const lockedHint = isViewOnlyUser
+            ? 'Mode lihat saja (View Only)'
+            : (rowAccess.pic
+                ? `Terkunci — hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
+                : 'Terkunci — PIC roster belum ditentukan. Hubungi Admin.');
+
+        const noCellHtml = isViewOnlyUser
+            ? `<span class="font-mono text-gray-500 px-1">${displayNo}</span>`
+            : `<button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${displayNo}</button>`;
+
+        const nrpCellHtml = isViewOnlyUser
+            ? `<span class="font-mono text-teal-700 text-left truncate max-w-full block">${escapeHtml(r.nrp)}</span>`
+            : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="font-mono text-teal-700 ${canEditRow ? 'hover:underline cursor-pointer' : 'cursor-not-allowed opacity-90'} text-left truncate max-w-full">${escapeHtml(r.nrp)}</button>`;
+
+        const namaCellHtml = isViewOnlyUser
+            ? `<p class="text-gray-800 font-medium truncate max-w-full">${escapeHtml(r.nama)}</p>`
+            : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ganti nama dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer' : 'cursor-not-allowed'} group/name max-w-full block"><p class="text-gray-800 font-medium truncate ${canEditRow ? 'group-hover/name:text-teal-700' : ''}">${escapeHtml(r.nama)}</p></button>`;
+
+        const jabatanCellHtml = isViewOnlyUser
+            ? `<span class="text-left text-[10px] text-gray-700 truncate max-w-full block">${escapeHtml(r.jabatan || '-')}</span>`
+            : `<button type="button" onclick="openRosterJabatanInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah jabatan dari Master Data Jabatan' : lockedHint)}" class="text-left text-[10px] text-gray-700 truncate max-w-full block ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'}">${escapeHtml(r.jabatan || '-')}</button>`;
+
+        const offCellHtml = isViewOnlyUser
+            ? `<span class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'}">${escapeHtml(offDisplay)}</span>`
+            : `<button type="button" onclick="openRosterOffInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? `${offTitle} — Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}" class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none">${escapeHtml(offDisplay)}</button>`;
+
+        const readonlyAttr = canEditRow ? '' : (isViewOnlyUser ? 'readonly tabindex="-1"' : 'readonly');
+        const lockedClickAttr = (!canEditRow && !isViewOnlyUser) ? `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"` : '';
+        const lockedCursorCls = isViewOnlyUser ? 'cursor-default' : 'cursor-not-allowed select-none';
 
         return `
                     <tr class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
                         <td class="py-2 px-1.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
-                            <button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${displayNo}</button>
+                            ${noCellHtml}
                         </td>
                         <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[88px] min-w-[88px] max-w-[88px] whitespace-nowrap">
-                            <button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="font-mono text-teal-700 ${canEditRow ? 'hover:underline cursor-pointer' : 'cursor-not-allowed opacity-90'} text-left truncate max-w-full">${escapeHtml(r.nrp)}</button>
+                            ${nrpCellHtml}
                         </td>
                         <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[132px] z-10 ${rowBg} group-hover:bg-teal-50 w-[148px] min-w-[148px] max-w-[148px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
-                            <button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ganti nama dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer' : 'cursor-not-allowed'} group/name max-w-full block">
-                                <p class="text-gray-800 font-medium truncate ${canEditRow ? 'group-hover/name:text-teal-700' : ''}">${escapeHtml(r.nama)}</p>
-                            </button>
+                            ${namaCellHtml}
                         </td>
                         <td id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
-                            <button type="button" onclick="openRosterJabatanInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah jabatan dari Master Data Jabatan' : lockedHint)}" class="text-left text-[10px] text-gray-700 truncate max-w-full block ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'}">${escapeHtml(r.jabatan || '-')}</button>
+                            ${jabatanCellHtml}
                         </td>
                         <td id="roster-unit-cell-${r.id}" class="p-0 whitespace-nowrap">
                             <input
@@ -1089,13 +1193,13 @@ function renderRosterTable() {
                                 value="${escapeHtml(r.unit || '-')}"
                                 autocomplete="off"
                                 spellcheck="false"
-                                ${canEditRow ? '' : 'readonly'}
+                                ${readonlyAttr}
                                 title="${escapeHtml(canEditRow ? "Ketik langsung No Unit sesuai Master Data Unit (atau '-' untuk tanpa unit)" : lockedHint)}"
-                                ${canEditRow ? 'onfocus="this.select()"' : `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"`}
+                                ${canEditRow ? 'onfocus="this.select()"' : lockedClickAttr}
                                 oninput="handleRosterUnitDirectInput(this)"
                                 onkeydown="handleRosterUnitDirectKeydown(event, this)"
                                 onblur="commitRosterUnitDirectInput(this)"
-                                class="roster-grid-input w-full min-w-[88px] h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
+                                class="roster-grid-input w-full min-w-[88px] h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
                             >
                         </td>
                         <td id="roster-lokasi-cell-${r.id}" class="p-0 whitespace-nowrap">
@@ -1108,21 +1212,16 @@ function renderRosterTable() {
                                 value="${escapeHtml(r.lokasi || '-')}"
                                 autocomplete="off"
                                 spellcheck="false"
-                                ${canEditRow ? '' : 'readonly'}
+                                ${readonlyAttr}
                                 title="${escapeHtml(canEditRow ? "Ketik langsung Lokasi penempatan (atau '-' untuk kosong)" : lockedHint)}"
-                                ${canEditRow ? 'onfocus="this.select()"' : `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"`}
+                                ${canEditRow ? 'onfocus="this.select()"' : lockedClickAttr}
                                 onkeydown="handleRosterLokasiDirectKeydown(event, this)"
                                 onblur="commitRosterLokasiDirectInput(this)"
-                                class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
+                                class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
                             >
                         </td>
                         <td id="roster-off-cell-${r.id}" class="py-2 px-2 text-center whitespace-nowrap ${offDisplay !== '-' ? 'bg-red-50/70' : ''}">
-                            <button
-                                type="button"
-                                onclick="openRosterOffInlineEdit(${Number(r.id)})"
-                                title="${escapeHtml(canEditRow ? `${offTitle} — Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}"
-                                class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none"
-                            >${escapeHtml(offDisplay)}</button>
+                            ${offCellHtml}
                         </td>
                         ${days.map(d => {
             const code = String(sched[d] || '').trim().toUpperCase();
@@ -1134,7 +1233,7 @@ function renderRosterTable() {
                 ? `Settingan Khusus Kode ${code} → Unit ${unitOnDay}`
                 : `Settingan Unit Tgl ${d}: ${unitOnDay}`;
             const baseCellTitle = hasCustomUnit ? `${st.tooltip} • ${customLabel}` : st.tooltip;
-            const cellTitle = canEditRow ? baseCellTitle : `${baseCellTitle} — ${lockedHint}`;
+            const cellTitle = (canEditRow || isViewOnlyUser) ? baseCellTitle : `${baseCellTitle} — ${lockedHint}`;
             return `
                                 <td id="roster-day-cell-${r.id}-${d}" class="p-0 text-center whitespace-nowrap relative ${st.cellCls}">
                                     <input
@@ -1149,9 +1248,9 @@ function renderRosterTable() {
                                         placeholder="-"
                                         autocomplete="off"
                                         spellcheck="false"
-                                        ${canEditRow ? '' : 'readonly'}
+                                        ${readonlyAttr}
                                         title="${escapeHtml(cellTitle)}"
-                                        ${canEditRow ? '' : `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"`}
+                                        ${canEditRow ? '' : lockedClickAttr}
                                         onmousedown="handleRosterGridMouseDown(event, this)"
                                         onmouseenter="handleRosterGridMouseEnter(event, this)"
                                         ontouchstart="handleRosterGridTouchStart(event, this)"
@@ -1161,7 +1260,7 @@ function renderRosterTable() {
                                         onblur="handleRosterGridBlur(this)"
                                         oncopy="handleRosterGridCopy(event, this)"
                                         onpaste="handleRosterGridPaste(event, this)"
-                                        class="roster-grid-input w-full h-full min-h-[28px] px-0.5 py-1.5 text-center font-mono text-[9.5px] uppercase bg-transparent text-inherit placeholder:text-gray-300 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
+                                        class="roster-grid-input w-full h-full min-h-[28px] px-0.5 py-1.5 text-center font-mono text-[9.5px] uppercase bg-transparent text-inherit placeholder:text-gray-300 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
                                     >${hasCustomUnit ? `<span data-custom-unit-dot="1" class="pointer-events-none absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-500" title="${escapeHtml(customLabel)}"></span>` : ''}
                                 </td>
                             `;
@@ -5123,7 +5222,7 @@ function renderInformasiChatRoom(item, profile) {
         <div class="px-4 py-2.5 bg-white border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
                 <button type="button" onclick="closeInfoChatRoom()"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-teal-50 text-gray-700 hover:text-teal-700 text-xs font-semibold transition-colors shrink-0">
+                    class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-teal-50 text-gray-700 hover:text-teal-700 text-xs font-semibold transition-colors shrink-0">
                     <i class="fa-solid fa-arrow-left text-[10px]"></i>
                     <span>Kembali</span>
                 </button>
@@ -5149,7 +5248,7 @@ function renderInformasiChatRoom(item, profile) {
         </div>
 
         <!-- Informasi Utama (Tetap Tampil di Atas Obrolan agar Fokus) -->
-        <div class="px-3.5 sm:px-5 py-2.5 bg-white border-b border-gray-200 shrink-0 max-h-[34vh] overflow-y-auto">
+        <div id="info-chat-pinned-post" class="px-3.5 sm:px-5 py-2.5 bg-white border-b border-gray-200 shrink-0 max-h-[34vh] overflow-y-auto">
             <div class="flex items-start gap-2.5">
                 <div class="relative w-7 h-7 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-[9px] shrink-0 shadow-xs">
                     ${escapeHtml(getInfoAuthorInitials(item.createdBy || 'Admin SE'))}
@@ -5183,7 +5282,7 @@ function renderInformasiChatRoom(item, profile) {
         </div>
 
         <!-- Daftar Pesan Obrolan -->
-        <div id="info-chat-messages" class="flex-1 overflow-y-auto px-4 py-4 space-y-2.5 bg-slate-50/70">
+        <div id="info-chat-messages" class="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2.5 bg-slate-50/70">
             ${messagesHtml}
         </div>
 
@@ -6115,9 +6214,26 @@ function renderRosterLegend() {
 function fillSelectPreserveValue(selectEl, defaultOptionHtml, itemsHtml) {
     if (!selectEl) return;
     const prevVal = selectEl.value;
+    const prevSelectedOpt = prevVal ? Array.from(selectEl.options).find(o => o.value === prevVal) : null;
+    const hadTemp = Boolean(prevSelectedOpt && prevSelectedOpt.getAttribute('data-temp-opt') === '1');
     selectEl.innerHTML = `${defaultOptionHtml}${itemsHtml}`;
-    if (prevVal && Array.from(selectEl.options).some(o => o.value === prevVal)) {
-        selectEl.value = prevVal;
+    if (!prevVal) return;
+    const opts = Array.from(selectEl.options);
+    const exact = opts.find(o => o.value === prevVal);
+    if (exact) {
+        selectEl.value = exact.value;
+    } else {
+        const ci = opts.find(o => String(o.value || '').trim().toLowerCase() === prevVal.trim().toLowerCase());
+        if (ci) {
+            selectEl.value = ci.value;
+        } else if (hadTemp) {
+            const tempOpt = document.createElement('option');
+            tempOpt.value = prevVal;
+            tempOpt.textContent = prevVal;
+            tempOpt.setAttribute('data-temp-opt', '1');
+            selectEl.appendChild(tempOpt);
+            selectEl.value = prevVal;
+        }
     }
 }
 

@@ -67,6 +67,106 @@ function getAccessRoleMeta(role = getNormalizedAccessRole()) {
     }
 }
 
+function isManpowerViewOnlyUser() {
+    return getNormalizedAccessRole() === 'karyawan';
+}
+
+function getManpowerTeamInfo() {
+    const role = getNormalizedAccessRole();
+    if (role !== 'karyawan') {
+        return {
+            isManpower: false,
+            viewOnly: false,
+            team: null,
+            jabatan: '',
+            nrp: '',
+            canAccessKpi: true,
+            allowedKpiTabs: ['lifting', 'ltwt', 'uahm', 'atr'],
+            defaultKpiTab: 'lifting',
+            allowedRosterSubTabs: null,
+            defaultRosterSubTab: 'all',
+            allowedDailyFormats: ['ltwt', 'lifting', 'driver'],
+            defaultDailyFormat: 'ltwt'
+        };
+    }
+
+    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
+    const prof = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
+    const jabatan = String(actor?.jabatan || prof?.jabatan || '').trim();
+    const nrp = String(actor?.nrp || prof?.nrp || '').trim();
+    const canon = (typeof normalizeJabatanCanonicalKey === 'function')
+        ? normalizeJabatanCanonicalKey(jabatan)
+        : jabatan.toLowerCase();
+
+    if (canon === 'driver_truck') {
+        return {
+            isManpower: true,
+            viewOnly: true,
+            team: 'driver',
+            jabatan,
+            nrp,
+            canAccessKpi: false,
+            allowedKpiTabs: [],
+            defaultKpiTab: 'lifting',
+            allowedRosterSubTabs: ['driver-truck'],
+            defaultRosterSubTab: 'driver-truck',
+            allowedDailyFormats: ['driver'],
+            defaultDailyFormat: 'driver'
+        };
+    }
+
+    if (canon === 'operator_lt_wt' || canon === 'oilman' || canon === 'washingman') {
+        const defaultRosterSubTab = canon === 'oilman'
+            ? 'oilman'
+            : (canon === 'washingman' ? 'washingman' : 'operator-lt-wt');
+        return {
+            isManpower: true,
+            viewOnly: true,
+            team: 'ltwt',
+            jabatan,
+            nrp,
+            canAccessKpi: true,
+            allowedKpiTabs: ['ltwt', 'lifting', 'uahm', 'atr'],
+            defaultKpiTab: 'ltwt',
+            allowedRosterSubTabs: ['operator-lt-wt', 'oilman', 'washingman'],
+            defaultRosterSubTab,
+            allowedDailyFormats: ['ltwt'],
+            defaultDailyFormat: 'ltwt'
+        };
+    }
+
+    const liftingSubTabs = ['operator-crane', 'operator-telehandler', 'operator-forklift', 'rigger-lowboy'];
+    const hasExcaRows = (typeof rosterState !== 'undefined' && Array.isArray(rosterState) && typeof matchesRosterSubMenu === 'function')
+        ? rosterState.some(r => matchesRosterSubMenu(r.jabatan, 'operator-exca-dozer'))
+        : false;
+    if (canon === 'operator_exca_dozer' || hasExcaRows) {
+        liftingSubTabs.splice(3, 0, 'operator-exca-dozer');
+    }
+
+    const liftingDefaultMap = {
+        operator_crane: 'operator-crane',
+        operator_telehandler: 'operator-telehandler',
+        operator_forklift: 'operator-forklift',
+        operator_exca_dozer: 'operator-exca-dozer',
+        rigger_helper_lowboy: 'rigger-lowboy'
+    };
+
+    return {
+        isManpower: true,
+        viewOnly: true,
+        team: 'lifting',
+        jabatan,
+        nrp,
+        canAccessKpi: true,
+        allowedKpiTabs: ['lifting', 'ltwt', 'uahm', 'atr'],
+        defaultKpiTab: 'lifting',
+        allowedRosterSubTabs: liftingSubTabs,
+        defaultRosterSubTab: liftingDefaultMap[canon] || 'operator-crane',
+        allowedDailyFormats: ['lifting'],
+        defaultDailyFormat: 'lifting'
+    };
+}
+
 function isRealAdminLoggedIn() {
     const authSess = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
     if (authSess && authSess.loggedIn) {
@@ -81,11 +181,12 @@ function isDesktopViewport() {
 
 function resolveAllowedNavigationTarget(section, subSection = null) {
     const role = getNormalizedAccessRole();
+    const teamInfo = getManpowerTeamInfo();
     const sec = String(section || 'informasi');
     const sub = subSection ? String(subSection) : '';
 
-    // Menu Profil hanya untuk mode HP (di desktop semua menu sudah terlihat di sidebar)
-    if (sec === 'profil' && isDesktopViewport()) {
+    // Menu Profil di desktop disembunyikan untuk Admin/GL/Section, tetapi dibuka untuk akun Manpower
+    if (sec === 'profil' && isDesktopViewport() && role !== 'karyawan') {
         return { section: 'informasi', subSection: '', redirected: true, reason: '' };
     }
 
@@ -100,13 +201,23 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
         return { section: sec, subSection: sub, redirected: false };
     }
 
-    // Manpower (karyawan): hanya Beranda, KPI SE, Roster, dan Profil (HP)
-    const allowedManpowerSections = ['informasi', 'dashboard', 'roster', 'profil'];
+    // Manpower (karyawan): Driver Truck hanya Beranda, Roster, Profil; tim lain Beranda, KPI SE, Roster, Profil
+    const allowedManpowerSections = teamInfo.canAccessKpi
+        ? ['informasi', 'dashboard', 'roster', 'profil']
+        : ['informasi', 'roster', 'profil'];
     if (!allowedManpowerSections.includes(sec)) {
-        return { section: 'informasi', subSection: '', redirected: true, reason: 'Akses Manpower hanya mencakup Beranda, KPI SE, Roster, dan Profil.' };
+        const msg = teamInfo.canAccessKpi
+            ? 'Akses Manpower hanya mencakup Beranda, KPI SE, Roster, dan Profil.'
+            : 'Akses Driver Truck hanya mencakup Beranda, Roster, dan Profil.';
+        return { section: 'informasi', subSection: '', redirected: true, reason: msg };
     }
     if (sec === 'dashboard' && sub && sub !== 'kpi-se') {
         return { section: 'dashboard', subSection: 'kpi-se', redirected: true, reason: 'Pada akses Manpower, Dashboard yang tersedia adalah KPI SE.' };
+    }
+    if (sec === 'roster' && sub && !['roster-all', 'roster-personal', 'roster-daily'].includes(sub)) {
+        if (Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(sub)) {
+            return { section: 'roster', subSection: teamInfo.defaultRosterSubTab, redirected: sub !== 'all', reason: '' };
+        }
     }
     return { section: sec, subSection: sub, redirected: false };
 }
@@ -192,22 +303,32 @@ function handleDesktopDashboardClick() {
 function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     const isAdmin = role === 'admin';
     const isManpower = role === 'karyawan';
+    const teamInfo = getManpowerTeamInfo();
+    const isDriver = isManpower && !teamInfo.canAccessKpi;
 
     const setVis = (id, show) => {
         const el = document.getElementById(id);
         if (el) el.classList.toggle('hidden', !show);
     };
 
-    // Menu utama desktop (Profil tidak ditampilkan di desktop, khusus mode HP)
+    // Menu utama desktop (Driver Truck hanya Beranda, Roster, & Profil; LTWT/Lifting tambah KPI SE & Tema)
     setVis('sidebar-btn-informasi', true);
-    setVis('sidebar-group-dashboard', true);
+    setVis('sidebar-group-dashboard', !isDriver);
     setVis('sidebar-btn-manpower', !isManpower);
     setVis('sidebar-group-performa', !isManpower);
     setVis('sidebar-group-utilitas', !isManpower);
     setVis('sidebar-group-operasional', !isManpower);
     setVis('sidebar-group-roster', true);
     setVis('sidebar-btn-master', isAdmin);
-    setVis('sidebar-group-tema', true);
+    setVis('sidebar-btn-profil', isManpower);
+    setVis('sidebar-group-tema', !isDriver);
+
+    const footerCard = document.getElementById('sidebar-footer-card');
+    if (footerCard) {
+        footerCard.classList.toggle('cursor-pointer', isManpower);
+        footerCard.classList.toggle('hover:bg-gray-100/70', isManpower);
+        footerCard.title = isManpower ? 'Buka Profil Akun (Foto, Kontak, Email & Tema)' : '';
+    }
 
     // Dashboard pada akses Manpower langsung menjadi KPI SE tanpa submenu
     const dashLabel = document.getElementById('sidebar-dashboard-label');
@@ -224,6 +345,14 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
 
 function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
     if (role === 'karyawan') {
+        const teamInfo = getManpowerTeamInfo();
+        if (!teamInfo.canAccessKpi) {
+            return [
+                { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
+                { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-all' },
+                { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
+            ];
+        }
         return [
             { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
             { id: 'dashboard', label: 'KPI SE', icon: 'fa-chart-pie', section: 'dashboard', sub: 'kpi-se' },
@@ -314,19 +443,22 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
 
     if (grid) {
         const items = getMobileDockItemsForRole(role);
+        const teamInfo = getManpowerTeamInfo();
         const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
         const highlightedTab = (role !== 'karyawan' && overflowSections.includes(activeSection))
             ? 'profil'
             : activeSection;
 
         if (dockEl) {
+            dockEl.classList.toggle('is-3-cols', items.length === 3);
             dockEl.classList.toggle('is-4-cols', items.length === 4);
         }
 
-        const signature = `${role}:${items.map(i => i.id).join(',')}`;
+        const signature = `${role}:${teamInfo.team || 'all'}:${items.map(i => i.id).join(',')}`;
         const needsRebuild = _mobDockRenderedSignature !== signature || !grid.querySelector('#mobile-nav-active-pill');
 
-        grid.className = `relative z-[1] grid ${items.length === 4 ? 'grid-cols-4' : 'grid-cols-5'} items-center gap-0.5`;
+        const gridColsCls = items.length === 3 ? 'grid-cols-3' : (items.length === 4 ? 'grid-cols-4' : 'grid-cols-5');
+        grid.className = `relative z-[1] grid ${gridColsCls} items-center gap-0.5`;
 
         const unreadInfoCount = typeof getUnreadInformasiCount === 'function' ? getUnreadInformasiCount() : 0;
 
@@ -477,10 +609,15 @@ function closeMobileSubmenuDrawer() {
  * ===================================================================== */
 
 function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
+    const teamInfo = getManpowerTeamInfo();
     const items = [
-        { title: 'Beranda', parent: 'Menu Utama', keywords: 'beranda informasi pengumuman safety alert obrolan chat', icon: 'fa-house', action: () => navigateTo('informasi') },
-        { title: 'KPI SE', parent: 'Dashboard', keywords: 'dashboard kpi se performa unit lubetruck watertruck washing ua', icon: 'fa-gauge-high', action: () => navigateTo('dashboard', 'kpi-se') }
+        { title: 'Beranda', parent: 'Menu Utama', keywords: 'beranda informasi pengumuman safety alert obrolan chat', icon: 'fa-house', action: () => navigateTo('informasi') }
     ];
+    if (teamInfo.canAccessKpi) {
+        items.push(
+            { title: 'KPI SE', parent: 'Dashboard', keywords: 'dashboard kpi se performa unit lubetruck watertruck washing ua', icon: 'fa-gauge-high', action: () => navigateTo('dashboard', 'kpi-se') }
+        );
+    }
 
     if (role !== 'karyawan') {
         items.push(
@@ -513,6 +650,7 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
     if (typeof ROSTER_SUBMENU_CONFIG !== 'undefined') {
         Object.entries(ROSTER_SUBMENU_CONFIG).forEach(([key, cfg]) => {
             if (key === 'all') return;
+            if (teamInfo.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(key)) return;
             items.push({
                 title: `Roster ${cfg.label}`,
                 parent: 'Roster SE → Roster ALL',
@@ -535,7 +673,7 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
         );
     }
 
-    if (!isDesktopViewport()) {
+    if (!isDesktopViewport() || role === 'karyawan') {
         items.push(
             { title: 'Profil Akun', parent: 'Menu Utama', keywords: 'profil akun keluar logout menu lainnya', icon: 'fa-user', action: () => navigateTo('profil') }
         );
@@ -1402,14 +1540,19 @@ function renderProfilSection() {
         : '';
 
     // 1. Kartu Hero Akun Pengguna (Mengikuti Palet Tema Aktif + Edit Pensil & Edit Foto Lokal)
+    const heroRoleBadgeHtml = role === 'karyawan'
+        ? '<span></span>'
+        : `
+            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[9px] font-bold ${roleMeta.heroBadgeCls} truncate">
+                <i class="fa-solid ${roleMeta.icon} text-[8.5px] shrink-0"></i>
+                <span class="truncate">${escapeHtml(roleMeta.fullLabel)}</span>
+            </span>
+        `;
     const heroHtml = `
         <div class="pantau-profil-hero rounded-2xl bg-gradient-to-r from-[#141418] via-[#1E2026] to-[#2B2D35] text-white p-4 sm:p-5 shadow-md space-y-3.5">
-            <!-- Baris Atas: Role Badge + Tombol Pensil Edit + Tombol Keluar -->
+            <!-- Baris Atas: Role Badge (Admin/GL/Section) + Tombol Pensil Edit + Tombol Keluar -->
             <div class="flex items-center justify-between gap-2">
-                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[9px] font-bold ${roleMeta.heroBadgeCls} truncate">
-                    <i class="fa-solid ${roleMeta.icon} text-[8.5px] shrink-0"></i>
-                    <span class="truncate">${escapeHtml(roleMeta.fullLabel)}</span>
-                </span>
+                ${heroRoleBadgeHtml}
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" onclick="openProfilEditContactModal()"
                         title="Edit Foto, No HP & Email"
@@ -2630,12 +2773,24 @@ function initMobileKeyboardChatGuard() {
         return Boolean(el.closest && el.closest('#info-chat-composer-bar'));
     };
 
+    const clearChatViewFit = (chatView) => {
+        if (!chatView || chatView.dataset.kbFit !== '1') return;
+        chatView.style.removeProperty('flex');
+        chatView.style.removeProperty('height');
+        chatView.style.removeProperty('max-height');
+        chatView.style.removeProperty('min-height');
+        delete chatView.dataset.kbFit;
+    };
+
     const syncKeyboardState = () => {
         const isMobile = !isDesktopViewport();
+        const chatView = document.getElementById('informasi-chat-view');
         if (!isMobile) {
             document.body.classList.remove('is-mobile-keyboard-open', 'is-mobile-chat-typing', 'is-mobile-chat-overlay-kb');
             document.documentElement.style.removeProperty('--mobile-kb-inset');
             document.documentElement.style.removeProperty('--mobile-vv-height');
+            document.documentElement.style.removeProperty('--mobile-chat-top');
+            clearChatViewFit(chatView);
             return;
         }
 
@@ -2651,32 +2806,39 @@ function initMobileKeyboardChatGuard() {
             baseHeight = Math.max(winH, vvH);
         }
 
+        const visibleBottom = winH > 0
+            ? Math.min(vv ? Math.round(vvH + vvTop) : winH, winH)
+            : Math.round(vvH + vvTop);
         const kbInset = Math.max(0, Math.round(winH - vvH - vvTop));
-        const shrinkDelta = Math.max(0, Math.round(baseHeight - vvH));
-        const kbVisible = kbInset > 60 || shrinkDelta > 110;
+        const shrinkDelta = Math.max(0, Math.round(baseHeight - Math.min(vvH, winH || vvH)));
+        const kbVisible = kbInset > 60 || shrinkDelta > 80;
         const hideBottomNav = textFocused || kbVisible;
         const overlayMode = chatFocused && kbInset > 50;
 
         document.documentElement.style.setProperty('--mobile-kb-inset', `${kbInset}px`);
-        document.documentElement.style.setProperty('--mobile-vv-height', `${Math.round(vvH)}px`);
+        document.documentElement.style.setProperty('--mobile-vv-height', `${visibleBottom}px`);
         document.body.classList.toggle('is-mobile-keyboard-open', hideBottomNav);
         document.body.classList.toggle('is-mobile-chat-typing', chatFocused);
         document.body.classList.toggle('is-mobile-chat-overlay-kb', overlayMode);
 
-        // Kolom chat ikut naik mengikuti keyboard: tinggi kartu obrolan dipaskan ke area visual viewport (di atas keyboard)
-        const chatView = document.getElementById('informasi-chat-view');
+        // Kolom chat ikut naik mengikuti keyboard: matikan flex-1 & kunci tinggi kartu obrolan di atas keyboard
         if (chatView) {
-            if (chatFocused && (kbInset > 50 || shrinkDelta > 110) && !chatView.classList.contains('hidden')) {
+            const kbActiveForChat = kbInset > 50 || shrinkDelta > 80 || vvH < baseHeight - 80 || winH < baseHeight - 80;
+            if (chatFocused && kbActiveForChat && !chatView.classList.contains('hidden')) {
                 if (window.scrollY > 0) window.scrollTo(0, 0);
-                const top = chatView.getBoundingClientRect().top;
-                const targetH = Math.max(220, Math.round(vvH + vvTop - top - 6));
+                const top = Math.max(0, Math.round(chatView.getBoundingClientRect().top));
+                document.documentElement.style.setProperty('--mobile-chat-top', `${top}px`);
+                const targetH = Math.max(140, Math.round(visibleBottom - top - 6));
+                chatView.style.setProperty('flex', '0 0 auto', 'important');
                 chatView.style.setProperty('height', `${targetH}px`, 'important');
+                chatView.style.setProperty('max-height', `${targetH}px`, 'important');
                 chatView.style.setProperty('min-height', '0px', 'important');
                 chatView.dataset.kbFit = '1';
-            } else if (chatView.dataset.kbFit === '1') {
-                chatView.style.removeProperty('height');
-                chatView.style.removeProperty('min-height');
-                delete chatView.dataset.kbFit;
+            } else {
+                clearChatViewFit(chatView);
+                if (!chatFocused) {
+                    document.documentElement.style.removeProperty('--mobile-chat-top');
+                }
             }
         }
 
@@ -2692,20 +2854,20 @@ function initMobileKeyboardChatGuard() {
         }
     };
 
+    window.syncMobileKeyboardChatGuard = syncKeyboardState;
+
     document.addEventListener('focusin', (e) => {
         if (blurTimer) { clearTimeout(blurTimer); blurTimer = null; }
         if (!isDesktopViewport() && isEditableTextEl(e.target)) {
             syncKeyboardState();
             if (isChatInputEl(e.target)) {
-                // Cegah browser mendorong seluruh dokumen ke atas saat fokus kolom chat
-                setTimeout(() => {
-                    if (window.scrollY > 0) window.scrollTo(0, 0);
-                    syncKeyboardState();
-                }, 60);
-                setTimeout(() => {
-                    if (window.scrollY > 0) window.scrollTo(0, 0);
-                    syncKeyboardState();
-                }, 260);
+                // Cegah browser mendorong seluruh dokumen ke atas saat keyboard beranimasi muncul
+                [30, 120, 260, 450, 700].forEach((delay) => {
+                    setTimeout(() => {
+                        if (window.scrollY > 0) window.scrollTo(0, 0);
+                        syncKeyboardState();
+                    }, delay);
+                });
             }
         }
     }, true);
@@ -2807,9 +2969,38 @@ function initUniversalSearchClearButtons(root = document) {
  * 6. APPLY ROLE & NAVIGASI TERPADU (DIPANGGIL SAAT LOGIN / GANTI ROLE / INIT)
  * ===================================================================== */
 
+let _lastAppliedAccessUserSig = '';
+
 function applyRoleAccessAndNavigationUi() {
     const role = getNormalizedAccessRole();
+    const teamInfo = getManpowerTeamInfo();
+    const userSig = `${role}|${teamInfo.team || 'staff'}|${teamInfo.jabatan}|${teamInfo.nrp}`;
+    const isUserChanged = _lastAppliedAccessUserSig !== userSig;
+    _lastAppliedAccessUserSig = userSig;
+
     syncDesktopSidebarForRole(role);
+
+    if (isUserChanged) {
+        if (typeof activeRosterSubMenu !== 'undefined') {
+            activeRosterSubMenu = teamInfo.isManpower ? teamInfo.defaultRosterSubTab : 'all';
+        }
+        if (typeof resetRosterPersonalDefaultToSelf === 'function') {
+            resetRosterPersonalDefaultToSelf();
+        }
+    }
+
+    if (typeof syncKpiSeTabsForUser === 'function') {
+        syncKpiSeTabsForUser(isUserChanged);
+    }
+    if (typeof syncRosterCategoryBarForUser === 'function') {
+        syncRosterCategoryBarForUser();
+    }
+    if (typeof syncRosterDailyFormatsForUser === 'function') {
+        syncRosterDailyFormatsForUser(isUserChanged);
+    }
+    if (typeof refreshAllBulkSelectTablesForRole === 'function') {
+        refreshAllBulkSelectTablesForRole();
+    }
 
     const check = resolveAllowedNavigationTarget(currentSection, currentSubSection);
     if (check.redirected) {
@@ -2847,7 +3038,7 @@ if (typeof window !== 'undefined') {
             if (nowDesktop) {
                 closeMobileFilterDrawer(true);
                 closeAllMobileActionGroups();
-                if (currentSection === 'profil') {
+                if (currentSection === 'profil' && getNormalizedAccessRole() !== 'karyawan') {
                     navigateTo('informasi');
                 }
             }

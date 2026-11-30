@@ -413,6 +413,34 @@ function kpiDestroyChart(key) {
  * 2. NAVIGASI SUB-TAB KPI SE (LIFTING | LT / WT | UA HM WEEKLY | ATR)
  * --------------------------------------------------------------------- */
 
+let _lastKpiDefaultUserSig = '';
+
+function syncKpiSeTabsForUser(forceDefaultTab = false) {
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const isLtwtTeam = Boolean(teamInfo?.isManpower && teamInfo.team === 'ltwt');
+    const desiredOrder = isLtwtTeam
+        ? ['ltwt', 'lifting', 'uahm', 'atr']
+        : ['lifting', 'ltwt', 'uahm', 'atr'];
+
+    const track = document.querySelector('#sub-kpi-se .kpi-se-tab-track');
+    if (track) {
+        desiredOrder.forEach(k => {
+            const btn = document.getElementById(`btn-kpi-se-tab-${k}`);
+            if (btn && btn.parentElement === track) {
+                track.appendChild(btn);
+            }
+        });
+    }
+
+    const sig = teamInfo
+        ? `${teamInfo.isManpower ? 'mp' : 'staff'}|${teamInfo.team || 'all'}|${teamInfo.nrp || ''}`
+        : 'default';
+    if (forceDefaultTab || _lastKpiDefaultUserSig !== sig) {
+        _lastKpiDefaultUserSig = sig;
+        switchKpiSeTab(desiredOrder[0]);
+    }
+}
+
 function switchKpiSeTab(tabKey) {
     const allowed = ['lifting', 'ltwt', 'uahm', 'atr'];
     activeKpiSeTab = allowed.includes(tabKey) ? tabKey : 'lifting';
@@ -2015,6 +2043,19 @@ function renderKpiSeUaHmDashboard() {
         return String(u.kategori_unit || '').toLowerCase() === 'lifting';
     });
 
+    const bottomUnitRank = (noUnit) => {
+        const key = typeof normalizeUnitKey === 'function'
+            ? normalizeUnitKey(noUnit)
+            : String(noUnit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (key === 'GR501' || /^GR/.test(key)) return 1;
+        if (key === 'MC7001' || /^MC/.test(key)) return 2;
+        return 0;
+    };
+    const orderedLiftingUnits = liftingUnits
+        .map((unit, idx) => ({ unit, idx, rank: bottomUnitRank(unit.no_unit) }))
+        .sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx))
+        .map(item => item.unit);
+
     const hmMap = typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : {};
     const wkUploadMap = typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {};
     const mtdUploadMap = typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {};
@@ -2023,7 +2064,7 @@ function renderKpiSeUaHmDashboard() {
         ? Math.max(1, nowDt.getDate())
         : (refEnd.getMonth() === targetMonth ? Math.max(1, refEnd.getDate()) : new Date(targetYear, targetMonth + 1, 0).getDate());
 
-    const rows = liftingUnits.map(unit => {
+    const rows = orderedLiftingUnits.map(unit => {
         const uKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(unit.no_unit) : String(unit.no_unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         const dailyTargetFull = (Number(unit.hm_rate) > 0 && Number(unit.hm_rate) <= 24) ? Number(unit.hm_rate) : 8.0;
         const shiftWeeklyTarget = (dailyTargetFull / 2) * 7;
@@ -2111,59 +2152,59 @@ function renderKpiSeUaHmDashboard() {
         <div class="kpi-screenshot-sheet space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
                 <div class="flex items-center gap-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">UA / HM Weekly</span>
-                    <span class="text-[11px] font-bold text-gray-700">Achievement Week ${weekNum}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[12.5px] font-extrabold uppercase tracking-wider shadow-xs">UA / HM Weekly</span>
+                    <span class="text-[14.5px] font-bold text-gray-700">Achievement Week ${weekNum}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
                 </div>
-                <span class="text-[10px] text-gray-500 font-medium">Sumber: HM &amp; UA Unit Lifting (${rows.length} Unit)</span>
+                <span class="text-[13px] text-gray-500 font-medium">Sumber: HM &amp; UA Unit Lifting (${rows.length} Unit)</span>
             </div>
 
             <div class="rounded-xl bg-white border border-red-200/80 shadow-sm overflow-hidden">
                 <div class="overflow-x-auto">
-                    <table class="kpi-red-table w-full text-center border-collapse text-[11px] min-w-[680px]">
+                    <table class="kpi-red-table w-full text-center border-collapse text-[14.5px] min-w-[760px]">
                         <thead>
-                            <tr class="uppercase text-[10.5px]">
-                                <th class="py-2.5 px-3">KPI Lifting</th>
-                                <th colspan="7" class="py-2.5 px-3 tracking-wider">Achievement Week ${weekNum}</th>
+                            <tr class="uppercase text-[14px]">
+                                <th class="py-3 px-3.5">KPI Lifting</th>
+                                <th colspan="7" class="py-3 px-3.5 tracking-wider">Achievement Week ${weekNum}</th>
                             </tr>
-                            <tr class="kpi-red-subhead uppercase text-[10px]">
-                                <th rowspan="2" class="py-2 px-3 align-middle">Unit</th>
-                                <th colspan="2" class="py-1.5 px-2">Day Shift</th>
-                                <th colspan="2" class="py-1.5 px-2">Night Shift</th>
-                                <th rowspan="2" class="py-2 px-3 align-middle">Total</th>
-                                <th rowspan="2" class="py-2 px-3 align-middle">Average%</th>
-                                <th rowspan="2" class="py-2 px-3 align-middle">MTD</th>
+                            <tr class="kpi-red-subhead uppercase text-[13px]">
+                                <th rowspan="2" class="py-2.5 px-3.5 align-middle">Unit</th>
+                                <th colspan="2" class="py-2 px-2.5">Day Shift</th>
+                                <th colspan="2" class="py-2 px-2.5">Night Shift</th>
+                                <th rowspan="2" class="py-2.5 px-3.5 align-middle">Total</th>
+                                <th rowspan="2" class="py-2.5 px-3.5 align-middle">Average%</th>
+                                <th rowspan="2" class="py-2.5 px-3.5 align-middle">MTD</th>
                             </tr>
-                            <tr class="kpi-red-subhead text-[9.5px]">
-                                <th class="py-1.5 px-2">HM</th>
-                                <th class="py-1.5 px-2">Persentase%</th>
-                                <th class="py-1.5 px-2">HM</th>
-                                <th class="py-1.5 px-2">Persentase%</th>
+                            <tr class="kpi-red-subhead text-[12.5px]">
+                                <th class="py-2 px-2.5">HM</th>
+                                <th class="py-2 px-2.5">Persentase%</th>
+                                <th class="py-2 px-2.5">HM</th>
+                                <th class="py-2 px-2.5">Persentase%</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200/80">
                             ${rows.length ? rows.map(r => `
                                 <tr class="hover:bg-red-50/20">
-                                    <td class="py-2 px-3 bg-rose-50/55 font-extrabold text-gray-900 whitespace-nowrap">${escapeHtml(r.unit)}</td>
-                                    <td class="py-2 px-2.5 font-mono ${r.isSingleShiftOnly ? 'text-[#15803D] font-bold' : cellTone(r.dayPct)}">${r.dayHm.toFixed(1)}</td>
-                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.dayPct)}">${r.dayPct !== null ? `${r.dayPct.toFixed(1)}%` : '-'}</td>
-                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.nightPct)}">${r.nightHm !== null ? r.nightHm.toFixed(1) : '-'}</td>
-                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.nightPct)}">${r.nightPct !== null ? `${r.nightPct.toFixed(1)}%` : '-'}</td>
-                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.avgPct, true)}">${r.totalHm !== null ? r.totalHm.toFixed(1) : '-'}</td>
-                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.avgPct, true)}">${r.avgPct !== null ? `${r.avgPct.toFixed(1)}%` : '-'}</td>
-                                    <td class="py-2 px-2.5 font-mono ${cellTone(r.mtdPct, true)}">${r.mtdPct !== null ? `${r.mtdPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2.5 px-3.5 bg-rose-50/55 font-extrabold text-gray-900 whitespace-nowrap">${escapeHtml(r.unit)}</td>
+                                    <td class="py-2.5 px-3 font-mono ${r.isSingleShiftOnly ? 'text-[#15803D] font-bold' : cellTone(r.dayPct)}">${r.dayHm.toFixed(1)}</td>
+                                    <td class="py-2.5 px-3 font-mono ${cellTone(r.dayPct)}">${r.dayPct !== null ? `${r.dayPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2.5 px-3 font-mono ${cellTone(r.nightPct)}">${r.nightHm !== null ? r.nightHm.toFixed(1) : '-'}</td>
+                                    <td class="py-2.5 px-3 font-mono ${cellTone(r.nightPct)}">${r.nightPct !== null ? `${r.nightPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2.5 px-3 font-mono ${cellTone(r.avgPct, true)}">${r.totalHm !== null ? r.totalHm.toFixed(1) : '-'}</td>
+                                    <td class="py-2.5 px-3 font-mono ${cellTone(r.avgPct, true)}">${r.avgPct !== null ? `${r.avgPct.toFixed(1)}%` : '-'}</td>
+                                    <td class="py-2.5 px-3 font-mono ${cellTone(r.mtdPct, true)}">${r.mtdPct !== null ? `${r.mtdPct.toFixed(1)}%` : '-'}</td>
                                 </tr>
-                            `).join('') : '<tr><td colspan="8" class="py-8 text-center text-xs text-gray-400">Belum ada unit Lifting di Komisioning Unit / data HM &amp; UA.</td></tr>'}
+                            `).join('') : '<tr><td colspan="8" class="py-8 text-center text-sm text-gray-400">Belum ada unit Lifting di Komisioning Unit / data HM &amp; UA.</td></tr>'}
                         </tbody>
                         <tfoot>
-                            <tr class="kpi-red-foot font-extrabold font-mono text-[11px]">
-                                <td class="py-2.5 px-3 font-sans uppercase">Average</td>
-                                <td class="py-2.5 px-2.5">${avgDayHm.toFixed(2)}</td>
-                                <td class="py-2.5 px-2.5">${avgDayPct.toFixed(1)}%</td>
-                                <td class="py-2.5 px-2.5">${avgNightHm.toFixed(2)}</td>
-                                <td class="py-2.5 px-2.5">${avgNightPct.toFixed(1)}%</td>
-                                <td class="py-2.5 px-2.5">${avgTotalHm.toFixed(2)}</td>
-                                <td class="py-2.5 px-2.5">${avgAvgPct.toFixed(1)}%</td>
-                                <td class="py-2.5 px-2.5">${Math.round(avgMtdPct)}%</td>
+                            <tr class="kpi-red-foot font-extrabold font-mono text-[14.5px]">
+                                <td class="py-3 px-3.5 font-sans uppercase">Average</td>
+                                <td class="py-3 px-3">${avgDayHm.toFixed(2)}</td>
+                                <td class="py-3 px-3">${avgDayPct.toFixed(1)}%</td>
+                                <td class="py-3 px-3">${avgNightHm.toFixed(2)}</td>
+                                <td class="py-3 px-3">${avgNightPct.toFixed(1)}%</td>
+                                <td class="py-3 px-3">${avgTotalHm.toFixed(2)}</td>
+                                <td class="py-3 px-3">${avgAvgPct.toFixed(1)}%</td>
+                                <td class="py-3 px-3">${Math.round(avgMtdPct)}%</td>
                             </tr>
                         </tfoot>
                     </table>

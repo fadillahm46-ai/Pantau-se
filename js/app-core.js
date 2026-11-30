@@ -400,7 +400,7 @@ function normalizeJabatanCanonicalKey(rawJabatan) {
     if (/\bforklift\b/.test(clean)) return 'operator_forklift';
     if (/\bexca|\bexcavator|\bdozer|\bpc\s*\d|\bdz\s*\d|\bd\d{2,3}\b/.test(clean)) return 'operator_exca_dozer';
     if (/\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
-    if (/\bdriver\b|\btruck\b/.test(clean) && !/\bcrane\b/.test(clean)) return 'driver_truck';
+    if ((/\bdriver\b|\btruck\b|\belf\b/.test(clean)) && !/\bcrane\b/.test(clean)) return 'driver_truck';
     if (/\brigger\b|\blowboy\b|\bhelper\b/.test(clean)) return 'rigger_helper_lowboy';
     if (/\boil\s*man\b|\boilman\b/.test(clean)) return 'oilman';
     if (/\bwash\s*man\b|\bwashing\s*man\b|\bwashman\b|\bwashingman\b/.test(clean)) return 'washingman';
@@ -472,25 +472,41 @@ const ALL_DOC_KEYS = ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'SIMPOL', 'SI
  * Mengembalikan daftar kode dokumen wajib berdasarkan kategori jabatan/role.
  */
 function getAllowedDocsForRole(jabatan) {
-    const role = String(jabatan || '').trim().toLowerCase();
+    const role = String(jabatan || '').trim().toLowerCase()
+        .replace(/[&/+,._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
     if (!role) return [];
-    if (role.includes('admin')) {
+    // Admin & Section: cukup menampilkan Exp Permit (Permit BIB) dan MCU
+    if (/\badmin\b/.test(role) || role.includes('admin')) {
         return ['PERMIT_BIB', 'MCU'];
     }
-    if (role.includes('crane') || role.includes('telehandler') || role.includes('forklift') || role.includes('exca') || role.includes('dozer') || role.includes('lifting')) {
+    if (/\bsection\b|\bsec\s*head\b/.test(role)) {
+        return ['PERMIT_BIB', 'MCU'];
+    }
+    // Group Leader (GL): Permit BIB, Permit TIA, MCU, LOTOTO, dan SIO
+    if (/\bgroup\s*leader\b|\bgl\b|\bpengawas\b/.test(role)) {
+        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'SIO'];
+    }
+    // Operator Crane (serta Exca/Dozer/Lifting): Permit BIB, Permit TIA, SIMPOL, MCU, dan SIO
+    if (/\bcrane\b|\bexca|\bexcavator|\bdozer|\blifting\b|\b(pc|dz)\s*\d+/i.test(role)) {
         return ['PERMIT_BIB', 'PERMIT_TIA', 'SIMPOL', 'MCU', 'SIO'];
     }
-    if (role.includes('lt') || role.includes('wt') || role.includes('driver')) {
+    // Operator Telehandler & Operator Forklift: Permit BIB, SIMPOL, MCU, dan SIO (tanpa TIA)
+    if (/\btelehandler\b|\bforklift\b/.test(role)) {
+        return ['PERMIT_BIB', 'SIMPOL', 'MCU', 'SIO'];
+    }
+    // Operator LTWT & Driver Elf/Truck: Permit BIB, Permit TIA, SIMPOL, dan MCU
+    if (/\b(lt\s*wt|ltwt|lt|wt)\b|lube\s*truck|water\s*truck|\bdriver\b|\belf\b|\btruck\b/.test(role)) {
         return ['PERMIT_BIB', 'PERMIT_TIA', 'SIMPOL', 'MCU'];
     }
-    if (role.includes('rigger')) {
-        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'KETINGGIAN', 'SIO'];
+    // Rigger: Permit BIB, Permit TIA, MCU, LOTOTO, SIO, dan Sertifikat Ketinggian
+    if (/\brigger\b/.test(role)) {
+        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'SIO', 'KETINGGIAN'];
     }
-    if (role.includes('oilman') || role.includes('washing')) {
+    // Oilman, Washingman, dan Helper Lowboy: Permit BIB, Permit TIA, MCU, dan LOTOTO
+    if (/\boil\s*man\b|\boilman\b|\bwash(?:ing)?\s*man\b|\bhelper\b|\blowboy\b/.test(role)) {
         return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO'];
-    }
-    if (role.includes('group leader') || role.includes('gl') || role.includes('pengawas') || role.includes('section')) {
-        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'SIO'];
     }
     return ['PERMIT_BIB', 'MCU'];
 }
@@ -500,26 +516,28 @@ function getAllowedDocsForRole(jabatan) {
  */
 function updateDocumentFieldsByRole() {
     const roleVal = document.getElementById('mp-jabatan')?.value || '';
+    const isEditMode = Boolean((document.getElementById('mp-edit-id')?.value || '').trim());
+    const showAll = Boolean(document.getElementById('mp-docs-show-all')?.checked);
     const docsSection = document.getElementById('mp-docs-section');
     if (!docsSection) return;
 
-    if (!roleVal) {
+    if (!roleVal && !isEditMode && !showAll) {
         docsSection.classList.add('hidden');
         return;
     }
 
-    const allowed = getAllowedDocsForRole(roleVal);
+    const allowed = roleVal ? getAllowedDocsForRole(roleVal) : ['PERMIT_BIB', 'PERMIT_TIA', 'MCU'];
     docsSection.classList.remove('hidden');
     docsSection.querySelectorAll('[data-doc-field]').forEach(el => {
         const key = el.getAttribute('data-doc-field');
-        if (allowed.includes(key)) {
+        const hasFilledVal = Array.from(el.querySelectorAll('input')).some(inp => String(inp.value || '').trim() !== '');
+        if (showAll || allowed.includes(key) || hasFilledVal) {
             el.classList.remove('hidden');
         } else {
             el.classList.add('hidden');
         }
     });
 }
-
 const MCU_VALIDITY_MONTHS = 9;
 
 /**
@@ -837,6 +855,7 @@ function navigateTo(section, subSection = null, opts = {}) {
                 sub.classList.remove('flex');
             }
         });
+        if (currentSubSection === 'kpi-se' && typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
         if (currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
         if (currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
     } else if (section === 'performa') {
@@ -877,12 +896,24 @@ function navigateTo(section, subSection = null, opts = {}) {
         });
         if (typeof renderOperasionalSeSection === 'function') renderOperasionalSeSection(currentSubSection);
     } else if (section === 'roster') {
+        const teamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
         const isViewSwitch = ['roster-all', 'roster-personal', 'roster-daily'].includes(currentSubSection);
         if (isViewSwitch) {
             activeRosterViewMode = currentSubSection;
+            if (currentSubSection === 'roster-all' && teamInfo?.isManpower) {
+                if (!Array.isArray(teamInfo.allowedRosterSubTabs) || !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+                    activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+                }
+            }
         } else {
             activeRosterViewMode = 'roster-all';
-            activeRosterSubMenu = currentSubSection || 'all';
+            activeRosterSubMenu = currentSubSection || (teamInfo?.isManpower ? teamInfo.defaultRosterSubTab : 'all');
+        }
+
+        if (teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs)) {
+            if (!teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+                activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+            }
         }
 
         ['roster-all', 'roster-personal', 'roster-daily'].forEach(mode => {
@@ -893,16 +924,24 @@ function navigateTo(section, subSection = null, opts = {}) {
             }
         });
 
-        document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
-            const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
-            btn.className = isAct
-                ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
-                : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
-        });
+        if (typeof syncRosterCategoryBarForUser === 'function') {
+            syncRosterCategoryBarForUser();
+        } else {
+            document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
+                const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
+                btn.className = isAct
+                    ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
+                    : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
+            });
+        }
 
         if (activeRosterViewMode === 'roster-personal') {
+            if (teamInfo?.isManpower && typeof resetRosterPersonalDefaultToSelf === 'function') {
+                resetRosterPersonalDefaultToSelf();
+            }
             if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
         } else if (activeRosterViewMode === 'roster-daily') {
+            if (typeof syncRosterDailyFormatsForUser === 'function') syncRosterDailyFormatsForUser(false);
             if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
         } else {
             renderRosterTable();
