@@ -529,7 +529,7 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
             { title: 'Master Nama Manpower', parent: 'Master Data', keywords: 'master data manpower karyawan password', icon: 'fa-users', action: () => navigateTo('master', 'manpower') },
             { title: 'Master Jabatan', parent: 'Master Data', keywords: 'master data jabatan role posisi', icon: 'fa-briefcase', action: () => navigateTo('master', 'jabatan') },
             { title: 'Master Perusahaan', parent: 'Master Data', keywords: 'master data perusahaan kontraktor ppa bjm srj', icon: 'fa-building', action: () => navigateTo('master', 'perusahaan') },
-            { title: 'Master Unit, HM & Rental Rate', parent: 'Master Data', keywords: 'master data unit hm rate rental', icon: 'fa-truck-monster', action: () => navigateTo('master', 'unit') },
+            { title: 'Master Unit, HM Charge & Rental Rate', parent: 'Master Data', keywords: 'master data unit hm charge rate rental', icon: 'fa-truck-monster', action: () => navigateTo('master', 'unit') },
             { title: 'Master Kode Roster', parent: 'Master Data', keywords: 'master data kode roster dws nws off cuti mcu', icon: 'fa-calendar-check', action: () => navigateTo('master', 'kode-roster') },
             { title: 'Master Kode SPI', parent: 'Master Data', keywords: 'master data kode spi pengawas operator', icon: 'fa-shield', action: () => navigateTo('master', 'kode-spi') }
         );
@@ -554,7 +554,7 @@ function triggerGlobalSearchMenuAction(idx) {
 function jumpSearchToManpower(nrp) {
     navigateTo('manpower');
     const inp = document.getElementById('manpower-search');
-    if (inp) { inp.value = nrp || ''; renderManpowerTable(); }
+    if (inp) { inp.value = nrp || ''; renderManpowerTable(true); }
 }
 
 function jumpSearchToAtr(nrp, subView = 'monitoring') {
@@ -571,7 +571,7 @@ function jumpSearchToAtr(nrp, subView = 'monitoring') {
         if (subView === 'weekly' && typeof renderAtrWeeklyTable === 'function') renderAtrWeeklyTable();
         else if (subView === 'monthly' && typeof renderAtrMonthlyTable === 'function') renderAtrMonthlyTable();
         else if (subView === 'punishment' && typeof renderPunishmentHistoryTable === 'function') renderPunishmentHistoryTable();
-        else if (typeof renderPerformaManpower === 'function') renderPerformaManpower();
+        else if (typeof renderPerformaManpower === 'function') renderPerformaManpower('atr-monitoring');
     }
 }
 
@@ -619,6 +619,17 @@ function jumpSearchToRosterPersonal(mpId) {
         sel.value = String(matchRow.id);
     }
     if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+}
+
+function onGlobalSearchInput(inputEl) {
+    const clearBtn = document.getElementById('btn-global-search-clear');
+    const rawVal = String(inputEl?.value ?? document.getElementById('global-search-input')?.value ?? '').trim();
+    if (clearBtn) clearBtn.classList.toggle('hidden', !rawVal);
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('global-search', () => renderGlobalSearchResults(), inputEl, 140);
+    } else {
+        renderGlobalSearchResults();
+    }
 }
 
 function clearGlobalSearchInput() {
@@ -696,8 +707,10 @@ function renderGlobalSearchResults() {
     // 2. Cari Karyawan di Masing-Masing Menu
     const mpList = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
     const matchedEmployees = mpList.filter(mp =>
-        `${mp.nrp || ''} ${mp.nama || ''} ${mp.jabatan || ''} ${mp.perusahaan || ''} ${mp.domisili || ''}`.toLowerCase().includes(query)
-    ).slice(0, 25);
+        typeof matchesManpowerSearchQuery === 'function'
+            ? matchesManpowerSearchQuery(mp, rawQuery)
+            : `${mp.nrp || ''} ${mp.nama || ''} ${mp.jabatan || ''} ${mp.perusahaan || ''} ${mp.domisili || ''}`.toLowerCase().includes(query)
+    ).slice(0, 40);
 
     if (!matchedMenus.length && !matchedEmployees.length) {
         container.innerHTML = `
@@ -1621,13 +1634,13 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'ops-ltwt-actions', selectors: ['#operasional-tab-lt-wt button[onclick="exportOpsLtWtExcel()"]', '#operasional-tab-lt-wt button[onclick="openOpsLtWtUploadModal()"]'] },
     { key: 'ops-lifting-actions', selectors: ['#operasional-tab-lifting button[onclick="exportOpsLiftingExcel()"]', '#operasional-tab-lifting button[onclick="openOpsLiftingUploadModal()"]'] },
     { key: 'roster-all-actions', selectors: ['#roster-view-all button[onclick="downloadRosterAllExcel()"]', '#btn-roster-upload', '#btn-roster-add-person', '#btn-toggle-roster-info'] },
-    { key: 'roster-daily-actions', selectors: ['#roster-view-daily button[onclick="syncRosterDailyFromRoster(true)"]', '#roster-view-daily button[onclick="resetRosterDailyTemplate()"]', '#btn-copy-roster-daily'] },
+    { key: 'roster-daily-actions', selectors: ['#btn-roster-daily-save-default', '#btn-roster-daily-save-daily', '#roster-view-daily button[onclick="syncRosterDailyFromRoster(true)"]', '#roster-view-daily button[onclick="resetRosterDailyTemplate()"]', '#btn-copy-roster-daily'] },
     { key: 'master-mp-actions', selectors: ['#master-tab-manpower button[onclick="openManpowerModal()"]'] },
     { key: 'master-jab-actions', selectors: ['#master-tab-jabatan button[onclick="openMasterItemModal(\'jabatan\')"]'] },
     { key: 'master-comp-actions', selectors: ['#master-tab-perusahaan button[onclick="openMasterItemModal(\'perusahaan\')"]'] },
     { key: 'master-unit-actions', selectors: ['#master-tab-unit button[onclick="openMasterItemModal(\'unit\')"]'] },
-    { key: 'master-koderoster-actions', selectors: ['#master-tab-kode-roster button[onclick="downloadMasterKodeRosterExcel()"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\', null, \'excel\')"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\')"]'] },
-    { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="downloadMasterKodeSpiExcel()"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\', null, \'excel\')"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] }
+    { key: 'master-koderoster-actions', selectors: ['#master-tab-kode-roster button[onclick="downloadMasterKodeRosterExcel()"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\')"]'] },
+    { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="downloadMasterKodeSpiExcel()"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] }
 ];
 
 const MOBILE_FILTER_GROUP_SPECS = [
@@ -1767,6 +1780,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ops-ltwt-filter',
         title: 'Filter Lubetruck / Watertruck',
         items: [
+            { selector: '#ops-ltwt-filter-week', label: 'Week (Tanggal)' },
             { selector: '#ops-ltwt-filter-job', label: 'Jenis Job' },
             { selector: '#ops-ltwt-filter-shift', label: 'Shift' },
             { selector: '#ops-ltwt-filter-status', label: 'Status' }
@@ -1776,6 +1790,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ops-lifting-filter',
         title: 'Filter Operasional Lifting',
         items: [
+            { selector: '#ops-lifting-filter-week', label: 'Week (Tanggal)' },
             { selector: '#ops-lifting-filter-kategori', label: 'Kategori' },
             { selector: '#ops-lifting-filter-shift', label: 'Shift' },
             { selector: '#ops-lifting-filter-status', label: 'Status' }
@@ -2647,6 +2662,23 @@ function initMobileKeyboardChatGuard() {
         document.body.classList.toggle('is-mobile-keyboard-open', hideBottomNav);
         document.body.classList.toggle('is-mobile-chat-typing', chatFocused);
         document.body.classList.toggle('is-mobile-chat-overlay-kb', overlayMode);
+
+        // Kolom chat ikut naik mengikuti keyboard: tinggi kartu obrolan dipaskan ke area visual viewport (di atas keyboard)
+        const chatView = document.getElementById('informasi-chat-view');
+        if (chatView) {
+            if (chatFocused && (kbInset > 50 || shrinkDelta > 110) && !chatView.classList.contains('hidden')) {
+                if (window.scrollY > 0) window.scrollTo(0, 0);
+                const top = chatView.getBoundingClientRect().top;
+                const targetH = Math.max(220, Math.round(vvH + vvTop - top - 6));
+                chatView.style.setProperty('height', `${targetH}px`, 'important');
+                chatView.style.setProperty('min-height', '0px', 'important');
+                chatView.dataset.kbFit = '1';
+            } else if (chatView.dataset.kbFit === '1') {
+                chatView.style.removeProperty('height');
+                chatView.style.removeProperty('min-height');
+                delete chatView.dataset.kbFit;
+            }
+        }
 
         if (chatFocused) {
             // Jaga layar chat tetap diam (tidak ikut terdorong naik keluar layar atas)

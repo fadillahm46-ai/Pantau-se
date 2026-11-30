@@ -91,7 +91,7 @@ const ROSTER_SUBMENU_CONFIG = {
         match: (j) => j.includes('driver'),
         unitMatch: (u) => {
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
-            return /dump\s*truck|lowboy|flatbed|hiab|prime\s*mover|trailer/.test(txt) || /^(dt|lb|ft|tr)[\s\-0-9]/i.test(String(u.no_unit || '').trim());
+            return /dump\s*truck|lowboy|flatbed|hiab|prime\s*mover|trailer|elf|manhaul/.test(txt) || /^(dt|lb|ft|tr|tt|tf|ts|th02)[\s\-0-9]?/i.test(String(u.no_unit || '').trim());
         }
     },
     'rigger-lowboy': {
@@ -617,7 +617,14 @@ function renderRosterPicBar() {
             `;
         }
 
-        wrap.innerHTML = `${picLabelHtml}${statusHtml}`;
+        const dotLegendHtml = `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold" title="Sel bertitik biru berarti kode settingan khusus unit/area berhasil terbaca dari Master Kode Roster">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                <span>Titik Biru = Settingan Khusus Terbaca</span>
+            </span>
+        `;
+
+        wrap.innerHTML = `${picLabelHtml}${statusHtml}${dotLegendHtml}`;
         return;
     }
 
@@ -682,7 +689,14 @@ function renderRosterPicBar() {
         `;
     }
 
-    wrap.innerHTML = `${picBadgeHtml}${rightHtml}`;
+    const dotLegendHtml = `
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold" title="Sel bertitik biru berarti kode settingan khusus unit/area berhasil terbaca dari Master Kode Roster">
+            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+            <span>Titik Biru = Settingan Khusus Terbaca</span>
+        </span>
+    `;
+
+    wrap.innerHTML = `${picBadgeHtml}${rightHtml}${dotLegendHtml}`;
 }
 
 function syncRosterEditToolbarState() {
@@ -970,20 +984,20 @@ function renderRosterTable() {
                     <th rowspan="2" onclick="toggleRosterSort('lokasi')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[116px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>LOKASI</span><i class="fa-solid ${getIconCls('lokasi')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('off')" class="py-2 px-2 text-center cursor-pointer select-none hover:bg-gray-100 bg-red-50/70 text-red-700 min-w-[78px] whitespace-nowrap">
+                    <th rowspan="2" onclick="toggleRosterSort('off')" class="roster-th-off py-2 px-2 text-center cursor-pointer select-none hover:bg-red-100 bg-red-50 text-red-700 min-w-[78px] whitespace-nowrap">
                         <div class="flex items-center justify-center gap-1"><span>OFF</span><i class="fa-solid ${getIconCls('off')} text-[8px]"></i></div>
                     </th>
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
         const isWknd = dow === 0 || dow === 6;
-        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d} (Ctrl/Shift untuk gabung)" class="roster-col-select-th py-1.5 px-1 text-center font-mono cursor-pointer hover:bg-sky-100/70 transition-colors ${isWknd ? 'bg-red-50/50 text-red-700' : 'bg-gray-50 text-gray-700'} min-w-[48px] whitespace-nowrap">${d}</th>`;
+        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d} (Ctrl/Shift untuk gabung)" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'} py-1.5 px-1 text-center font-mono cursor-pointer hover:bg-sky-100 transition-colors min-w-[48px] whitespace-nowrap">${d}</th>`;
     }).join('')}
                 </tr>
                 <tr class="text-[8.5px] font-medium">
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
         const isWknd = dow === 0 || dow === 6;
-        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d}" class="roster-col-select-th py-1 px-1 text-center cursor-pointer hover:bg-sky-100/70 transition-colors ${isWknd ? 'bg-red-50/50 text-red-600' : 'bg-gray-50/90 text-gray-500'} whitespace-nowrap">${DAYS_SHORT_ID[dow]}</th>`;
+        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d}" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-600' : 'bg-gray-50 text-gray-500'} py-1 px-1 text-center cursor-pointer hover:bg-sky-100 transition-colors whitespace-nowrap">${DAYS_SHORT_ID[dow]}</th>`;
     }).join('')}
                 </tr>
             `;
@@ -1175,6 +1189,19 @@ function renderRosterTable() {
     clearRosterGridSelection(false);
     updateRosterUndoButton();
     renderRosterInfoPanel();
+    syncRosterStickyHeaderHeight();
+}
+
+function syncRosterStickyHeaderHeight() {
+    const tableEl = document.getElementById('table-roster');
+    const dayTh = tableEl?.querySelector('thead#roster-table-head tr:first-child th[data-col-day]');
+    if (!tableEl || !dayTh) return;
+    requestAnimationFrame(() => {
+        const h = dayTh.getBoundingClientRect().height;
+        if (h > 0) {
+            tableEl.style.setProperty('--roster-thead-r1-h', `${Math.floor(h)}px`);
+        }
+    });
 }
 
 /* ----- LAYAR INFORMASI SETTINGAN ROSTER (UNIT KOSONG, DOUBLE SETTING, BELUM SETTING) ----- */
@@ -1196,6 +1223,162 @@ function getRosterConflictRoleGroup(jabatan) {
     if (matchesRosterSubMenu(jabatan, 'oilman')) return { key: 'oilman', label: 'Oilman' };
     if (matchesRosterSubMenu(jabatan, 'washingman')) return { key: 'washingman', label: 'Washingman' };
     return null;
+}
+
+const ROSTER_ALERT_UNIT_ALIASES = {
+    'LT2506': 'LT52506',
+    'LT2507': 'LT52507',
+    'WA52534': 'WT52534',
+    'WT2654': 'WT52654',
+    'CT25508': 'CT52508'
+};
+
+// Kuota maksimal MP per 1 shift sesuai Settingan Roster Daily (fallback jika array di app-roster-views.js belum dimuat)
+const ROSTER_UNIT_QUOTA_FALLBACK = {
+    oilman: {
+        'LT2515': 2, 'LT2510': 2, 'LT2525': 2, 'LT2541': 2, 'LT2514': 2, 'LT2518': 2, 'LT52506': 2,
+        'LT2622': 2, 'LT2535': 2, 'LT2530': 2, 'LT2536': 2, 'LT52507': 2,
+        'LT52605': 1, 'LT2540': 1, 'LT52604': 1, 'LT2612': 1, 'LT2615': 1,
+        'W1': 4, 'W2': 4, 'HL': 2, 'PU': 3, 'HU': 2, 'PT': 3, 'PR': 2, 'PS': 2, 'SP': 2, 'TA': 2
+    },
+    washingman: {
+        'WT2640': 2, 'WT52534': 2, 'WT2645': 2, 'WT2520': 2, 'WT2623': 2, 'WT2636': 2, 'WT2620': 2, 'WT2638': 2, 'WT2644': 2,
+        'WT52654': 1,
+        'HS': 4, 'PU': 2, 'PT': 2, 'PS': 2, 'WB': 3, 'TF': 2
+    },
+    rigger: {
+        'MC7001': 2, 'GR501': 2, 'LB5801': 1,
+        'CT52503': 1, 'CT52505': 1, 'CT52508': 1, 'CT2514': 1, 'CT2515': 1
+    }
+};
+
+function normalizeRosterQuotaRole(roleGroupKey) {
+    const k = String(roleGroupKey || '').trim().toLowerCase();
+    if (k === 'oilman') return 'oilman';
+    if (k === 'washingman') return 'washingman';
+    if (k === 'rigger' || k === 'rigger-lowboy') return 'rigger';
+    return 'operator';
+}
+
+function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
+    const rawUpper = String(unitStr || '').trim().toUpperCase();
+    if (!rawUpper || rawUpper === '-') return '';
+
+    // Tangani penulisan gabungan seperti "LT52605 & SP" -> ambil no lambung unit utama
+    const primaryToken = rawUpper.includes('&') && /^(LT|WT|CT|MC|GR|LB)\d+/i.test(rawUpper)
+        ? rawUpper.split('&')[0].trim()
+        : rawUpper;
+
+    const clean = primaryToken.replace(/[\s\-_\.]+/g, '');
+    const aliasMap = (typeof ROSTER_UNIT_HULL_ALIASES === 'object' && ROSTER_UNIT_HULL_ALIASES)
+        ? ROSTER_UNIT_HULL_ALIASES
+        : ROSTER_ALERT_UNIT_ALIASES;
+    if (aliasMap[clean]) return aliasMap[clean];
+
+    // Samakan penulisan nama panjang area Pitstop / Workshop ke kode area baku
+    const role = normalizeRosterQuotaRole(roleGroupKey);
+    if (role === 'washingman' || role === 'oilman') {
+        if (/^(WHS|HAULING&?SUPP|WORKSHOPHAULING&?SUPP|WASHPADHAULING)/.test(clean)) return 'HS';
+        if (/^(WSBARU|WORKSHOPBARU|WASHPADWORKSHOPBARU)/.test(clean)) return 'WB';
+        if (/^(PITSTOP(?:KGU)?UTARA|WASHPADPITSTOPUTARA)$/.test(clean)) return 'PU';
+        if (/^(PITSTOP(?:KGU)?TENGAH|WASHPADPITSTOPTENGAH)$/.test(clean)) return 'PT';
+        if (/^(PITSTOP(?:KGU)?SELATAN|WASHPADPITSTOPSELATAN)$/.test(clean)) return 'PS';
+        if (/^(PITSTOPHAULING(?:KGU)?UTARA)$/.test(clean)) return 'HU';
+        if (/^(PITSTOPTRACK(?:KGU)?TENGAH)$/.test(clean)) return 'PR';
+        if (/^(?:WORKSHOP|WS)?WHEEL0?1/.test(clean)) return 'W1';
+        if (/^(?:WORKSHOP|WS)?WHEEL0?2/.test(clean)) return 'W2';
+        if (role === 'washingman' && /^(TRACK|WORKSHOPTRACK|WASHPADTRACK)/.test(clean)) return 'TF';
+        if (role === 'oilman' && /^(WORKSHOPHAULING|WSHAULING)$/.test(clean)) return 'HL';
+        if (role === 'oilman' && /^(?:WS)?SUPPORTTEMP/.test(clean)) return 'SP';
+        if (role === 'oilman' && /^(?:WS)?TRACKASSEMBL/.test(clean)) return 'TA';
+    }
+
+    return clean;
+}
+
+/**
+ * Menentukan kuota maksimal manpower per 1 shift pada sebuah unit/area sesuai Settingan Roster Daily:
+ * - Operator & Driver : 1 orang / shift
+ * - Oilman            : sesuai slot OM pada LT (standar 2, khusus WS Support/Hauling/FMC 1) & Oil Storage (2–4)
+ * - Washingman        : sesuai slot WM pada WT (standar 2, khusus FMC 1) & Washpad (2–4)
+ * - Rigger & Lowboy   : sesuai slot RIG pada Lifting (Big Crane MC7001/GR501 = 2, Crane Truck/Lowboy = 1, Telehandler/Forklift = 0)
+ * Double Settingan hanya terbaca jika jumlah personil pada shift tersebut MELEBIHI kuota ini.
+ */
+function getRosterUnitShiftQuota(unitKey, roleGroupKey) {
+    const role = normalizeRosterQuotaRole(roleGroupKey);
+    if (role === 'operator') return 1;
+
+    const uKey = canonicalizeRosterUnitKey(unitKey, role);
+    if (!uKey) return 1;
+
+    if (role === 'oilman') {
+        if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+            for (const zone of DEFAULT_LTWT_ZONES) {
+                for (const u of (zone.units || [])) {
+                    if (u.type === 'LT' && canonicalizeRosterUnitKey(u.code, 'oilman') === uKey) {
+                        return Math.max(1, Number(u.slots) || 1);
+                    }
+                }
+            }
+        }
+        if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+            for (const bay of DEFAULT_OIL_STORAGE_BAYS) {
+                if (canonicalizeRosterUnitKey(bay.code, 'oilman') === uKey) {
+                    return Math.max(1, Number(bay.slots) || 1);
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.oilman, uKey)) {
+            return ROSTER_UNIT_QUOTA_FALLBACK.oilman[uKey];
+        }
+        if (/^LT52605/.test(uKey)) return 1;
+        if (/^LT\d+/.test(uKey)) return 2;
+        return 1;
+    }
+
+    if (role === 'washingman') {
+        if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+            for (const zone of DEFAULT_LTWT_ZONES) {
+                for (const u of (zone.units || [])) {
+                    if (u.type === 'WT' && canonicalizeRosterUnitKey(u.code, 'washingman') === uKey) {
+                        return Math.max(1, Number(u.slots) || 1);
+                    }
+                }
+            }
+        }
+        if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+            for (const bay of DEFAULT_WASHPAD_BAYS) {
+                if (canonicalizeRosterUnitKey(bay.code, 'washingman') === uKey) {
+                    return Math.max(1, Number(bay.slots) || 1);
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.washingman, uKey)) {
+            return ROSTER_UNIT_QUOTA_FALLBACK.washingman[uKey];
+        }
+        if (/^WT\d+/.test(uKey)) return 2;
+        return 1;
+    }
+
+    if (role === 'rigger') {
+        if (typeof DEFAULT_LIFTING_GROUPS !== 'undefined' && Array.isArray(DEFAULT_LIFTING_GROUPS)) {
+            for (const grp of DEFAULT_LIFTING_GROUPS) {
+                for (const u of (grp.units || [])) {
+                    if (canonicalizeRosterUnitKey(u.code, 'rigger') === uKey) {
+                        return Math.max(0, Number(u.rigSlots ?? 1));
+                    }
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.rigger, uKey)) {
+            return ROSTER_UNIT_QUOTA_FALLBACK.rigger[uKey];
+        }
+        if (/^(MC|GR)\d+/.test(uKey)) return 2;
+        if (/^(THD|FL)\d*/.test(uKey)) return 0;
+        return 1;
+    }
+
+    return 1;
 }
 
 let rosterInfoPanelOpen = true;
@@ -1500,7 +1683,12 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 return;
             }
 
-            const uKey = normalizeUnitKey(cleanUnit);
+            const conflictGrp = isAll
+                ? getRosterConflictRoleGroup(r.jabatan)
+                : { key: scopeKey, label: roleWord };
+            const uKey = canonicalizeRosterUnitKey(cleanUnit, conflictGrp?.key || scopeKey);
+            if (!uKey) return;
+
             const countsForUnitCoverage = isAll ? isOperatorOrDriverRole(r.jabatan) : true;
             if (countsForUnitCoverage) {
                 if (!unitCoverageByShift[uKey]) {
@@ -1509,9 +1697,6 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 unitCoverageByShift[uKey][shiftName].push(r);
             }
 
-            const conflictGrp = isAll
-                ? getRosterConflictRoleGroup(r.jabatan)
-                : { key: scopeKey, label: roleWord };
             if (conflictGrp) {
                 const cKey = `${uKey}::${conflictGrp.key}`;
                 if (!unitConflictByGroup[cKey]) {
@@ -1531,7 +1716,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         // Cek 2A: Unit Kosong sesuai kategori menu bar aktif
         if (isAll || cfg.usesUnit) {
             scopedUnits.forEach(u => {
-                const uKey = normalizeUnitKey(u.no_unit);
+                const uKey = canonicalizeRosterUnitKey(u.no_unit, scopeKey);
                 const hasS1 = (unitCoverageByShift[uKey]?.['Shift 1']?.length || 0) > 0;
                 const hasS2 = (unitCoverageByShift[uKey]?.['Shift 2']?.length || 0) > 0;
 
@@ -1571,11 +1756,12 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 }
             });
 
-            // Cek 2B: Double Settingan (2+ personil peran sama di unit & shift yang sama)
+            // Cek 2B: Double Settingan (terbaca hanya jika jumlah MP pada unit & shift tsb MELEBIHI kuota)
             Object.values(unitConflictByGroup).forEach(info => {
+                const maxQuota = getRosterUnitShiftQuota(info.uKey, info.groupKey);
                 ['Shift 1', 'Shift 2'].forEach(shiftName => {
                     const ops = info[shiftName];
-                    if (ops.length >= 2) {
+                    if (ops.length > maxQuota) {
                         alerts.push({
                             key: `${ymKey}::${scopeKey}::double_unit::${d}::${info.groupKey}::${shiftName}::${info.uKey}`,
                             type: 'double_setting',
@@ -1583,8 +1769,10 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                             dayLabel,
                             unit: info.unitNo,
                             shift: shiftName,
+                            quotaCount: ops.length,
+                            quotaMax: maxQuota,
                             title: `${info.unitNo}`,
-                            desc: `Bentrok pada ${shiftName}: ${ops.map(o => `${o.nama} (${o.jabatan})`).join(', ')}.`
+                            desc: `Melebihi kuota ${info.groupLabel} (${ops.length}/${maxQuota} MP) pada ${shiftName}: ${ops.map(o => `${o.nama} (${o.jabatan})`).join(', ')}.`
                         });
                     }
                 });
@@ -1657,7 +1845,7 @@ function renderRosterInfoPanel() {
     const filtered = activeAlerts.filter(a => {
         if (typeFilter !== 'all' && a.type !== typeFilter) return false;
         if (dayFilter !== 'all' && a.day !== 0 && String(a.day) !== String(dayFilter)) return false;
-        if (unitFilter !== 'all' && normalizeUnitKey(a.unit) !== normalizeUnitKey(unitFilter)) return false;
+        if (unitFilter !== 'all' && canonicalizeRosterUnitKey(a.unit, scopeKey) !== canonicalizeRosterUnitKey(unitFilter, scopeKey)) return false;
         if (shiftFilter !== 'all') {
             if (a.shift !== shiftFilter && a.shift !== 'Shift 1 & 2' && a.shift !== 'Semua') return false;
         }
@@ -1729,8 +1917,11 @@ function renderRosterInfoPanel() {
 
     listEl.innerHTML = visibleSlice.map(a => {
         const st = ALERT_STYLE[a.type] || ALERT_STYLE.unit_kosong;
+        const quotaBadge = a.type === 'double_setting' && Number.isFinite(a.quotaCount) && Number.isFinite(a.quotaMax)
+            ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300/70 text-amber-900 font-mono text-[8.5px] font-bold">${a.quotaCount}/${a.quotaMax} MP</span>`
+            : '';
         const compactSub = a.type === 'double_setting' && a.desc
-            ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(String(a.desc).replace(/^Bentrok pada [^:]+:\s*/i, ''))}</p>`
+            ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(String(a.desc).replace(/^(?:Bentrok|Melebihi kuota[^:]*)\s*(?:pada [^:]+)?:\s*/i, ''))}</p>`
             : '';
         return `
                     <div title="${escapeHtml(a.desc || '')}" class="p-2 rounded-xl border border-l-4 ${st.card} shadow-xs space-y-1">
@@ -1739,6 +1930,7 @@ function renderRosterInfoPanel() {
                                 <span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${st.badge}">${st.label}</span>
                                 <span class="px-1.5 py-0.5 rounded bg-white/80 border border-black/5 text-gray-600 font-mono text-[8.5px]">${escapeHtml(a.dayLabel)}</span>
                                 <span class="px-1.5 py-0.5 rounded bg-white/85 border border-teal-200/60 text-teal-700 text-[8.5px] font-semibold">${escapeHtml(a.shift)}</span>
+                                ${quotaBadge}
                             </div>
                             <button
                                 type="button"
@@ -5726,15 +5918,149 @@ function resolveRosterCodeExactRule(rawCode) {
     return masterKodeRosterState.find(item => String(item.kode || '').trim().toUpperCase() === clean) || null;
 }
 
+const ROSTER_CODE_AUTO_UNIT_MAP = {
+    // Oil Storage & Washpad bays (kode 2 huruf setelah D/N)
+    W1: 'W1', W2: 'W2', HL: 'HL', PU: 'PU', HU: 'HU',
+    PT: 'PT', PR: 'PR', PS: 'PS', SP: 'SP', TA: 'TA',
+    HS: 'HS', WB: 'WB', TF: 'TF',
+    // Telehandler
+    H01: 'THDH01', S07: 'THDS07', S08: 'THDS08', S09: 'THDS09', S10: 'THDS10', S11: 'THDS11',
+    // Forklift
+    L07: 'FL07', L09: 'FL09', L10: 'FL10', L12: 'FL12',
+    // Crane & Lowboy
+    '001': 'MC7001', '7001': 'MC7001', '501': 'GR501', '801': 'LB5801',
+    '503': 'CT52503', '505': 'CT52505', '508': 'CT52508',
+    // Driver Truck (Tyre, Fabrikasi, Track, Wheel, Support, Hauling)
+    T05: 'TT05', T14: 'TT14', T18: 'TT18', T19: 'TT19', T20: 'TT20', T21: 'TT21', T22: 'TT22', T23: 'TT23',
+    F13: 'TF13', F17: 'TF17', F18: 'TF18', F23: 'TF23', F24: 'TF24', F25: 'TF25', F26: 'TF26',
+    S03: 'TS03', H02: 'TH02',
+    // Lube Truck & Water Truck (3 digit akhir)
+    '515': 'LT2515', '510': 'LT2510', '525': 'LT2525', '541': 'LT2541',
+    '514': 'LT2514', '518': 'LT2518', '506': 'LT52506',
+    '622': 'LT2622', '535': 'LT2535', '530': 'LT2530',
+    '605': 'LT52605', '536': 'LT2536', '507': 'LT52507', '540': 'LT2540', '539': 'LT2539',
+    '604': 'LT52604', '612': 'LT2612', '615': 'LT2615', '621': 'LT2621',
+    '640': 'WT2640', '534': 'WT52534', '645': 'WT2645', '520': 'WT2520',
+    '623': 'WT2623', '636': 'WT2636', '620': 'WT2620', '638': 'WT2638', '644': 'WT2644', '654': 'WT52654'
+};
+
+/**
+ * Menginferensi unit settingan khusus dari pola kode roster (mis. D622 -> LT2622, DPU -> PU,
+ * DH01 -> THDH01, DS09 -> THDS09, DL07 -> FL07, D501 -> GR501, D7001 -> MC7001, DT05 -> TT05)
+ * apabila kolom unitTarget pada Master Data Kode Roster belum diisi manual.
+ */
+function inferUnitTargetFromRosterCode(rawCode, jabatan = '') {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean || clean.length < 3) return '';
+    // Abaikan kode reguler & status non-unit
+    if (/^(DWS|NWS|OFF|OOFF|CUTI|CCUTI|INDK|INDUKSI|MCU|TR|S1|S2|HR)$/.test(clean)) return '';
+    if (clean[0] !== 'D' && clean[0] !== 'N') return '';
+
+    const suffix = clean.slice(1);
+    const role = String(jabatan || '').trim().toLowerCase();
+    const isLiftingRole = /crane|rigger|lowboy|helper/.test(role);
+    const isDriverRole = /driver/.test(role);
+
+    // Disambiguasi kode yang dipakai lebih dari satu departemen
+    if (isDriverRole && suffix === 'S07') return 'TS07';
+    if (isLiftingRole && suffix === '514') return 'CT2514';
+    if (isLiftingRole && suffix === '515') return 'CT2515';
+
+    if (Object.prototype.hasOwnProperty.call(ROSTER_CODE_AUTO_UNIT_MAP, suffix)) {
+        return ROSTER_CODE_AUTO_UNIT_MAP[suffix];
+    }
+
+    // Fallback: cocokkan suffix 3-4 digit dengan Master Komisioning Unit
+    if (/^\d{3,4}$/.test(suffix) && typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) {
+        const candidates = komisioningState.filter(u =>
+            String(u.no_unit || '').trim().toUpperCase().endsWith(suffix)
+        );
+        if (candidates.length === 1) return String(candidates[0].no_unit).trim().toUpperCase();
+        if (candidates.length > 1) {
+            const pref = isLiftingRole ? /^(CT|MC|GR|LB)/ : (role.includes('wash') ? /^WT/ : (role.includes('oil') ? /^LT/ : /^(LT|WT)/));
+            const best = candidates.find(u => pref.test(String(u.no_unit || '').trim().toUpperCase())) || candidates[0];
+            if (best) return String(best.no_unit).trim().toUpperCase();
+        }
+    }
+    return '';
+}
+
+function extractUnitTargetFromKeterangan(keterangan, rawCode = '') {
+    const ket = String(keterangan || '').trim();
+    if (ket) {
+        const bracketMatch = ket.match(/\[Unit:\s*([^\]]+)\]/i);
+        if (bracketMatch && bracketMatch[1]) {
+            return bracketMatch[1].trim().toUpperCase();
+        }
+        const inlineMatch = ket.match(/\bUnit:\s*([A-Z0-9]+(?:\s*\/\s*[A-Z0-9]+)*)/i);
+        if (inlineMatch && inlineMatch[1]) {
+            return inlineMatch[1].replace(/\s*\/\s*/g, ' / ').trim().toUpperCase();
+        }
+    }
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean) return '';
+    if (/^[DN]514$/.test(clean)) return 'LT2514 / CT2514';
+    if (/^[DN]515$/.test(clean)) return 'LT2515 / CT2515';
+    if (/^[DN]S07$/.test(clean)) return 'THDS07 / TS07';
+    if (/^FL\d{2}$/.test(clean)) return clean;
+    return inferUnitTargetFromRosterCode(clean, '');
+}
+
+function pickUnitTargetByJabatan(rawTarget, jabatan = '') {
+    const raw = String(rawTarget || '').trim().toUpperCase();
+    if (!raw || raw === '-') return '';
+    const candidates = raw.split(/[/,|]+/).map(s => s.trim()).filter(Boolean);
+    if (candidates.length <= 1) return candidates[0] || '';
+
+    const role = String(jabatan || '').trim().toLowerCase();
+    if (/driver/.test(role)) {
+        const hit = candidates.find(u => /^(TS|TT|TF|TH)\d/.test(u));
+        if (hit) return hit;
+    }
+    if (/crane|rigger|lowboy|helper/.test(role)) {
+        const hit = candidates.find(u => /^(CT|MC|GR|LB)/.test(u));
+        if (hit) return hit;
+    }
+    if (/telehandler|forklift/.test(role)) {
+        const hit = candidates.find(u => /^(THD|FL)/.test(u));
+        if (hit) return hit;
+    }
+    if (/wash/.test(role)) {
+        const hit = candidates.find(u => /^WT/.test(u));
+        if (hit) return hit;
+    }
+    if (/oil|lt/.test(role)) {
+        const hit = candidates.find(u => /^LT/.test(u));
+        if (hit) return hit;
+    }
+    return candidates[0];
+}
+
 /**
  * Mengambil Unit Settingan Khusus (unitTarget) dari Master Data > Kode Roster.
- * HANYA cocok persis (exact match) agar kode khusus (mis. DS08 -> WT2645) tidak tertukar dengan kode reguler (D / DWS).
+ * 1) Prioritaskan kolom unitTarget eksplisit di Master Data (exact match kode), mendukung multi-unit (mis. "LT2515 / CT2515" atau "THDS07 / TS07") sesuai jabatan.
+ * 2) Disambiguasi otomatis untuk kode lintas departemen (D514/N514, D515/N515, DS07/NS07).
+ * 3) Jika unitTarget di Master Data masih kosong, otomatis inferensi dari pola kode (mis. D622 -> LT2622, DH01 -> THDH01).
  */
-function resolveRosterCodeTargetUnit(rawCode) {
-    const exact = resolveRosterCodeExactRule(rawCode);
-    if (!exact) return '';
-    const u = String(exact.unitTarget || '').trim().toUpperCase();
-    return (u && u !== '-') ? u : '';
+function resolveRosterCodeTargetUnit(rawCode, jabatan = '') {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean) return '';
+    const exact = resolveRosterCodeExactRule(clean);
+    if (exact) {
+        const rawTarget = String(exact.unitTarget || '').trim().toUpperCase();
+        if (rawTarget && rawTarget !== '-') {
+            const picked = pickUnitTargetByJabatan(rawTarget, jabatan);
+            // Tetap hormati disambiguasi lintas jabatan bila master diisi 1 unit saja untuk kode bersama (D514/D515/DS07)
+            const role = String(jabatan || '').trim().toLowerCase();
+            if (/^[DN]S07$/.test(clean) && /driver/.test(role)) return 'TS07';
+            if (/^[DN]S07$/.test(clean) && /telehandler|forklift/.test(role)) return 'THDS07';
+            if (/^[DN]514$/.test(clean) && /crane|rigger|lowboy|helper/.test(role)) return 'CT2514';
+            if (/^[DN]515$/.test(clean) && /crane|rigger|lowboy|helper/.test(role)) return 'CT2515';
+            if (picked) return picked;
+        }
+    }
+    if (/^FL\d{2}$/.test(clean)) return clean;
+    return inferUnitTargetFromRosterCode(clean, jabatan);
 }
 
 function resolveRosterCodeRule(rawCode) {
@@ -5936,10 +6262,34 @@ function renderMasterKodeSpiTable() {
     }).join('');
 }
 
+let masterManpowerPage = 1;
+let masterManpowerPageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+let masterManpowerLastSig = '';
+
+function onMasterManpowerSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('master-mp-search', () => renderMasterManpowerTable(), inputEl, 140);
+    } else {
+        renderMasterManpowerTable();
+    }
+}
+
+function onRosterSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('roster-search', () => renderRosterTable(), inputEl, 150);
+    } else {
+        renderRosterTable();
+    }
+}
+
 function renderMasterManpowerTable() {
     const tbody = document.getElementById('master-manpower-tbody');
     if (!tbody) return;
-    const query = (document.getElementById('master-mp-search')?.value || '').trim().toLowerCase();
+    const tableEl = tbody.closest('table');
+    if (tableEl) tableEl.dataset.manualPagination = 'true';
+
+    const rawQuery = (document.getElementById('master-mp-search')?.value || '').trim();
+    const query = rawQuery.toLowerCase();
     const roleFilter = document.getElementById('master-mp-role-filter')?.value || 'all';
     const companyFilter = document.getElementById('master-mp-company-filter')?.value || 'all';
 
@@ -5952,21 +6302,45 @@ function renderMasterManpowerTable() {
         }
         if (companyFilter !== 'all' && String(mp.perusahaan || '').trim().toUpperCase() !== String(companyFilter).trim().toUpperCase()) return false;
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, rawQuery);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
+    window.masterManpowerFilteredIds = rows.map(mp => String(mp.id));
+
     if (!rows.length) {
+        masterManpowerPage = 1;
         tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada data manpower yang cocok dengan filter.</td></tr>';
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, 0, 1, masterManpowerPageSize, () => { });
+        }
         return;
     }
 
-    tbody.innerHTML = rows.map((mp, idx) => {
+    const pageSig = `${query}|${roleFilter}|${companyFilter}|${rows.length}`;
+    if (pageSig !== masterManpowerLastSig) {
+        masterManpowerPage = 1;
+        masterManpowerLastSig = pageSig;
+    }
+    const effSize = typeof resolveEffectivePageSize === 'function'
+        ? resolveEffectivePageSize(masterManpowerPageSize, rows.length)
+        : (masterManpowerPageSize === 'all' ? Math.max(1, rows.length) : (parseInt(masterManpowerPageSize, 10) || 50));
+    const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
+    if (masterManpowerPage > totalPages) masterManpowerPage = totalPages;
+    if (masterManpowerPage < 1) masterManpowerPage = 1;
+
+    const startIdx = (masterManpowerPage - 1) * effSize;
+    const pageRows = rows.slice(startIdx, startIdx + effSize);
+
+    tbody.innerHTML = pageRows.map((mp, idx) => {
         const outBadge = isPersonOutOfRoster(mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
         const pwdVal = getManpowerPassword(mp);
         const maskedPwd = pwdVal ? '•'.repeat(Math.min(10, Math.max(6, pwdVal.length))) : '-';
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
+                        <td class="py-2.5 px-4 text-center font-mono text-gray-500">${startIdx + idx + 1}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap">
                             <button type="button" onclick="openManpowerDetailModal(${Number(mp.id)})"
                                 title="Klik NRP untuk Edit atau Hapus data manpower"
@@ -5989,6 +6363,21 @@ function renderMasterManpowerTable() {
                     </tr>
                 `;
     }).join('');
+
+    if (tableEl && typeof renderSharedPaginationBar === 'function') {
+        renderSharedPaginationBar(tableEl, rows.length, masterManpowerPage, masterManpowerPageSize, (nextPage) => {
+            masterManpowerPage = nextPage;
+            renderMasterManpowerTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        }, (nextSize) => {
+            masterManpowerPageSize = nextSize;
+            masterManpowerPage = 1;
+            renderMasterManpowerTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        });
+    }
 }
 
 function getManpowerPassword(mp) {
@@ -6120,7 +6509,7 @@ function renderMasterUnitTable() {
         const catBadge = cat === 'lt_wt'
             ? '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold">Lifting</span>';
-        const hmRate = Number(u.hm_rate ?? 10);
+        const hmCharge = Number(u.hm_rate ?? 0);
         const rentalRate = Number(u.rental_rate ?? 0);
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
@@ -6128,7 +6517,7 @@ function renderMasterUnitTable() {
                         <td class="py-2.5 px-4 font-mono font-bold text-gray-800 whitespace-nowrap">${escapeHtml(u.no_unit)}</td>
                         <td class="py-2.5 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap">${catBadge}</td>
-                        <td class="py-2.5 px-4 text-right font-mono font-semibold text-gray-700 whitespace-nowrap">${hmRate.toFixed(1)} Jam / Hari</td>
+                        <td class="py-2.5 px-4 text-right font-mono font-semibold text-gray-700 whitespace-nowrap">${hmCharge.toFixed(2)} Jam</td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold text-teal-700 whitespace-nowrap">${formatRupiah(rentalRate)} / Jam</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
                             <button type="button" onclick="openMasterItemModal('unit', ${Number(u.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
@@ -6177,7 +6566,9 @@ function renderMasterKodeRosterTable() {
 
     tbody.innerHTML = rows.map((k, idx) => {
         const meta = ROSTER_SYSTEM_ACTION_META[k.artiSistem] || ROSTER_SYSTEM_ACTION_META.LIBUR;
-        const unitTarget = String(k.unitTarget || '').trim().toUpperCase();
+        const unitTarget = String(
+            k.unitTarget || (typeof extractUnitTargetFromKeterangan === 'function' ? extractUnitTargetFromKeterangan(k.keterangan, k.kode) : '') || ''
+        ).trim().toUpperCase();
         const unitCellHtml = unitTarget && unitTarget !== '-'
             ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-mono font-bold text-[9.5px]"><i class="fa-solid fa-star text-[8px]"></i>${escapeHtml(unitTarget)}</span>`
             : '<span class="text-[9.5px] text-gray-400">Ikut Batangan</span>';
@@ -6265,7 +6656,7 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
     const titles = {
         jabatan: editId ? 'Edit Master Jabatan' : 'Tambah Jabatan Baru',
         perusahaan: editId ? 'Edit Master Perusahaan' : 'Tambah Perusahaan Baru',
-        unit: editId ? 'Edit Unit, Type, HM Rate & Rental Rate' : 'Tambah Unit & Tarif Baru',
+        unit: editId ? 'Edit Unit, Type, HM Charge & Rental Rate' : 'Tambah Unit & Tarif Baru',
         'kode-roster': editId ? 'Edit Kode Roster' : 'Tambah / Upload Kode Roster',
         'kode-spi': editId ? 'Edit Kode SPI Bulanan' : 'Tambah / Upload Kode SPI Bulanan'
     };
@@ -6290,11 +6681,11 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
                 document.getElementById('master-unit-no').value = item.no_unit;
                 document.getElementById('master-unit-type').value = item.model_tipe || '';
                 document.getElementById('master-unit-kategori').value = getUnitCategoryGroup(item.no_unit, item.model_tipe, item.kategori_unit);
-                document.getElementById('master-unit-hm-rate').value = String(item.hm_rate ?? 10);
+                document.getElementById('master-unit-hm-rate').value = String(item.hm_rate ?? 8);
                 document.getElementById('master-unit-rental-rate').value = String(item.rental_rate ?? 0);
             }
         } else {
-            document.getElementById('master-unit-hm-rate').value = '10';
+            document.getElementById('master-unit-hm-rate').value = '8';
             document.getElementById('master-unit-rental-rate').value = '0';
         }
     } else if (type === 'kode-roster') {
@@ -6414,7 +6805,23 @@ function handleMasterItemSubmit(event) {
             Object.values(hmUaRecordsState).forEach(rec => {
                 if (normalizeUnitKey(rec.unit) === oldKey) rec.unit = noUnit;
             });
-            showToast(`Unit ${noUnit} (HM Rate: ${hmRate} Jam, Rental: ${formatRupiah(rentalRate)}) diperbarui & tersinkron.`, 'success');
+            // Sinkronkan tarif/HM Charge yang masih kosong (0) pada Rental BIB untuk unit ini
+            if (Array.isArray(rentalBibState)) {
+                rentalBibState.forEach(r => {
+                    const rKey = normalizeUnitKey(typeof extractCleanUnitCodeForRental === 'function' ? extractCleanUnitCodeForRental(r.no_unit) : r.no_unit);
+                    if (rKey === oldKey || rKey === normalizeUnitKey(noUnit)) {
+                        let changed = false;
+                        if (rKey === oldKey && normalizeUnitKey(noUnit) !== oldKey) { r.no_unit = noUnit; changed = true; }
+                        if ((Number(r.hm_charge) || 0) <= 0 && hmRate > 0) { r.hm_charge = Number(hmRate.toFixed(2)); changed = true; }
+                        if ((Number(r.rental_rate) || 0) <= 0 && rentalRate > 0) { r.rental_rate = rentalRate; changed = true; }
+                        if (changed) {
+                            r.total = Math.round((Number(r.hm_charge) || 0) * (Number(r.rental_rate) || 0));
+                            if (typeof pushRentalBibRowToSupabase === 'function') pushRentalBibRowToSupabase(r, { skipRerender: true });
+                        }
+                    }
+                });
+            }
+            showToast(`Unit ${noUnit} (HM Charge: ${hmRate} Jam, Rental: ${formatRupiah(rentalRate)}) diperbarui & tersinkron.`, 'success');
         } else {
             komisioningState.push({
                 id: nextIdFor(komisioningState),

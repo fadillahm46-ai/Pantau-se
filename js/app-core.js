@@ -103,7 +103,7 @@ function formatRosterOffDayLabel(offDayStr) {
 }
 
 function parseRosterOffDay(rawStr) {
-    const clean = String(rawStr || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const clean = String(rawStr || '').trim().toLowerCase().replace(/['’`]/g, '').replace(/\s+/g, ' ');
     if (!clean || clean === '-') return null;
     const dayAliases = [
         { dow: 1, name: 'Senin', keys: ['senin', 'sen', 'mon', 'monday'] },
@@ -174,7 +174,7 @@ function detectOffDayFromSchedule(year, monthIdx, monthSched, daysInMonth) {
     const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     for (let d = 1; d <= daysInMonth; d++) {
         const code = String(monthSched[d] || '').trim().toUpperCase();
-        if (code === 'OFF' || code.startsWith('OFF')) {
+        if (/^O+FF/.test(code)) {
             const dow = new Date(year, monthIdx, d).getDay();
             const firstOfMonthDow = new Date(year, monthIdx, 1).getDay();
             const firstDowDay = 1 + ((dow - firstOfMonthDow + 7) % 7);
@@ -279,14 +279,94 @@ function deleteRosterRowsForMonth(rowIds, ymKey) {
     return { deletedCount, keptInOtherMonthsCount, permanentlyRemovedCount, updatedRows, removedNrps };
 }
 
+let _rosterOutLookupCache = { ref: null, len: -1, builtAt: 0, nrpSet: null, nameSet: null };
+
+function invalidateRosterOutLookupCache() {
+    _rosterOutLookupCache.ref = null;
+    _rosterOutLookupCache.len = -1;
+    _rosterOutLookupCache.builtAt = 0;
+}
+
+function getRosterOutLookupSets() {
+    if (!Array.isArray(rosterState) || rosterState.length === 0) return null;
+    const now = Date.now();
+    if (
+        _rosterOutLookupCache.ref === rosterState &&
+        _rosterOutLookupCache.len === rosterState.length &&
+        _rosterOutLookupCache.nrpSet &&
+        (now - _rosterOutLookupCache.builtAt) < 250
+    ) {
+        return _rosterOutLookupCache;
+    }
+    const nrpSet = new Set();
+    const nameSet = new Set();
+    for (let i = 0; i < rosterState.length; i++) {
+        const r = rosterState[i];
+        if (!r) continue;
+        const rNrp = String(r.nrp || '').trim().toLowerCase();
+        const rNama = String(r.nama || '').trim().toLowerCase();
+        if (rNrp) nrpSet.add(rNrp);
+        if (rNama) nameSet.add(rNama);
+    }
+    _rosterOutLookupCache = { ref: rosterState, len: rosterState.length, builtAt: now, nrpSet, nameSet };
+    return _rosterOutLookupCache;
+}
+
 function isPersonOutOfRoster(mp) {
-    if (!mp || !Array.isArray(rosterState) || rosterState.length === 0) return false;
+    if (!mp) return false;
+    const sets = getRosterOutLookupSets();
+    if (!sets) return false;
     const nrp = String(mp.nrp || '').trim().toLowerCase();
     const nama = String(mp.nama || '').trim().toLowerCase();
-    return !rosterState.some(r =>
-        (nrp && String(r.nrp || '').trim().toLowerCase() === nrp) ||
-        (nama && String(r.nama || '').trim().toLowerCase() === nama)
-    );
+    if (nrp && sets.nrpSet.has(nrp)) return false;
+    if (nama && sets.nameSet.has(nama)) return false;
+    return true;
+}
+
+function matchesManpowerSearchQuery(mp, rawQuery, extraText = '') {
+    const cleanQuery = String(rawQuery || '').trim().toLowerCase();
+    if (!cleanQuery) return true;
+    if (!mp) return false;
+
+    const tokens = cleanQuery.split(/\s+/).filter(Boolean);
+    const hasOutToken = tokens.some(t => /^\(?out\)?$/.test(t));
+    if (hasOutToken) {
+        if (!isPersonOutOfRoster(mp)) return false;
+        const restTokens = tokens.filter(t => !/^\(?out\)?$/.test(t));
+        if (restTokens.length === 0) return true;
+        const hay = `${mp.nrp || ''} ${mp.nama || ''} ${mp.jabatan || ''} ${mp.perusahaan || ''} ${mp.domisili || ''} ${mp.kontak || ''} ${mp.email || ''} ${extraText || ''}`.toLowerCase();
+        return restTokens.every(t => hay.includes(t));
+    }
+
+    const hay = `${mp.nrp || ''} ${mp.nama || ''} ${mp.jabatan || ''} ${mp.perusahaan || ''} ${mp.domisili || ''} ${mp.kontak || ''} ${mp.email || ''} ${extraText || ''}`.toLowerCase();
+    if (hay.includes(cleanQuery)) return true;
+    if (tokens.length > 1) {
+        return tokens.every(t => hay.includes(t));
+    }
+    return false;
+}
+
+function scheduleDebouncedSearch(key, callback, inputOrDelay, delayMs = 140) {
+    if (typeof window === 'undefined') {
+        if (typeof callback === 'function') callback();
+        return;
+    }
+    if (!window._pantauSearchDebounceTimers) window._pantauSearchDebounceTimers = {};
+    const timers = window._pantauSearchDebounceTimers;
+    if (timers[key]) {
+        clearTimeout(timers[key]);
+        delete timers[key];
+    }
+    let wait = typeof inputOrDelay === 'number' ? inputOrDelay : delayMs;
+    if (inputOrDelay && typeof inputOrDelay === 'object' && 'value' in inputOrDelay) {
+        if (!String(inputOrDelay.value || '').trim()) {
+            wait = 16;
+        }
+    }
+    timers[key] = setTimeout(() => {
+        delete timers[key];
+        if (typeof callback === 'function') callback();
+    }, wait);
 }
 
 let komisioningState = [];
@@ -553,7 +633,7 @@ const PAGE_META = {
     'master:manpower': { title: 'Master Data — Nama Manpower', subtitle: 'Atur master personil terhubung ke seluruh tabel, filter, & dropdown aplikasi' },
     'master:jabatan': { title: 'Master Data — Jabatan', subtitle: 'Atur daftar jabatan/role yang terhubung ke filter & pemetaan dokumen wajib' },
     'master:perusahaan': { title: 'Master Data — Perusahaan', subtitle: 'Atur daftar perusahaan mitra/kontraktor terhubung ke data manpower' },
-    'master:unit': { title: 'Master Data — Unit, HM Rate & Rental Rate', subtitle: 'Atur nama unit, type unit, target HM rate, & harga rental per unit' },
+    'master:unit': { title: 'Master Data — Unit, HM Charge & Rental Rate', subtitle: 'Atur nama unit, type unit, standar HM charge, & harga rental per unit' },
     'master:kode-roster': { title: 'Master Data — Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
     'master:kode-spi': { title: 'Master Data — Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
     'searching': { title: 'Searching', subtitle: 'Cari menu, sub-menu, dan data karyawan lintas seluruh modul' },
@@ -2497,15 +2577,25 @@ function toggleHmUaUploadTargetFields() {
     const titleEl = document.getElementById('hmua-upload-preview-title');
     const modalTitleEl = document.getElementById('modal-hmua-upload-title');
     const btnTextEl = document.getElementById('btn-apply-hmua-upload-text');
+    const descEl = document.getElementById('hmua-upload-template-desc');
     const modeLabel = getHmUaModeLabel(mode);
     if (modalTitleEl) modalTitleEl.textContent = `Upload ${modeLabel}`;
     if (titleEl) titleEl.textContent = `Pratinjau Data ${modeLabel}`;
     if (btnTextEl) btnTextEl.textContent = `Update Data ${modeLabel}`;
+    if (descEl) {
+        if (mode === 'hm') {
+            descEl.textContent = 'Mengambil kolom: Tanggal, Shift, Unit, Nama Karyawan, dan HM Start dari format HM 12 kolom.';
+        } else if (mode === 'ua') {
+            descEl.textContent = 'Mengambil kolom: Tanggal, Shift, Unit, dan HM Diff dari format HM 12 kolom yang sama.';
+        } else {
+            descEl.textContent = 'Mendukung format HM 12 kolom (otomatis dijumlahkan per Unit) maupun rekap Unit + HM Diff.';
+        }
+    }
     renderHmUaUploadPreview();
 }
 
 /**
- * Mengunduh Template Excel kosong sesuai pilihan upload (HM Daily / UA Unit / UA Weekly / UA MTD).
+ * Mengunduh Template Excel kosong sesuai pilihan upload (Format 12 kolom HM/UA standar).
  */
 function downloadSampleRawHmUaExcel() {
     if (typeof XLSX === 'undefined') {
@@ -2518,24 +2608,30 @@ function downloadSampleRawHmUaExcel() {
     let sheetName;
     let fileName;
 
+    const standard12Headers = [['No', 'Tanggal', 'Shift', 'NRP', 'Nama Karyawan', 'Dept', 'Unit', 'HM Start', 'HM Stop', 'HM Diff', 'Activity', 'Parking']];
+    const standard12Cols = [
+        { wch: 6 }, { wch: 13 }, { wch: 10 }, { wch: 14 }, { wch: 24 }, { wch: 12 },
+        { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 11 }, { wch: 20 }, { wch: 16 }
+    ];
+
     if (mode === 'hm') {
-        headers = [['Tanggal', 'Shift', 'NRP', 'Operator', 'Unit', 'HM Awal SS6']];
-        cols = [{ wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 20 }, { wch: 14 }, { wch: 14 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template HM Daily';
         fileName = 'Template_Upload_HM_Daily_PANTAU_SE.xlsx';
     } else if (mode === 'ua-weekly') {
-        headers = [['Unit', 'HM Diff', 'Jumlah Shift']];
-        cols = [{ wch: 14 }, { wch: 14 }, { wch: 14 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template UA Weekly';
         fileName = 'Template_Upload_UA_Weekly_PANTAU_SE.xlsx';
     } else if (mode === 'ua-mtd') {
-        headers = [['Unit', 'Total HM MTD', 'Hari Operasi', 'Jumlah Shift']];
-        cols = [{ wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 14 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template UA MTD';
         fileName = 'Template_Upload_UA_MTD_PANTAU_SE.xlsx';
     } else {
-        headers = [['Tanggal', 'Shift', 'NRP', 'Unit', 'HM Start', 'HM Stop', 'HM Diff']];
-        cols = [{ wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template UA Unit';
         fileName = 'Template_Upload_UA_Unit_PANTAU_SE.xlsx';
     }
@@ -2545,11 +2641,54 @@ function downloadSampleRawHmUaExcel() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
     XLSX.writeFile(wb, fileName);
-    showToast(`Template kosong ${sheetName} berhasil diunduh.`, 'success');
+    showToast(`Template ${sheetName} (format 12 kolom) berhasil diunduh.`, 'success');
+}
+
+function normalizeHmUaShiftCode(rawVal) {
+    const rawShift = String(rawVal ?? 'D').trim().toUpperCase();
+    if (!rawShift) return 'D';
+    const rosterRule = typeof resolveRosterCodeRule === 'function' ? resolveRosterCodeRule(rawShift) : null;
+    if (
+        rosterRule?.artiSistem === 'SHIFT_2' ||
+        rawShift.startsWith('N') ||
+        rawShift === 'S2' ||
+        rawShift === '2' ||
+        /SHIFT\s*2|\b2\b|MALAM|NIGHT/.test(rawShift)
+    ) {
+        return 'N';
+    }
+    return 'D';
+}
+
+function parseHmUaNumericCell(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number') return isNaN(val) ? null : val;
+    let s = String(val).trim().replace(/\s*(jam|hrs?|h)\s*$/i, '').replace(/\s+/g, '');
+    if (!s || s === '-') return null;
+    const hasComma = s.includes(',');
+    const hasDot = s.includes('.');
+    if (hasComma && hasDot) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+            s = s.replace(/,/g, '');
+        }
+    } else if (hasComma) {
+        const parts = s.split(',');
+        if (parts.length === 2 && parts[1].length <= 2) {
+            s = `${parts[0]}.${parts[1]}`;
+        } else {
+            s = s.replace(/,/g, '');
+        }
+    }
+    const n = parseFloat(s);
+    return isNaN(n) ? null : n;
 }
 
 /**
- * Membaca file Excel/CSV mentah HM Unit / UA Unit / UA Weekly dan menyaring unit terdaftar di Data Komisioning Unit.
+ * Membaca file Excel/CSV format 12 kolom (No, Tanggal, Shift, NRP, Nama Karyawan, Dept, Unit, HM Start, HM Stop, HM Diff, Activity, Parking):
+ * - Mode HM Daily: mengambil Tanggal, Shift, Unit, Nama Karyawan (+ NRP), dan HM Start
+ * - Mode UA Unit / UA Weekly / UA MTD: mengambil Tanggal, Shift, Unit, dan HM Diff (dijumlahkan otomatis bila multi-aktivitas)
  */
 function handleHmUaRawFileUpload(event) {
     const file = event.target?.files?.[0];
@@ -2563,71 +2702,132 @@ function handleHmUaRawFileUpload(event) {
     const fileNameEl = document.getElementById('hmua-raw-filename');
     if (fileNameEl) fileNameEl.textContent = file.name;
 
-    const parseNum = (val) => {
-        if (val === null || val === undefined || val === '') return null;
-        if (typeof val === 'number') return isNaN(val) ? null : val;
-        const cleaned = String(val).trim().replace(/,/g, '.');
-        const n = parseFloat(cleaned);
-        return isNaN(n) ? null : n;
-    };
-
     const reader = new FileReader();
     reader.onload = function (e) {
         try {
             const data = new Uint8Array(e.target.result);
             const workbook = XLSX.read(data, { type: 'array' });
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+            // Deteksi baris header otomatis (tahan terhadap baris judul di atas header)
+            const aoa = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+            let headerIdx = aoa.findIndex(r =>
+                Array.isArray(r) &&
+                r.some(c => /^(unit|no\s*unit|kode\s*unit|no\s*lambung)$/i.test(String(c || '').trim())) &&
+                r.some(c => /^(tanggal|date|tgl|shift|hm\s*start|hm\s*awal|hm\s*diff|total\s*hm)/i.test(String(c || '').trim()))
+            );
+            if (headerIdx < 0) headerIdx = 0;
+
+            const headers = (aoa[headerIdx] || []).map((c, idx) => String(c || '').trim() || `COL_${idx}`);
+            const jsonRows = [];
+            for (let rIdx = headerIdx + 1; rIdx < aoa.length; rIdx++) {
+                const rawRow = aoa[rIdx];
+                if (!Array.isArray(rawRow) || !rawRow.some(v => String(v ?? '').trim() !== '')) continue;
+                const obj = {};
+                headers.forEach((h, cIdx) => { obj[h] = rawRow[cIdx] ?? ''; });
+                jsonRows.push(obj);
+            }
 
             const matchedList = [];
             let ignoredCount = 0;
             const todayIso = getTodayISO();
 
-            jsonRows.forEach(row => {
-                const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
-                const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
+            if (mode === 'ua-weekly' || mode === 'ua-mtd') {
+                // Dukung format mentah 12 kolom (agregasi HM Diff per Unit) maupun rekap ringkas (Unit + Total HM Diff)
+                const aggByUnit = new Map();
+                jsonRows.forEach(row => {
+                    const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
+                    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
+                    if (!unitObj) { ignoredCount++; return; }
 
-                if (unitObj) {
-                    if (mode === 'ua-weekly' || mode === 'ua-mtd') {
-                        const hmStart = parseNum(findRowValueByAliases(row, ['HM Start', 'HM Awal', 'Start']));
-                        const hmStop = parseNum(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
-                        let hmDiff = parseNum(findRowValueByAliases(row, ['Total HM MTD', 'HM MTD', 'HM Diff', 'Total HM Diff', 'Total Jam', 'Diff', 'UA']));
-                        if (hmDiff === null && hmStart !== null && hmStop !== null) {
-                            hmDiff = Number((hmStop - hmStart).toFixed(2));
-                        } else if (hmDiff !== null) {
-                            hmDiff = Number(hmDiff.toFixed(2));
-                        }
-                        const shiftCountRaw = parseNum(findRowValueByAliases(row, ['Jumlah Shift', 'Total Shift', 'Shift']));
-                        const shiftCount = shiftCountRaw !== null && shiftCountRaw > 0 ? Math.round(shiftCountRaw) : 1;
-                        const daysOpsRaw = parseNum(findRowValueByAliases(row, ['Hari Operasi', 'Jumlah Hari', 'Hari']));
-                        const daysOps = daysOpsRaw !== null && daysOpsRaw > 0 ? Math.round(daysOpsRaw) : shiftCount;
+                    const hmStart = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Start', 'HM Awal', 'Start']));
+                    const hmStop = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
+                    let hmDiff = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Diff', 'Total HM MTD', 'HM MTD', 'Total HM Diff', 'Total Jam', 'Diff', 'UA']));
+                    if (hmDiff === null && hmStart !== null && hmStop !== null) {
+                        hmDiff = Number((hmStop - hmStart).toFixed(2));
+                    } else if (hmDiff !== null) {
+                        hmDiff = Number(hmDiff.toFixed(2));
+                    }
 
-                        matchedList.push({
+                    const explicitShiftCount = parseHmUaNumericCell(findRowValueByAliases(row, ['Jumlah Shift', 'Total Shift']));
+                    const explicitDaysOps = parseHmUaNumericCell(findRowValueByAliases(row, ['Hari Operasi', 'Jumlah Hari', 'Hari']));
+                    const rawDate = findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl']);
+                    const dateIso = normalizeExcelDate(rawDate) || '';
+                    const rawShiftVal = findRowValueByAliases(row, ['Shift', 'Code']);
+                    const shiftCode = normalizeHmUaShiftCode(rawShiftVal);
+
+                    const uKey = normalizeUnitKey(unitObj.no_unit);
+                    let bucket = aggByUnit.get(uKey);
+                    if (!bucket) {
+                        bucket = {
                             mode,
                             unit: unitObj.no_unit,
                             model_tipe: unitObj.model_tipe || '-',
-                            hm_diff: hmDiff ?? 0,
-                            days_ops: daysOps,
-                            shift_count: shiftCount
-                        });
-                    } else {
-                        const dateIso = normalizeExcelDate(findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl'])) || todayIso;
-                        const rawShift = String(findRowValueByAliases(row, ['Shift', 'Code']) || 'D').trim().toUpperCase();
-                        const rosterRule = resolveRosterCodeRule(rawShift);
-                        const shift = (rosterRule?.artiSistem === 'SHIFT_2' || rawShift.startsWith('N') || rawShift === 'S2' || rawShift === '2') ? 'N' : 'D';
-                        const nrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '-').trim();
-                        const operator = String(findRowValueByAliases(row, ['Operator', 'Nama Operator', 'Nama', 'Name']) || '').trim();
-                        const hmStart = parseNum(findRowValueByAliases(row, ['HM Awal SS6', 'HM Start', 'HM Awal', 'Start']));
-                        const hmStop = parseNum(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
-                        let hmDiff = parseNum(findRowValueByAliases(row, ['HM Diff', 'Diff', 'UA']));
+                            hm_diff: 0,
+                            shiftKeys: new Set(),
+                            dateSet: new Set(),
+                            explicitShifts: 0,
+                            explicitDays: 0,
+                            rowCount: 0
+                        };
+                        aggByUnit.set(uKey, bucket);
+                    }
+                    bucket.hm_diff = Number((bucket.hm_diff + (hmDiff ?? 0)).toFixed(2));
+                    bucket.rowCount++;
+                    if (dateIso) {
+                        bucket.dateSet.add(dateIso);
+                        bucket.shiftKeys.add(`${dateIso}::${shiftCode}`);
+                    } else if (rawShiftVal !== '' && rawShiftVal !== null && rawShiftVal !== undefined) {
+                        bucket.shiftKeys.add(`row-${bucket.rowCount}::${shiftCode}`);
+                    }
+                    if (explicitShiftCount !== null && explicitShiftCount > 0) bucket.explicitShifts += Math.round(explicitShiftCount);
+                    if (explicitDaysOps !== null && explicitDaysOps > 0) bucket.explicitDays += Math.round(explicitDaysOps);
+                });
 
-                        if (hmDiff === null && hmStart !== null && hmStop !== null) {
-                            hmDiff = Number((hmStop - hmStart).toFixed(2));
-                        } else if (hmDiff !== null) {
-                            hmDiff = Number(hmDiff.toFixed(2));
-                        }
+                aggByUnit.forEach(b => {
+                    const shiftCount = b.explicitShifts > 0 ? b.explicitShifts : Math.max(1, b.shiftKeys.size || b.rowCount);
+                    const daysOps = b.explicitDays > 0 ? b.explicitDays : Math.max(1, b.dateSet.size || shiftCount);
+                    matchedList.push({
+                        mode,
+                        unit: b.unit,
+                        model_tipe: b.model_tipe,
+                        hm_diff: b.hm_diff,
+                        days_ops: daysOps,
+                        shift_count: shiftCount
+                    });
+                });
+            } else {
+                // Mode HM Daily ('hm') & UA Unit Daily ('ua') — gabungkan bila ada >1 baris utk (Unit, Tanggal, Shift) yang sama
+                const mergedMap = new Map();
+                jsonRows.forEach(row => {
+                    const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
+                    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
+                    if (!unitObj) { ignoredCount++; return; }
 
-                        matchedList.push({
+                    const dateIso = normalizeExcelDate(findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl'])) || todayIso;
+                    const shift = normalizeHmUaShiftCode(findRowValueByAliases(row, ['Shift', 'Code']));
+                    let nrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '').trim();
+                    const operator = String(findRowValueByAliases(row, ['Nama Karyawan', 'Nama Operator', 'Operator', 'Karyawan', 'Nama Lengkap', 'Nama', 'Name']) || '').trim();
+
+                    // Jika NRP kosong tapi Nama Karyawan ada, coba cocokkan NRP dari Data Manpower
+                    if ((!nrp || nrp === '-') && operator && Array.isArray(manpowerState)) {
+                        const mpMatch = manpowerState.find(m => String(m.nama || '').trim().toLowerCase() === operator.toLowerCase());
+                        if (mpMatch?.nrp) nrp = String(mpMatch.nrp).trim();
+                    }
+
+                    const hmStart = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Start', 'HM Awal SS6', 'HM Awal', 'Start']));
+                    const hmStop = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
+                    let hmDiff = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Diff', 'Diff', 'Total HM Diff', 'UA']));
+                    if (hmDiff === null && hmStart !== null && hmStop !== null) {
+                        hmDiff = Number((hmStop - hmStart).toFixed(2));
+                    } else if (hmDiff !== null) {
+                        hmDiff = Number(hmDiff.toFixed(2));
+                    }
+
+                    const mergeKey = `${normalizeUnitKey(unitObj.no_unit)}::${dateIso}::${shift}`;
+                    const prev = mergedMap.get(mergeKey);
+                    if (!prev) {
+                        mergedMap.set(mergeKey, {
                             mode,
                             unit: unitObj.no_unit,
                             dateIso,
@@ -2638,11 +2838,32 @@ function handleHmUaRawFileUpload(event) {
                             hm_stop: hmStop !== null ? Number(hmStop.toFixed(2)) : null,
                             hm_diff: hmDiff
                         });
+                    } else {
+                        // Untuk multi-baris di shift yang sama:
+                        // - HM Start diambil nilai paling awal (terkecil)
+                        // - HM Stop diambil nilai paling akhir (terbesar)
+                        // - HM Diff dijumlahkan untuk UA
+                        if (prev.nrp === '-' && nrp) prev.nrp = nrp;
+                        if (!prev.operator && operator) prev.operator = operator;
+                        if (hmStart !== null) {
+                            prev.hm_start = prev.hm_start === null
+                                ? Number(hmStart.toFixed(2))
+                                : Number(Math.min(prev.hm_start, hmStart).toFixed(2));
+                        }
+                        if (hmStop !== null) {
+                            prev.hm_stop = prev.hm_stop === null
+                                ? Number(hmStop.toFixed(2))
+                                : Number(Math.max(prev.hm_stop, hmStop).toFixed(2));
+                        }
+                        if (hmDiff !== null) {
+                            prev.hm_diff = prev.hm_diff === null
+                                ? hmDiff
+                                : Number((prev.hm_diff + hmDiff).toFixed(2));
+                        }
                     }
-                } else {
-                    ignoredCount++;
-                }
-            });
+                });
+                mergedMap.forEach(item => matchedList.push(item));
+            }
 
             pendingHmUaUpload = matchedList;
 
@@ -2656,19 +2877,23 @@ function handleHmUaRawFileUpload(event) {
             renderHmUaUploadPreview();
 
             if (pendingHmUaUpload.length > 0) {
-                showToast(`${pendingHmUaUpload.length} baris unit cocok dari ${jsonRows.length} baris mentah.`, 'info');
+                showToast(`${pendingHmUaUpload.length} data unit cocok dari ${jsonRows.length} baris mentah.`, 'info');
             } else {
                 showToast('Tidak ada Unit pada file yang cocok dengan Data Komisioning Unit.', 'error');
             }
         } catch (err) {
             console.error('Gagal membaca file mentah HM & UA:', err);
             showToast('Format file HM & UA tidak dapat dibaca.', 'error');
+        } finally {
+            event.target.value = '';
         }
     };
     reader.readAsArrayBuffer(file);
 }
 
 function renderHmUaUploadPreview() {
+    const wrapEl = document.getElementById('hmua-upload-preview-wrap');
+    const metaEl = document.getElementById('hmua-upload-preview-meta');
     const thead = document.getElementById('hmua-upload-preview-thead');
     const tbody = document.getElementById('hmua-upload-preview-tbody');
     const applyBtn = document.getElementById('btn-apply-hmua-upload');
@@ -2676,43 +2901,49 @@ function renderHmUaUploadPreview() {
     delete genericTableSortState['table-hmua-upload-preview'];
 
     if (applyBtn) applyBtn.disabled = pendingHmUaUpload.length === 0;
+    if (wrapEl) wrapEl.classList.toggle('hidden', pendingHmUaUpload.length === 0);
+    if (metaEl) {
+        metaEl.textContent = pendingHmUaUpload.length > 0
+            ? `Menampilkan ${Math.min(pendingHmUaUpload.length, 25)} dari ${pendingHmUaUpload.length} data`
+            : '';
+    }
     if (!tbody) return;
 
     const buildSortTh = (label, colIdx, type) => `
-                <th onclick="toggleGenericTableSort('table-hmua-upload-preview', ${colIdx}, '${type}')" class="py-3 px-4 font-normal cursor-pointer select-none hover:bg-gray-100/80 whitespace-nowrap">
-                    <div class="flex items-center justify-between gap-2"><span>${label}</span><i data-gen-sort-icon="table-hmua-upload-preview:${colIdx}" class="fa-solid fa-sort text-gray-300 text-[9px]"></i></div>
+                <th onclick="toggleGenericTableSort('table-hmua-upload-preview', ${colIdx}, '${type}')" class="py-2 px-3 font-semibold cursor-pointer select-none hover:bg-gray-100/80 whitespace-nowrap">
+                    <div class="flex items-center justify-between gap-1.5"><span>${label}</span><i data-gen-sort-icon="table-hmua-upload-preview:${colIdx}" class="fa-solid fa-sort text-gray-300 text-[9px]"></i></div>
                 </th>
             `;
 
     if (thead) {
         if (mode === 'hm') {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('NRP', 2, 'text')}${buildSortTh('Operator', 3, 'text')}${buildSortTh('Unit', 4, 'text')}${buildSortTh('HM Awal SS6', 5, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('Unit', 2, 'text')}${buildSortTh('Nama Karyawan', 3, 'text')}${buildSortTh('HM Start', 4, 'number')}</tr>`;
         } else if (mode === 'ua-weekly') {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Week Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM Diff (Jam)', 3, 'number')}${buildSortTh('Jumlah Shift', 4, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Week Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM Diff (Jam)', 3, 'number')}${buildSortTh('Jumlah Shift', 4, 'number')}</tr>`;
         } else if (mode === 'ua-mtd') {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Bulan Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM MTD (Jam)', 3, 'number')}${buildSortTh('Hari / Shift', 4, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Bulan Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM MTD (Jam)', 3, 'number')}${buildSortTh('Hari / Shift', 4, 'number')}</tr>`;
         } else {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('NRP', 2, 'text')}${buildSortTh('Unit', 3, 'text')}${buildSortTh('HM Start', 4, 'number')}${buildSortTh('HM Stop', 5, 'number')}${buildSortTh('HM Diff', 6, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('Unit', 2, 'text')}${buildSortTh('HM Diff', 3, 'number')}</tr>`;
         }
     }
 
-    const colSpan = mode === 'hm' ? 6 : ((mode === 'ua-weekly' || mode === 'ua-mtd') ? 5 : 7);
+    const colSpan = mode === 'ua' ? 4 : 5;
     if (pendingHmUaUpload.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-10 text-center text-xs text-gray-400">Belum ada file mentah yang diunggah. Pilih file Excel/CSV untuk menyaring unit yang terdaftar di Data Komisioning Unit.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-xs text-gray-400">Belum ada file dipilih.</td></tr>`;
         return;
     }
 
+    const previewRows = pendingHmUaUpload.slice(0, 25);
     if (mode === 'hm') {
-        tbody.innerHTML = pendingHmUaUpload.map(item => `
+        tbody.innerHTML = previewRows.map(item => `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
-                        <td class="py-3 px-4 whitespace-nowrap">
-                            <span class="px-2 py-0.5 rounded-full ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
+                        <td class="py-2 px-3 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
                         </td>
-                        <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
-                        <td class="py-3 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(resolveHmOperatorName(item.nrp, item.operator))}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 font-semibold whitespace-nowrap">${item.hm_start !== null ? item.hm_start.toFixed(2) : '-'}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
+                        <td class="py-2 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(resolveHmOperatorName(item.nrp, item.operator))}</td>
+                        <td class="py-2 px-3 font-mono text-gray-800 font-semibold whitespace-nowrap">${item.hm_start !== null ? item.hm_start.toFixed(2) : '-'}</td>
                     </tr>
                 `).join('');
     } else if (mode === 'ua-weekly' || mode === 'ua-mtd') {
@@ -2724,27 +2955,24 @@ function renderHmUaUploadPreview() {
             ? `${MONTH_NAMES_ID[monthVal] || ''} ${yearVal}`
             : (wkObj ? wkObj.fullLabel : weekKey);
 
-        tbody.innerHTML = pendingHmUaUpload.map(item => `
+        tbody.innerHTML = previewRows.map(item => `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-3 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(targetLabel)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
-                        <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${escapeHtml(item.model_tipe || '-')}</td>
-                        <td class="py-3 px-4 font-mono font-semibold text-teal-700 whitespace-nowrap">${Number(item.hm_diff || 0).toFixed(2)} Jam</td>
-                        <td class="py-3 px-4 font-mono text-gray-700 whitespace-nowrap">${mode === 'ua-mtd' ? `${Number(item.days_ops || 1)} hr / ${Number(item.shift_count || 1)} shift` : `${Number(item.shift_count || 1)} shift`}</td>
+                        <td class="py-2 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(targetLabel)}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
+                        <td class="py-2 px-3 text-gray-600 whitespace-nowrap">${escapeHtml(item.model_tipe || '-')}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap">${Number(item.hm_diff || 0).toFixed(2)} Jam</td>
+                        <td class="py-2 px-3 font-mono text-gray-700 whitespace-nowrap">${mode === 'ua-mtd' ? `${Number(item.days_ops || 1)} hr / ${Number(item.shift_count || 1)} shift` : `${Number(item.shift_count || 1)} shift`}</td>
                     </tr>
                 `).join('');
     } else {
-        tbody.innerHTML = pendingHmUaUpload.map(item => `
+        tbody.innerHTML = previewRows.map(item => `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
-                        <td class="py-3 px-4 whitespace-nowrap">
-                            <span class="px-2 py-0.5 rounded-full ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
+                        <td class="py-2 px-3 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
                         </td>
-                        <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-700 whitespace-nowrap">${item.hm_start !== null ? item.hm_start.toFixed(2) : '-'}</td>
-                        <td class="py-3 px-4 font-mono text-gray-700 whitespace-nowrap">${item.hm_stop !== null ? item.hm_stop.toFixed(2) : '-'}</td>
-                        <td class="py-3 px-4 font-mono font-semibold text-teal-700 whitespace-nowrap">${item.hm_diff !== null ? item.hm_diff.toFixed(2) : '-'}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap">${item.hm_diff !== null ? `${item.hm_diff.toFixed(2)} Jam` : '-'}</td>
                     </tr>
                 `).join('');
     }
@@ -2833,6 +3061,7 @@ async function applyPendingHmUaUpload() {
             if (wkMonthEl) wkMonthEl.value = monthVal;
             if (wkYearEl) wkYearEl.value = yearVal;
 
+            if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data UA Weekly tersimpan!');
             resetHmUaUploadState();
             closeHmUaUploadModal();
             renderUaWeeklyTable();
@@ -2882,6 +3111,7 @@ async function applyPendingHmUaUpload() {
             if (mtdMonthEl) mtdMonthEl.value = monthVal;
             if (mtdYearEl) mtdYearEl.value = yearVal;
 
+            if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data UA MTD tersimpan!');
             resetHmUaUploadState();
             closeHmUaUploadModal();
             renderUaMtdTable();
@@ -2910,26 +3140,31 @@ async function applyPendingHmUaUpload() {
 
             let rec;
             if (mode === 'hm') {
+                // HM Daily: fokus mengambil unit, nama karyawan (+ NRP), shift, dan hm_start
+                const effectiveNrp = (item.nrp && item.nrp !== '-')
+                    ? item.nrp
+                    : (existing?.nrp && existing.nrp !== '-' ? existing.nrp : (item.operator || '-'));
                 rec = {
                     unit: item.unit,
                     date: item.dateIso,
                     shift: item.shift,
-                    nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
+                    nrp: effectiveNrp,
                     operator: item.operator || existing?.operator || '',
                     hm_start: item.hm_start,
-                    hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
-                    hm_diff: existing?.hm_diff ?? item.hm_diff ?? null,
+                    hm_stop: existing?.hm_stop ?? null,
+                    hm_diff: existing?.hm_diff ?? null,
                     hm_aktual: existing?.hm_aktual ?? null
                 };
             } else {
+                // UA Unit: fokus mengambil shift, unit, dan hm_diff (pertahankan nama/hm_start dari HM Daily)
                 rec = {
                     unit: item.unit,
                     date: item.dateIso,
                     shift: item.shift,
-                    nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
-                    operator: item.operator || existing?.operator || '',
-                    hm_start: item.hm_start !== null ? item.hm_start : (existing?.hm_start ?? null),
-                    hm_stop: item.hm_stop,
+                    nrp: existing?.nrp && existing.nrp !== '-' ? existing.nrp : (item.nrp !== '-' ? item.nrp : '-'),
+                    operator: existing?.operator || item.operator || '',
+                    hm_start: existing?.hm_start ?? null,
+                    hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
                     hm_diff: item.hm_diff,
                     hm_aktual: existing?.hm_aktual ?? null
                 };
@@ -2976,6 +3211,516 @@ function formatRupiah(amount) {
     return 'Rp ' + Math.round(num).toLocaleString('id-ID');
 }
 
+const RENTAL_LIFTING_LINKS_LS_KEY = 'pantau_se_rental_lifting_links_v1';
+const RENTAL_LIFTING_DISMISSED_LS_KEY = 'pantau_se_rental_lifting_dismissed_v1';
+
+function loadRentalLiftingMapLocal(key, fallbackVal) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallbackVal;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : fallbackVal;
+    } catch (_) {
+        return fallbackVal;
+    }
+}
+
+function saveRentalLiftingMapLocal(key, val) {
+    try {
+        localStorage.setItem(key, JSON.stringify(val));
+    } catch (_) { /* ignore */ }
+}
+
+function getRentalLiftingLinks() {
+    return loadRentalLiftingMapLocal(RENTAL_LIFTING_LINKS_LS_KEY, {});
+}
+
+function setRentalLiftingLink(liftingKey, rentalId) {
+    if (!liftingKey) return;
+    const links = getRentalLiftingLinks();
+    if (rentalId === null || rentalId === undefined) delete links[liftingKey];
+    else links[liftingKey] = Number(rentalId);
+    saveRentalLiftingMapLocal(RENTAL_LIFTING_LINKS_LS_KEY, links);
+}
+
+function getRentalLiftingDismissedSet() {
+    const arr = loadRentalLiftingMapLocal(RENTAL_LIFTING_DISMISSED_LS_KEY, []);
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+}
+
+function addRentalLiftingDismissed(liftingKey) {
+    if (!liftingKey) return;
+    const s = getRentalLiftingDismissedSet();
+    s.add(String(liftingKey));
+    saveRentalLiftingMapLocal(RENTAL_LIFTING_DISMISSED_LS_KEY, Array.from(s));
+}
+
+/**
+ * Kriteria otomatis Operasional Lifting -> Rental BIB:
+ * - Job batal (CANCEL / CANCELED / BATAL) tidak masuk rental.
+ * - Perusahaan, Departemen, atau Section mengandung kata "BIB" (termasuk Borneo Indobara) -> MASUK RENTAL.
+ * - Perusahaan (atau Departemen / Section) mengandung "BOSTON" -> MASUK RENTAL.
+ * - Job internal PPA murni maupun non-BIB/non-BOSTON lainnya (UT, BTB, TRIATRA, SRJ, WSM, dll.) -> TIDAK masuk rental.
+ */
+function isLiftingRowEligibleForRentalBib(row) {
+    if (!row || typeof row !== 'object') return false;
+    const status = String(row.status || '').trim().toUpperCase();
+    if (/\b(CANCEL|CANCELED|CANCELLED|BATAL)\b/.test(status)) return false;
+
+    const per = String(row.perusahaan || '').trim();
+    const dept = String(row.departemen || '').trim();
+    const sec = String(row.section || '').trim();
+
+    const hasBib = (s) => /\bBIB\b/i.test(s) || /BORNEO\s*INDOBARA/i.test(s);
+    const hasBoston = (s) => /\bBOSTON\b/i.test(s);
+
+    return hasBib(per) || hasBib(dept) || hasBib(sec) || hasBoston(per) || hasBoston(dept) || hasBoston(sec);
+}
+
+function extractCleanUnitCodeForRental(unitStr) {
+    const raw = String(unitStr || '').trim().toUpperCase();
+    if (!raw || raw === '-') return '-';
+    const beforeParen = raw.split('(')[0].trim();
+    return beforeParen || raw;
+}
+
+function lookupRentalRateForUnit(unitStr) {
+    const clean = extractCleanUnitCodeForRental(unitStr);
+    if (!clean || clean === '-' || !Array.isArray(komisioningState)) return 0;
+    const targetKey = normalizeUnitKey(clean);
+    const found = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
+    return found ? Math.max(0, Number(found.rental_rate) || 0) : 0;
+}
+
+function lookupHmChargeForUnit(unitStr) {
+    const clean = extractCleanUnitCodeForRental(unitStr);
+    if (!clean || clean === '-' || !Array.isArray(komisioningState)) return 0;
+    const targetKey = normalizeUnitKey(clean);
+    const found = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
+    return found ? Number(Math.max(0, Number(found.hm_rate) || 0).toFixed(2)) : 0;
+}
+
+function parseClockToMinutesForRental(clockStr) {
+    const m = String(clockStr || '').trim().match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/);
+    if (!m) return null;
+    const hh = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    if (isNaN(hh) || isNaN(mm) || hh > 23 || mm > 59) return null;
+    return hh * 60 + mm;
+}
+
+function parseLiftingDurationHoursForRental(row) {
+    const parseDurText = (raw) => {
+        const s = String(raw ?? '').trim();
+        if (!s || s === '-') return 0;
+        const hmMatch = s.match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/);
+        if (hmMatch && s.includes(':')) {
+            const h = parseInt(hmMatch[1], 10) || 0;
+            const m = parseInt(hmMatch[2], 10) || 0;
+            const sec = parseInt(hmMatch[3] || '0', 10) || 0;
+            return h + (m / 60) + (sec / 3600);
+        }
+        const numMatch = s.replace(',', '.').match(/(\d+(?:\.\d+)?)/);
+        if (numMatch) {
+            const val = parseFloat(numMatch[1]);
+            if (isFinite(val) && val > 0) {
+                if (/menit|mnt|min\b/i.test(s) && !/jam|hr|hour/i.test(s)) return val / 60;
+                return val;
+            }
+        }
+        return 0;
+    };
+
+    let hours = parseDurText(row.durasiAktual ?? row.durasi_aktual);
+    if (hours <= 0) {
+        const stMin = parseClockToMinutesForRental(row.jamStartAktual ?? row.jam_start_aktual);
+        const enMin = parseClockToMinutesForRental(row.jamEndAktual ?? row.jam_end_aktual);
+        if (stMin !== null && enMin !== null) {
+            let diff = enMin - stMin;
+            if (diff < 0) diff += 24 * 60;
+            if (diff > 0 && diff <= 20 * 60) hours = diff / 60;
+        }
+    }
+    if (hours <= 0) {
+        hours = parseDurText(row.durasiRequest ?? row.durasi_request);
+    }
+    return Number(Math.max(0, hours).toFixed(2));
+}
+
+function normalizeLiftingShiftForRental(row) {
+    const s = String(row.shift || '').trim().toUpperCase();
+    if (s.includes('2') || s.includes('NWS') || s.includes('MALAM')) return 'Shift 2';
+    if (s.includes('1') || s.includes('DWS') || s.includes('SIANG')) return 'Shift 1';
+    const clk = parseClockToMinutesForRental(row.jamStartAktual ?? row.jam_start_aktual ?? row.jamPelaksanaan ?? row.jam_pelaksanaan);
+    if (clk !== null) {
+        return (clk >= 360 && clk < 1080) ? 'Shift 1' : 'Shift 2';
+    }
+    return 'Shift 1';
+}
+
+function formatLiftingPicDeptForRental(row) {
+    const parts = [];
+    const seen = new Set();
+    [row.perusahaan, row.departemen, row.section].forEach(val => {
+        const clean = String(val || '').trim();
+        if (!clean || clean === '-') return;
+        const key = clean.toUpperCase();
+        if (seen.has(key)) return;
+        const alreadyContained = Array.from(seen).some(prev => prev.includes(key));
+        if (alreadyContained) return;
+        seen.add(key);
+        parts.push(clean);
+    });
+    const orgStr = parts.join(' / ');
+    const pemohon = String(row.namaPemohon ?? row.nama_pemohon ?? '').trim();
+    if (pemohon && pemohon !== '-' && orgStr) return `${orgStr} (${pemohon})`;
+    return orgStr || pemohon || 'BIB';
+}
+
+function normalizeLiftingDateIsoForRental(rowOrRaw) {
+    if (rowOrRaw && typeof rowOrRaw === 'object' && !(rowOrRaw instanceof Date)) {
+        if (typeof getOpsLiftingRowDateIso === 'function') {
+            const iso = getOpsLiftingRowDateIso(rowOrRaw);
+            if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+        }
+        return normalizeLiftingDateIsoForRental(
+            rowOrRaw.tglPelaksanaan || rowOrRaw.tgl_pelaksanaan || rowOrRaw.timestamp || rowOrRaw.timestamp_raw || ''
+        );
+    }
+    if (rowOrRaw instanceof Date && !isNaN(rowOrRaw.getTime())) {
+        return `${rowOrRaw.getFullYear()}-${String(rowOrRaw.getMonth() + 1).padStart(2, '0')}-${String(rowOrRaw.getDate()).padStart(2, '0')}`;
+    }
+    const s = String(rowOrRaw || '').trim();
+    if (!s || s === '-') return '';
+    if (typeof parseOpsRowDateIsoSafe === 'function') {
+        const parsed = parseOpsRowDateIsoSafe(s);
+        if (parsed && /^\d{4}-\d{2}-\d{2}$/.test(parsed)) return parsed;
+    }
+    const isoM = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoM) return `${isoM[1]}-${String(isoM[2]).padStart(2, '0')}-${String(isoM[3]).padStart(2, '0')}`;
+    const dmyM = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmyM) return `${dmyM[3]}-${String(dmyM[2]).padStart(2, '0')}-${String(dmyM[1]).padStart(2, '0')}`;
+    const dtObj = parseLooseDateIsoForKpi(s);
+    if (dtObj instanceof Date && !isNaN(dtObj.getTime())) {
+        return `${dtObj.getFullYear()}-${String(dtObj.getMonth() + 1).padStart(2, '0')}-${String(dtObj.getDate()).padStart(2, '0')}`;
+    }
+    return '';
+}
+
+function buildLiftingRentalKey(row) {
+    const dedup = String(row.dedupKey || row.dedup_key || '').trim();
+    if (dedup) return dedup;
+    const rawId = String(row.id || '').trim();
+    if (rawId) return rawId;
+    const tgl = normalizeLiftingDateIsoForRental(row);
+    const unit = normalizeUnitKey(extractCleanUnitCodeForRental(row.unit));
+    const job = String(row.deskripsi || '').trim().toLowerCase().slice(0, 40);
+    return `${tgl}|${unit}|${job}`;
+}
+
+function buildRentalContentSignature(rec) {
+    const tgl = String(rec.tanggal || '').slice(0, 10);
+    const unit = normalizeUnitKey(extractCleanUnitCodeForRental(rec.no_unit));
+    const shift = String(rec.shift || 'Shift 1').trim().toUpperCase();
+    const job = String(rec.job || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 48);
+    return `${tgl}|${unit}|${shift}|${job}`;
+}
+
+function getMergedRentalBibRecords() {
+    if (typeof initOperasionalSeState === 'function' && (typeof opsStateInitialized === 'undefined' || !opsStateInitialized)) {
+        try { initOperasionalSeState(); } catch (_) { /* ignore */ }
+    }
+
+    const manualList = (Array.isArray(rentalBibState) ? rentalBibState : []).map(r => ({
+        ...r,
+        isAutoLifting: false
+    }));
+
+    const existingIds = new Set(manualList.map(r => Number(r.id)));
+    const existingSigs = new Set(manualList.map(buildRentalContentSignature));
+    const links = getRentalLiftingLinks();
+    const linkedLiftingKeys = new Set(
+        Object.entries(links)
+            .filter(([, rentalId]) => existingIds.has(Number(rentalId)))
+            .map(([lk]) => String(lk))
+    );
+    const dismissedSet = getRentalLiftingDismissedSet();
+
+    const liftList = (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState))
+        ? opsLiftingState
+        : (Array.isArray(window.opsLiftingState) ? window.opsLiftingState : []);
+
+    const autoRecords = [];
+    const seenAutoKeys = new Set();
+
+    liftList.forEach(row => {
+        if (!isLiftingRowEligibleForRentalBib(row)) return;
+        const liftingKey = buildLiftingRentalKey(row);
+        if (!liftingKey || seenAutoKeys.has(liftingKey)) return;
+        if (dismissedSet.has(liftingKey) || linkedLiftingKeys.has(liftingKey)) return;
+
+        const tanggal = normalizeLiftingDateIsoForRental(row);
+        if (!tanggal) return;
+
+        const cleanUnit = extractCleanUnitCodeForRental(row.unit);
+        const shift = normalizeLiftingShiftForRental(row);
+        const hmCharge = lookupHmChargeForUnit(cleanUnit);
+        const rentalRate = lookupRentalRateForUnit(cleanUnit);
+        const jobDesc = String(row.deskripsi || row.kategori || '-').trim() || '-';
+        const operator = String(row.operator || '-').trim() || '-';
+        const picDept = formatLiftingPicDeptForRental(row);
+
+        const rec = {
+            id: `lift::${liftingKey}`,
+            isAutoLifting: true,
+            liftingKey,
+            liftingRowId: row.id,
+            liftingStatus: String(row.status || '').trim(),
+            tanggal,
+            no_unit: cleanUnit,
+            shift,
+            hm_awal: 0,
+            hm_akhir: 0,
+            total_hm: 0,
+            hm_charge: hmCharge,
+            rental_rate: rentalRate,
+            total: Math.round(hmCharge * rentalRate),
+            job: jobDesc,
+            operator,
+            pic_dept: picDept
+        };
+
+        const sig = buildRentalContentSignature(rec);
+        if (existingSigs.has(sig)) return;
+
+        seenAutoKeys.add(liftingKey);
+        autoRecords.push(rec);
+    });
+
+    return [...manualList, ...autoRecords].sort((a, b) => {
+        const cmpDate = String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
+        if (cmpDate !== 0) return cmpDate;
+        return String(b.id || '').localeCompare(String(a.id || ''));
+    });
+}
+
+async function pushRentalBibRowToSupabase(rec, options = {}) {
+    if (!rec || typeof supabaseUpsert !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+    try {
+        const payload = {
+            tanggal: rec.tanggal,
+            no_unit: rec.no_unit,
+            shift: rec.shift || 'Shift 1',
+            hm_awal: Number(rec.hm_awal || 0),
+            hm_akhir: Number(rec.hm_akhir || 0),
+            total_hm: Number(rec.total_hm || 0),
+            hm_charge: Number(rec.hm_charge || 0),
+            rental_rate: Math.round(Number(rec.rental_rate || 0)),
+            total: Math.round(Number(rec.total || 0)),
+            job: rec.job || '',
+            operator: rec.operator || '',
+            pic_dept: rec.pic_dept || '',
+            updated_at: new Date().toISOString()
+        };
+        if (rec._persistedToCloud && Number(rec.id) > 0) {
+            payload.id = Number(rec.id);
+            await supabaseUpsert('rental_bib', [payload], 'id');
+        } else {
+            const saved = await supabaseUpsert('rental_bib', [payload], '', { returnData: true, returnCols: 'id' });
+            if (Array.isArray(saved) && saved[0] && Number(saved[0].id) > 0) {
+                const oldId = String(rec.id);
+                rec.id = Number(saved[0].id);
+                rec._persistedToCloud = true;
+                if (rec._linkedLiftingKey) {
+                    setRentalLiftingLink(rec._linkedLiftingKey, rec.id);
+                }
+                if (options.rowEl) {
+                    updateRentalRowDomIdReferences(options.rowEl, oldId, String(rec.id));
+                } else if (oldId !== String(rec.id) && !options.skipRerender) {
+                    renderRentalBibTable();
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Sinkronisasi rental_bib ke Supabase gagal:', err?.message || err);
+    }
+}
+
+function updateRentalRowDomIdReferences(trEl, oldIdStr, newIdStr) {
+    if (!trEl || !newIdStr) return;
+    trEl.dataset.rentalRowId = newIdStr;
+    trEl.querySelectorAll('[data-rental-edit], input[data-rental-inline]').forEach(el => {
+        el.dataset.rentalId = newIdStr;
+    });
+    const unitBtn = trEl.querySelector('button[data-rental-unit-btn="1"]');
+    if (unitBtn) {
+        unitBtn.setAttribute('onclick', `openRentalDetailModal(${Number(newIdStr)})`);
+    }
+    const rowCb = trEl.querySelector('input.bulk-row-cb');
+    if (rowCb) {
+        rowCb.dataset.bulkKey = newIdStr;
+    }
+}
+
+function startRentalInlineEdit(td) {
+    if (!td || td.querySelector('input')) return;
+    const field = td.dataset.rentalEdit;
+    const rowId = td.dataset.rentalId || td.closest('tr')?.dataset.rentalRowId || '';
+    const val = parseFloat(td.dataset.val || '0') || 0;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = '0.01';
+    input.min = '0';
+    input.placeholder = '0.00';
+    input.value = val > 0 ? val.toFixed(2) : '';
+    input.dataset.rentalInline = field;
+    input.dataset.rentalId = rowId;
+    input.dataset.prev = val.toFixed(2);
+    input.className = 'w-[84px] px-2 py-1 rounded-xl border border-gray-300 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500';
+    input.addEventListener('keydown', (e) => handleRentalInlineKeydown(e, input));
+    input.addEventListener('blur', () => finishRentalInlineEdit(input, td));
+    td.textContent = '';
+    td.appendChild(input);
+    input.focus();
+    input.select();
+}
+
+function finishRentalInlineEdit(input, td) {
+    commitRentalInlineField(input);
+    const trEl = td.closest('tr') || input.closest('tr');
+    const field = td.dataset.rentalEdit;
+    const cell = (trEl && trEl.querySelector(`[data-rental-edit="${field}"]`)) || td;
+    if (cell.querySelector('input')) cell.textContent = '';
+    const v = parseFloat(cell.dataset.val || '0') || 0;
+    cell.textContent = v > 0 ? v.toFixed(2) : '-';
+}
+function handleRentalInlineKeydown(event, inputEl) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        inputEl.blur();
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        inputEl.value = inputEl.dataset.prev ?? '';
+        inputEl.blur();
+    }
+}
+
+function commitRentalInlineField(inputEl) {
+    if (!inputEl) return;
+    const trEl = inputEl.closest('tr');
+    const rawId = String(inputEl.dataset.rentalId || trEl?.dataset.rentalRowId || '');
+    const field = String(inputEl.dataset.rentalInline || '');
+    if (!rawId || !field) return;
+
+    const rawVal = String(inputEl.value ?? '').trim().replace(',', '.');
+    const parsed = rawVal === '' ? 0 : parseFloat(rawVal);
+    if (isNaN(parsed) || parsed < 0) {
+        inputEl.value = inputEl.dataset.prev ?? '';
+        showToast('Masukkan angka HM yang valid (>= 0).', 'error');
+        return;
+    }
+    const cleanNum = Number(parsed.toFixed(2));
+    const prevNum = parseFloat(inputEl.dataset.prev || '0');
+    if (Math.abs(cleanNum - (isNaN(prevNum) ? 0 : prevNum)) < 0.0001 && rawVal !== '') {
+        inputEl.value = cleanNum > 0 ? cleanNum.toFixed(2) : '';
+        return;
+    }
+
+    let targetRec = null;
+    const isAuto = rawId.startsWith('lift::');
+    if (isAuto) {
+        const merged = getMergedRentalBibRecords().find(item => String(item.id) === rawId);
+        if (!merged) return;
+        const nextId = rentalBibState.reduce((m, item) => Math.max(m, Number(item.id) || 0), 0) + 1;
+        const lk = rawId.slice(6);
+        targetRec = {
+            id: nextId,
+            _linkedLiftingKey: lk,
+            tanggal: merged.tanggal,
+            no_unit: merged.no_unit,
+            shift: merged.shift || 'Shift 1',
+            hm_awal: Number(merged.hm_awal || 0),
+            hm_akhir: Number(merged.hm_akhir || 0),
+            total_hm: Number(merged.total_hm || 0),
+            hm_charge: Number(merged.hm_charge || 0),
+            rental_rate: Math.round(Number(merged.rental_rate || lookupRentalRateForUnit(merged.no_unit) || 0)),
+            total: Number(merged.total || 0),
+            job: merged.job || '-',
+            operator: merged.operator || '-',
+            pic_dept: merged.pic_dept || '-'
+        };
+        rentalBibState.push(targetRec);
+        setRentalLiftingLink(lk, nextId);
+        updateRentalRowDomIdReferences(trEl, rawId, String(nextId));
+    } else {
+        targetRec = rentalBibState.find(item => Number(item.id) === Number(rawId));
+        if (!targetRec) return;
+    }
+
+    if (field === 'hm_awal') {
+        targetRec.hm_awal = cleanNum;
+    } else if (field === 'hm_akhir') {
+        targetRec.hm_akhir = cleanNum;
+    } else if (field === 'hm_charge') {
+        targetRec.hm_charge = cleanNum;
+    }
+
+    if (field === 'hm_awal' || field === 'hm_akhir') {
+        if (targetRec.hm_akhir > 0 && targetRec.hm_akhir < targetRec.hm_awal) {
+            showToast('HM Akhir lebih kecil dari HM Awal (Total HM dihitung 0.00).', 'warning');
+        }
+        targetRec.total_hm = Number(Math.max(0, targetRec.hm_akhir - targetRec.hm_awal).toFixed(2));
+        // HM Charge otomatis mengambil dari Master Data Unit bila masih kosong (tidak menimpa HM Charge Master/manual turun)
+        if ((Number(targetRec.hm_charge) || 0) <= 0) {
+            const masterHmCharge = lookupHmChargeForUnit(targetRec.no_unit);
+            targetRec.hm_charge = masterHmCharge > 0 ? masterHmCharge : targetRec.total_hm;
+        }
+    }
+
+    if (!targetRec.rental_rate) {
+        const masterRate = lookupRentalRateForUnit(targetRec.no_unit);
+        if (masterRate > 0) targetRec.rental_rate = Math.round(masterRate);
+    }
+    targetRec.total = Math.round(Number(targetRec.hm_charge || 0) * Number(targetRec.rental_rate || 0));
+
+    // Simpan nilai terbaru pada sel (teks polos) tanpa membongkar fokus sel yang sedang diedit
+    if (trEl) {
+        const setCellVal = (field, num) => {
+            const td = trEl.querySelector(`[data-rental-edit="${field}"]`);
+            if (!td) return;
+            td.dataset.val = Number(num || 0).toFixed(2);
+            if (!td.querySelector('input')) td.textContent = Number(num) > 0 ? Number(num).toFixed(2) : '-';
+        };
+        setCellVal('hm_awal', targetRec.hm_awal);
+        setCellVal('hm_akhir', targetRec.hm_akhir);
+        setCellVal('hm_charge', targetRec.hm_charge);
+        const totalHmCell = trEl.querySelector('[data-rental-cell="total_hm"]');
+        const rateCell = trEl.querySelector('[data-rental-cell="rental_rate"]');
+        const totalCell = trEl.querySelector('[data-rental-cell="total"]');
+        if (totalHmCell) totalHmCell.textContent = Number(targetRec.total_hm).toFixed(2);
+        if (rateCell) rateCell.textContent = formatRupiah(targetRec.rental_rate);
+        if (totalCell) totalCell.textContent = formatRupiah(targetRec.total);
+    }
+
+    pushRentalBibRowToSupabase(targetRec, { rowEl: trEl, skipRerender: true });
+}
+
+async function deleteRentalBibRowFromSupabase(id) {
+    const numId = Number(id);
+    if (!numId || isNaN(numId) || typeof supabaseDelete !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+    try {
+        await supabaseDelete('rental_bib', `id=eq.${numId}`);
+    } catch (err) {
+        console.warn('Hapus rental_bib di Supabase gagal:', err?.message || err);
+    }
+}
+
+function showAllMonthsRentalBib() {
+    const mEl = document.getElementById('rental-filter-month');
+    if (mEl) mEl.value = 'all';
+    renderRentalBibTable();
+}
+
 function toggleRentalSort(column) {
     if (rentalSortState.column !== column) rentalSortState = { column, direction: 'desc' };
     else if (rentalSortState.direction === 'desc') rentalSortState.direction = 'asc';
@@ -3000,18 +3745,24 @@ function renderRentalBibTable() {
     const monthVal = document.getElementById('rental-filter-month')?.value ?? 'all';
     const yearVal = document.getElementById('rental-filter-year')?.value ?? 'all';
 
-    let rows = rentalBibState.filter(item => {
+    const allMerged = getMergedRentalBibRecords();
+    let rows = allMerged.filter(item => {
         const d = new Date(item.tanggal + 'T00:00:00');
         if (monthVal !== 'all' && d.getMonth() !== parseInt(monthVal, 10)) return false;
         if (yearVal !== 'all' && d.getFullYear() !== parseInt(yearVal, 10)) return false;
         if (query) {
-            const hay = `${item.tanggal} ${formatDateID(item.tanggal)} ${item.no_unit} ${item.shift} ${item.job} ${item.operator} ${item.pic_dept}`.toLowerCase();
+            const hay = `${item.tanggal} ${formatDateID(item.tanggal)} ${item.no_unit} ${item.shift} ${item.job} ${item.operator} ${item.pic_dept} ${item.isAutoLifting ? 'auto lifting' : ''}`.toLowerCase();
             if (!hay.includes(query)) return false;
         }
         return true;
     });
 
-    if (badge) badge.textContent = `Total Record: ${rows.length}`;
+    if (badge) {
+        const autoCount = rows.filter(r => r.isAutoLifting).length;
+        badge.textContent = autoCount > 0
+            ? `Total Record: ${rows.length} (${autoCount} dari Lifting)`
+            : `Total Record: ${rows.length}`;
+    }
 
     if (rentalSortState.column && rentalSortState.direction !== 'none') {
         const col = rentalSortState.column;
@@ -3024,7 +3775,11 @@ function renderRentalBibTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="13" class="py-10 text-center text-xs text-gray-400">Tidak ada data Rental BIB untuk periode/pencarian ini. Klik <strong>+ Tambah Rental</strong> untuk menambah data baru.</td></tr>';
+        const hasOtherPeriod = !query && monthVal !== 'all' && allMerged.length > 0;
+        const otherHint = hasOtherPeriod
+            ? ` <span class="text-teal-700 font-semibold">Ditemukan ${allMerged.length} data Rental BIB di bulan lain.</span> <button type="button" onclick="showAllMonthsRentalBib()" class="ml-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold border border-teal-200 transition-colors">Tampilkan Semua Bulan</button>`
+            : '';
+        tbody.innerHTML = `<tr><td colspan="13" class="py-10 text-center text-xs text-gray-400">Tidak ada data Rental BIB untuk periode/pencarian ini. Klik <strong>+ Tambah Rental</strong> untuk menambah data baru.${otherHint}</td></tr>`;
         return;
     }
 
@@ -3032,25 +3787,34 @@ function renderRentalBibTable() {
         const shiftBadge = r.shift === 'Shift 2'
             ? '<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Shift 2</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700">Shift 1</span>';
+        const idStr = String(r.id);
+        const idArg = r.isAutoLifting ? `'${escapeJsString(idStr)}'` : `${Number(r.id)}`;
+        const sourceTag = r.isAutoLifting
+            ? '<span class="ml-1.5 px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[8.5px] font-semibold" title="Terekap otomatis dari Operasional Lifting (BIB / BOSTON). Ketik HM Awal & HM Akhir langsung di tabel atau klik No Unit.">Lifting</span>'
+            : '';
+        const hmAwalVal = Number(r.hm_awal) > 0 ? Number(r.hm_awal).toFixed(2) : '';
+        const hmAkhirVal = Number(r.hm_akhir) > 0 ? Number(r.hm_akhir).toFixed(2) : '';
+        const hmChargeVal = Number(r.hm_charge) > 0 ? Number(r.hm_charge).toFixed(2) : '';
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                    <tr data-rental-row-id="${escapeHtml(idStr)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-3 text-center font-mono text-gray-500 whitespace-nowrap">${idx + 1}</td>
                         <td class="py-3 px-3 text-gray-600 whitespace-nowrap">${formatDateID(r.tanggal)}</td>
                         <td class="py-3 px-3 whitespace-nowrap">
                             <button
                                 type="button"
-                                onclick="openRentalDetailModal(${Number(r.id)})"
-                                title="Klik No Unit untuk edit atau hapus data rental"
+                                data-rental-unit-btn="1"
+                                onclick="openRentalDetailModal(${idArg})"
+                                title="${r.isAutoLifting ? 'Data sinkron dari Operasional Lifting — klik untuk detail/tarif atau hapus' : 'Klik No Unit untuk edit atau hapus data rental'}"
                                 class="font-mono font-semibold text-teal-600 hover:text-teal-800 hover:underline cursor-pointer"
-                            >${escapeHtml(r.no_unit)}</button>
+                            >${escapeHtml(r.no_unit)}</button>${sourceTag}
                         </td>
                         <td class="py-3 px-3 whitespace-nowrap">${shiftBadge}</td>
-                        <td class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${Number(r.hm_awal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${Number(r.hm_akhir).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td class="py-3 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${Number(r.total_hm).toFixed(2)}</td>
-                        <td class="py-3 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap">${Number(r.hm_charge).toFixed(2)}</td>
-                        <td class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${formatRupiah(r.rental_rate)}</td>
-                        <td class="py-3 px-3 font-mono font-bold text-gray-900 whitespace-nowrap">${formatRupiah(r.total)}</td>
+                        <td data-rental-edit="hm_awal" data-rental-id="${escapeHtml(idStr)}" data-val="${Number(r.hm_awal || 0).toFixed(2)}" onclick="startRentalInlineEdit(this)" title="Klik untuk isi HM Awal" class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap cursor-text">${Number(r.hm_awal || 0).toFixed(2) > 0 ? Number(Number(r.hm_awal || 0).toFixed(2)).toFixed(2) : '-'}</td>
+                        <td data-rental-edit="hm_akhir" data-rental-id="${escapeHtml(idStr)}" data-val="${Number(r.hm_akhir || 0).toFixed(2)}" onclick="startRentalInlineEdit(this)" title="Klik untuk isi HM Akhir" class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap cursor-text">${Number(r.hm_akhir || 0).toFixed(2) > 0 ? Number(Number(r.hm_akhir || 0).toFixed(2)).toFixed(2) : '-'}</td>
+                        <td data-rental-cell="total_hm" class="py-3 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${Number(r.total_hm).toFixed(2)}</td>
+                        <td data-rental-edit="hm_charge" data-rental-id="${escapeHtml(idStr)}" data-val="${Number(r.hm_charge || 0).toFixed(2)}" onclick="startRentalInlineEdit(this)" title="Klik untuk isi HM Charge" class="py-3 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap cursor-text">${Number(r.hm_charge || 0).toFixed(2) > 0 ? Number(Number(r.hm_charge || 0).toFixed(2)).toFixed(2) : '-'}</td>
+                        <td data-rental-cell="rental_rate" class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${formatRupiah(r.rental_rate)}</td>
+                        <td data-rental-cell="total" class="py-3 px-3 font-mono font-bold text-gray-900 whitespace-nowrap">${formatRupiah(r.total)}</td>
                         <td class="py-3 px-3 text-gray-700 min-w-[180px]">${escapeHtml(r.job || '-')}</td>
                         <td class="py-3 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(r.operator || '-')}</td>
                         <td class="py-3 px-3 text-gray-600 whitespace-nowrap">${escapeHtml(r.pic_dept || '-')}</td>
@@ -3063,7 +3827,7 @@ function populateRentalModalDatalists() {
     const unitList = document.getElementById('rental-unit-options');
     if (unitList) {
         unitList.innerHTML = komisioningState
-            .map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe)} • ${formatRupiah(u.rental_rate || 0)}/jam</option>`)
+            .map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe)} • HM Charge ${Number(u.hm_rate || 0).toFixed(2)} Jam • ${formatRupiah(u.rental_rate || 0)}/jam</option>`)
             .join('');
     }
     const opList = document.getElementById('rental-operator-options');
@@ -3076,18 +3840,33 @@ function populateRentalModalDatalists() {
 
 function onRentalUnitInputChange() {
     const unitVal = (document.getElementById('rental-no-unit')?.value || '').trim();
+    const chargeEl = document.getElementById('rental-hm-charge');
     const rateEl = document.getElementById('rental-rate');
     const hintEl = document.getElementById('rental-master-rate-hint');
     if (!unitVal) {
         if (hintEl) hintEl.classList.add('hidden');
         return;
     }
-    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(unitVal));
-    if (unitObj && Number(unitObj.rental_rate) > 0) {
-        if (rateEl) rateEl.value = String(unitObj.rental_rate);
-        if (hintEl) {
-            hintEl.textContent = `Tarif otomatis dari Master Data (${unitObj.no_unit}): ${formatRupiah(unitObj.rental_rate)}/jam`;
+    const cleanVal = extractCleanUnitCodeForRental(unitVal);
+    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(cleanVal));
+    if (unitObj) {
+        const masterCharge = Number(unitObj.hm_rate) || 0;
+        const masterRate = Number(unitObj.rental_rate) || 0;
+        if (chargeEl && masterCharge > 0 && !chargeEl.dataset.manualEdited) {
+            chargeEl.value = masterCharge.toFixed(2);
+            chargeEl.dataset.fromMaster = '1';
+        }
+        if (rateEl && masterRate > 0) {
+            rateEl.value = String(masterRate);
+        }
+        if (hintEl && (masterCharge > 0 || masterRate > 0)) {
+            const parts = [];
+            if (masterCharge > 0) parts.push(`HM Charge ${masterCharge.toFixed(2)} Jam`);
+            if (masterRate > 0) parts.push(`Tarif ${formatRupiah(masterRate)}/jam`);
+            hintEl.textContent = `Otomatis dari Master Data (${unitObj.no_unit}): ${parts.join(' • ')}`;
             hintEl.classList.remove('hidden');
+        } else if (hintEl) {
+            hintEl.classList.add('hidden');
         }
         recalcRentalModalFields(false);
     } else if (hintEl) {
@@ -3109,8 +3888,11 @@ function recalcRentalModalFields(syncChargeFromHm = false) {
     }
     if (totalHmEl) totalHmEl.value = totalHm.toFixed(2);
 
-    if (syncChargeFromHm && chargeEl && !chargeEl.dataset.manualEdited) {
-        chargeEl.value = totalHm > 0 ? totalHm.toFixed(2) : '';
+    if (syncChargeFromHm && chargeEl && !chargeEl.dataset.manualEdited && !chargeEl.dataset.fromMaster) {
+        const curCharge = parseFloat(chargeEl.value || '');
+        if (isNaN(curCharge) || curCharge <= 0) {
+            chargeEl.value = totalHm > 0 ? totalHm.toFixed(2) : '';
+        }
     }
 
     const hmCharge = parseFloat(chargeEl?.value || '');
@@ -3132,7 +3914,10 @@ function openRentalModal() {
     setVal('rental-total-biaya', 'Rp 0');
 
     const chargeEl = document.getElementById('rental-hm-charge');
-    if (chargeEl) delete chargeEl.dataset.manualEdited;
+    if (chargeEl) {
+        delete chargeEl.dataset.manualEdited;
+        delete chargeEl.dataset.fromMaster;
+    }
     document.getElementById('rental-master-rate-hint')?.classList.add('hidden');
 
     const titleEl = document.getElementById('modal-rental-title');
@@ -3150,7 +3935,9 @@ function openRentalModal() {
 }
 
 function openRentalDetailModal(id) {
-    const rec = rentalBibState.find(item => Number(item.id) === Number(id));
+    const idStr = String(id ?? '');
+    const allRecs = getMergedRentalBibRecords();
+    const rec = allRecs.find(item => String(item.id) === idStr);
     if (!rec) return;
     populateRentalModalDatalists();
 
@@ -3168,7 +3955,10 @@ function openRentalDetailModal(id) {
     setVal('rental-pic-dept', rec.pic_dept);
 
     const chargeEl = document.getElementById('rental-hm-charge');
-    if (chargeEl) chargeEl.dataset.manualEdited = '1';
+    if (chargeEl) {
+        if (Number(rec.hm_charge) > 0) chargeEl.dataset.manualEdited = '1';
+        else delete chargeEl.dataset.manualEdited;
+    }
 
     recalcRentalModalFields(false);
 
@@ -3177,9 +3967,13 @@ function openRentalDetailModal(id) {
     const submitTxt = document.getElementById('btn-submit-rental-text');
     const delBtn = document.getElementById('btn-delete-rental');
 
-    if (titleEl) titleEl.textContent = `Detail & Edit Rental BIB — ${rec.no_unit}`;
-    if (subEl) subEl.textContent = `${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`;
-    if (submitTxt) submitTxt.textContent = 'Simpan Perubahan';
+    if (titleEl) titleEl.textContent = rec.isAutoLifting
+        ? `Detail Rental (Auto Lifting) — ${rec.no_unit}`
+        : `Detail & Edit Rental BIB — ${rec.no_unit}`;
+    if (subEl) subEl.textContent = rec.isAutoLifting
+        ? `Sinkron Operasional Lifting • ${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`
+        : `${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`;
+    if (submitTxt) submitTxt.textContent = rec.isAutoLifting ? 'Simpan ke Rental BIB' : 'Simpan Perubahan';
     if (delBtn) { delBtn.classList.remove('hidden'); delBtn.classList.add('inline-flex'); }
 
     const modal = document.getElementById('modal-rental-bib');
@@ -3215,7 +4009,8 @@ function handleRentalSubmit(event) {
         return;
     }
 
-    const totalHm = Number((hmAkhir - hmAwal).toFixed(2));
+    const isFromAutoLifting = editId.startsWith('lift::');
+    const totalHm = Number(Math.max(0, hmAkhir - hmAwal).toFixed(2));
     const total = Math.round(hmCharge * rentalRate);
     const payload = {
         tanggal,
@@ -3232,42 +4027,68 @@ function handleRentalSubmit(event) {
         pic_dept: picDept
     };
 
-    if (editId) {
-        const idx = rentalBibState.findIndex(item => Number(item.id) === Number(editId));
-        if (idx !== -1) rentalBibState[idx] = { ...rentalBibState[idx], ...payload };
-        closeRentalModal();
+    const syncFilterAndRefresh = () => {
         const d = new Date(tanggal + 'T00:00:00');
         const mEl = document.getElementById('rental-filter-month');
         const yEl = document.getElementById('rental-filter-year');
         if (mEl && mEl.value !== 'all') mEl.value = String(d.getMonth());
         if (yEl && yEl.value !== 'all') yEl.value = String(d.getFullYear());
         renderRentalBibTable();
+    };
+
+    if (editId && !isFromAutoLifting) {
+        const idx = rentalBibState.findIndex(item => Number(item.id) === Number(editId));
+        if (idx !== -1) {
+            rentalBibState[idx] = { ...rentalBibState[idx], ...payload };
+            pushRentalBibRowToSupabase(rentalBibState[idx]);
+        }
+        closeRentalModal();
+        syncFilterAndRefresh();
         showToast(`Data rental ${noUnit} berhasil diperbarui.`, 'success');
     } else {
         const nextId = rentalBibState.reduce((m, item) => Math.max(m, Number(item.id) || 0), 0) + 1;
-        rentalBibState.push({ id: nextId, ...payload });
+        const newRec = { id: nextId, ...payload };
+        if (isFromAutoLifting) {
+            const lk = editId.slice(6);
+            newRec._linkedLiftingKey = lk;
+            setRentalLiftingLink(lk, nextId);
+        }
+        rentalBibState.push(newRec);
+        pushRentalBibRowToSupabase(newRec);
         closeRentalModal();
-        const d = new Date(tanggal + 'T00:00:00');
-        const mEl = document.getElementById('rental-filter-month');
-        const yEl = document.getElementById('rental-filter-year');
-        if (mEl && mEl.value !== 'all') mEl.value = String(d.getMonth());
-        if (yEl && yEl.value !== 'all') yEl.value = String(d.getFullYear());
-        renderRentalBibTable();
-        showToast(`Data rental ${noUnit} berhasil ditambahkan.`, 'success');
+        syncFilterAndRefresh();
+        showToast(isFromAutoLifting
+            ? `Data rental ${noUnit} dari Operasional Lifting berhasil disimpan.`
+            : `Data rental ${noUnit} berhasil ditambahkan.`, 'success');
     }
 }
 
 function deleteRentalFromModal() {
-    const editId = document.getElementById('rental-edit-id')?.value;
-    const rec = rentalBibState.find(item => Number(item.id) === Number(editId));
+    const editId = String(document.getElementById('rental-edit-id')?.value || '');
+    const rec = getMergedRentalBibRecords().find(item => String(item.id) === editId);
     if (!rec) return;
 
+    const isAuto = editId.startsWith('lift::');
     openConfirmDeleteModal({
         title: 'Konfirmasi Hapus Data Rental BIB',
-        message: `Apakah Anda yakin ingin menghapus data rental unit <strong>${escapeHtml(rec.no_unit)}</strong> tanggal <strong>${formatDateID(rec.tanggal)}</strong> (${escapeHtml(rec.job)})?`,
+        message: isAuto
+            ? `Sembunyikan data sinkron Operasional Lifting unit <strong>${escapeHtml(rec.no_unit)}</strong> tanggal <strong>${formatDateID(rec.tanggal)}</strong> dari rekap Rental BIB? (Data asli di Operasional Lifting tetap utuh.)`
+            : `Apakah Anda yakin ingin menghapus data rental unit <strong>${escapeHtml(rec.no_unit)}</strong> tanggal <strong>${formatDateID(rec.tanggal)}</strong> (${escapeHtml(rec.job)})?`,
         confirmText: 'Ya, Hapus Data',
         onConfirm: () => {
-            rentalBibState = rentalBibState.filter(item => Number(item.id) !== Number(editId));
+            if (isAuto) {
+                addRentalLiftingDismissed(editId.slice(6));
+            } else {
+                const links = getRentalLiftingLinks();
+                Object.entries(links).forEach(([lk, rid]) => {
+                    if (Number(rid) === Number(editId)) {
+                        setRentalLiftingLink(lk, null);
+                        addRentalLiftingDismissed(lk);
+                    }
+                });
+                rentalBibState = rentalBibState.filter(item => Number(item.id) !== Number(editId));
+                deleteRentalBibRowFromSupabase(editId);
+            }
             closeRentalModal();
             renderRentalBibTable();
             showToast(`Data rental ${rec.no_unit} telah dihapus.`, 'info');
@@ -4038,7 +4859,7 @@ function handleKomisioningExcelFileChange(event) {
                 ]));
 
                 const kategoriRaw = String(findRowValueByAliases(row, ['Kategori Unit', 'Kategori']) || '').trim().toLowerCase();
-                const hmRate = parseOptionalKomNumber(findRowValueByAliases(row, ['HM Rate', 'Target HM', 'Rate HM']));
+                const hmRate = parseOptionalKomNumber(findRowValueByAliases(row, ['HM Charge', 'HM Charge (Jam)', 'HM Rate', 'Target HM', 'Rate HM']));
                 const rentalRate = parseOptionalKomNumber(findRowValueByAliases(row, ['Rental Rate', 'Tarif Rental']));
 
                 const key = normalizeUnitKey(rawUnit);

@@ -470,13 +470,23 @@ let _pantauRosterLokasiSupported = true;
 let _pantauMasterKodeUnitTargetSupported = true;
 
 function mapMasterKodeRosterToSupabase(k, includeUnitTarget = _pantauMasterKodeUnitTargetSupported) {
+    const cleanUnit = String(k.unitTarget ?? k.unit_target ?? '').trim().toUpperCase();
+    let ket = String(k.keterangan || '').trim();
+    if (!includeUnitTarget && cleanUnit && cleanUnit !== '-') {
+        const hasUnitTag = /\[Unit:\s*[^\]]+\]/i.test(ket) || /\bUnit:\s*[A-Z0-9]/i.test(ket);
+        if (!hasUnitTag) {
+            ket = ket ? `${ket} [Unit: ${cleanUnit}]` : `[Unit: ${cleanUnit}]`;
+        } else if (/\[Unit:\s*[^\]]+\]/i.test(ket)) {
+            ket = ket.replace(/\[Unit:\s*[^\]]+\]/i, `[Unit: ${cleanUnit}]`);
+        }
+    }
     const row = {
         kode: String(k.kode || '').trim().toUpperCase(),
         arti_sistem: String(k.artiSistem || k.arti_sistem || 'SHIFT_1').trim().toUpperCase(),
-        keterangan: String(k.keterangan || '').trim()
+        keterangan: ket
     };
     if (includeUnitTarget) {
-        row.unit_target = String(k.unitTarget ?? k.unit_target ?? '').trim().toUpperCase();
+        row.unit_target = cleanUnit;
     }
     return row;
 }
@@ -1386,7 +1396,10 @@ async function pushHmUaDailyToSupabase(entries = null) {
     if (!payload.length) return [];
     try {
         for (let i = 0; i < payload.length; i += 100) {
-            await supabaseUpsert('hm_ua_daily', payload.slice(i, i + 100), 'record_key', { returnData: false });
+            const batch = payload.slice(i, i + 100);
+            await supabaseUpsert('hm_ua_daily', batch, 'record_key', { returnData: false });
+            const doneCount = Math.min(payload.length, i + batch.length);
+            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan HM/UA (${doneCount}/${payload.length} data)...`);
         }
         emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: payload.length });
         schedulePersistLocalCache();
@@ -2182,9 +2195,9 @@ function schedulePatchInformasiSocial(item) {
  * 4. CACHE SNAPSHOT LOKAL + WATERMARK DELTA SYNC + LAZY SECTION SYNC
  * ===================================================================== */
 
-const PANTAU_CLOUD_CACHE_KEY = 'pantau_se_cloud_cache_v2';
+const PANTAU_CLOUD_CACHE_KEY = 'pantau_se_cloud_cache_v3';
 const PANTAU_BERANDA_CACHE_KEY = 'pantau_se_beranda_cache_v1';
-const PANTAU_WATERMARK_KEY = 'pantau_se_sync_watermarks_v3';
+const PANTAU_WATERMARK_KEY = 'pantau_se_sync_watermarks_v4';
 const PANTAU_MASTER_TTL_MS = 15 * 60 * 1000; // Master data jarang berubah: cache 15 menit
 const PANTAU_REFRESH_COOLDOWN_MS = 5000;
 
@@ -2194,8 +2207,15 @@ let _pantauSyncedGroups = new Set();
 let _pantauInFlightGroups = new Map();
 let _pantauLastManualSyncAt = 0;
 let _pantauBootstrapped = false;
+let _pantauCoreBurstCounts = { roster_bulanan: 0, manpower: 0 };
+let _pantauCoreBurstTimers = { roster_bulanan: null, manpower: null };
 
 function loadSyncWatermarks() {
+    try {
+        // Bersihkan cache lama (v2/v3) agar tidak ada snapshot parsial akibat delta-watermark realtime lama
+        localStorage.removeItem('pantau_se_cloud_cache_v2');
+        localStorage.removeItem('pantau_se_sync_watermarks_v3');
+    } catch (_) { /* ignore */ }
     try {
         const raw = localStorage.getItem(PANTAU_WATERMARK_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
@@ -2411,9 +2431,9 @@ const TABLE_SELECT_QUERIES = {
     pusat_informasi_fallback: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at_label,edited_by,updated_at&order=id.desc&limit=120',
     pusat_informasi_komentar: 'select=id,informasi_id,author_key,author_name,author_role,author_type,text,time_label,media_code,media_url&order=id.asc&limit=500',
     // Core (Semua role)
-    manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc',
-    roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc',
-    roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc',
+    manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc&limit=2000',
+    roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
+    roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_pic: 'select=id,submenu_key,pic_nrp,pic_nama,updated_by,updated_at&order=id.asc',
     // Lazy Group: Performa
     absensi_harian: 'select=record_key,mp_id,tanggal,code,shift,cekin,status,note,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
@@ -2507,13 +2527,21 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             return true;
         case 'master_kode_roster':
             if (rows.length || !isDelta) {
-                const mapped = rows.map(r => ({
-                    id: r.id,
-                    kode: String(r.kode || '').trim().toUpperCase(),
-                    artiSistem: r.arti_sistem || 'SHIFT_1',
-                    unitTarget: String(r.unit_target || '').trim().toUpperCase(),
-                    keterangan: r.keterangan || ''
-                }));
+                const mapped = rows.map(r => {
+                    const cleanKode = String(r.kode || '').trim().toUpperCase();
+                    const ket = r.keterangan || '';
+                    let resolvedTarget = String(r.unit_target || '').trim().toUpperCase();
+                    if (!resolvedTarget && typeof extractUnitTargetFromKeterangan === 'function') {
+                        resolvedTarget = extractUnitTargetFromKeterangan(ket, cleanKode);
+                    }
+                    return {
+                        id: r.id,
+                        kode: cleanKode,
+                        artiSistem: r.arti_sistem || 'SHIFT_1',
+                        unitTarget: resolvedTarget,
+                        keterangan: ket
+                    };
+                });
                 masterKodeRosterState = isDelta ? mergeArrayByKey(masterKodeRosterState, mapped, x => x.id) : mapped;
             }
             return true;
@@ -2607,8 +2635,13 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
         case 'hm_ua_daily':
             rows.forEach((r) => {
                 if (!r.record_key) return;
+                const prev = hmUaRecordsState[r.record_key];
                 hmUaRecordsState[r.record_key] = {
-                    unit: r.unit, date: r.tanggal, shift: r.shift, nrp: r.nrp || '',
+                    unit: r.unit,
+                    date: r.tanggal,
+                    shift: r.shift,
+                    nrp: r.nrp || '',
+                    operator: r.operator_name || prev?.operator || '',
                     hm_start: r.hm_start !== null ? Number(r.hm_start) : null,
                     hm_stop: r.hm_stop !== null ? Number(r.hm_stop) : null,
                     hm_diff: r.hm_diff !== null ? Number(r.hm_diff) : null,
@@ -2638,7 +2671,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
         case 'rental_bib':
             if (rows.length || !isDelta) {
                 const mapped = rows.map((r) => ({
-                    id: r.id, tanggal: r.tanggal, no_unit: r.no_unit, shift: r.shift || 'Shift 1',
+                    id: r.id, _persistedToCloud: true, tanggal: r.tanggal, no_unit: r.no_unit, shift: r.shift || 'Shift 1',
                     hm_awal: Number(r.hm_awal ?? 0), hm_akhir: Number(r.hm_akhir ?? 0),
                     total_hm: Number(r.total_hm ?? 0), hm_charge: Number(r.hm_charge ?? 0),
                     rental_rate: Number(r.rental_rate ?? 0), total: Number(r.total ?? 0),
@@ -2750,6 +2783,7 @@ function refreshViewsForGroup(group) {
     } else if (group === 'operasional') {
         safeCallView('renderOpsLtWtTable');
         safeCallView('renderOpsLiftingTable');
+        safeCallView('renderRentalBibTable');
         safeCallView('renderAllKpiSeSubDashboards');
     }
 }
@@ -2916,7 +2950,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
         } else if (group === 'performa') {
             tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas', 'kpi_pengawas_board'];
         } else if (group === 'utilitas') {
-            tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe'];
+            tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe', 'operasional_lifting'];
         } else if (group === 'operasional') {
             tables = ['operasional_lt_wt', 'operasional_lifting'];
         }
@@ -2937,7 +2971,14 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true } = {}) {
 
         const jobs = tables.map((tbl) => {
             const isMaster = tbl.startsWith('master_');
-            const useDelta = Boolean(deltaOnly && !isMaster && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
+            // Tabel inti (roster_bulanan, manpower, roster_pic, komisioning_unit) WAJIB full sync otoritatif
+            // agar tidak pernah terpotong oleh delta watermark saat bulk upload/realtime burst atau penghapusan dari perangkat lain.
+            const isFullAuthoritativeTable = isMaster ||
+                tbl === 'roster_bulanan' ||
+                tbl === 'manpower' ||
+                tbl === 'roster_pic' ||
+                tbl === 'komisioning_unit';
+            const useDelta = Boolean(deltaOnly && !isFullAuthoritativeTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
             const baseQuery = (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
                 ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
                 : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
@@ -3364,7 +3405,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
 
     if (table === 'roster_bulanan') {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => { });
+            syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => { });
             return;
         }
         if (cleanOp === 'DELETE') {
@@ -3381,11 +3422,24 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
         if (record && record.nrp) {
             const mapped = mapSupabaseToRoster(record);
             rosterState = mergeArrayByKey(rosterState, [mapped], x => String(x.nrp || x.id));
-            updateTableWatermark('roster_bulanan', record.updated_at || new Date().toISOString());
-            safeCallView('renderRosterTable');
-            safeCallView('renderRosterPersonalCalendar');
-            safeCallView('renderRosterDailyView');
-            schedulePersistLocalCache();
+            // Jangan majukan watermark dari 1 event realtime (mencegah baris sebelumnya terlewati saat burst upload massal).
+            // Jika terjadi burst (> 5 event berturut-turut), jadwalkan 1x full sync otoritatif agar 100% sinkron.
+            _pantauCoreBurstCounts.roster_bulanan = (_pantauCoreBurstCounts.roster_bulanan || 0) + 1;
+            if (_pantauCoreBurstTimers.roster_bulanan) clearTimeout(_pantauCoreBurstTimers.roster_bulanan);
+            if (_pantauCoreBurstCounts.roster_bulanan <= 5) {
+                safeCallView('renderRosterTable');
+                safeCallView('renderRosterPersonalCalendar');
+                safeCallView('renderRosterDailyView');
+                schedulePersistLocalCache();
+            }
+            _pantauCoreBurstTimers.roster_bulanan = setTimeout(() => {
+                const count = _pantauCoreBurstCounts.roster_bulanan || 0;
+                _pantauCoreBurstCounts.roster_bulanan = 0;
+                _pantauCoreBurstTimers.roster_bulanan = null;
+                if (count > 5) {
+                    syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => { });
+                }
+            }, 1400);
         }
         return;
     }
@@ -3402,7 +3456,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
     // 4. MANPOWER
     if (table === 'manpower') {
         if (cleanOp === 'REFRESH') {
-            syncTableGroupFromSupabase('core', { deltaOnly: true }).catch(() => { });
+            syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => { });
             return;
         }
         if (cleanOp === 'PATCH_MEDIA' && record?.nrp) {
@@ -3425,9 +3479,20 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
         if (record && record.nrp) {
             const mapped = mapSupabaseToManpower(record);
             manpowerState = mergeArrayByKey(manpowerState, [mapped], x => String(x.nrp || x.id));
-            updateTableWatermark('manpower', record.updated_at || new Date().toISOString());
-            refreshViewsForGroup('core');
-            schedulePersistLocalCache();
+            _pantauCoreBurstCounts.manpower = (_pantauCoreBurstCounts.manpower || 0) + 1;
+            if (_pantauCoreBurstTimers.manpower) clearTimeout(_pantauCoreBurstTimers.manpower);
+            if (_pantauCoreBurstCounts.manpower <= 5) {
+                refreshViewsForGroup('core');
+                schedulePersistLocalCache();
+            }
+            _pantauCoreBurstTimers.manpower = setTimeout(() => {
+                const count = _pantauCoreBurstCounts.manpower || 0;
+                _pantauCoreBurstCounts.manpower = 0;
+                _pantauCoreBurstTimers.manpower = null;
+                if (count > 5) {
+                    syncTableGroupFromSupabase('core', { deltaOnly: false }).catch(() => { });
+                }
+            }, 1400);
         }
         return;
     }
@@ -3550,7 +3615,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null) {
         return;
     }
 
-    if ((table === 'operasional_lt_wt' || table === 'operasional_lifting') && _pantauSyncedGroups.has('operasional')) {
+    if ((table === 'operasional_lt_wt' && _pantauSyncedGroups.has('operasional'))
+        || (table === 'operasional_lifting' && (_pantauSyncedGroups.has('operasional') || _pantauSyncedGroups.has('utilitas')))) {
         if (cleanOp === 'REFRESH') {
             syncTableGroupFromSupabase('operasional', { deltaOnly: false }).catch(() => { });
             return;

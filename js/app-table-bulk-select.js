@@ -76,8 +76,8 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
             return m ? m[1] : '';
         }
         case 'rental-bib-tbody': {
-            const m = html.match(/openRentalDetailModal\((\d+)\)/);
-            return m ? m[1] : '';
+            const m = html.match(/openRentalDetailModal\((?:'([^']+)'|"([^"]+)"|(\d+))\)/);
+            return m ? (m[1] || m[2] || m[3] || '') : '';
         }
         case 'crane-timeframe-tbody': {
             const m = html.match(/openCraneScheduleDetailModal\((\d+)\)/);
@@ -155,6 +155,12 @@ function getAllSelectableKeysForTable(tableEl) {
     }
     if (tbodyId === 'roster-table-body' && Array.isArray(window.rosterFilteredIds)) {
         return window.rosterFilteredIds;
+    }
+    if (tbodyId === 'manpower-table-body' && Array.isArray(window.manpowerFilteredIds)) {
+        return window.manpowerFilteredIds;
+    }
+    if (tbodyId === 'master-manpower-tbody' && Array.isArray(window.masterManpowerFilteredIds)) {
+        return window.masterManpowerFilteredIds;
     }
     const tbody = tableEl?.querySelector('tbody');
     if (!tbody) return [];
@@ -278,9 +284,33 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'rental-bib-tbody': {
-            const before = rentalBibState.length;
-            rentalBibState = rentalBibState.filter(r => !numSet.has(Number(r.id)));
-            deletedCount = before - rentalBibState.length;
+            let removed = 0;
+            const manualIdsToRemove = new Set();
+            keySet.forEach(k => {
+                if (k.startsWith('lift::')) {
+                    if (typeof addRentalLiftingDismissed === 'function') addRentalLiftingDismissed(k.slice(6));
+                    removed++;
+                } else {
+                    const num = Number(k);
+                    if (!isNaN(num)) manualIdsToRemove.add(num);
+                }
+            });
+            if (manualIdsToRemove.size > 0) {
+                const links = typeof getRentalLiftingLinks === 'function' ? getRentalLiftingLinks() : {};
+                Object.entries(links).forEach(([lk, rid]) => {
+                    if (manualIdsToRemove.has(Number(rid))) {
+                        if (typeof setRentalLiftingLink === 'function') setRentalLiftingLink(lk, null);
+                        if (typeof addRentalLiftingDismissed === 'function') addRentalLiftingDismissed(lk);
+                    }
+                });
+                const before = rentalBibState.length;
+                rentalBibState = rentalBibState.filter(r => !manualIdsToRemove.has(Number(r.id)));
+                removed += (before - rentalBibState.length);
+                manualIdsToRemove.forEach(id => {
+                    if (typeof deleteRentalBibRowFromSupabase === 'function') deleteRentalBibRowFromSupabase(id);
+                });
+            }
+            deletedCount = removed;
             renderRentalBibTable();
             break;
         }

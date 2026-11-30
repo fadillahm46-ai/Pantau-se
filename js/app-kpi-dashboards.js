@@ -3106,6 +3106,14 @@ function setDocAnalisisScope(scope) {
     renderDokumenAnalisisDashboard(false);
 }
 
+function onDocAnalisisSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('doc-analisis-search', () => handleDocAnalisisFilterChange(), inputEl, 140);
+    } else {
+        handleDocAnalisisFilterChange();
+    }
+}
+
 function handleDocAnalisisFilterChange() {
     docAnalisisPage = 1;
     renderDokumenAnalisisDashboard(false);

@@ -1,12 +1,12 @@
-/**
- * PANTAU SE — Service Worker (PWA)
+﻿/**
+ * PANTAU SE â€” Service Worker (PWA)
  * - Pre-cache App Shell (HTML, JS lokal, manifest, ikon)
  * - Bypass total untuk request API Supabase, Google Apps Script (GAS), & Drive
  * - Network-First untuk dokumen & script aplikasi (selalu dapat update terbaru saat online)
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.75';
+const CACHE_VERSION = 'v1.0.97';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -107,7 +107,7 @@ self.addEventListener('fetch', (event) => {
           if (request.mode === 'navigate') {
             return caches.match('./index.html');
           }
-          return new Response('Offline — resource tidak tersedia di cache.', {
+          return new Response('Offline â€” resource tidak tersedia di cache.', {
             status: 503,
             statusText: 'Service Unavailable',
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }

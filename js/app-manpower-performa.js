@@ -72,6 +72,58 @@ function renderDocCellHtml(docKey, dateStr, isRequired = true) {
             `;
 }
 
+let manpowerTablePage = 1;
+let manpowerTablePageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+let manpowerTableLastSig = '';
+
+function onManpowerSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('manpower-search', () => renderManpowerTable(true), inputEl, 140);
+    } else {
+        renderManpowerTable(true);
+    }
+}
+
+function onAtrMonitoringSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('atr-monitoring-search', () => renderPerformaManpower('atr-monitoring'), inputEl, 140);
+    } else {
+        renderPerformaManpower('atr-monitoring');
+    }
+}
+
+function onAtrWeeklySearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('atr-weekly-search', () => renderAtrWeeklyTable(), inputEl, 140);
+    } else {
+        renderAtrWeeklyTable();
+    }
+}
+
+function onAtrMonthlySearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('atr-monthly-search', () => renderAtrMonthlyTable(), inputEl, 140);
+    } else {
+        renderAtrMonthlyTable();
+    }
+}
+
+function onAbsensiMonitoringSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('absensi-monitoring-search', () => renderPerformaManpower('absensi-monitoring'), inputEl, 140);
+    } else {
+        renderPerformaManpower('absensi-monitoring');
+    }
+}
+
+function onAbsensiMonthlySearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('absensi-monthly-search', () => renderAbsensiMonthlyTable(), inputEl, 140);
+    } else {
+        renderAbsensiMonthlyTable();
+    }
+}
+
 function toggleManpowerSort(column) {
     if (manpowerSortState.column !== column) {
         manpowerSortState = { column, direction: 'desc' };
@@ -81,7 +133,7 @@ function toggleManpowerSort(column) {
         manpowerSortState = { column: null, direction: 'none' };
     }
     updateManpowerSortIndicators();
-    renderManpowerTable();
+    renderManpowerTable(true);
 }
 
 function updateManpowerSortIndicators() {
@@ -98,13 +150,19 @@ function updateManpowerSortIndicators() {
     });
 }
 
-function renderManpowerTable() {
+function renderManpowerTable(skipDependentViews = false) {
     const tbody = document.getElementById('manpower-table-body');
     if (!tbody) return;
+    const tableEl = tbody.closest('table');
+    if (tableEl) tableEl.dataset.manualPagination = 'true';
 
-    const query = (document.getElementById('manpower-search')?.value || '').trim().toLowerCase();
+    const rawQuery = (document.getElementById('manpower-search')?.value || '').trim();
+    const query = rawQuery.toLowerCase();
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, rawQuery);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.kontak} ${mp.email}`.toLowerCase().includes(query);
     });
 
@@ -125,10 +183,31 @@ function renderManpowerTable() {
         });
     }
 
+    window.manpowerFilteredIds = rows.map(mp => String(mp.id));
+
     if (rows.length === 0) {
+        manpowerTablePage = 1;
         tbody.innerHTML = '<tr><td colspan="10" class="py-10 text-center text-xs text-gray-400">Data manpower tidak ditemukan.</td></tr>';
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, 0, 1, manpowerTablePageSize, () => { });
+        }
     } else {
-        tbody.innerHTML = rows.map(mp => {
+        const pageSig = `${query}|${manpowerSortState.column || ''}|${manpowerSortState.direction || ''}|${rows.length}`;
+        if (pageSig !== manpowerTableLastSig) {
+            manpowerTablePage = 1;
+            manpowerTableLastSig = pageSig;
+        }
+        const effSize = typeof resolveEffectivePageSize === 'function'
+            ? resolveEffectivePageSize(manpowerTablePageSize, rows.length)
+            : (manpowerTablePageSize === 'all' ? Math.max(1, rows.length) : (parseInt(manpowerTablePageSize, 10) || 50));
+        const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
+        if (manpowerTablePage > totalPages) manpowerTablePage = totalPages;
+        if (manpowerTablePage < 1) manpowerTablePage = 1;
+
+        const startIdx = (manpowerTablePage - 1) * effSize;
+        const pageRows = rows.slice(startIdx, startIdx + effSize);
+
+        tbody.innerHTML = pageRows.map(mp => {
             const allowedDocs = getAllowedDocsForRole(mp.jabatan);
             const outBadge = isPersonOutOfRoster(mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
             return `
@@ -151,7 +230,24 @@ function renderManpowerTable() {
                         </tr>
                     `;
         }).join('');
+
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, rows.length, manpowerTablePage, manpowerTablePageSize, (nextPage) => {
+                manpowerTablePage = nextPage;
+                renderManpowerTable(true);
+                if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+                if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+            }, (nextSize) => {
+                manpowerTablePageSize = nextSize;
+                manpowerTablePage = 1;
+                renderManpowerTable(true);
+                if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+                if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+            });
+        }
     }
+
+    if (skipDependentViews === true) return;
 
     renderDokumenAnalisis();
     renderPerformaManpower();
@@ -641,13 +737,16 @@ function commitBapakAsuhEdit(mpId) {
 /**
  * Merender Monitoring ATR (Weekly / Monthly dari atrWeeklyState & atrMonthlyState) dan Monitoring Absensi Harian.
  */
-function renderPerformaManpower() {
+function renderPerformaManpower(targetScope = 'all') {
     seedInitialPerformaHistory();
+    const shouldRenderAtr = targetScope === 'all' || targetScope === 'atr-monitoring';
+    const shouldRenderAbsensi = targetScope === 'all' || targetScope === 'absensi-monitoring';
     const weekSel = document.getElementById('atr-monitoring-week');
     if (weekSel && weekSel.options.length === 0) populateAtrMonitoringPeriodOptions();
     const currWeek = getCurrentCalendarWeekInfo();
 
     // --- 1. RENDER MONITORING ATR ---
+    if (shouldRenderAtr) {
     const atrTbody = document.getElementById('performa-atr-tbody');
     const atrCountEl = document.getElementById('atr-sync-count');
     const atrQuery = (document.getElementById('atr-monitoring-search')?.value || '').trim().toLowerCase();
@@ -704,8 +803,12 @@ function renderPerformaManpower() {
             if (!matchedRole) return false;
         }
         if (atrQuery) {
-            const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
-            if (!hay.includes(atrQuery)) return false;
+            if (typeof matchesManpowerSearchQuery === 'function') {
+                if (!matchesManpowerSearchQuery(r.mp, atrQuery, `${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`)) return false;
+            } else {
+                const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
+                if (!hay.includes(atrQuery)) return false;
+            }
         }
         return true;
     });
@@ -764,8 +867,10 @@ function renderPerformaManpower() {
             }).join('');
         }
     }
+    }
 
     // --- 2. RENDER MONITORING ABSENSI HARIAN ---
+    if (shouldRenderAbsensi) {
     const dateInput = document.getElementById('absensi-monitoring-date');
     if (dateInput && !dateInput.value) {
         dateInput.value = getTodayISO();
@@ -804,8 +909,12 @@ function renderPerformaManpower() {
     }).filter(r => {
         if (shiftFilter !== 'all' && r.shift !== shiftFilter) return false;
         if (absQuery) {
-            const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.cekin} ${r.absensi_status} ${r.note}`.toLowerCase();
-            if (!hay.includes(absQuery)) return false;
+            if (typeof matchesManpowerSearchQuery === 'function') {
+                if (!matchesManpowerSearchQuery(r.mp, absQuery, `${r.cekin} ${r.absensi_status} ${r.note}`)) return false;
+            } else {
+                const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.cekin} ${r.absensi_status} ${r.note}`.toLowerCase();
+                if (!hay.includes(absQuery)) return false;
+            }
         }
         return true;
     });
@@ -854,6 +963,9 @@ function renderPerformaManpower() {
             }).join('');
         }
     }
+    }
+
+    if (targetScope !== 'all') return;
 
     // Sinkronkan sub-tab weekly & monthly bila sedang terbuka
     renderAtrWeeklyTable();
@@ -926,6 +1038,9 @@ function renderAtrWeeklyTable() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
@@ -1007,6 +1122,9 @@ function renderAtrMonthlyTable() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     }).map(mp => {
         let sum = 0;
@@ -1334,8 +1452,12 @@ function downloadAtrMonitoringExcel() {
             if (!matchedRole) return false;
         }
         if (atrQuery) {
-            const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
-            if (!hay.includes(atrQuery)) return false;
+            if (typeof matchesManpowerSearchQuery === 'function') {
+                if (!matchesManpowerSearchQuery(r.mp, atrQuery, `${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`)) return false;
+            } else {
+                const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
+                if (!hay.includes(atrQuery)) return false;
+            }
         }
         return true;
     });
@@ -1404,6 +1526,9 @@ function downloadAtrWeeklyExcel() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
@@ -1468,6 +1593,9 @@ function downloadAtrMonthlyExcel() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     }).map(mp => {
         let sum = 0;
@@ -1889,6 +2017,9 @@ function renderAbsensiMonthlyTable() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
@@ -3446,9 +3577,13 @@ function downloadManpowerExcel() {
         return;
     }
 
-    const query = (document.getElementById('manpower-search')?.value || '').trim().toLowerCase();
+    const rawQuery = (document.getElementById('manpower-search')?.value || '').trim();
+    const query = rawQuery.toLowerCase();
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, rawQuery);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.kontak} ${mp.email}`.toLowerCase().includes(query);
     });
 

@@ -128,6 +128,7 @@ function persistOpsLtWtState() {
 function persistOpsLiftingState() {
     window.opsLiftingState = opsLiftingState;
     try { localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState)); } catch (_) { }
+    if (typeof renderRentalBibTable === 'function') renderRentalBibTable();
 }
 
 function normalizeOpsHeaderKey(str) {
@@ -273,6 +274,89 @@ function syncDynamicFilterSelect(selectId, values, defaultLabel) {
     sel.value = uniq.includes(prev) ? prev : 'all';
 }
 
+const _opsWeeksByYearCache = {};
+const _opsIsoToWeekMetaCache = {};
+
+function parseOpsRowDateIsoSafe(raw) {
+    if (typeof kpiParseDateIso === 'function') return kpiParseDateIso(raw);
+    const s = String(raw || '').trim();
+    if (!s || s === '-') return '';
+    const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (iso) {
+        return `${iso[1]}-${String(Number(iso[2])).padStart(2, '0')}-${String(Number(iso[3])).padStart(2, '0')}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (dmy) {
+        let p1 = Number(dmy[1]), p2 = Number(dmy[2]), y = Number(dmy[3]);
+        if (y < 100) y += 2000;
+        let d = p1, m = p2;
+        if (p2 > 12 && p1 <= 12) { m = p1; d = p2; }
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+    }
+    return '';
+}
+
+function getOpsLtWtRowDateIso(r) {
+    if (!r) return '';
+    if (typeof kpiGetLtWtRowDateIso === 'function') return kpiGetLtWtRowDateIso(r);
+    return parseOpsRowDateIsoSafe(r.plan) || parseOpsRowDateIsoSafe(r.tglAction) || parseOpsRowDateIsoSafe(r.timestamp);
+}
+
+function getOpsLiftingRowDateIso(r) {
+    if (!r) return '';
+    if (typeof kpiGetLiftingRowDateIso === 'function') return kpiGetLiftingRowDateIso(r);
+    return parseOpsRowDateIsoSafe(r.tglPelaksanaan) || parseOpsRowDateIsoSafe(r.timestamp);
+}
+
+function getOpsWeekMetaByDateIso(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+    if (Object.prototype.hasOwnProperty.call(_opsIsoToWeekMetaCache, iso)) {
+        return _opsIsoToWeekMetaCache[iso];
+    }
+    const [y, m, d] = iso.split('-').map(Number);
+    if (!_opsWeeksByYearCache[y]) {
+        _opsWeeksByYearCache[y] = (typeof getWeeksInYearSunSat === 'function') ? getWeeksInYearSunSat(y) : [];
+    }
+    const weeks = _opsWeeksByYearCache[y];
+    const dt = new Date(y, m - 1, d);
+    const found = weeks.find(w => dt >= w.startDate && dt <= w.endDate) || null;
+    _opsIsoToWeekMetaCache[iso] = found;
+    return found;
+}
+
+function syncOpsWeekFilterSelect(selectId, rows, dateGetter) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const prev = sel.value || 'all';
+    const weekMap = new Map();
+    const yearSet = new Set();
+
+    (rows || []).forEach(r => {
+        const iso = dateGetter(r);
+        const meta = getOpsWeekMetaByDateIso(iso);
+        if (!meta) return;
+        yearSet.add(meta.year);
+        const entry = weekMap.get(meta.key);
+        if (entry) entry.count++;
+        else weekMap.set(meta.key, { meta, count: 1 });
+    });
+
+    const multiYear = yearSet.size > 1;
+    const sorted = Array.from(weekMap.values()).sort((a, b) =>
+        (b.meta.year - a.meta.year) || (b.meta.weekNum - a.meta.weekNum)
+    );
+
+    const optsHtml = sorted.map(({ meta, count }) => {
+        const rangeText = multiYear ? `${meta.shortRange} ${meta.year}` : meta.shortRange;
+        return `<option value="${escapeHtml(meta.key)}">${escapeHtml(meta.label)} (${escapeHtml(rangeText)}) • ${count.toLocaleString('id-ID')}</option>`;
+    }).join('');
+
+    sel.innerHTML = `<option value="all">Semua Week (Tgl)</option>${optsHtml}`;
+    sel.value = sorted.some(x => x.meta.key === prev) ? prev : 'all';
+}
+
 /* =====================================================================
  * A. SUB MENU 1: LUBETRUCK / WATERTRUCK (MULTI-SHEET MERGE)
  * ===================================================================== */
@@ -307,16 +391,22 @@ function renderOpsLtWtTable() {
     const countEl = document.getElementById('ops-ltwt-count');
     if (!tbody) return;
 
+    syncOpsWeekFilterSelect('ops-ltwt-filter-week', opsLtWtState, getOpsLtWtRowDateIso);
     syncDynamicFilterSelect('ops-ltwt-filter-job', opsLtWtState.map(r => r.jenisJob), 'Semua Jenis Job');
     syncDynamicFilterSelect('ops-ltwt-filter-shift', opsLtWtState.map(r => r.shift), 'Semua Shift');
     syncDynamicFilterSelect('ops-ltwt-filter-status', opsLtWtState.map(r => r.status), 'Semua Status');
 
     const query = (document.getElementById('ops-ltwt-search')?.value || '').trim().toLowerCase();
+    const weekFilter = document.getElementById('ops-ltwt-filter-week')?.value || 'all';
     const jobFilter = document.getElementById('ops-ltwt-filter-job')?.value || 'all';
     const shiftFilter = document.getElementById('ops-ltwt-filter-shift')?.value || 'all';
     const statusFilter = document.getElementById('ops-ltwt-filter-status')?.value || 'all';
 
     let rows = opsLtWtState.filter(r => {
+        if (weekFilter !== 'all') {
+            const wMeta = getOpsWeekMetaByDateIso(getOpsLtWtRowDateIso(r));
+            if (!wMeta || wMeta.key !== weekFilter) return false;
+        }
         if (jobFilter !== 'all' && String(r.jenisJob || '').trim() !== jobFilter) return false;
         if (shiftFilter !== 'all' && String(r.shift || '').trim() !== shiftFilter) return false;
         if (statusFilter !== 'all' && String(r.status || '').trim() !== statusFilter) return false;
@@ -364,7 +454,7 @@ function renderOpsLtWtTable() {
     }
 
     const effSize = resolveEffectivePageSize(opsLtWtPageSize, rows.length);
-    const sig = `${query}|${jobFilter}|${shiftFilter}|${statusFilter}|${opsLtWtSortState.key}|${opsLtWtSortState.dir}|${rows.length}`;
+    const sig = `${query}|${weekFilter}|${jobFilter}|${shiftFilter}|${statusFilter}|${opsLtWtSortState.key}|${opsLtWtSortState.dir}|${rows.length}`;
     if (sig !== opsLtWtLastSig) {
         opsLtWtPage = 1;
         opsLtWtLastSig = sig;
@@ -756,16 +846,22 @@ function renderOpsLiftingTable() {
     const countEl = document.getElementById('ops-lifting-count');
     if (!tbody) return;
 
+    syncOpsWeekFilterSelect('ops-lifting-filter-week', opsLiftingState, getOpsLiftingRowDateIso);
     syncDynamicFilterSelect('ops-lifting-filter-kategori', opsLiftingState.map(r => r.kategori), 'Semua Kategori');
     syncDynamicFilterSelect('ops-lifting-filter-shift', opsLiftingState.map(r => r.shift), 'Semua Shift');
     syncDynamicFilterSelect('ops-lifting-filter-status', opsLiftingState.map(r => r.status), 'Semua Status');
 
     const query = (document.getElementById('ops-lifting-search')?.value || '').trim().toLowerCase();
+    const weekFilter = document.getElementById('ops-lifting-filter-week')?.value || 'all';
     const katFilter = document.getElementById('ops-lifting-filter-kategori')?.value || 'all';
     const shiftFilter = document.getElementById('ops-lifting-filter-shift')?.value || 'all';
     const statusFilter = document.getElementById('ops-lifting-filter-status')?.value || 'all';
 
     let rows = opsLiftingState.filter(r => {
+        if (weekFilter !== 'all') {
+            const wMeta = getOpsWeekMetaByDateIso(getOpsLiftingRowDateIso(r));
+            if (!wMeta || wMeta.key !== weekFilter) return false;
+        }
         if (katFilter !== 'all' && String(r.kategori || '').trim() !== katFilter) return false;
         if (shiftFilter !== 'all' && String(r.shift || '').trim() !== shiftFilter) return false;
         if (statusFilter !== 'all' && String(r.status || '').trim() !== statusFilter) return false;
@@ -804,7 +900,7 @@ function renderOpsLiftingTable() {
     }
 
     const effSize = resolveEffectivePageSize(opsLiftingPageSize, rows.length);
-    const sig = `${query}|${katFilter}|${shiftFilter}|${statusFilter}|${opsLiftingSortState.key}|${opsLiftingSortState.dir}|${rows.length}`;
+    const sig = `${query}|${weekFilter}|${katFilter}|${shiftFilter}|${statusFilter}|${opsLiftingSortState.key}|${opsLiftingSortState.dir}|${rows.length}`;
     if (sig !== opsLiftingLastSig) {
         opsLiftingPage = 1;
         opsLiftingLastSig = sig;
@@ -1414,11 +1510,27 @@ function applyUniversalPaginationToTbody(tbody, resetIfCountChanged = false) {
     if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
 }
 
+function onOpsLtWtSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('ops-ltwt-search', () => renderOpsLtWtTable(), inputEl, 150);
+    } else {
+        renderOpsLtWtTable();
+    }
+}
+
+function onOpsLiftingSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('ops-lifting-search', () => renderOpsLiftingTable(), inputEl, 150);
+    } else {
+        renderOpsLiftingTable();
+    }
+}
+
 function initUniversalTablePagination() {
     if (universalPaginationInitialized) return;
     universalPaginationInitialized = true;
 
-    ['table-ops-ltwt', 'table-ops-lifting', 'table-roster'].forEach(id => {
+    ['table-ops-ltwt', 'table-ops-lifting', 'table-roster', 'table-manpower', 'table-master-manpower'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.dataset.manualPagination = 'true';
     });
