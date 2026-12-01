@@ -2554,7 +2554,9 @@ function hydrateStateFromLocalCache() {
             const snap = JSON.parse(raw);
             if (snap && typeof snap === 'object') {
                 if (Array.isArray(snap.masterJabatanState) && snap.masterJabatanState.length) {
-                    masterJabatanState = snap.masterJabatanState;
+                    masterJabatanState = typeof normalizeMasterJabatanList === 'function'
+                        ? normalizeMasterJabatanList(snap.masterJabatanState)
+                        : snap.masterJabatanState;
                     hydratedAny = true;
                 }
                 if (Array.isArray(snap.masterPerusahaanState) && snap.masterPerusahaanState.length) {
@@ -2712,7 +2714,10 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
         case 'master_jabatan':
             if (rows.length || !isDelta) {
                 const mapped = rows.map(r => ({ id: r.id, nama: r.nama }));
-                masterJabatanState = isDelta ? mergeArrayByKey(masterJabatanState, mapped, x => x.id) : mapped;
+                const merged = isDelta ? mergeArrayByKey(masterJabatanState, mapped, x => x.id) : mapped;
+                masterJabatanState = typeof normalizeMasterJabatanList === 'function'
+                    ? normalizeMasterJabatanList(merged)
+                    : merged;
             }
             return true;
         case 'master_perusahaan':

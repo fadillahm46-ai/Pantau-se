@@ -83,29 +83,18 @@ const ROSTER_SUBMENU_CONFIG = {
             return /\b(exca|excavator|dozer|bulldozer)\b|\bpc\s?\d+/.test(txt) || /^(ex|dz|pc)[\s\-0-9]/i.test(String(u.no_unit || '').trim());
         }
     },
-    'driver-truck': {
-        label: 'Driver Truck',
-        roleWord: 'Driver Truck',
-        defaultJabatan: 'Driver Truck',
-        usesUnit: true,
-        match: (j) => j.includes('driver') && !j.includes('elf'),
-        unitMatch: (u) => {
-            const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
-            return /dump\s*truck|lowboy|flatbed|hiab|prime\s*mover|trailer|manhaul/.test(txt) || /^(dt|lb|ft|tr|tt|tf|ts|th02)[\s\-0-9]?/i.test(String(u.no_unit || '').trim());
-        }
-    },
     'driver-elf': {
         label: 'Driver Elf',
         roleWord: 'Driver Elf',
         defaultJabatan: 'Driver Elf',
         usesUnit: true,
-        match: (j) => j.includes('driver') && j.includes('elf'),
+        match: (j) => j.includes('driver') || /\belf\b/.test(j),
         unitMatch: (u) => {
             const cat = (typeof getUnitCategoryGroup === 'function')
                 ? getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit)
                 : String(u.kategori_unit || '').toLowerCase();
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
-            return cat === 'driver_elf' || /\belf\b|manhaul|microbus/.test(txt) || /^elf[\s\-0-9]?/i.test(String(u.no_unit || '').trim());
+            return cat === 'driver_elf' || /\belf\b|manhaul|microbus|dump\s*truck|flatbed|hiab|prime\s*mover|trailer/.test(txt) || /^(elf|dt|ft|tr|tt|tf|ts|th02)[\s\-0-9]?/i.test(String(u.no_unit || '').trim());
         }
     },
     'rigger-lowboy': {
@@ -154,6 +143,13 @@ let rosterPicConfigLoaded = false;
 const rosterPicUnlockedGrants = new Map(); // scopeKey -> { picNrp, picNama, unlockedAt }
 let pendingRosterPicUnlock = null;      // { scopeKey, pic, onAuthorized }
 
+function normalizeRosterSubMenuKey(subMenuKey) {
+    const clean = String(subMenuKey || '').trim().toLowerCase();
+    if (!clean) return 'all';
+    if (clean === 'driver-truck') return 'driver-elf';
+    return clean;
+}
+
 function getRosterPicSubMenuKeys() {
     return Object.keys(ROSTER_SUBMENU_CONFIG).filter(k => k !== 'all');
 }
@@ -190,6 +186,10 @@ function ensureRosterPicConfigLoaded() {
         if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
+                if (parsed['driver-truck'] && !parsed['driver-elf']) {
+                    parsed['driver-elf'] = parsed['driver-truck'];
+                }
+                delete parsed['driver-truck'];
                 rosterPicConfigState = parsed;
             }
         }
@@ -200,12 +200,15 @@ function hydrateRosterPicFromSupabase(rows) {
     if (!Array.isArray(rows)) return;
     const next = {};
     rows.forEach(r => {
-        const key = String(r.submenu_key || '').trim();
-        if (!key) return;
+        const rawKey = String(r.submenu_key || '').trim();
+        const key = normalizeRosterSubMenuKey(rawKey);
+        if (!key || key === 'all') return;
         const nrp = String(r.pic_nrp || '').trim();
         const nama = String(r.pic_nama || '').trim();
         if (nrp || nama) {
-            next[key] = { nrp, nama };
+            if (!next[key] || rawKey === key) {
+                next[key] = { nrp, nama };
+            }
         }
     });
     rosterPicConfigState = next;
@@ -245,7 +248,8 @@ function getCurrentRosterActor() {
 
 function getRosterPicForScope(scopeKey) {
     ensureRosterPicConfigLoaded();
-    const rec = rosterPicConfigState[scopeKey];
+    const normScope = normalizeRosterSubMenuKey(scopeKey);
+    const rec = rosterPicConfigState[normScope];
     if (!rec || (!rec.nrp && !rec.nama)) return null;
     const nrpClean = String(rec.nrp || '').trim();
     const mpList = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
@@ -265,25 +269,26 @@ function clearRosterPicUnlockedGrants() {
 }
 
 function hasRosterEditAccess(scopeKey = activeRosterSubMenu) {
+    const normScope = normalizeRosterSubMenuKey(scopeKey);
     const actor = getCurrentRosterActor();
     if (actor.type === 'karyawan') {
-        return { allowed: false, reason: 'view_only', scopeKey, pic: null, actor };
+        return { allowed: false, reason: 'view_only', scopeKey: normScope, pic: null, actor };
     }
-    const pic = getRosterPicForScope(scopeKey);
+    const pic = getRosterPicForScope(normScope);
     if (actor.isAdmin) {
-        return { allowed: true, reason: 'admin', scopeKey, pic, actor };
+        return { allowed: true, reason: 'admin', scopeKey: normScope, pic, actor };
     }
     if (!pic || !pic.nrp) {
-        return { allowed: false, reason: 'no_pic', scopeKey, pic: null, actor };
+        return { allowed: false, reason: 'no_pic', scopeKey: normScope, pic: null, actor };
     }
     if (actor.nrp && actor.nrp.toLowerCase() === pic.nrp.toLowerCase()) {
-        return { allowed: true, reason: 'pic_owner', scopeKey, pic, actor };
+        return { allowed: true, reason: 'pic_owner', scopeKey: normScope, pic, actor };
     }
-    const grant = rosterPicUnlockedGrants.get(scopeKey);
+    const grant = rosterPicUnlockedGrants.get(normScope);
     if (grant && String(grant.picNrp || '').toLowerCase() === pic.nrp.toLowerCase()) {
-        return { allowed: true, reason: 'pic_password', scopeKey, pic, actor };
+        return { allowed: true, reason: 'pic_password', scopeKey: normScope, pic, actor };
     }
-    return { allowed: false, reason: 'locked', scopeKey, pic, actor };
+    return { allowed: false, reason: 'locked', scopeKey: normScope, pic, actor };
 }
 
 function hasRosterRowEditAccess(row) {
@@ -805,14 +810,16 @@ function syncRosterEditToolbarState() {
 }
 
 function matchesRosterSubMenu(jabatan, subMenuKey) {
-    const cfg = ROSTER_SUBMENU_CONFIG[subMenuKey] || ROSTER_SUBMENU_CONFIG.all;
-    if (subMenuKey === 'all') return true;
+    const normKey = normalizeRosterSubMenuKey(subMenuKey);
+    const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
+    if (normKey === 'all') return true;
     return cfg.match(String(jabatan || '').trim().toLowerCase());
 }
 
 function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
-    const cfg = ROSTER_SUBMENU_CONFIG[subMenuKey] || ROSTER_SUBMENU_CONFIG.all;
-    if (subMenuKey === 'all') return komisioningState;
+    const normKey = normalizeRosterSubMenuKey(subMenuKey);
+    const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
+    if (normKey === 'all') return komisioningState;
     if (!cfg.usesUnit) return [];
 
     const assignedKeys = new Set(
@@ -937,7 +944,9 @@ function getFilteredRosterRows() {
         if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
         if (!matchesRosterSubMenu(r.jabatan, effectiveSubMenu)) return false;
         if (!query) return true;
-        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
+        const linkedMp = typeof findManpowerForRosterRow === 'function' ? findManpowerForRosterRow(r) : null;
+        const domisiliTxt = linkedMp?.domisili || r.domisili || '';
+        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''} ${domisiliTxt}`.toLowerCase().includes(query);
     });
 }
 
@@ -987,7 +996,7 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
                     <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
                 </div>
             </td>
-            <td class="py-2 px-2.5 sm:sticky sm:left-[132px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-2 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
             </td>
             <td colspan="4" class="py-2 px-2 bg-white whitespace-nowrap"></td>
@@ -1000,7 +1009,7 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
                     <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
                 </div>
             </td>
-            <td class="py-2 px-2.5 sm:sticky sm:left-[132px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-2 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
             </td>
             <td colspan="4" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
@@ -1057,10 +1066,10 @@ function renderRosterTable() {
     thead.innerHTML = `
                 <tr class="bg-gray-50 text-[10px] font-semibold text-gray-600">
                     <th rowspan="2" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
-                    <th rowspan="2" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[88px] min-w-[88px] max-w-[88px] whitespace-nowrap">
+                    <th rowspan="2" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NRP</span><i class="fa-solid ${getIconCls('nrp')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[132px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
+                    <th rowspan="2" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NAMA</span><i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></div>
                     </th>
                     <th rowspan="2" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
@@ -1163,14 +1172,19 @@ function renderRosterTable() {
             ? `<span class="font-mono text-gray-500 px-1">${displayNo}</span>`
             : `<button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${displayNo}</button>`;
 
-        const nrpCellHtml = isViewOnlyUser
-            ? `<span class="font-mono text-teal-700 text-left truncate max-w-full block">${escapeHtml(r.nrp)}</span>`
-            : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="font-mono text-teal-700 ${canEditRow ? 'hover:underline cursor-pointer' : 'cursor-not-allowed opacity-90'} text-left truncate max-w-full">${escapeHtml(r.nrp)}</button>`;
-
-        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const linkedMp = typeof findManpowerForRosterRow === 'function'
             ? findManpowerForRosterRow(r)
             : (Array.isArray(manpowerState) ? manpowerState.find(m => String(m.nrp || '').trim() === String(r.nrp || '').trim()) : null);
+        const domisiliVal = String(linkedMp?.domisili || r.domisili || '').trim();
+        const domisiliBadgeHtml = (domisiliVal && domisiliVal !== '-')
+            ? `<span class="domisili-badge-gray inline-flex items-center px-1.5 py-0.5 rounded bg-gray-500 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none" title="Domisili: ${escapeHtml(domisiliVal)}">${escapeHtml(domisiliVal)}</span>`
+            : '';
+
+        const nrpCellHtml = isViewOnlyUser
+            ? `<div class="flex items-center gap-1.5 max-w-full min-w-0"><span class="font-mono text-teal-700 text-left truncate min-w-0">${escapeHtml(r.nrp)}</span>${domisiliBadgeHtml}</div>`
+            : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer group/nrp' : 'cursor-not-allowed opacity-90'} max-w-full w-full block"><div class="flex items-center gap-1.5 max-w-full min-w-0"><span class="font-mono text-teal-700 ${canEditRow ? 'group-hover/nrp:underline' : ''} truncate min-w-0">${escapeHtml(r.nrp)}</span>${domisiliBadgeHtml}</div></button>`;
+
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const tiaType = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(linkedMp, r.jabatan) : '';
         const tiaBadgeHtml = tiaType
             ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none">${escapeHtml(tiaType)}</span>`
@@ -1197,10 +1211,10 @@ function renderRosterTable() {
                         <td class="py-2 px-1.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
                             ${noCellHtml}
                         </td>
-                        <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[88px] min-w-[88px] max-w-[88px] whitespace-nowrap">
+                        <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                             ${nrpCellHtml}
                         </td>
-                        <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[132px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
+                        <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[188px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                             ${namaCellHtml}
                         </td>
                         <td id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
@@ -4721,7 +4735,11 @@ function formatCountdownClock(ms) {
 function isInfoVisibleToProfile(item, profile) {
     if (profile.type === 'admin') return true;
     if (item.audiensAll) return true;
-    return Array.isArray(item.audiens) && item.audiens.includes(profile.jabatan);
+    return Array.isArray(item.audiens) && item.audiens.some(aud =>
+        typeof matchesMasterJabatan === 'function'
+            ? matchesMasterJabatan(profile.jabatan, aud)
+            : String(aud || '').trim().toLowerCase() === String(profile.jabatan || '').trim().toLowerCase()
+    );
 }
 
 /**
@@ -6074,7 +6092,7 @@ const ROSTER_CODE_AUTO_UNIT_MAP = {
     // Crane & Lowboy
     '001': 'MC7001', '7001': 'MC7001', '501': 'GR501', '801': 'LB5801',
     '503': 'CT52503', '505': 'CT52505', '508': 'CT52508',
-    // Driver Truck (Tyre, Fabrikasi, Track, Wheel, Support, Hauling)
+    // Driver Elf (Tyre, Fabrikasi, Track, Wheel, Support, Hauling)
     T05: 'TT05', T14: 'TT14', T18: 'TT18', T19: 'TT19', T20: 'TT20', T21: 'TT21', T22: 'TT22', T23: 'TT23',
     F13: 'TF13', F17: 'TF17', F18: 'TF18', F23: 'TF23', F24: 'TF24', F25: 'TF25', F26: 'TF26',
     S03: 'TS03', H02: 'TH02',
@@ -6286,17 +6304,13 @@ function fillSelectPreserveValue(selectEl, defaultOptionHtml, itemsHtml) {
  * Menyinkronkan seluruh dropdown filter, form modal, checkbox audiens, & legend kode roster
  * dari Master Data secara otomatis.
  */
-let _userDeletedBuiltinDriverElf = false;
-
 function nextIdFor(arr) {
     return (Array.isArray(arr) ? arr : []).reduce((m, x) => Math.max(m, Number(x?.id) || 0), 0) + 1;
 }
 
 function syncMasterDropdownOptions() {
-    if (!_userDeletedBuiltinDriverElf && Array.isArray(masterJabatanState)) {
-        if (!masterJabatanState.some(j => String(j?.nama || '').trim().toLowerCase() === 'driver elf')) {
-            masterJabatanState.push({ id: nextIdFor(masterJabatanState), nama: 'Driver Elf' });
-        }
+    if (Array.isArray(masterJabatanState) && typeof normalizeMasterJabatanList === 'function') {
+        masterJabatanState = normalizeMasterJabatanList(masterJabatanState);
     }
     const jabatanOpts = masterJabatanState
         .map(j => `<option value="${escapeHtml(j.nama)}">${escapeHtml(j.nama)}</option>`)

@@ -675,7 +675,7 @@ const ROSTER_DAILY_FORMAT_META = {
         label: 'Settingan Driver',
         title: '🌟_*UPDATE CREW SUPPORT EQUIPMENT DRIVER TRUCK*_🌟',
         divider: '---------------------🚛 *SETTING UNIT DRIVER TRUCK *🚛---------------------',
-        hint: 'Driver Truck / Elf • Area Workshop Tyre, Fabrikasi, Track, Wheel, Support & Hauling',
+        hint: 'Driver Elf • Area Workshop Tyre, Fabrikasi, Track, Wheel, Support & Hauling',
         hasHelpers: false,
         hasSpi: false,
         standbyHeading: 'A.\tDRIVER STANDBY',
@@ -1110,7 +1110,7 @@ function classifyRosterRoleForDailyFormat(jabatan, formatKey) {
     }
 
     if (formatKey === 'driver') {
-        if (matchesRosterSubMenu(j, 'driver-truck') || j.includes('driver')) return 'operator';
+        if (matchesRosterSubMenu(j, 'driver-elf') || j.includes('driver')) return 'operator';
         return null;
     }
 
@@ -1701,7 +1701,7 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
             continue;
         }
 
-        // Isi baris DRV : + NO WA : untuk format Driver Truck / Elf
+        // Isi baris DRV : + NO WA : untuk format Driver Elf
         const drvMatch = line.match(/^(\s*DRV\s*:)(.*)$/i);
         if (drvMatch && currentUnitKey && section === 'units') {
             const crew = crewByUnit[currentUnitKey] || { operators: [] };

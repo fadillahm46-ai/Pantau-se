@@ -98,8 +98,7 @@ function getManpowerTeamInfo() {
         ? normalizeJabatanCanonicalKey(jabatan)
         : jabatan.toLowerCase();
 
-    if (canon === 'driver_truck') {
-        const isDriverElf = String(jabatan || '').toLowerCase().includes('elf');
+    if (canon === 'driver_elf' || canon === 'driver_truck') {
         return {
             isManpower: true,
             viewOnly: true,
@@ -109,8 +108,8 @@ function getManpowerTeamInfo() {
             canAccessKpi: false,
             allowedKpiTabs: [],
             defaultKpiTab: 'lifting',
-            allowedRosterSubTabs: ['driver-truck', 'driver-elf'],
-            defaultRosterSubTab: isDriverElf ? 'driver-elf' : 'driver-truck',
+            allowedRosterSubTabs: ['driver-elf'],
+            defaultRosterSubTab: 'driver-elf',
             allowedDailyFormats: ['driver'],
             defaultDailyFormat: 'driver'
         };
@@ -202,23 +201,25 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
         return { section: sec, subSection: sub, redirected: false };
     }
 
-    // Manpower (karyawan): Driver Truck hanya Beranda, Roster, Profil; tim lain Beranda, KPI SE, Roster, Profil
+    // Manpower (karyawan): Driver Elf hanya Beranda, Roster, Profil; tim lain Beranda, KPI SE, Roster, Profil
     const allowedManpowerSections = teamInfo.canAccessKpi
         ? ['informasi', 'dashboard', 'roster', 'profil']
         : ['informasi', 'roster', 'profil'];
     if (!allowedManpowerSections.includes(sec)) {
         const msg = teamInfo.canAccessKpi
             ? 'Akses Manpower hanya mencakup Beranda, KPI SE, Roster, dan Profil.'
-            : 'Akses Driver Truck hanya mencakup Beranda, Roster, dan Profil.';
+            : 'Akses Driver Elf hanya mencakup Beranda, Roster, dan Profil.';
         return { section: 'informasi', subSection: '', redirected: true, reason: msg };
     }
     if (sec === 'dashboard' && sub && sub !== 'kpi-se') {
         return { section: 'dashboard', subSection: 'kpi-se', redirected: true, reason: 'Pada akses Manpower, Dashboard yang tersedia adalah KPI SE.' };
     }
     if (sec === 'roster' && sub && !['roster-all', 'roster-personal', 'roster-daily'].includes(sub)) {
-        if (Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(sub)) {
-            return { section: 'roster', subSection: teamInfo.defaultRosterSubTab, redirected: sub !== 'all', reason: '' };
+        const normSub = (typeof normalizeRosterSubMenuKey === 'function') ? normalizeRosterSubMenuKey(sub) : (sub === 'driver-truck' ? 'driver-elf' : sub);
+        if (Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(normSub)) {
+            return { section: 'roster', subSection: teamInfo.defaultRosterSubTab, redirected: normSub !== 'all', reason: '' };
         }
+        return { section: sec, subSection: normSub, redirected: false };
     }
     return { section: sec, subSection: sub, redirected: false };
 }
@@ -312,7 +313,7 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
         if (el) el.classList.toggle('hidden', !show);
     };
 
-    // Menu utama desktop (Driver Truck hanya Beranda, Roster, & Profil; LTWT/Lifting tambah KPI SE & Tema)
+    // Menu utama desktop (Driver Elf hanya Beranda, Roster, & Profil; LTWT/Lifting tambah KPI SE & Tema)
     setVis('sidebar-btn-informasi', true);
     setVis('sidebar-group-dashboard', !isDriver);
     setVis('sidebar-btn-manpower', !isManpower);
@@ -1748,6 +1749,7 @@ function renderProfilSection() {
 let mobileMinimalToolbarsInitialized = false;
 const mobileFilterGroupRegistry = new Map();
 let activeMobileFilterDrawerState = null; // { key, title, restores: [{ el, parent, nextSibling }] }
+let _mobFilterCloseTimer = 0;
 
 const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'beranda-actions', selectors: ['#btn-add-informasi'] },
@@ -1784,6 +1786,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'kpi-se-filter',
         title: 'Filter KPI SE',
         items: [
+            { selector: '#kpi-se-barmenu', label: 'Menu KPI SE', isBarMenu: true },
             { selector: '#filter-kpi-se-week', label: 'Periode Weekly' },
             { selector: '#sub-kpi-se button[onclick="resetDashboardFilters()"]', label: 'Pintasan Periode', isInlineBtn: true }
         ]
@@ -1796,9 +1799,20 @@ const MOBILE_FILTER_GROUP_SPECS = [
         ]
     },
     {
+        key: 'doc-analisis-filter',
+        title: 'Filter Dokumen Analisis',
+        items: [
+            { selector: '#doc-analisis-view-barmenu', label: 'Tampilan', isBarMenu: true },
+            { selector: '#doc-analisis-scope-tabs', label: 'Sumber Dokumen', isBarMenu: true },
+            { selector: '#doc-analisis-type-filter', label: 'Jenis Dokumen' },
+            { selector: '#doc-analisis-priority-filter', label: 'Prioritas' }
+        ]
+    },
+    {
         key: 'atr-monitoring-filter',
         title: 'Filter Monitoring ATR',
         items: [
+            { selector: '#atr-bar-menu', label: 'Menu Data ATR', isBarMenu: true },
             { selector: '#atr-role-filter', label: 'Jabatan' },
             { selector: '#atr-monitoring-mode', label: 'Mode Periode' },
             { selector: '#atr-monitoring-week', label: 'Periode Week' },
@@ -1810,6 +1824,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'atr-weekly-filter',
         title: 'Filter ATR Weekly',
         items: [
+            { selector: '#atr-bar-menu', label: 'Menu Data ATR', isBarMenu: true },
             { selector: '#atr-weekly-month', label: 'Bulan' },
             { selector: '#atr-weekly-year', label: 'Tahun' }
         ]
@@ -1818,6 +1833,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'atr-monthly-filter',
         title: 'Filter ATR Monthly',
         items: [
+            { selector: '#atr-bar-menu', label: 'Menu Data ATR', isBarMenu: true },
             { selector: '#atr-monthly-year', label: 'Tahun', companionLabelFor: 'atr-monthly-year' },
             { selector: '#atr-monthly-punishment-filter', label: 'Status Pembinaan' }
         ]
@@ -1826,6 +1842,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'punishment-filter',
         title: 'Filter Riwayat Punishment',
         items: [
+            { selector: '#atr-bar-menu', label: 'Menu Data ATR', isBarMenu: true },
             { selector: '#punishment-filter-category', label: 'Kategori' },
             { selector: '#punishment-filter-level', label: 'Tingkat Punishment' },
             { selector: '#punishment-filter-year', label: 'Tahun' }
@@ -1835,6 +1852,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'absensi-monitoring-filter',
         title: 'Filter Monitoring Absensi',
         items: [
+            { selector: '#absensi-bar-menu', label: 'Menu Absensi', isBarMenu: true },
             { selector: '#absensi-monitoring-date', label: 'Tanggal Absensi' },
             { selector: '#absensi-shift-filter', label: 'Shift Kerja' }
         ]
@@ -1843,6 +1861,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'absensi-monthly-filter',
         title: 'Filter Absensi Monthly',
         items: [
+            { selector: '#absensi-bar-menu', label: 'Menu Absensi', isBarMenu: true },
             { selector: '#absensi-monthly-month', label: 'Bulan' },
             { selector: '#absensi-monthly-year', label: 'Tahun' }
         ]
@@ -1858,6 +1877,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'hm-unit-filter',
         title: 'Filter HM Unit',
         items: [
+            { selector: '#hmua-bar-menu', label: 'Menu HM & UA', isBarMenu: true },
             { selector: '#hmua-filter-date', label: 'Tanggal Monitoring' },
             { selector: '#hm-unit-shift-filter', label: 'Shift Kerja' },
             { selector: '#hm-unit-category-filter', label: 'Kategori Unit' }
@@ -1867,6 +1887,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ua-unit-filter',
         title: 'Filter UA Unit',
         items: [
+            { selector: '#hmua-bar-menu', label: 'Menu HM & UA', isBarMenu: true },
             { selector: '#ua-unit-filter-date', label: 'Tanggal Monitoring' },
             { selector: '#ua-unit-category-filter', label: 'Kategori Unit' }
         ]
@@ -1875,6 +1896,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ua-weekly-filter',
         title: 'Filter UA Weekly',
         items: [
+            { selector: '#hmua-bar-menu', label: 'Menu HM & UA', isBarMenu: true },
             { selector: '#ua-weekly-month', label: 'Bulan' },
             { selector: '#ua-weekly-year', label: 'Tahun' },
             { selector: '#ua-weekly-category-filter', label: 'Kategori Unit' }
@@ -1884,6 +1906,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ua-mtd-filter',
         title: 'Filter UA MTD',
         items: [
+            { selector: '#hmua-bar-menu', label: 'Menu HM & UA', isBarMenu: true },
             { selector: '#ua-mtd-month', label: 'Bulan' },
             { selector: '#ua-mtd-year', label: 'Tahun' },
             { selector: '#ua-mtd-category-filter', label: 'Kategori Unit' }
@@ -1909,6 +1932,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ops-ltwt-filter',
         title: 'Filter Lubetruck / Watertruck',
         items: [
+            { selector: '#ops-mob-switcher-track', label: 'Menu Operasional SE', isBarMenu: true },
             { selector: '#ops-ltwt-filter-week', label: 'Week (Tanggal)' },
             { selector: '#ops-ltwt-filter-job', label: 'Jenis Job' },
             { selector: '#ops-ltwt-filter-shift', label: 'Shift' },
@@ -1919,6 +1943,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'ops-lifting-filter',
         title: 'Filter Operasional Lifting',
         items: [
+            { selector: '#ops-mob-switcher-track', label: 'Menu Operasional SE', isBarMenu: true },
             { selector: '#ops-lifting-filter-week', label: 'Week (Tanggal)' },
             { selector: '#ops-lifting-filter-kategori', label: 'Kategori' },
             { selector: '#ops-lifting-filter-shift', label: 'Shift' },
@@ -1927,8 +1952,9 @@ const MOBILE_FILTER_GROUP_SPECS = [
     },
     {
         key: 'roster-all-filter',
-        title: 'Filter Periode Roster',
+        title: 'Filter Roster ALL',
         items: [
+            { selector: '#roster-all-barmenu', label: 'Kategori Jabatan', isBarMenu: true },
             { selector: '#roster-filter-month', label: 'Bulan' },
             { selector: '#roster-filter-year', label: 'Tahun' }
         ]
@@ -1945,6 +1971,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'roster-daily-filter',
         title: 'Filter Roster Daily',
         items: [
+            { selector: '#roster-daily-barmenu', label: 'Format Settingan', isBarMenu: true },
             { selector: '#roster-daily-date', label: 'Tanggal', wrapParent: true },
             { selector: '#roster-daily-shift', label: 'Shift Kerja', wrapParent: true }
         ]
@@ -1953,15 +1980,49 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'master-mp-filter',
         title: 'Filter Master Manpower',
         items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true },
             { selector: '#master-mp-role-filter', label: 'Jabatan' },
             { selector: '#master-mp-company-filter', label: 'Perusahaan' }
+        ]
+    },
+    {
+        key: 'master-jabatan-filter',
+        title: 'Menu & Filter Jabatan',
+        triggerInsideEndSelector: '#master-jabatan-search-wrap',
+        items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true }
+        ]
+    },
+    {
+        key: 'master-perusahaan-filter',
+        title: 'Menu & Filter Perusahaan',
+        triggerInsideEndSelector: '#master-perusahaan-search-wrap',
+        items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true }
         ]
     },
     {
         key: 'master-unit-filter',
         title: 'Filter Master Unit',
         items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true },
             { selector: '#master-unit-cat-filter', label: 'Kategori Unit' }
+        ]
+    },
+    {
+        key: 'master-koderoster-filter',
+        title: 'Menu & Filter Kode Roster',
+        triggerInsideEndSelector: '#master-kode-search-wrap',
+        items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true }
+        ]
+    },
+    {
+        key: 'master-kodespi-filter',
+        title: 'Menu & Filter Kode SPI',
+        triggerInsideEndSelector: '#master-spi-search-wrap',
+        items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true }
         ]
     }
 ];
@@ -2080,6 +2141,7 @@ function updateMobileFilterActiveDots() {
         const dot = entry.triggerBtn?.querySelector('.mob-flt-dot');
         if (!dot) return;
         const hasActive = entry.items.some(it => {
+            if (it.isBarMenu) return false;
             const target = it.controlEl || it.el;
             if (!target || target.classList.contains('hidden')) return false;
             return isFilterItemNonDefault(target);
@@ -2092,6 +2154,12 @@ function syncMobileFilterFieldVisibility() {
     const body = document.getElementById('mob-filter-sheet-body');
     if (!body) return;
     body.querySelectorAll('.mob-flt-field').forEach(field => {
+        if (field.dataset.isBarMenu === '1') {
+            const btns = Array.from(field.querySelectorAll('button'));
+            const hasVisible = btns.some(b => !b.classList.contains('hidden'));
+            field.classList.toggle('is-hidden-ctrl', btns.length > 0 && !hasVisible);
+            return;
+        }
         const ctrlId = field.dataset.ctrlId;
         const ctrl = ctrlId ? document.getElementById(ctrlId) : field.querySelector('select, input, button');
         const isHidden = Boolean(ctrl && ctrl.classList.contains('hidden'));
@@ -2108,7 +2176,7 @@ function openMobileFilterDrawer(groupKey) {
     if (!entry || !portal || !panel || !bodyEl) return;
 
     // Tutup drawer lain yang mungkin terbuka terlebih dahulu
-    if (activeMobileFilterDrawerState) {
+    if (activeMobileFilterDrawerState || _mobFilterCloseTimer) {
         closeMobileFilterDrawer(true);
     }
     closeAllMobileActionGroups();
@@ -2125,13 +2193,14 @@ function openMobileFilterDrawer(groupKey) {
 
         const fieldWrap = document.createElement('div');
         fieldWrap.className = 'mob-flt-field space-y-1.5';
+        if (item.isBarMenu) fieldWrap.dataset.isBarMenu = '1';
         const ctrlEl = item.controlEl || el;
         if (ctrlEl && ctrlEl.id) fieldWrap.dataset.ctrlId = ctrlEl.id;
 
         const lbl = document.createElement('label');
         lbl.className = 'block text-[10.5px] font-bold uppercase tracking-wider text-gray-500';
         lbl.textContent = item.label || 'Filter';
-        if (ctrlEl && ctrlEl.id) lbl.setAttribute('for', ctrlEl.id);
+        if (ctrlEl && ctrlEl.id && !item.isBarMenu) lbl.setAttribute('for', ctrlEl.id);
 
         fieldWrap.appendChild(lbl);
         fieldWrap.appendChild(el);
@@ -2152,6 +2221,11 @@ function closeMobileFilterDrawer(immediate = false) {
     const portal = document.getElementById('mob-filter-sheet-portal');
     const panel = document.getElementById('mob-filter-sheet-panel');
     if (!portal || !panel) return;
+
+    if (_mobFilterCloseTimer) {
+        clearTimeout(_mobFilterCloseTimer);
+        _mobFilterCloseTimer = 0;
+    }
 
     const restoreNow = () => {
         if (activeMobileFilterDrawerState && Array.isArray(activeMobileFilterDrawerState.restores)) {
@@ -2175,7 +2249,10 @@ function closeMobileFilterDrawer(immediate = false) {
     if (immediate) {
         restoreNow();
     } else {
-        setTimeout(restoreNow, 190);
+        _mobFilterCloseTimer = setTimeout(() => {
+            _mobFilterCloseTimer = 0;
+            restoreNow();
+        }, 190);
     }
 }
 
@@ -2250,6 +2327,7 @@ function initMobileMinimalToolbars() {
             const moveEl = it.wrapParent && rawEl.parentElement ? rawEl.parentElement : rawEl;
             if (it.isPeriodBox) moveEl.classList.add('mob-flt-period-box');
             if (it.isInlineBtn) moveEl.classList.add('mob-flt-inline-btn');
+            if (it.isBarMenu) moveEl.classList.add('mob-flt-bar-menu');
             if (it.companionLabelFor) {
                 const compLbl = document.querySelector(`label[for="${it.companionLabelFor}"]`);
                 if (compLbl) compLbl.classList.add('hidden', 'lg:inline');
@@ -2262,16 +2340,14 @@ function initMobileMinimalToolbars() {
             resolvedItems.push({
                 el: moveEl,
                 controlEl: rawEl,
-                label: it.label
+                label: it.label,
+                isBarMenu: Boolean(it.isBarMenu)
             });
         });
 
         if (!resolvedItems.length) return;
-        const firstEl = resolvedItems[0].el;
-        const parent = firstEl.parentNode;
-        if (!parent) return;
 
-        // Buat tombol Logo Filter khusus mode HP tepat sebelum elemen filter pertama
+        // Buat tombol Logo Filter khusus mode HP
         const triggerBtn = document.createElement('button');
         triggerBtn.type = 'button';
         triggerBtn.className = 'mob-flt-trigger lg:hidden inline-flex items-center justify-center relative w-8 h-8 rounded-full border border-gray-200 bg-white hover:bg-teal-50 text-gray-600 hover:text-teal-700 shadow-2xs transition-colors shrink-0';
@@ -2286,7 +2362,16 @@ function initMobileMinimalToolbars() {
             openMobileFilterDrawer(spec.key);
         });
 
-        parent.insertBefore(triggerBtn, firstEl);
+        const insideHost = spec.triggerInsideEndSelector ? document.querySelector(spec.triggerInsideEndSelector) : null;
+        if (insideHost) {
+            insideHost.appendChild(triggerBtn);
+        } else {
+            const firstNonBar = resolvedItems.find(it => !it.isBarMenu) || resolvedItems[0];
+            const anchorEl = firstNonBar.el;
+            const parent = anchorEl?.parentNode;
+            if (!parent) return;
+            parent.insertBefore(triggerBtn, anchorEl);
+        }
 
         // Tandai setiap kontrol filter agar di HP tersembunyi (masuk drawer) tanpa mengubah posisi DOM di Desktop
         resolvedItems.forEach(item => {
@@ -2301,7 +2386,8 @@ function initMobileMinimalToolbars() {
         });
     });
 
-    // Listener global: sinkronisasi field dinamis (mis. ATR mode Weekly <-> Monthly) saat berubah di dalam drawer
+    // Listener global: sinkronisasi field dinamis (mis. ATR mode Weekly <-> Monthly) saat berubah di dalam drawer,
+    // dan otomatis tutup drawer ketika user memilih tab Bar Menu di dalam Filter
     const sheetBody = document.getElementById('mob-filter-sheet-body');
     if (sheetBody) {
         sheetBody.addEventListener('change', () => {
@@ -2309,6 +2395,11 @@ function initMobileMinimalToolbars() {
                 syncMobileFilterFieldVisibility();
                 updateMobileFilterActiveDots();
             }, 0);
+        });
+        sheetBody.addEventListener('click', (e) => {
+            if (e.target.closest('.mob-flt-bar-menu button') && !isDesktopViewport()) {
+                setTimeout(() => closeMobileFilterDrawer(), 60);
+            }
         });
     }
 

@@ -3510,21 +3510,24 @@ function setManpowerSelectValueSmart(elId, rawVal) {
         sel.value = '';
         return;
     }
+    const normalizedClean = (elId === 'mp-jabatan' && typeof normalizeMasterJabatanName === 'function')
+        ? normalizeMasterJabatanName(clean)
+        : clean;
     const opts = Array.from(sel.options);
-    const exact = opts.find(o => o.value === clean);
+    const exact = opts.find(o => o.value === normalizedClean || o.value === clean);
     if (exact) {
         sel.value = exact.value;
         return;
     }
-    const lower = clean.toLowerCase();
+    const lower = normalizedClean.toLowerCase();
     const ci = opts.find(o => String(o.value || '').trim().toLowerCase() === lower);
     if (ci) {
         sel.value = ci.value;
         return;
     }
     const opt = document.createElement('option');
-    opt.value = clean;
-    opt.textContent = clean;
+    opt.value = normalizedClean;
+    opt.textContent = normalizedClean;
     opt.setAttribute('data-temp-opt', '1');
     sel.appendChild(opt);
     sel.value = clean;

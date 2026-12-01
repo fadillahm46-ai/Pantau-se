@@ -422,7 +422,7 @@ function syncKpiSeTabsForUser(forceDefaultTab = false) {
         ? ['ltwt', 'lifting', 'uahm', 'atr']
         : ['lifting', 'ltwt', 'uahm', 'atr'];
 
-    const track = document.querySelector('#sub-kpi-se .kpi-se-tab-track');
+    const track = document.getElementById('kpi-se-barmenu') || document.querySelector('#sub-kpi-se .kpi-se-tab-track');
     if (track) {
         desiredOrder.forEach(k => {
             const btn = document.getElementById(`btn-kpi-se-tab-${k}`);
@@ -444,6 +444,12 @@ function syncKpiSeTabsForUser(forceDefaultTab = false) {
 function switchKpiSeTab(tabKey) {
     const allowed = ['lifting', 'ltwt', 'uahm', 'atr'];
     activeKpiSeTab = allowed.includes(tabKey) ? tabKey : 'lifting';
+
+    const labelMap = { lifting: 'LIFTING', ltwt: 'LT / WT', uahm: 'UA WEEKLY', atr: 'ATR' };
+    const mobActivePill = document.getElementById('mob-kpi-se-active-pill');
+    if (mobActivePill) {
+        mobActivePill.textContent = labelMap[activeKpiSeTab] || 'LIFTING';
+    }
 
     allowed.forEach(k => {
         const panel = document.getElementById(`kpi-se-panel-${k}`);

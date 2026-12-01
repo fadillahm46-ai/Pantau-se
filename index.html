@@ -318,6 +318,14 @@
             }
         }
 
+        @media (max-width: 639px) {
+            #table-roster thead#roster-table-head th[class*="sm:sticky"],
+            #table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
+                left: auto !important;
+                box-shadow: none !important;
+            }
+        }
+
         #table-roster thead#roster-table-head th.roster-th-off,
         #table-roster thead#roster-table-head th.roster-th-wknd {
             background-color: #FEF2F2 !important;
@@ -511,12 +519,39 @@
             }
 
             /* Mobile Filter disembunyikan dari toolbar ke dalam Drawer Slide Kanan -> Kiri */
+            .mob-bar-card-hidden-mobile,
             .mob-flt-hidden-mobile {
                 display: none !important;
             }
 
             #mob-filter-sheet-body .mob-flt-hidden-mobile {
                 display: block !important;
+            }
+
+            #mob-filter-sheet-body .mob-flt-hidden-mobile.mob-flt-bar-menu {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                gap: 0.35rem !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                padding: 0.35rem !important;
+                border-radius: 0.85rem !important;
+                overflow: visible !important;
+            }
+
+            #mob-filter-sheet-body .mob-flt-bar-menu > button {
+                white-space: nowrap !important;
+                flex: 0 1 auto !important;
+            }
+
+            #mob-filter-sheet-body #doc-analisis-scope-tabs > button {
+                padding: 0.35rem 0.6rem !important;
+                border-radius: 0.5rem !important;
+            }
+
+            #mob-filter-sheet-body .mob-flt-bar-menu > button.hidden {
+                display: none !important;
             }
 
             #mob-filter-sheet-body .mob-flt-hidden-mobile.mob-flt-period-box {
@@ -1007,7 +1042,7 @@
                         <!-- Bar Menu KPI SE: Sub-Tab Glossy Teks Saja + Filter Weekly -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                            <div class="kpi-se-tab-track flex items-center gap-1 p-1 rounded-xl overflow-x-auto max-w-full">
+                            <div id="kpi-se-barmenu" class="kpi-se-tab-track flex items-center gap-1 p-1 rounded-xl overflow-x-auto max-w-full">
                                 <button type="button" id="btn-kpi-se-tab-lifting" onclick="switchKpiSeTab('lifting')"
                                     class="kpi-se-tab-btn is-active px-3.5 py-1.5 rounded-lg text-[11px] font-bold uppercase whitespace-nowrap shrink-0">
                                     LIFTING
@@ -1025,9 +1060,11 @@
                                     ATR
                                 </button>
                             </div>
+                            <span id="mob-kpi-se-active-pill"
+                                class="lg:hidden inline-flex items-center px-2.5 py-1 rounded-lg bg-gray-100 text-[11px] font-bold text-gray-800 uppercase tracking-wide">LIFTING</span>
                             <div class="flex flex-wrap items-center gap-2">
-                                <span
-                                    class="text-[10px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                                <span id="kpi-se-weekly-label"
+                                    class="hidden lg:flex text-[10px] font-bold uppercase tracking-wider text-gray-500 items-center gap-1.5">
                                     Weekly
                                 </span>
                                 <select id="filter-kpi-se-week" onchange="onKpiSeWeekSelectChange()"
@@ -1441,8 +1478,8 @@
                         <!-- 2. Kontainer Eksplorasi Dokumen (Mode Table / Board + Filter + Pencarian) -->
                         <div class="flex-1 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
                             <!-- Header Tabs: Table | Board + Quick Manage -->
-                            <div class="px-4 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5">
-                                <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div class="mob-bar-card-hidden-mobile px-4 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5">
+                                <div id="doc-analisis-view-barmenu" class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
                                     <button type="button" id="btn-doc-view-table" onclick="setDocAnalisisViewMode('table')"
                                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white text-teal-600 shadow-2xs transition-all">
                                         <i class="fa-solid fa-table-list text-[10px]"></i>
@@ -1686,7 +1723,7 @@
                         <!-- Bar Menu ATR -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                            <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="atr-bar-menu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" id="btn-atr-view-monitoring"
                                     onclick="switchAtrSubView('monitoring')"
                                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
@@ -1762,7 +1799,7 @@
                                         <option value="Operator Forklift">Operator Forklift</option>
                                         <option value="Operator Exca & Dozer">Operator Exca &amp; Dozer</option>
                                         <option value="Operator LT & WT">Operator LT &amp; WT</option>
-                                        <option value="Driver Truck">Driver Truck</option>
+                                        <option value="Driver Elf">Driver Elf</option>
                                         <option value="Rigger">Rigger</option>
                                         <option value="Oilman">Oilman</option>
                                         <option value="Washingman">Washingman</option>
@@ -2181,7 +2218,7 @@
                         <!-- Bar Menu Absensi -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                            <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="absensi-bar-menu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" id="btn-absensi-view-monitoring"
                                     onclick="switchAbsensiSubView('monitoring')"
                                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
@@ -2501,7 +2538,7 @@
                         <!-- Bar Menu HM & UA -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                            <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="hmua-bar-menu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" id="btn-hmua-view-hm" onclick="switchHmUaSubView('hm')"
                                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
                                     <i class="fa-solid fa-gauge-high"></i>
@@ -3171,8 +3208,8 @@
                 <!-- ========================================================= -->
                 <section id="section-operasional" class="spa-section hidden flex-1 flex-col space-y-3">
                     <!-- Quick Submenu Switcher (Mobile) -->
-                    <div class="lg:hidden bg-white rounded-xl shadow-sm border border-gray-200 p-2">
-                        <div class="flex items-center gap-1 p-1 rounded-xl bg-gray-100">
+                    <div id="ops-mob-switcher-card" class="lg:hidden mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 p-2">
+                        <div id="ops-mob-switcher-track" class="flex items-center gap-1 p-1 rounded-xl bg-gray-100">
                             <button type="button" id="ops-mob-tab-lt-wt" onclick="navigateTo('operasional', 'lt-wt')"
                                 class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all">
                                 Lubetruck / Watertruck
@@ -3309,8 +3346,8 @@
                     <!-- SUB-VIEW 5A: ROSTER ALL -->
                     <div id="roster-view-all" class="flex-1 flex flex-col space-y-3 min-h-0">
                         <!-- Sub-Menu Bar Jabatan Roster -->
-                        <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 overflow-x-auto">
-                            <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
+                        <div id="roster-all-barmenu-card" class="mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 overflow-x-auto">
+                            <div id="roster-all-barmenu" class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" onclick="navigateTo('roster', 'all')" data-roster-subtab="all"
                                     class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all">Semua</button>
                                 <button type="button" onclick="navigateTo('roster', 'gl')" data-roster-subtab="gl"
@@ -3337,10 +3374,6 @@
                                     data-roster-subtab="operator-exca-dozer"
                                     class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Operator
                                     Exca &amp; Dozer</button>
-                                <button type="button" onclick="navigateTo('roster', 'driver-truck')"
-                                    data-roster-subtab="driver-truck"
-                                    class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Driver
-                                    Truck</button>
                                 <button type="button" onclick="navigateTo('roster', 'driver-elf')"
                                     data-roster-subtab="driver-elf"
                                     class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Driver
@@ -3717,7 +3750,7 @@
                         <!-- Bar 1: Pilihan 3 Format Settingan & Pencarian -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
-                            <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="roster-daily-barmenu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" onclick="switchRosterDailyFormat('ltwt')" data-daily-format="ltwt"
                                     class="roster-daily-format-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center justify-center">
                                     <span>Settingan LT &amp; WT</span>
@@ -3863,9 +3896,9 @@
                 <!-- ========================================================= -->
                 <section id="section-master" class="spa-section hidden flex-1 flex-col space-y-3">
                     <!-- Sub-tab Navigation Master Data -->
-                    <div
-                        class="bg-white rounded-xl shadow-sm border border-gray-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-xl">
+                    <div id="master-bar-menu-card"
+                        class="mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div id="master-subtab-bar" class="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-xl">
                             <button type="button" onclick="navigateTo('master', 'manpower')" data-master-tab="manpower"
                                 class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
                                 <i class="fa-solid fa-users"></i><span>Nama Manpower</span>
@@ -3943,12 +3976,14 @@
                         class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                         <div
                             class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                            <div class="relative w-56 sm:w-64 max-w-full">
-                                <i
-                                    class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                <input id="master-jabatan-search" type="text" oninput="renderMasterJabatanTable()"
-                                    placeholder="Cari nama jabatan..."
-                                    class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                            <div id="master-jabatan-search-wrap" class="flex flex-wrap items-center gap-2">
+                                <div class="relative w-56 sm:w-64 max-w-full">
+                                    <i
+                                        class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                                    <input id="master-jabatan-search" type="text" oninput="renderMasterJabatanTable()"
+                                        placeholder="Cari nama jabatan..."
+                                        class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                                </div>
                             </div>
                             <button type="button" onclick="openMasterItemModal('jabatan')"
                                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
@@ -3979,12 +4014,14 @@
                         class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                         <div
                             class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                            <div class="relative w-56 sm:w-64 max-w-full">
-                                <i
-                                    class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                <input id="master-perusahaan-search" type="text" oninput="renderMasterPerusahaanTable()"
-                                    placeholder="Cari kode atau nama perusahaan..."
-                                    class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                            <div id="master-perusahaan-search-wrap" class="flex flex-wrap items-center gap-2">
+                                <div class="relative w-56 sm:w-64 max-w-full">
+                                    <i
+                                        class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                                    <input id="master-perusahaan-search" type="text" oninput="renderMasterPerusahaanTable()"
+                                        placeholder="Cari kode atau nama perusahaan..."
+                                        class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                                </div>
                             </div>
                             <button type="button" onclick="openMasterItemModal('perusahaan')"
                                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
@@ -4063,7 +4100,7 @@
                         class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                         <div
                             class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2">
+                            <div id="master-kode-search-wrap" class="flex flex-wrap items-center gap-2">
                                 <div class="relative w-52 sm:w-64 max-w-full">
                                     <i
                                         class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
@@ -4108,7 +4145,7 @@
                         class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                         <div
                             class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2">
+                            <div id="master-spi-search-wrap" class="flex flex-wrap items-center gap-2">
                                 <div class="relative w-52 sm:w-64 max-w-full">
                                     <i
                                         class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
@@ -4378,7 +4415,6 @@
                                 <option value="Operator Forklift">Operator Forklift</option>
                                 <option value="Operator Exca & Dozer">Operator Exca &amp; Dozer</option>
                                 <option value="Operator LT & WT">Operator LT &amp; WT</option>
-                                <option value="Driver Truck">Driver Truck</option>
                                 <option value="Driver Elf">Driver Elf</option>
                                 <option value="Rigger">Rigger</option>
                                 <option value="Helper Lowboy">Helper Lowboy</option>
@@ -5417,9 +5453,9 @@
                             </label>
                             <label
                                 class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-gray-200 text-[10px] text-gray-700 cursor-pointer hover:border-teal-300">
-                                <input type="checkbox" value="Driver Truck" onchange="onSpecificInfoAudienceChange()"
+                                <input type="checkbox" value="Driver Elf" onchange="onSpecificInfoAudienceChange()"
                                     class="info-audience-checkbox rounded text-teal-600 focus:ring-teal-500">
-                                <span class="truncate">Driver Truck</span>
+                                <span class="truncate">Driver Elf</span>
                             </label>
                             <label
                                 class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-gray-200 text-[10px] text-gray-700 cursor-pointer hover:border-teal-300">

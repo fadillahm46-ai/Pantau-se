@@ -380,12 +380,38 @@ let masterJabatanState = [
     { id: 6, nama: 'Operator Forklift' },
     { id: 7, nama: 'Operator Exca & Dozer' },
     { id: 8, nama: 'Operator LT & WT' },
-    { id: 9, nama: 'Driver Truck' },
+    { id: 9, nama: 'Driver Elf' },
     { id: 10, nama: 'Rigger & Helper Lowboy' },
     { id: 11, nama: 'Oilman' },
-    { id: 12, nama: 'Washingman' },
-    { id: 13, nama: 'Driver Elf' }
+    { id: 12, nama: 'Washingman' }
 ];
+
+function normalizeMasterJabatanName(rawNama) {
+    const clean = String(rawNama || '').trim();
+    if (!clean) return '';
+    if (clean.toLowerCase().replace(/[\s_-]+/g, ' ') === 'driver truck') return 'Driver Elf';
+    return clean;
+}
+
+function normalizeMasterJabatanList(rows) {
+    if (!Array.isArray(rows)) return [];
+    const byKey = new Map();
+    rows.forEach((item, idx) => {
+        const rawName = String(typeof item === 'object' ? item?.nama : item || '').trim();
+        const nama = normalizeMasterJabatanName(rawName);
+        if (!nama) return;
+        const key = nama.toLowerCase();
+        const idNum = (typeof item === 'object' && item?.id != null && !isNaN(Number(item.id)))
+            ? Number(item.id)
+            : (idx + 1);
+        const isExact = rawName.toLowerCase() === key;
+        const prev = byKey.get(key);
+        if (!prev || (!prev.isExact && isExact)) {
+            byKey.set(key, { item: { id: idNum, nama }, isExact });
+        }
+    });
+    return Array.from(byKey.values()).map(v => v.item);
+}
 
 function normalizeJabatanCanonicalKey(rawJabatan) {
     const clean = String(rawJabatan || '').trim().toLowerCase()
@@ -401,7 +427,7 @@ function normalizeJabatanCanonicalKey(rawJabatan) {
     if (/\bforklift\b/.test(clean)) return 'operator_forklift';
     if (/\bexca|\bexcavator|\bdozer|\bpc\s*\d|\bdz\s*\d|\bd\d{2,3}\b/.test(clean)) return 'operator_exca_dozer';
     if (/\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
-    if ((/\bdriver\b|\btruck\b|\belf\b/.test(clean)) && !/\bcrane\b/.test(clean)) return 'driver_truck';
+    if ((/\bdriver\b|\btruck\b|\belf\b/.test(clean)) && !/\bcrane\b/.test(clean)) return 'driver_elf';
     if (/\brigger\b|\blowboy\b|\bhelper\b/.test(clean)) return 'rigger_helper_lowboy';
     if (/\boil\s*man\b|\boilman\b/.test(clean)) return 'oilman';
     if (/\bwash\s*man\b|\bwashing\s*man\b|\bwashman\b|\bwashingman\b/.test(clean)) return 'washingman';
@@ -592,12 +618,7 @@ function stripLegacyTiaSuffix(rawNama) {
 }
 
 function isDriverElfRole(jabatan) {
-    const clean = String(jabatan || '').trim().toLowerCase()
-        .replace(/[&/+,._-]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-    if (!clean) return false;
-    return /\belf\b/.test(clean) && !/\bcrane\b/.test(clean);
+    return normalizeJabatanCanonicalKey(jabatan) === 'driver_elf';
 }
 
 function isOperatorLtWtRole(jabatan) {
@@ -798,7 +819,7 @@ const PAGE_META = {
     'roster:operator-forklift': { title: 'Roster SE — Operator Forklift', subtitle: 'Jadwal shift bulanan Operator Forklift' },
     'roster:operator-lt-wt': { title: 'Roster SE — Operator LT & WT', subtitle: 'Jadwal shift bulanan Operator Lube Truck & Water Truck' },
     'roster:operator-exca-dozer': { title: 'Roster SE — Operator Exca & Dozer', subtitle: 'Jadwal shift bulanan Operator Excavator & Dozer' },
-    'roster:driver-truck': { title: 'Roster SE — Driver Truck', subtitle: 'Jadwal shift bulanan Driver Truck' },
+    'roster:driver-elf': { title: 'Roster SE — Driver Elf', subtitle: 'Jadwal shift bulanan Driver Elf' },
     'roster:rigger-lowboy': { title: 'Roster SE — Rigger & Helper Lowboy', subtitle: 'Jadwal shift bulanan Rigger & Helper Lowboy' },
     'roster:oilman': { title: 'Roster SE — Oilman', subtitle: 'Jadwal shift bulanan Oilman' },
     'roster:washingman': { title: 'Roster SE — Washingman', subtitle: 'Jadwal shift bulanan Washingman' },
@@ -941,6 +962,9 @@ function navigateTo(section, subSection = null, opts = {}) {
         }
         section = resolved.section;
         subSection = resolved.subSection || null;
+    }
+    if (section === 'roster' && typeof normalizeRosterSubMenuKey === 'function' && subSection && !['roster-all', 'roster-personal', 'roster-daily'].includes(subSection)) {
+        subSection = normalizeRosterSubMenuKey(subSection);
     }
 
     const prevSection = currentSection;

@@ -1088,6 +1088,7 @@ body.theme-glass #mob-filter-sheet-body .mob-flt-period-box select {
 /* Segmented Control Tracks */
 body.theme-glass .inline-flex.rounded-xl.bg-gray-100,
 body.theme-glass .grid.rounded-xl.bg-gray-100,
+body.theme-glass .mob-flt-bar-menu,
 body.theme-glass #mp-detail-tab-switcher>div.grid {
     background: rgba(24, 24, 27, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.85);
@@ -1097,6 +1098,8 @@ body.theme-glass #mp-detail-tab-switcher>div.grid {
 /* Active Segmented Tab Pill */
 body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white,
 body.theme-glass .grid.rounded-xl.bg-gray-100>button.bg-white,
+body.theme-glass .mob-flt-bar-menu>button.bg-white,
+body.theme-glass .mob-flt-bar-menu>button.border-teal-600,
 body.theme-glass #mp-detail-tab-switcher button.bg-white {
     background: #FFFFFF;
     border: 1px solid rgba(24, 24, 27, 0.06);
@@ -2616,5 +2619,10 @@ body.theme-glass .roster-daily-backdrop {
 
 .tia-badge-blue {
     background-color: #2563eb !important;
+    color: #ffffff !important;
+}
+
+.domisili-badge-gray {
+    background-color: #6b7280 !important;
     color: #ffffff !important;
 }
