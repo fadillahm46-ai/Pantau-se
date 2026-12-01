@@ -960,6 +960,9 @@ function stripBulkSelectFromTable(tableEl) {
 }
 
 function refreshAllBulkSelectTablesForRole() {
+    if (!bulkSelectInitialized) {
+        initUniversalTableBulkSelect();
+    }
     document.querySelectorAll('table').forEach(tableEl => {
         refreshBulkSelectForTable(tableEl);
     });

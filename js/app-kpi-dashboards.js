@@ -2049,6 +2049,7 @@ function renderKpiSeUaHmDashboard() {
             : String(noUnit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (key === 'GR501' || /^GR/.test(key)) return 1;
         if (key === 'MC7001' || /^MC/.test(key)) return 2;
+        if (key === 'LB5801' || key === 'LB8501' || /^LB/.test(key)) return 3;
         return 0;
     };
     const orderedLiftingUnits = liftingUnits

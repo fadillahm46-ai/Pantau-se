@@ -383,7 +383,8 @@ let masterJabatanState = [
     { id: 9, nama: 'Driver Truck' },
     { id: 10, nama: 'Rigger & Helper Lowboy' },
     { id: 11, nama: 'Oilman' },
-    { id: 12, nama: 'Washingman' }
+    { id: 12, nama: 'Washingman' },
+    { id: 13, nama: 'Driver Elf' }
 ];
 
 function normalizeJabatanCanonicalKey(rawJabatan) {
@@ -441,8 +442,78 @@ let masterKodeRosterState = [
     { id: 10, kode: 'TR', artiSistem: 'TRAINING', keterangan: 'TRAINING' }
 ];
 
-// Master Kode SPI Bulanan (diisi di Master Data → Kode SPI atau disinkronkan dari Supabase)
+// Master Kode SPI Harian per Tanggal (diisi di Master Data → Kode SPI atau disinkronkan dari Supabase)
 let masterKodeSpiState = [];
+
+function normalizeMasterSpiDateIso(rawDate) {
+    const clean = String(rawDate || '').trim();
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const y = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const d = parseInt(m[3], 10);
+    if (y < 2020 || y > 2099 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+function makeMasterSpiDailyId(tanggalIso, fallbackId = 0) {
+    const cleanIso = normalizeMasterSpiDateIso(tanggalIso);
+    if (cleanIso) return Number(cleanIso.replace(/-/g, ''));
+    return Number(fallbackId) || Date.now();
+}
+
+function stripSpiDailyMetadata(rawKet) {
+    return String(rawKet || '')
+        .replace(/\s*\[SPI_DAILY:\{[\s\S]*\}\]\s*$/i, '')
+        .trim();
+}
+
+function unpackSupabaseMasterKodeSpiRows(cloudRows = []) {
+    const out = [];
+    const seenDates = new Set();
+    (Array.isArray(cloudRows) ? cloudRows : []).forEach((r) => {
+        if (!r) return;
+        const rawKet = String(r.keterangan || '');
+        const dailyMatch = rawKet.match(/\[SPI_DAILY:(\{[\s\S]*\})\]\s*$/i);
+        if (dailyMatch) {
+            try {
+                const dailyMap = JSON.parse(dailyMatch[1]);
+                if (dailyMap && typeof dailyMap === 'object' && !Array.isArray(dailyMap)) {
+                    Object.keys(dailyMap).sort().forEach((isoKey) => {
+                        const cleanIso = normalizeMasterSpiDateIso(isoKey);
+                        const entry = dailyMap[isoKey];
+                        if (!cleanIso || !entry || seenDates.has(cleanIso)) return;
+                        seenDates.add(cleanIso);
+                        const dtObj = new Date(cleanIso + 'T00:00:00');
+                        out.push({
+                            id: makeMasterSpiDailyId(cleanIso),
+                            tanggal: cleanIso,
+                            tahun: dtObj.getFullYear(),
+                            bulan: dtObj.getMonth(),
+                            kodePengawas: String(entry.p ?? entry.kodePengawas ?? '').trim().toUpperCase(),
+                            kodeOperator: String(entry.o ?? entry.kodeOperator ?? '').trim().toUpperCase(),
+                            keterangan: stripSpiDailyMetadata(entry.k ?? entry.keterangan ?? '')
+                        });
+                    });
+                    return;
+                }
+            } catch (_) { /* fallback ke baris bulanan standar */ }
+        }
+        const directIso = normalizeMasterSpiDateIso(r.tanggal || '');
+        const tahun = directIso ? Number(directIso.slice(0, 4)) : Number(r.tahun);
+        const bulan = directIso ? (Number(directIso.slice(5, 7)) - 1) : Number(r.bulan);
+        out.push({
+            id: directIso ? makeMasterSpiDailyId(directIso, r.id) : Number(r.id),
+            tanggal: directIso,
+            tahun,
+            bulan,
+            kodePengawas: String(r.kodePengawas ?? r.kode_pengawas ?? '').trim().toUpperCase(),
+            kodeOperator: String(r.kodeOperator ?? r.kode_operator ?? '').trim().toUpperCase(),
+            keterangan: stripSpiDailyMetadata(rawKet)
+        });
+    });
+    return out;
+}
 
 let rentalBibState = [];
 
@@ -511,6 +582,63 @@ function getAllowedDocsForRole(jabatan) {
     return ['PERMIT_BIB', 'MCU'];
 }
 
+const LEGACY_TIA_SUFFIX_REGEX = /\s*\(\s*TIA(?:\s+ELF)?\s*\)/gi;
+
+function stripLegacyTiaSuffix(rawNama) {
+    return String(rawNama || '')
+        .replace(LEGACY_TIA_SUFFIX_REGEX, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+}
+
+function isDriverElfRole(jabatan) {
+    const clean = String(jabatan || '').trim().toLowerCase()
+        .replace(/[&/+,._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!clean) return false;
+    return /\belf\b/.test(clean) && !/\bcrane\b/.test(clean);
+}
+
+function isOperatorLtWtRole(jabatan) {
+    return normalizeJabatanCanonicalKey(jabatan) === 'operator_lt_wt';
+}
+
+function supportsTiaTypeSelection(jabatan) {
+    return isOperatorLtWtRole(jabatan) || isDriverElfRole(jabatan);
+}
+
+function normalizeTiaJenisValue(rawVal) {
+    const clean = String(rawVal || '').trim().toUpperCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+    if (clean === 'TIA ELF') return 'TIA ELF';
+    if (clean === 'TIA') return 'TIA';
+    return '';
+}
+
+function getDefaultTiaJenisForRole(jabatan) {
+    return isDriverElfRole(jabatan) ? 'TIA ELF' : 'TIA';
+}
+
+function isActivePermitTiaDate(dateStr) {
+    if (!String(dateStr || '').trim()) return false;
+    if (typeof evaluateDocumentStatus !== 'function') return true;
+    const st = evaluateDocumentStatus('PERMIT_TIA', dateStr);
+    return Boolean(st && st.level !== 'none' && st.level !== 'mati');
+}
+
+function getManpowerTiaBadgeType(mp, fallbackJabatan = '') {
+    if (!mp || !mp.docs || !isActivePermitTiaDate(mp.docs.PERMIT_TIA)) return '';
+    const explicit = normalizeTiaJenisValue(mp.docs.PERMIT_TIA_JENIS || mp.docs.tia_jenis || '');
+    if (explicit) return explicit;
+    if (isDriverElfRole(fallbackJabatan) || isDriverElfRole(mp.jabatan)) return 'TIA ELF';
+    return 'TIA';
+}
+
+function handleMpTiaJenisUserChange(selEl) {
+    if (!selEl) return;
+    selEl.dataset.userPicked = '1';
+}
+
 /**
  * Menampilkan / menyembunyikan input Masa Berlaku Dokumen pada modal Manpower sesuai jabatan terpilih.
  */
@@ -519,10 +647,35 @@ function updateDocumentFieldsByRole() {
     const isEditMode = Boolean((document.getElementById('mp-edit-id')?.value || '').trim());
     const showAll = Boolean(document.getElementById('mp-docs-show-all')?.checked);
     const docsSection = document.getElementById('mp-docs-section');
+    const tiaJenisWrap = document.getElementById('mp-tia-jenis-wrap');
+    const tiaJenisEl = document.getElementById('mp-tia-jenis');
+    const tiaDateEl = document.getElementById('mp-exp-permit-tia');
+
+    const syncTiaTypeControl = () => {
+        if (!tiaJenisWrap || !tiaJenisEl) return;
+        const canSelectTiaType = supportsTiaTypeSelection(roleVal);
+        if (canSelectTiaType) {
+            tiaJenisWrap.classList.remove('hidden');
+            const prevRole = tiaJenisEl.dataset.lastRole || '';
+            const prevTiaDate = Boolean(String(tiaDateEl?.value || '').trim()) || tiaJenisEl.dataset.hadActiveTia === '1';
+            const keepElfOnSkillUp = isEditMode && prevTiaDate && isDriverElfRole(prevRole) && isOperatorLtWtRole(roleVal) && tiaJenisEl.value === 'TIA ELF';
+            if (keepElfOnSkillUp) {
+                tiaJenisEl.dataset.userPicked = '1';
+            } else if (tiaJenisEl.dataset.userPicked !== '1') {
+                tiaJenisEl.value = getDefaultTiaJenisForRole(roleVal);
+            }
+            tiaJenisEl.dataset.lastRole = roleVal;
+        } else {
+            tiaJenisWrap.classList.add('hidden');
+            tiaJenisEl.dataset.lastRole = roleVal;
+        }
+    };
+
     if (!docsSection) return;
 
     if (!roleVal && !isEditMode && !showAll) {
         docsSection.classList.add('hidden');
+        syncTiaTypeControl();
         return;
     }
 
@@ -537,6 +690,7 @@ function updateDocumentFieldsByRole() {
             el.classList.add('hidden');
         }
     });
+    syncTiaTypeControl();
 }
 const MCU_VALIDITY_MONTHS = 9;
 
@@ -2001,16 +2155,28 @@ function updateHmAktualManual(recordKey, unit, dateIso, shift, rawValue, rowUid)
     if (stEl) stEl.innerHTML = info.statusHtml;
 }
 
+function normalizeMasterUnitKategori(rawCat) {
+    const clean = String(rawCat || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (!clean) return '';
+    if (clean === 'lt_wt' || clean === 'ltwt' || clean === 'lt_&_wt') return 'lt_wt';
+    if (clean === 'driver_elf' || clean === 'elf' || (clean.includes('driver') && clean.includes('elf'))) return 'driver_elf';
+    if (clean === 'lifting') return 'lifting';
+    return '';
+}
+
 function getUnitCategoryGroup(noUnit, modelTipe = '', explicitCat = '') {
-    if (explicitCat === 'lt_wt' || explicitCat === 'lifting') return explicitCat;
+    const normExplicit = normalizeMasterUnitKategori(explicitCat);
+    if (normExplicit) return normExplicit;
     const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(noUnit));
-    if (unitObj && (unitObj.kategori_unit === 'lt_wt' || unitObj.kategori_unit === 'lifting')) {
-        return unitObj.kategori_unit;
-    }
+    const normObjCat = normalizeMasterUnitKategori(unitObj?.kategori_unit);
+    if (normObjCat) return normObjCat;
     const u = String(noUnit || '').trim().toUpperCase();
     const m = String(modelTipe || '').trim().toUpperCase();
     const isLtOrWt = /^(LT|WT)([\s\-_0-9]|$)/.test(u) || m.includes('LUBE TRUCK') || m.includes('WATER TRUCK') || /\b(LT|WT)\b/.test(m);
-    return isLtOrWt ? 'lt_wt' : 'lifting';
+    if (isLtOrWt) return 'lt_wt';
+    const isDriverElf = /^(ELF)([\s\-_0-9]|$)/.test(u) || /\bELF\b|MICROBUS|MANHAUL/.test(m);
+    if (isDriverElf) return 'driver_elf';
+    return 'lifting';
 }
 
 function syncHmUaDateInputs(dateVal) {
@@ -4897,7 +5063,7 @@ function handleKomisioningExcelFileChange(event) {
                     'Exp TMA', 'Expired TMA', 'Tgl Exp TMA', 'TMA'
                 ]));
 
-                const kategoriRaw = String(findRowValueByAliases(row, ['Kategori Unit', 'Kategori']) || '').trim().toLowerCase();
+                const kategoriRaw = normalizeMasterUnitKategori(findRowValueByAliases(row, ['Kategori Unit', 'Kategori']) || '');
                 const hmRate = parseOptionalKomNumber(findRowValueByAliases(row, ['HM Charge', 'HM Charge (Jam)', 'HM Rate', 'Target HM', 'Rate HM']));
                 const rentalRate = parseOptionalKomNumber(findRowValueByAliases(row, ['Rental Rate', 'Tarif Rental']));
 

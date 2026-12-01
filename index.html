@@ -909,7 +909,7 @@
                     <span class="lg:hidden h-4 w-px bg-gray-300/80 shrink-0"></span>
                     <div class="min-w-0">
                         <h2 id="header-page-title"
-                            class="text-sm sm:text-base lg:text-lg font-bold text-gray-800 truncate leading-tight">
+                            class="text-[16px] sm:text-[17px] lg:text-lg font-bold text-gray-800 truncate leading-tight">
                             Beranda</h2>
                     </div>
                 </div>
@@ -3341,6 +3341,10 @@
                                     data-roster-subtab="driver-truck"
                                     class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Driver
                                     Truck</button>
+                                <button type="button" onclick="navigateTo('roster', 'driver-elf')"
+                                    data-roster-subtab="driver-elf"
+                                    class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Driver
+                                    Elf</button>
                                 <button type="button" onclick="navigateTo('roster', 'rigger-lowboy')"
                                     data-roster-subtab="rigger-lowboy"
                                     class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Rigger
@@ -3619,7 +3623,7 @@
                     </div>
 
                     <!-- SUB-VIEW 5B: ROSTER PERSONAL (KALENDER BULANAN + SETTINGAN UNIT PER TANGGAL) -->
-                    <div id="roster-view-personal" class="hidden flex-1 flex-col space-y-3 min-h-0">
+                    <div id="roster-view-personal" class="hidden flex-1 flex-col space-y-3 min-h-0 min-w-0">
                         <!-- Toolbar Pilih Personil & Periode Kalender -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
@@ -3673,15 +3677,14 @@
                             </div>
                         </div>
 
-                        <!-- Profil Singkat Personil & Ringkasan Shift Bulanan -->
-                        <div id="roster-personal-profile-strip"
-                            class="bg-white rounded-xl shadow-sm border border-gray-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                        </div>
-
-                        <!-- Kalender Bulanan (Compact di HP, +50% Lebih Besar di Komputer — Sinkron Roster ALL) -->
-                        <div
-                            class="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 lg:p-7 w-full max-w-[540px] lg:max-w-[810px] mx-auto">
-                            <div class="flex items-center justify-between mb-3.5 lg:mb-5 px-1">
+                        <!-- Kalender Bulanan Terpadu (Profil + Ringkasan Shift + Kalender dalam 1 Kotak — Siap Screenshot) -->
+                        <div id="roster-personal-card"
+                            class="bg-white rounded-2xl shadow-sm border border-gray-200 p-3.5 sm:p-5 lg:p-6 w-full max-w-[540px] lg:max-w-[810px] mx-auto min-w-0 overflow-hidden">
+                            <!-- Header Profil Singkat Personil & Ringkasan Shift Bulanan -->
+                            <div id="roster-personal-profile-strip"
+                                class="pb-3 mb-3 sm:pb-3.5 sm:mb-3.5 lg:pb-4 lg:mb-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                            </div>
+                            <div class="flex items-center justify-between mb-3 lg:mb-4 px-1">
                                 <button type="button" onclick="changeRosterPersonalMonth(-1)" title="Bulan Sebelumnya"
                                     class="w-7 h-7 lg:w-9 lg:h-9 rounded-lg hover:bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors">
                                     <i class="fa-solid fa-chevron-left text-[11px] lg:text-sm"></i>
@@ -3784,12 +3787,6 @@
                                         <option value="NWS">NWS (Shift 2 - Malam)</option>
                                     </select>
                                 </div>
-                                <button type="button" id="roster-daily-spi-pill" onclick="openActiveMonthKodeSpiModal()"
-                                    title="Klik untuk memperbarui Kode SPI bulan aktif di Master Data"
-                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-semibold transition-colors">
-                                    <i class="fa-solid fa-shield-halved"></i>
-                                    <span id="roster-daily-spi-pill-text">SPI: Belum diatur</span>
-                                </button>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <button type="button" id="btn-roster-daily-save-default"
@@ -3848,11 +3845,14 @@
                             <div id="roster-daily-search-results"
                                 class="hidden border-b border-gray-200 bg-slate-50/95 max-h-44 overflow-y-auto shrink-0">
                             </div>
-                            <div class="flex-1 flex flex-col min-h-0 bg-white">
+                            <div id="roster-daily-editor-wrap" class="relative flex-1 flex flex-col min-h-0 bg-white overflow-hidden">
+                                <div id="roster-daily-backdrop" aria-hidden="true"
+                                    class="roster-daily-backdrop p-5 sm:p-6 pointer-events-none select-none overflow-hidden"></div>
                                 <textarea id="roster-daily-preview" oninput="onRosterDailyPreviewManualEdit()"
+                                    onscroll="syncRosterDailyBackdropScroll()"
                                     onblur="flushRosterDailyLiveUnitSync(true)"
                                     spellcheck="false"
-                                    class="flex-1 w-full min-h-[500px] p-5 sm:p-6 bg-white text-gray-900 font-mono text-[12px] leading-relaxed resize-y focus:outline-none"></textarea>
+                                    class="roster-daily-textarea relative z-10 flex-1 w-full min-h-[500px] p-5 sm:p-6 bg-transparent text-gray-900 font-mono text-[12px] leading-relaxed resize-y focus:outline-none"></textarea>
                             </div>
                         </div>
                     </div>
@@ -4029,6 +4029,7 @@
                                     <option value="all">Semua Kategori Unit</option>
                                     <option value="lifting">Lifting</option>
                                     <option value="lt_wt">LT &amp; WT</option>
+                                    <option value="driver_elf">Driver Elf</option>
                                 </select>
                             </div>
                             <button type="button" onclick="openMasterItemModal('unit')"
@@ -4112,7 +4113,7 @@
                                     <i
                                         class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                                     <input id="master-spi-search" type="text" oninput="renderMasterKodeSpiTable()"
-                                        placeholder="Cari bulan, kode pengawas/operator..."
+                                        placeholder="Cari tanggal, kode pengawas/operator..."
                                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                 </div>
                             </div>
@@ -4134,7 +4135,7 @@
                                     <tr
                                         class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">
                                         <th class="py-3 px-4 font-normal whitespace-nowrap w-12 text-center">NO</th>
-                                        <th class="py-3 px-4 font-normal whitespace-nowrap">BULAN &amp; TAHUN</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">TANGGAL</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">KODE SPI PENGAWAS</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">KODE SPI OPERATOR</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">KETERANGAN</th>
@@ -4193,7 +4194,7 @@
         class="lg:hidden fixed bottom-3 inset-x-0 px-3 z-30 pointer-events-none flex justify-center"
         aria-label="Mobile Navigation">
         <div id="mobile-bottom-nav-dock"
-            class="pointer-events-auto relative overflow-hidden w-[76vw] min-w-[266px] max-w-[356px] bg-white/80 backdrop-blur-xl border border-white/90 rounded-full shadow-[0_10px_28px_-6px_rgba(15,23,42,0.16),0_2px_8px_rgba(0,0,0,0.06)] px-1 py-1">
+            class="pointer-events-auto relative overflow-hidden w-[86vw] min-w-[280px] max-w-[388px] bg-white/80 backdrop-blur-xl border border-white/90 rounded-full shadow-[0_10px_28px_-6px_rgba(15,23,42,0.16),0_2px_8px_rgba(0,0,0,0.06)] px-1 py-1">
             <div id="mobile-bottom-nav-grid" class="relative z-[1] grid grid-cols-5 items-center gap-0.5">
                 <!-- Dirender dinamis sesuai 4 role oleh updateMobileNavigationUi() -->
             </div>
@@ -4215,8 +4216,8 @@
             <div
                 class="px-4 h-12 border-b border-gray-200 flex items-center justify-between gap-2 bg-[#F4F5F7] shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
-                    <i id="mobile-submenu-drawer-icon" class="fa-solid fa-bars text-teal-600 text-sm shrink-0"></i>
-                    <h3 id="mobile-submenu-drawer-title" class="text-xs font-extrabold text-gray-800 truncate">Sub-Menu
+                    <i id="mobile-submenu-drawer-icon" class="fa-solid fa-bars text-teal-600 text-base lg:text-sm shrink-0"></i>
+                    <h3 id="mobile-submenu-drawer-title" class="text-[14px] lg:text-xs font-extrabold text-gray-800 truncate">Sub-Menu
                     </h3>
                 </div>
                 <button type="button" onclick="closeMobileSubmenuDrawer()" title="Tutup"
@@ -4240,8 +4241,8 @@
             <div
                 class="px-4 h-12 border-b border-gray-200 flex items-center justify-between gap-2 bg-[#F2EEE7] shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
-                    <i class="fa-solid fa-filter text-teal-600 text-sm shrink-0"></i>
-                    <h3 id="mob-filter-sheet-title" class="text-xs font-extrabold text-gray-800 truncate">Filter</h3>
+                    <i class="fa-solid fa-filter text-teal-600 text-base lg:text-sm shrink-0"></i>
+                    <h3 id="mob-filter-sheet-title" class="text-[14px] lg:text-xs font-extrabold text-gray-800 truncate">Filter</h3>
                 </div>
                 <button type="button" onclick="closeMobileFilterDrawer()" title="Tutup Filter"
                     class="w-7 h-7 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0">
@@ -4463,6 +4464,15 @@
                                     class="block text-[9px] font-semibold text-gray-700 mb-1">Permit TIA (Exp ID Card)</label>
                                 <input id="mp-exp-permit-tia" type="date"
                                     class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                <div id="mp-tia-jenis-wrap" class="hidden mt-1.5">
+                                    <label for="mp-tia-jenis"
+                                        class="block text-[9px] font-semibold text-blue-700 mb-1">Golongan Simper TIA (LTWT &amp; Driver Elf)</label>
+                                    <select id="mp-tia-jenis" onchange="handleMpTiaJenisUserChange(this)"
+                                        class="w-full px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50/70 text-xs font-semibold text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                        <option value="TIA">TIA</option>
+                                        <option value="TIA ELF">TIA ELF</option>
+                                    </select>
+                                </div>
                             </div>
                             <div data-doc-field="MCU">
                                 <label for="mp-mcu-awal" class="block text-[9px] font-semibold text-gray-700 mb-1">Awal
@@ -4582,6 +4592,118 @@
                         <span>Import Excel</span>
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4A2. MODAL PILIHAN SUMBER UPLOAD DOKUMEN DI HP (KAMERA / DOKUMEN)     -->
+    <!-- ===================================================================== -->
+    <div id="modal-mp-doc-source" onclick="if (event.target === this) closeManpowerDocSourceSheet()"
+        class="fixed inset-0 z-[70] hidden items-end sm:items-center justify-center p-2 sm:p-4 bg-gray-900/55 backdrop-blur-sm">
+        <div
+            class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-gray-800 truncate">Pilih Metode Upload</h3>
+                    <p id="mp-doc-source-label" class="text-[11px] text-gray-500 truncate mt-0.5">Foto Dokumen</p>
+                </div>
+                <button type="button" onclick="closeManpowerDocSourceSheet()"
+                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-2.5">
+                <label for="mp-doc-mobile-camera-input"
+                    class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-teal-50/70 hover:border-teal-300 active:scale-[0.99] transition-all cursor-pointer">
+                    <div
+                        class="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-camera text-base"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-gray-800">Pakai Kamera</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">Ambil foto langsung menggunakan kamera HP</p>
+                    </div>
+                    <i class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0"></i>
+                    <input id="mp-doc-mobile-camera-input" type="file" accept="image/*" capture="environment"
+                        class="hidden">
+                </label>
+
+                <label for="mp-doc-mobile-doc-input"
+                    class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-sky-50/70 hover:border-sky-300 active:scale-[0.99] transition-all cursor-pointer">
+                    <div
+                        class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-folder-open text-base"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-gray-800">Ambil dari Dokumen</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">Pilih foto atau dokumen PDF dari penyimpanan HP</p>
+                    </div>
+                    <i class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0"></i>
+                    <input id="mp-doc-mobile-doc-input" type="file" accept="image/*,application/pdf,.pdf" class="hidden">
+                </label>
+            </div>
+            <div class="px-4 py-3 bg-gray-50/80 border-t border-gray-100">
+                <button type="button" onclick="closeManpowerDocSourceSheet()"
+                    class="w-full py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-600 transition-colors">
+                    Batal
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4A2. MODAL PILIHAN SUMBER UPLOAD DOKUMEN DI HP (KAMERA / DOKUMEN)     -->
+    <!-- ===================================================================== -->
+    <div id="modal-mp-doc-source" onclick="if (event.target === this) closeManpowerDocSourceSheet()"
+        class="fixed inset-0 z-[70] hidden items-end sm:items-center justify-center p-2 sm:p-4 bg-gray-900/55 backdrop-blur-sm">
+        <div
+            class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-gray-800 truncate">Pilih Metode Upload</h3>
+                    <p id="mp-doc-source-label" class="text-[11px] text-gray-500 truncate mt-0.5">Foto Dokumen</p>
+                </div>
+                <button type="button" onclick="closeManpowerDocSourceSheet()"
+                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-2.5">
+                <label for="mp-doc-mobile-camera-input"
+                    class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-teal-50/70 hover:border-teal-300 active:scale-[0.99] transition-all cursor-pointer">
+                    <div
+                        class="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-camera text-base"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-gray-800">Pakai Kamera</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">Ambil foto langsung menggunakan kamera HP</p>
+                    </div>
+                    <i class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0"></i>
+                    <input id="mp-doc-mobile-camera-input" type="file" accept="image/*" capture="environment"
+                        class="hidden">
+                </label>
+
+                <label for="mp-doc-mobile-doc-input"
+                    class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-sky-50/70 hover:border-sky-300 active:scale-[0.99] transition-all cursor-pointer">
+                    <div
+                        class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-folder-open text-base"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-gray-800">Ambil dari Dokumen</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">Pilih foto atau dokumen PDF dari penyimpanan HP</p>
+                    </div>
+                    <i class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0"></i>
+                    <input id="mp-doc-mobile-doc-input" type="file" accept="image/*,application/pdf,.pdf" class="hidden">
+                </label>
+            </div>
+            <div class="px-4 py-3 bg-gray-50/80 border-t border-gray-100">
+                <button type="button" onclick="closeManpowerDocSourceSheet()"
+                    class="w-full py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-600 transition-colors">
+                    Batal
+                </button>
             </div>
         </div>
     </div>
@@ -5544,6 +5666,7 @@
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
                                 <option value="lifting">Lifting (Crane / Telehandler)</option>
                                 <option value="lt_wt">LT &amp; WT (Support Truck)</option>
+                                <option value="driver_elf">Driver Elf</option>
                             </select>
                         </div>
                     </div>
@@ -5616,34 +5739,13 @@
                     </div>
                 </div>
 
-                <!-- Fields: Kode SPI (Bulanan) -->
+                <!-- Fields: Kode SPI (Harian per Tanggal) -->
                 <div id="master-fields-kode-spi" class="hidden space-y-3">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label for="master-spi-month" class="block text-xs font-semibold text-gray-700 mb-1">Bulan
-                                Berlaku *</label>
-                            <select id="master-spi-month"
-                                class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
-                                <option value="0">Januari</option>
-                                <option value="1">Februari</option>
-                                <option value="2">Maret</option>
-                                <option value="3">April</option>
-                                <option value="4">Mei</option>
-                                <option value="5">Juni</option>
-                                <option value="6">Juli</option>
-                                <option value="7">Agustus</option>
-                                <option value="8">September</option>
-                                <option value="9">Oktober</option>
-                                <option value="10" selected>November</option>
-                                <option value="11">Desember</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label for="master-spi-year" class="block text-xs font-semibold text-gray-700 mb-1">Tahun
-                                *</label>
-                            <input id="master-spi-year" type="number" min="2024" max="2035" value="2026"
-                                class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        </div>
+                    <div>
+                        <label for="master-spi-date" class="block text-xs font-semibold text-gray-700 mb-1">Tanggal
+                            Berlaku *</label>
+                        <input id="master-spi-date" type="date"
+                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
@@ -5662,7 +5764,7 @@
                     <div>
                         <label for="master-spi-ket" class="block text-xs font-semibold text-gray-700 mb-1">Keterangan
                             (Opsional)</label>
-                        <input id="master-spi-ket" type="text" placeholder="Contoh: Kode SPI Safety Bulan November 2026"
+                        <input id="master-spi-ket" type="text" placeholder="Contoh: Kode SPI Tgl 01 Des 2026"
                             class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                     </div>
                 </div>

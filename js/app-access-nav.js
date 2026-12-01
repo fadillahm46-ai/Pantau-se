@@ -99,6 +99,7 @@ function getManpowerTeamInfo() {
         : jabatan.toLowerCase();
 
     if (canon === 'driver_truck') {
+        const isDriverElf = String(jabatan || '').toLowerCase().includes('elf');
         return {
             isManpower: true,
             viewOnly: true,
@@ -108,8 +109,8 @@ function getManpowerTeamInfo() {
             canAccessKpi: false,
             allowedKpiTabs: [],
             defaultKpiTab: 'lifting',
-            allowedRosterSubTabs: ['driver-truck'],
-            defaultRosterSubTab: 'driver-truck',
+            allowedRosterSubTabs: ['driver-truck', 'driver-elf'],
+            defaultRosterSubTab: isDriverElf ? 'driver-elf' : 'driver-truck',
             allowedDailyFormats: ['driver'],
             defaultDailyFormat: 'driver'
         };
@@ -478,10 +479,10 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
                     <button type="button" onclick="${onclickCall}" data-mobnav="${item.id}"
                         class="mob-nav-btn ${isAct ? 'is-active' : ''} flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full bg-transparent focus:outline-none">
                         <span class="mob-nav-icon flex items-center justify-center relative">
-                            <i class="fa-solid ${item.icon} text-[13.5px]"></i>
+                            <i class="fa-solid ${item.icon} text-[15.5px]"></i>
                             ${mobBadgeHtml}
                         </span>
-                        <span class="mob-nav-label text-[8px] font-semibold leading-none mt-1 truncate max-w-full">${escapeHtml(item.label)}</span>
+                        <span class="mob-nav-label text-[10.5px] font-semibold leading-none mt-1 truncate max-w-full">${escapeHtml(item.label)}</span>
                     </button>
                 `;
             }).join('');
@@ -559,15 +560,15 @@ function renderMobileSubmenuDrawerContent(section = currentSection, subSection =
         const isAct = sm.key === activeSubKey;
         const badgeCount = sm.badgeId ? (document.getElementById(sm.badgeId)?.textContent || '').trim() : '';
         const badgeHtml = (badgeCount && Number(badgeCount) > 0)
-            ? `<span class="px-1.5 py-0.5 rounded-full bg-red-100 text-red-600 text-[9px] font-bold">${escapeHtml(badgeCount)}</span>`
+            ? `<span class="px-1.5 py-0.5 rounded-full bg-red-100 text-red-600 text-[11px] lg:text-[9px] font-bold">${escapeHtml(badgeCount)}</span>`
             : '';
 
         return `
             <button type="button" onclick="navigateTo('${section}', '${sm.key}'); closeMobileSubmenuDrawer();"
-                class="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs transition-all text-left ${isAct ? 'bg-teal-50 text-teal-700 font-bold border border-teal-200/80 shadow-2xs' : 'text-gray-700 hover:bg-gray-100 font-medium border border-transparent'}">
+                class="w-full flex items-center justify-between gap-2.5 px-3.5 py-3 lg:py-2.5 rounded-xl text-[14px] lg:text-xs transition-all text-left ${isAct ? 'bg-teal-50 text-teal-700 font-bold border border-teal-200/80 shadow-2xs' : 'text-gray-700 hover:bg-gray-100 font-medium border border-transparent'}">
                 <span class="flex items-center gap-2.5 min-w-0">
                     <span class="w-2 h-2 rounded-full shrink-0 ${isAct ? 'bg-teal-500' : 'bg-gray-300'}"></span>
-                    <i class="fa-solid ${sm.icon || 'fa-circle'} w-4 text-center text-[11px] ${isAct ? 'text-teal-600' : 'text-gray-400'} shrink-0"></i>
+                    <i class="fa-solid ${sm.icon || 'fa-circle'} w-4 text-center text-[14px] lg:text-[11px] ${isAct ? 'text-teal-600' : 'text-gray-400'} shrink-0"></i>
                     <span class="truncate">${escapeHtml(sm.label)}</span>
                 </span>
                 ${badgeHtml}
@@ -1518,7 +1519,7 @@ function renderProfilSection() {
     const metaTokens = [ctx.jabatan || roleMeta.label, ctx.perusahaan, ctx.domisili].filter(Boolean);
     const roleMetaLine = metaTokens.join(' • ');
     const nrpLineHtml = (ctx.nrp && ctx.nrp.toUpperCase() !== 'ADMIN')
-        ? `<p class="text-[12.5px] font-bold text-zinc-300 mt-0.5 font-mono truncate">NRP: ${escapeHtml(ctx.nrp)}</p>`
+        ? `<p class="text-[16.5px] lg:text-[12.5px] font-bold text-zinc-300 mt-0.5 font-mono truncate">NRP: ${escapeHtml(ctx.nrp)}</p>`
         : '';
 
     const kontakDisplay = ctx.kontak ? escapeHtml(ctx.kontak) : '<span class="italic text-zinc-400 font-normal">Belum diisi</span>';
@@ -1527,13 +1528,13 @@ function renderProfilSection() {
     const contactLinesHtml = (ctx.isMpAccount || ctx.kontak || ctx.email)
         ? `
             <div class="mt-1.5 space-y-0.5">
-                <p class="flex items-center gap-1.5 text-[11.5px] font-semibold text-emerald-300 font-mono truncate">
-                    <i class="fa-brands fa-whatsapp text-[13px] text-emerald-400 shrink-0"></i>
-                    <span class="truncate">${kontakDisplay}</span>
+                <p class="flex items-center gap-1.5 text-[15px] lg:text-[11.5px] font-semibold text-emerald-300 font-mono truncate">
+                    <i class="fa-brands fa-whatsapp text-[16px] lg:text-[13px] text-emerald-400 shrink-0"></i>
+                    <span class="truncate pr-1">${kontakDisplay}</span>
                 </p>
-                <p class="flex items-center gap-1.5 text-[11px] font-medium text-zinc-200 truncate">
-                    <i class="fa-regular fa-envelope text-[11px] text-zinc-400 shrink-0"></i>
-                    <span class="truncate">${emailDisplay}</span>
+                <p class="flex items-center gap-1.5 text-[14.5px] lg:text-[11px] font-medium text-zinc-200 truncate">
+                    <i class="fa-regular fa-envelope text-[14.5px] lg:text-[11px] text-zinc-400 shrink-0"></i>
+                    <span class="truncate pr-1">${emailDisplay}</span>
                 </p>
             </div>
         `
@@ -1543,8 +1544,8 @@ function renderProfilSection() {
     const heroRoleBadgeHtml = role === 'karyawan'
         ? '<span></span>'
         : `
-            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[9px] font-bold ${roleMeta.heroBadgeCls} truncate">
-                <i class="fa-solid ${roleMeta.icon} text-[8.5px] shrink-0"></i>
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 lg:px-2.5 lg:py-0.5 rounded-full border text-[12.5px] lg:text-[9px] font-bold ${roleMeta.heroBadgeCls} truncate">
+                <i class="fa-solid ${roleMeta.icon} text-[11.5px] lg:text-[8.5px] shrink-0"></i>
                 <span class="truncate">${escapeHtml(roleMeta.fullLabel)}</span>
             </span>
         `;
@@ -1557,12 +1558,12 @@ function renderProfilSection() {
                     <button type="button" onclick="openProfilEditContactModal()"
                         title="Edit Foto, No HP & Email"
                         aria-label="Edit Foto, No HP dan Email"
-                        class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors">
-                        <i class="fa-solid fa-pen text-[11px]"></i>
+                        class="w-9 h-9 lg:w-8 lg:h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors">
+                        <i class="fa-solid fa-pen text-[14px] lg:text-[11px]"></i>
                     </button>
                     <button type="button" onclick="confirmPantauLogout()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-red-500/90 border border-white/20 text-white text-[11px] font-semibold transition-colors">
-                        <i class="fa-solid fa-right-from-bracket text-[11px]"></i>
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 lg:px-3 lg:py-1.5 rounded-xl bg-white/15 hover:bg-red-500/90 border border-white/20 text-white text-[14.5px] lg:text-[11px] font-semibold transition-colors">
+                        <i class="fa-solid fa-right-from-bracket text-[14px] lg:text-[11px]"></i>
                         <span>Keluar</span>
                     </button>
                 </div>
@@ -1582,11 +1583,11 @@ function renderProfilSection() {
                     </span>
                 </button>
                 <div class="min-w-0 flex-1">
-                    <h3 class="text-[17px] sm:text-[18px] font-extrabold tracking-wide text-white uppercase truncate leading-tight">
+                    <h3 class="text-[22px] sm:text-[23px] lg:text-[18px] font-extrabold tracking-wide text-white uppercase truncate leading-tight">
                         ${escapeHtml(ctx.nama || 'Pengguna')}
                     </h3>
                     ${nrpLineHtml}
-                    <p class="text-[10.5px] font-medium text-zinc-300 uppercase tracking-wide mt-0.5 truncate">
+                    <p class="text-[14px] lg:text-[10.5px] font-medium text-zinc-300 uppercase tracking-wide mt-0.5 truncate">
                         ${escapeHtml(roleMetaLine)}
                     </p>
                     ${contactLinesHtml}
@@ -1604,15 +1605,12 @@ function renderProfilSection() {
             const isOpen = Boolean(profilMenuOpenState[grp.key]);
             const subHtml = hasSub
                 ? `
-                    <div id="profil-submenu-${grp.key}" class="${isOpen ? '' : 'hidden'} mt-1.5 ml-4 pl-3 border-l-2 border-teal-100 space-y-1 pb-1">
+                    <div id="profil-submenu-${grp.key}" class="${isOpen ? '' : 'hidden'} mt-1.5 ml-3 pl-3 border-l-2 border-teal-100 space-y-1 pb-1">
                         ${grp.subMenus.map(sm => `
                             <button type="button" onclick="navigateTo('${grp.key}', '${sm.key}')"
-                                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-gray-700 hover:bg-teal-50 hover:text-teal-700 text-left transition-colors">
-                                <span class="flex items-center gap-2.5 min-w-0">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0"></span>
-                                    <span class="truncate">${escapeHtml(sm.label)}</span>
-                                </span>
-                                <i class="fa-solid fa-chevron-right text-[9px] text-gray-300 shrink-0"></i>
+                                class="w-full flex items-center justify-between gap-2 px-3 py-2.5 lg:py-2 rounded-xl text-[13.5px] lg:text-xs font-medium text-gray-700 hover:bg-teal-50 hover:text-teal-700 text-left transition-colors">
+                                <span class="truncate">${escapeHtml(sm.label)}</span>
+                                <i class="fa-solid fa-chevron-right text-[12px] lg:text-[9px] text-gray-300 shrink-0"></i>
                             </button>
                         `).join('')}
                     </div>
@@ -1622,14 +1620,9 @@ function renderProfilSection() {
             return `
                 <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
                     <button type="button" onclick="${hasSub ? `toggleProfilMenuDropdown('${grp.key}')` : `navigateTo('${grp.key}')`}"
-                        class="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
-                        <span class="flex items-center gap-3 min-w-0">
-                            <span class="w-8 h-8 rounded-xl ${grp.iconBg} flex items-center justify-center shrink-0">
-                                <i class="fa-solid ${grp.icon} text-xs"></i>
-                            </span>
-                            <span class="text-xs font-bold text-gray-800 truncate">${escapeHtml(grp.title)}</span>
-                        </span>
-                        ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[10px] text-gray-300 shrink-0"></i>`}
+                        class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
+                        <span class="text-[14.5px] lg:text-xs font-bold text-gray-800 truncate min-w-0">${escapeHtml(grp.title)}</span>
+                        ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-[14px] lg:text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>`}
                     </button>
                     ${subHtml}
                 </div>
@@ -1637,8 +1630,8 @@ function renderProfilSection() {
         }).join('');
 
         overflowMenuHtml = `
-            <div class="space-y-2">
-                <p class="px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">Menu Lainnya</p>
+            <div class="space-y-2.5 lg:space-y-2">
+                <p class="px-1 text-[13.5px] lg:text-[10px] font-bold uppercase tracking-wider text-gray-400">Menu Lainnya</p>
                 <div class="space-y-2">
                     ${cardsHtml}
                 </div>
@@ -1668,11 +1661,11 @@ function renderProfilSection() {
             const statusText = ev ? ev.subText : '-';
             const statusCls = ev ? ev.subColor : 'text-gray-400';
             return `
-                <div class="flex items-center justify-between gap-2 py-2">
-                    <span class="text-[11px] font-semibold text-gray-600">${escapeHtml(docLabels[docKey] || docKey)}</span>
+                <div class="flex items-center justify-between gap-2 py-2.5 lg:py-2">
+                    <span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600">${escapeHtml(docLabels[docKey] || docKey)}</span>
                     <div class="text-right">
-                        <p class="text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
-                        ${dt ? `<p class="text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
+                        <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
+                        ${dt ? `<p class="text-[12px] lg:text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
                     </div>
                 </div>
             `;
@@ -1681,18 +1674,16 @@ function renderProfilSection() {
         personalCardHtml = `
             <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-4 space-y-3">
                 <div class="flex items-center justify-between gap-2">
-                    <h4 class="text-xs font-bold text-gray-800 flex items-center gap-2">
-                        <i class="fa-solid fa-id-card text-teal-600"></i>
+                    <h4 class="text-[14.5px] lg:text-xs font-bold text-gray-800 flex items-center gap-2">
                         <span>Status Dokumen &amp; Legalitas Saya</span>
                     </h4>
                     <button type="button" onclick="jumpSearchToRosterPersonal(${Number(matchedMp.id)})"
-                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10px] font-semibold transition-colors">
-                        <i class="fa-solid fa-calendar-day text-[9px]"></i>
+                        class="inline-flex items-center gap-1 px-3 py-1.5 lg:px-2.5 lg:py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[13px] lg:text-[10px] font-semibold transition-colors shrink-0">
                         <span>Roster Saya</span>
                     </button>
                 </div>
                 <div class="divide-y divide-gray-100">
-                    ${docItemsHtml || '<p class="text-xs text-gray-400 py-2">Belum ada data dokumen.</p>'}
+                    ${docItemsHtml || '<p class="text-[14px] lg:text-xs text-gray-400 py-2">Belum ada data dokumen.</p>'}
                 </div>
             </div>
         `;
@@ -1703,25 +1694,20 @@ function renderProfilSection() {
         : { id: 'porcelain-obsidian', name: 'Porcelain Glossy', swatches: ['#F3F4F6', '#FFFFFF', '#18181B'] };
 
     const themeMenuCardHtml = `
-        <div class="space-y-2">
-            <p class="px-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">Tampilan</p>
+        <div class="space-y-2.5 lg:space-y-2">
+            <p class="px-1 text-[13.5px] lg:text-[10px] font-bold uppercase tracking-wider text-gray-400">Tampilan</p>
             <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
                 <button type="button" onclick="openPantauThemeModal()"
-                    class="w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
-                    <span class="flex items-center gap-3 min-w-0">
-                        <span class="w-8 h-8 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-                            <i class="fa-solid fa-palette text-xs"></i>
-                        </span>
-                        <span class="min-w-0">
-                            <span class="block text-xs font-bold text-gray-800 truncate">Tema</span>
-                            <span id="profil-theme-active-name" class="block text-[10px] text-gray-500 truncate">${escapeHtml(activeThemeMeta.name)}</span>
-                        </span>
+                    class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
+                    <span class="min-w-0">
+                        <span class="block text-[14.5px] lg:text-xs font-bold text-gray-800 truncate">Tema</span>
+                        <span id="profil-theme-active-name" class="block text-[13px] lg:text-[10px] text-gray-500 truncate mt-0.5">${escapeHtml(activeThemeMeta.name)}</span>
                     </span>
                     <span class="flex items-center gap-2 shrink-0">
                         <span id="profil-theme-active-dots" class="inline-flex items-center -space-x-1">
-                            ${(activeThemeMeta.swatches || []).slice(0, 3).map(c => `<span class="w-3.5 h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`).join('')}
+                            ${(activeThemeMeta.swatches || []).slice(0, 3).map(c => `<span class="w-4 h-4 lg:w-3.5 lg:h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`).join('')}
                         </span>
-                        <i class="fa-solid fa-chevron-right text-[10px] text-gray-300 shrink-0"></i>
+                        <i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>
                     </span>
                 </button>
             </div>
@@ -1734,7 +1720,7 @@ function renderProfilSection() {
             ${overflowMenuHtml}
             ${personalCardHtml}
             ${themeMenuCardHtml}
-            <p class="lg:hidden text-center text-[11px] italic font-normal text-[#D2CBC0] pt-4 pb-1 select-none tracking-wide">created by @fadilm</p>
+            <p class="lg:hidden text-center text-[14px] italic font-normal text-[#D2CBC0] pt-4 pb-1 select-none tracking-wide">created by @fadilm</p>
         </div>
     `;
 
@@ -1960,8 +1946,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         title: 'Filter Roster Daily',
         items: [
             { selector: '#roster-daily-date', label: 'Tanggal', wrapParent: true },
-            { selector: '#roster-daily-shift', label: 'Shift Kerja', wrapParent: true },
-            { selector: '#roster-daily-spi-pill', label: 'Kode SPI Bulan Aktif', isInlineBtn: true }
+            { selector: '#roster-daily-shift', label: 'Shift Kerja', wrapParent: true }
         ]
     },
     {

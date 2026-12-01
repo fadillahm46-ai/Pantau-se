@@ -102,6 +102,9 @@ function findManpowerByName(rawName) {
 }
 
 function hasActivePermitTia(mp) {
+    if (typeof isActivePermitTiaDate === 'function') {
+        return isActivePermitTiaDate(mp?.docs?.PERMIT_TIA);
+    }
     if (!mp || !mp.docs || !mp.docs.PERMIT_TIA) return false;
     const st = evaluateDocumentStatus('PERMIT_TIA', mp.docs.PERMIT_TIA);
     return st.level !== 'none' && st.level !== 'mati';
@@ -117,25 +120,28 @@ function formatDailyPhone(rawKontak, withLeadingZero = false) {
     return withLeadingZero ? `0${body}` : body;
 }
 
-function formatDailyPersonName(nama, mp = null) {
-    const cleanName = String(nama || '').trim();
-    if (!cleanName) return '';
-    const resolvedMp = mp || findManpowerByName(cleanName);
-    const hasTia = hasActivePermitTia(resolvedMp);
-    const alreadyTia = /\(\s*TIA\s*\)/i.test(cleanName);
-    return `${cleanName.toUpperCase()}${hasTia && !alreadyTia ? ' (TIA)' : ''}`;
+function formatDailyPersonName(nama, mp = null, fallbackJabatan = '') {
+    const rawClean = typeof stripLegacyTiaSuffix === 'function'
+        ? stripLegacyTiaSuffix(nama)
+        : String(nama || '').replace(/\s*\(\s*TIA(?:\s+ELF)?\s*\)/gi, '').replace(/\s{2,}/g, ' ').trim();
+    if (!rawClean) return '';
+    const resolvedMp = mp || findManpowerByName(rawClean);
+    const tiaType = typeof getManpowerTiaBadgeType === 'function'
+        ? getManpowerTiaBadgeType(resolvedMp, fallbackJabatan)
+        : (hasActivePermitTia(resolvedMp) ? 'TIA' : '');
+    return `${rawClean.toUpperCase()}${tiaType ? ` (${tiaType})` : ''}`;
 }
 
-function formatDailyPersonLine(nama, mp = null, withLeadingZero = false) {
+function formatDailyPersonLine(nama, mp = null, withLeadingZero = false, fallbackJabatan = '') {
     const cleanName = String(nama || '').trim();
     if (!cleanName) return '';
     const resolvedMp = mp || findManpowerByName(cleanName);
-    const nameOut = formatDailyPersonName(cleanName, resolvedMp);
+    const nameOut = formatDailyPersonName(cleanName, resolvedMp, fallbackJabatan);
     const phone = formatDailyPhone(resolvedMp?.kontak || '', withLeadingZero);
     return phone ? `${nameOut}\t${phone}` : nameOut;
 }
 
-function getRoleShortPrefix(jabatan) {
+function getRoleShortPrefix(jabatan, formatKey = '') {
     const role = String(jabatan || '').trim().toLowerCase();
     if (role.includes('oilman')) return 'OM';
     if (role.includes('washing')) return 'WM';
@@ -143,6 +149,11 @@ function getRoleShortPrefix(jabatan) {
     if (role.includes('group leader') || role === 'gl' || role.includes('pengawas')) return 'GL';
     if (role.includes('admin')) return 'ADM';
     if (role.includes('driver')) return 'DRV';
+    if (formatKey === 'lifting') {
+        if (role.includes('crane')) return 'OPT CT';
+        if (role.includes('telehandler')) return 'OPT TH';
+        if (role.includes('forklift')) return 'OPT FL';
+    }
     return 'OPT';
 }
 
@@ -234,9 +245,10 @@ function populateRosterPersonalSelect(triggerRender = false) {
         sel.innerHTML = '<option value="">— Tidak ada personil pada bulan ini —</option>';
         sel.value = '';
     } else {
-        sel.innerHTML = filtered.map(r =>
-            `<option value="${Number(r.id)}">${escapeHtml(r.nama)} (${escapeHtml(r.nrp)}) — ${escapeHtml(r.jabatan || '-')}</option>`
-        ).join('');
+        sel.innerHTML = filtered.map(r => {
+            const cleanOptNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+            return `<option value="${Number(r.id)}">${escapeHtml(cleanOptNama)} (${escapeHtml(r.nrp)}) — ${escapeHtml(r.jabatan || '-')}</option>`;
+        }).join('');
         const ownInFiltered = ownRow ? filtered.find(r => Number(r.id) === Number(ownRow.id)) : null;
         if (_rosterPersonalForceSelf && ownInFiltered) {
             sel.value = String(ownInFiltered.id);
@@ -466,46 +478,45 @@ function renderRosterPersonalCalendar() {
         }
     }
 
-    const tiaBadge = hasActivePermitTia(mp)
-        ? '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[9.5px] font-bold">PERMIT TIA</span>'
-        : '';
+    const displayPersonalNama = typeof stripLegacyTiaSuffix === 'function'
+        ? stripLegacyTiaSuffix(row.nama)
+        : String(row.nama || '').trim();
 
     profileEl.innerHTML = `
-                <div class="flex items-center gap-3.5 min-w-0">
-                    <div class="w-11 h-11 rounded-xl bg-teal-500 text-white font-bold text-[13px] flex items-center justify-center shrink-0 shadow-xs">
-                        ${escapeHtml(getPersonInitials(row.nama))}
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <div class="w-10 h-10 rounded-xl bg-teal-500 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                        ${escapeHtml(getPersonInitials(displayPersonalNama))}
                     </div>
                     <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h3 class="text-[15px] font-extrabold uppercase tracking-wide text-gray-900 truncate leading-tight">${escapeHtml(row.nama)}</h3>
-                            <span class="font-mono text-[10px] px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 font-semibold">${escapeHtml(row.nrp)}</span>
-                            ${tiaBadge}
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <h3 class="text-sm sm:text-[15px] font-extrabold uppercase tracking-wide text-gray-900 truncate leading-tight">${escapeHtml(displayPersonalNama)}</h3>
+                            <span class="font-mono text-[10px] px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 font-semibold shrink-0">${escapeHtml(row.nrp)}</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 text-[10px] text-gray-500 mt-1">
+                        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-gray-500 mt-0.5">
                             <span><i class="fa-solid fa-briefcase mr-1 text-gray-400"></i>${escapeHtml(row.jabatan || '-')}</span>
                             ${!hideUnitSetting ? `<span>•</span><span><i class="fa-solid fa-truck-monster mr-1 text-teal-600"></i>Unit: <strong class="font-mono text-gray-700">${escapeHtml(row.unit || '-')}</strong></span>` : ''}
                             ${row.lokasi && row.lokasi !== '-' ? `<span>•</span><span><i class="fa-solid fa-location-dot mr-1 text-sky-600"></i>${escapeHtml(row.lokasi)}</span>` : ''}
                             <span>•</span>
-                            <span title="${escapeHtml(offFullTitle)}"><i class="fa-solid fa-calendar-day mr-1 text-red-500"></i>Hari OFF: <strong class="text-red-700">${escapeHtml(offLabel)}</strong></span>
+                            <span title="${escapeHtml(offFullTitle)}"><i class="fa-solid fa-calendar-day mr-1 text-red-500"></i>OFF: <strong class="text-red-700">${escapeHtml(offLabel)}</strong></span>
                         </div>
                     </div>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5">
-                    <div class="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-center">
-                        <p class="text-xs font-extrabold font-mono text-gray-900">${countDws}</p>
-                        <p class="text-[8.5px] font-semibold text-gray-600">Siang (D)</p>
+                <div class="grid grid-cols-4 sm:flex sm:items-center gap-1.5 w-full sm:w-auto shrink-0">
+                    <div class="px-1.5 sm:px-2 py-1 rounded-lg bg-white border border-gray-300 text-center min-w-0 sm:min-w-[48px]">
+                        <p class="text-[11px] font-extrabold font-mono text-gray-900 leading-tight">${countDws}</p>
+                        <p class="text-[8px] font-semibold text-gray-600 leading-tight mt-0.5 truncate">Siang (D)</p>
                     </div>
-                    <div class="px-2.5 py-1 rounded-lg bg-[#006740] border border-[#004A2E] text-center">
-                        <p class="text-xs font-extrabold font-mono text-white">${countNws}</p>
-                        <p class="text-[8.5px] font-semibold text-white/85">Malam (N)</p>
+                    <div class="px-1.5 sm:px-2 py-1 rounded-lg bg-[#006740] border border-[#004A2E] text-center min-w-0 sm:min-w-[48px]">
+                        <p class="text-[11px] font-extrabold font-mono text-white leading-tight">${countNws}</p>
+                        <p class="text-[8px] font-semibold text-white/85 leading-tight mt-0.5 truncate">Malam (N)</p>
                     </div>
-                    <div class="px-2.5 py-1 rounded-lg bg-[#FF0000] border border-[#CC0000] text-center">
-                        <p class="text-xs font-extrabold font-mono text-white">${countOff}</p>
-                        <p class="text-[8.5px] font-semibold text-white/90">OFF</p>
+                    <div class="px-1.5 sm:px-2 py-1 rounded-lg bg-[#FF0000] border border-[#CC0000] text-center min-w-0 sm:min-w-[44px]">
+                        <p class="text-[11px] font-extrabold font-mono text-white leading-tight">${countOff}</p>
+                        <p class="text-[8px] font-semibold text-white/90 leading-tight mt-0.5 truncate">OFF</p>
                     </div>
-                    <div class="px-2.5 py-1 rounded-lg bg-[#00B0F0] border border-[#008EC4] text-center">
-                        <p class="text-xs font-extrabold font-mono text-gray-950">${countSpecial}</p>
-                        <p class="text-[8.5px] font-semibold text-gray-900">Cuti/Lain</p>
+                    <div class="px-1.5 sm:px-2 py-1 rounded-lg bg-[#00B0F0] border border-[#008EC4] text-center min-w-0 sm:min-w-[48px]">
+                        <p class="text-[11px] font-extrabold font-mono text-gray-950 leading-tight">${countSpecial}</p>
+                        <p class="text-[8px] font-semibold text-gray-900 leading-tight mt-0.5 truncate">Cuti/Lain</p>
                     </div>
                 </div>
             `;
@@ -521,7 +532,7 @@ function renderRosterPersonalCalendar() {
     // Tanggal pudar dari bulan sebelumnya
     for (let i = firstDow - 1; i >= 0; i--) {
         const prevDay = prevMonthDays - i;
-        cells.push(`<div class="${cellHeightCls} rounded-lg lg:rounded-xl flex items-center justify-center text-[12px] lg:text-[17px] font-medium text-gray-300 select-none">${prevDay}</div>`);
+        cells.push(`<div class="${cellHeightCls} min-w-0 rounded-lg lg:rounded-xl flex items-center justify-center text-[12px] lg:text-[17px] font-medium text-gray-300 select-none">${prevDay}</div>`);
     }
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -596,9 +607,9 @@ function renderRosterPersonalCalendar() {
 
         cells.push(`
                     <div data-cal-day="${d}" data-cal-code="${escapeHtml(code || '')}" title="${escapeHtml(cellTitle)}"
-                        class="${cellHeightCls} px-1 py-1.5 lg:px-2 lg:py-2.5 rounded-lg lg:rounded-xl border ${cardBg} ${isToday ? todayRingCls : ''} flex flex-col items-center justify-center gap-0.5 lg:gap-1 text-center select-none transition-colors">
+                        class="${cellHeightCls} min-w-0 overflow-hidden px-0.5 sm:px-1 py-1.5 lg:px-2 lg:py-2.5 rounded-lg lg:rounded-xl border ${cardBg} ${isToday ? todayRingCls : ''} flex flex-col items-center justify-center gap-0.5 lg:gap-1 text-center select-none transition-colors">
                         <span class="text-[13px] sm:text-[14px] lg:text-[20px] font-bold leading-none ${dayInkCls}">${d}</span>
-                        ${showUnitSub ? `<span class="max-w-full truncate font-mono text-[8.5px] sm:text-[9px] lg:text-[12px] font-medium leading-tight tracking-tight ${subInkCls}">${escapeHtml(displayUnit)}</span>` : ''}
+                        ${showUnitSub ? `<span class="w-full max-w-full truncate font-mono text-[7.5px] sm:text-[9px] lg:text-[12px] font-medium leading-tight tracking-tight ${subInkCls}">${escapeHtml(displayUnit)}</span>` : ''}
                     </div>
                 `);
     }
@@ -607,7 +618,7 @@ function renderRosterPersonalCalendar() {
     const totalCells = firstDow + daysInMonth;
     const trailing = (7 - (totalCells % 7)) % 7;
     for (let i = 1; i <= trailing; i++) {
-        cells.push(`<div class="${cellHeightCls} rounded-lg lg:rounded-xl flex items-center justify-center text-[12px] lg:text-[17px] font-medium text-gray-300 select-none">${i}</div>`);
+        cells.push(`<div class="${cellHeightCls} min-w-0 rounded-lg lg:rounded-xl flex items-center justify-center text-[12px] lg:text-[17px] font-medium text-gray-300 select-none">${i}</div>`);
     }
 
     gridEl.innerHTML = cells.join('');
@@ -817,6 +828,52 @@ const ROSTER_UNIT_HULL_ALIASES = {
     'CT25508': 'CT52508'
 };
 
+const ROSTER_DAILY_MISSING_OPT_TEXT = 'TIDAK ADA OPERATOR';
+const DAY_ONLY_LIFTING_UNITS = new Set(['MC7001', 'GR501', 'LB5801', 'LB8501']);
+
+function isDayOnlyLiftingUnit(unitCode) {
+    return DAY_ONLY_LIFTING_UNITS.has(normalizeHullKey(unitCode));
+}
+
+function getMasterDriverElfUnits() {
+    const existing = new Set();
+    DEFAULT_DRIVER_AREAS.forEach(area => {
+        (area.units || []).forEach(u => existing.add(normalizeHullKey(u)));
+    });
+    const list = [];
+    const seen = new Set();
+    if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) {
+        komisioningState.forEach(u => {
+            const cat = (typeof getUnitCategoryGroup === 'function')
+                ? getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit)
+                : String(u.kategori_unit || '').toLowerCase();
+            if (cat !== 'driver_elf') return;
+            const code = String(u.no_unit || '').trim().toUpperCase();
+            const key = normalizeHullKey(code);
+            if (!code || !key || existing.has(key) || seen.has(key)) return;
+            seen.add(key);
+            list.push(code);
+        });
+    }
+    return list;
+}
+
+function formatDriverBlockLines(lines, unitCode, entry) {
+    lines.push(`▪️\t*${unitCode}*`);
+    lines.push(`DRV :\t${entry?.name || ROSTER_DAILY_MISSING_OPT_TEXT}`);
+    lines.push(`NO WA :\t${entry?.phone || ''}`);
+    lines.push('');
+}
+
+function appendKeteranganSectionBlock(lines, heading, items) {
+    if (!Array.isArray(items) || !items.length) return;
+    lines.push(heading);
+    for (let i = 0; i < items.length; i++) {
+        lines.push(`${i + 1}\t${items[i]}`);
+    }
+    lines.push('');
+}
+
 const ROSTER_DAILY_DEFAULTS_LS_KEY = 'pantau_se_roster_daily_defaults_v1';
 const ROSTER_DAILY_SAVED_LOGS_LS_KEY = 'pantau_se_roster_daily_saved_v1';
 const ROSTER_DAILY_CLOUD_DEFAULT_DATE = '2000-01-01';
@@ -884,9 +941,12 @@ function getRosterDailyActorName() {
     return 'Admin';
 }
 
-function ensureRosterDailyCloudHydrated() {
-    if (rosterDailyState.cloudLoaded || rosterDailyState.cloudLoadingPromise) {
-        return rosterDailyState.cloudLoadingPromise || Promise.resolve();
+function ensureRosterDailyCloudHydrated(forceRefresh = false) {
+    if (rosterDailyState.cloudLoadingPromise) {
+        return rosterDailyState.cloudLoadingPromise;
+    }
+    if (!forceRefresh && rosterDailyState.cloudLoaded) {
+        return Promise.resolve();
     }
     if (typeof supabaseSelect !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) {
         rosterDailyState.cloudLoaded = true;
@@ -942,6 +1002,59 @@ function ensureRosterDailyCloudHydrated() {
     });
 
     return rosterDailyState.cloudLoadingPromise;
+}
+
+function applyRealtimeRosterDailyLogEvent(op, record) {
+    if (!record || typeof record !== 'object') return;
+    const cleanOp = String(op || '').toUpperCase();
+    const fmt = String(record.format_type || '').trim().toLowerCase();
+    if (!ROSTER_DAILY_FORMAT_META[fmt]) return;
+    const tgl = String(record.tanggal || '').slice(0, 10);
+    const sh = String(record.shift || '').trim().toUpperCase();
+    const isDefaultRow = (tgl === ROSTER_DAILY_CLOUD_DEFAULT_DATE && sh === ROSTER_DAILY_CLOUD_DEFAULT_SHIFT);
+
+    let changed = false;
+    if (cleanOp === 'DELETE') {
+        if (isDefaultRow) {
+            if (rosterDailyState.customDefaults[fmt]) {
+                rosterDailyState.customDefaults[fmt] = '';
+                persistRosterDailyDefaultsLocal();
+                changed = true;
+            }
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(tgl) && sh) {
+            const key = `${fmt}::${tgl}::${sh}`;
+            if (rosterDailyState.savedLogs[key]) {
+                delete rosterDailyState.savedLogs[key];
+                persistRosterDailySavedLogsLocal();
+                changed = true;
+            }
+        }
+    } else {
+        const text = String(record.content_text || '');
+        if (!text.trim()) return;
+        if (isDefaultRow) {
+            if (rosterDailyState.customDefaults[fmt] !== text) {
+                rosterDailyState.customDefaults[fmt] = text;
+                persistRosterDailyDefaultsLocal();
+                changed = true;
+            }
+        } else if (/^\d{4}-\d{2}-\d{2}$/.test(tgl) && sh) {
+            const key = `${fmt}::${tgl}::${sh}`;
+            const remoteAt = String(record.updated_at || new Date().toISOString());
+            rosterDailyState.savedLogs[key] = { text, savedAt: remoteAt };
+            persistRosterDailySavedLogsLocal();
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        const { logKey } = getRosterDailyActiveContext();
+        const hasDraft = Object.prototype.hasOwnProperty.call(rosterDailyState.unsavedDrafts, logKey);
+        const section = document.getElementById('roster-view-daily');
+        if (!hasDraft && section && !section.classList.contains('hidden')) {
+            renderRosterDailyView();
+        }
+    }
 }
 
 function getRosterDailyTargetDate() {
@@ -1117,10 +1230,10 @@ function collectRosterDailySnapshotForFormat(formatKey) {
         const rule = resolveRosterCodeRule(rawCode);
         const arti = rule?.artiSistem || '';
         const mp = findManpowerForRosterRow(r);
-        const prefix = getRoleShortPrefix(r.jabatan);
-        const personName = formatDailyPersonName(r.nama, mp);
+        const prefix = getRoleShortPrefix(r.jabatan, formatKey);
+        const personName = formatDailyPersonName(r.nama, mp, r.jabatan);
         const personPhone = formatDailyPhone(mp?.kontak || '', isDriverFmt);
-        const personLine = formatDailyPersonLine(r.nama, mp, isDriverFmt);
+        const personLine = formatDailyPersonLine(r.nama, mp, isDriverFmt, r.jabatan);
         const ketLine = isDriverFmt ? personLine : `${prefix}_${personLine}`;
 
         // Rules Keterangan:
@@ -1141,14 +1254,17 @@ function collectRosterDailySnapshotForFormat(formatKey) {
         if (arti !== targetArti) return;
 
         const resolved = resolveRosterDailyTargetsForRow(r, dt.ymKey, dt.dayNum, roleSlot, formatKey);
+        const activeTargets = (formatKey === 'lifting' && shiftCode === 'NWS')
+            ? resolved.targets.filter(t => !isDayOnlyLiftingUnit(t))
+            : resolved.targets;
 
-        // Rules Standby: MP SPARE / tanpa unit batangan yang kodenya DWS/NWS (tidak ada kode khusus/override)
-        if (resolved.isSpare || !resolved.targets.length) {
+        // Rules Standby: MP SPARE / tanpa unit batangan / batangan day-only di Shift 2 (MC7001, GR501, LB5801/LB8501) -> Standby
+        if (resolved.isSpare || !activeTargets.length) {
             standbyAuto.push(ketLine);
             return;
         }
 
-        resolved.targets.forEach(uKey => {
+        activeTargets.forEach(uKey => {
             if (!crewByUnit[uKey]) {
                 crewByUnit[uKey] = { operators: [], oilmen: [], washmen: [], helpers: [] };
             }
@@ -1205,17 +1321,8 @@ function appendKeteranganAndNoteLines(lines, formatKey, standbyAuto, mcuAuto, in
     lines.push('B.\tTIDAK HADIR');
     lines.push('');
 
-    lines.push('C.\t*MCU*');
-    for (let i = 0; i < mcuAuto.length; i++) {
-        lines.push(`${i + 1}\t${mcuAuto[i]}`);
-    }
-    lines.push('');
-
-    lines.push('D.\tINDUKSI');
-    for (let i = 0; i < induksiAuto.length; i++) {
-        lines.push(`${i + 1}\t${induksiAuto[i]}`);
-    }
-    lines.push('');
+    appendKeteranganSectionBlock(lines, 'C.\t*MCU*', mcuAuto);
+    appendKeteranganSectionBlock(lines, 'D.\tINDUKSI', induksiAuto);
 
     lines.push('*NOTE:*');
     (meta.noteLines || []).forEach(n => lines.push(n));
@@ -1224,7 +1331,7 @@ function appendKeteranganAndNoteLines(lines, formatKey, standbyAuto, mcuAuto, in
 function buildDefaultRosterDailyTemplate(formatKey) {
     const meta = ROSTER_DAILY_FORMAT_META[formatKey] || ROSTER_DAILY_FORMAT_META.ltwt;
     const { dt, shiftCode, crewByUnit, standbyAuto, mcuAuto, induksiAuto } = collectRosterDailySnapshotForFormat(formatKey);
-    const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
+    const spi = typeof getKodeSpiForDate === 'function' ? getKodeSpiForDate(dt.iso) : getKodeSpiForMonth(dt.year, dt.monthIdx);
 
     const lines = [];
     lines.push(meta.title);
@@ -1233,8 +1340,8 @@ function buildDefaultRosterDailyTemplate(formatKey) {
     lines.push(`⏰\tSHIFT:\t${shiftCode}`);
     lines.push('');
     if (meta.hasSpi) {
-        const pVal = spi.kodePengawas && spi.kodePengawas !== '-' ? `*${spi.kodePengawas}*` : '**';
-        const oVal = spi.kodeOperator && spi.kodeOperator !== '-' ? `*${spi.kodeOperator}*` : '**';
+        const pVal = spi.kodePengawas && spi.kodePengawas !== '-' ? `*${spi.kodePengawas}*` : '';
+        const oVal = spi.kodeOperator && spi.kodeOperator !== '-' ? `*${spi.kodeOperator}*` : '';
         lines.push('*KODE SPI*');
         lines.push(`*PENGAWAS :*\t\t${pVal}`);
         lines.push(`*OPERATOR :*\t\t${oVal}`);
@@ -1257,7 +1364,7 @@ function buildDefaultRosterDailyTemplate(formatKey) {
                 const crew = crewByUnit[uKey] || { operators: [], oilmen: [], washmen: [], helpers: [] };
                 const isWt = u.type === 'WT';
                 lines.push(`▪️\t*${u.code}*\t${u.task}`);
-                const optText = u.optFixed ? u.optFixed : (crew.operators[0]?.line || '');
+                const optText = u.optFixed ? u.optFixed : (crew.operators[0]?.line || ROSTER_DAILY_MISSING_OPT_TEXT);
                 lines.push(`OPT:\t${optText}`);
                 const helperList = isWt ? crew.washmen : crew.oilmen;
                 const tag = isWt ? 'WM' : 'OM';
@@ -1282,7 +1389,7 @@ function buildDefaultRosterDailyTemplate(formatKey) {
                 const tag = isWt ? 'WM' : 'OM';
                 const helperList = isWt ? crew.washmen : crew.oilmen;
                 lines.push(`▪️\t*${uKey}*\t{SUPPORT ALL AREA}`);
-                lines.push(`OPT:\t${crew.operators[0]?.line || ''}`);
+                lines.push(`OPT:\t${crew.operators[0]?.line || ROSTER_DAILY_MISSING_OPT_TEXT}`);
                 const slots = Math.max(2, helperList.length);
                 for (let s = 0; s < slots; s++) {
                     lines.push(`${tag}${s + 1}:\t${helperList[s]?.line || ''}`);
@@ -1317,15 +1424,18 @@ function buildDefaultRosterDailyTemplate(formatKey) {
         });
     } else if (formatKey === 'lifting') {
         const knownKeys = new Set();
+        const isNwsShift = shiftCode === 'NWS';
         DEFAULT_LIFTING_GROUPS.forEach(grp => {
+            const visibleUnits = grp.units.filter(u => !(isNwsShift && isDayOnlyLiftingUnit(u.code)));
+            if (!visibleUnits.length) return;
             lines.push(grp.header);
             if (grp.leadingBlank) lines.push('');
-            grp.units.forEach(u => {
+            visibleUnits.forEach(u => {
                 const uKey = normalizeHullKey(u.code);
                 knownKeys.add(uKey);
                 const crew = crewByUnit[uKey] || { operators: [], helpers: [] };
                 lines.push(u.desc ? `▪️\t*${u.code}*\t${u.desc}` : `▪️\t*${u.code}*`);
-                lines.push(`OPT:\t${crew.operators[0]?.line || ''}`);
+                lines.push(`OPT:\t${crew.operators[0]?.line || ROSTER_DAILY_MISSING_OPT_TEXT}`);
                 if (u.rigSlots > 0) {
                     const slots = Math.max(u.rigSlots, crew.helpers.length);
                     for (let rIdx = 0; rIdx < slots; rIdx++) {
@@ -1336,13 +1446,15 @@ function buildDefaultRosterDailyTemplate(formatKey) {
             });
         });
 
-        const extraKeys = Object.keys(crewByUnit).filter(k => !knownKeys.has(k)).sort();
+        const extraKeys = Object.keys(crewByUnit)
+            .filter(k => !knownKeys.has(k) && !(isNwsShift && isDayOnlyLiftingUnit(k)))
+            .sort();
         if (extraKeys.length) {
             lines.push('------*UNIT TAMBAHAN*------');
             extraKeys.forEach(uKey => {
                 const crew = crewByUnit[uKey];
                 lines.push(`▪️\t*${uKey}*`);
-                lines.push(`OPT:\t${crew.operators[0]?.line || ''}`);
+                lines.push(`OPT:\t${crew.operators[0]?.line || ROSTER_DAILY_MISSING_OPT_TEXT}`);
                 crew.helpers.forEach((h, rIdx) => lines.push(`RIG${rIdx + 1}:\t${h.line}`));
                 lines.push('');
             });
@@ -1356,22 +1468,27 @@ function buildDefaultRosterDailyTemplate(formatKey) {
                 const uKey = normalizeHullKey(code);
                 knownKeys.add(uKey);
                 const entry = crewByUnit[uKey]?.operators?.[0] || null;
-                lines.push(`▪️\t*${code}*`);
-                lines.push(`DRV :\t${entry?.name || ''}`);
-                lines.push(`NO WA :\t${entry?.phone || ''}`);
-                lines.push('');
+                formatDriverBlockLines(lines, code, entry);
             });
         });
+
+        const driverElfUnits = getMasterDriverElfUnits();
+        if (driverElfUnits.length) {
+            lines.push('*DRIVER ELF*');
+            driverElfUnits.forEach(code => {
+                const uKey = normalizeHullKey(code);
+                knownKeys.add(uKey);
+                const entry = crewByUnit[uKey]?.operators?.[0] || null;
+                formatDriverBlockLines(lines, code, entry);
+            });
+        }
 
         const extraKeys = Object.keys(crewByUnit).filter(k => !knownKeys.has(k)).sort();
         if (extraKeys.length) {
             lines.push('*AREA LAINNYA*');
             extraKeys.forEach(uKey => {
                 const entry = crewByUnit[uKey]?.operators?.[0] || null;
-                lines.push(`▪️\t*${uKey}*`);
-                lines.push(`DRV :\t${entry?.name || ''}`);
-                lines.push(`NO WA :\t${entry?.phone || ''}`);
-                lines.push('');
+                formatDriverBlockLines(lines, uKey, entry);
             });
         }
     }
@@ -1388,7 +1505,8 @@ function buildDefaultRosterDailyTemplate(formatKey) {
 function syncTemplateTextWithRoster(templateText, formatKey) {
     const meta = ROSTER_DAILY_FORMAT_META[formatKey] || ROSTER_DAILY_FORMAT_META.ltwt;
     const { dt, shiftCode, crewByUnit, standbyAuto, mcuAuto, induksiAuto } = collectRosterDailySnapshotForFormat(formatKey);
-    const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
+    const spi = typeof getKodeSpiForDate === 'function' ? getKodeSpiForDate(dt.iso) : getKodeSpiForMonth(dt.year, dt.monthIdx);
+    const isNwsLifting = formatKey === 'lifting' && shiftCode === 'NWS';
 
     const rawLines = String(templateText || '').replace(/\r\n/g, '\n').split('\n');
     const out = [];
@@ -1398,6 +1516,38 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
     let optCounter = 0;
     let helperCounter = 0;
     let lastDriverEntry = null;
+    let emittedMcu = false;
+    let emittedInduksi = false;
+    let hasDriverElfHeader = false;
+    let flushedDriverElf = false;
+    const seenDriverUnitKeys = new Set();
+
+    const flushPendingDriverElfUnits = () => {
+        if (flushedDriverElf || formatKey !== 'driver') return;
+        flushedDriverElf = true;
+        const missingElf = getMasterDriverElfUnits().filter(c => !seenDriverUnitKeys.has(normalizeHullKey(c)));
+        if (!missingElf.length) return;
+        if (!hasDriverElfHeader) {
+            out.push('*DRIVER ELF*');
+            hasDriverElfHeader = true;
+        }
+        missingElf.forEach(code => {
+            const uKey = normalizeHullKey(code);
+            seenDriverUnitKeys.add(uKey);
+            formatDriverBlockLines(out, code, crewByUnit[uKey]?.operators?.[0] || null);
+        });
+    };
+
+    const flushPendingKetSections = () => {
+        if (!emittedMcu && mcuAuto.length > 0) {
+            appendKeteranganSectionBlock(out, 'C.\t*MCU*', mcuAuto);
+            emittedMcu = true;
+        }
+        if (!emittedInduksi && induksiAuto.length > 0) {
+            appendKeteranganSectionBlock(out, 'D.\tINDUKSI', induksiAuto);
+            emittedInduksi = true;
+        }
+    };
 
     for (let i = 0; i < rawLines.length; i++) {
         const line = rawLines[i];
@@ -1412,12 +1562,12 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
             continue;
         }
         if (/^\s*\*?PENGAWAS\s*:\*?/i.test(line)) {
-            const pVal = spi.kodePengawas && spi.kodePengawas !== '-' ? `*${spi.kodePengawas}*` : '**';
+            const pVal = spi.kodePengawas && spi.kodePengawas !== '-' ? `*${spi.kodePengawas}*` : '';
             out.push(`*PENGAWAS :*\t\t${pVal}`);
             continue;
         }
         if (/^\s*\*?OPERATOR\s*:\*?/i.test(line)) {
-            const oVal = spi.kodeOperator && spi.kodeOperator !== '-' ? `*${spi.kodeOperator}*` : '**';
+            const oVal = spi.kodeOperator && spi.kodeOperator !== '-' ? `*${spi.kodeOperator}*` : '';
             out.push(`*OPERATOR :*\t\t${oVal}`);
             continue;
         }
@@ -1436,12 +1586,15 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
             continue;
         }
         if (/KETERANGAN/i.test(line) && /---/.test(line)) {
+            flushPendingDriverElfUnits();
             section = 'keterangan';
             currentUnitKey = null;
             out.push(line);
             continue;
         }
         if (/^\s*\*?NOTE\s*:\*?/i.test(line)) {
+            flushPendingDriverElfUnits();
+            flushPendingKetSections();
             section = 'note';
             currentUnitKey = null;
             out.push(line);
@@ -1449,36 +1602,48 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
         }
 
         // Seksi KETERANGAN:
-        // - A. STANDBY / DRIVER STANDBY -> otomatis sejumlah karyawan STB (tanpa angka kosong)
-        // - B. TIDAK HADIR -> kosong tanpa angka default (pertahankan bila diisi manual oleh user)
-        // - C. *MCU* -> otomatis sejumlah karyawan MCU (kosong jika tidak ada)
-        // - D. INDUKSI -> otomatis sejumlah karyawan INDUKSI (kosong jika tidak ada)
+        // - A. STANDBY / DRIVER STANDBY -> otomatis sejumlah karyawan STB
+        // - B. TIDAK HADIR -> pertahankan bila diisi manual oleh user
+        // - C. *MCU* -> hanya tampil bila ada karyawan MCU pada tanggal tsb
+        // - D. INDUKSI -> hanya tampil bila ada karyawan INDUKSI pada tanggal tsb
         if (section === 'keterangan') {
             if (/^\s*B\.\s*TIDAK\s+HADIR/i.test(line)) {
                 out.push(line);
-                // Hapus baris angka kosong saja (mis. "1" / "2\t"), tapi pertahankan baris yang sudah diisi manual oleh user
                 while (i + 1 < rawLines.length && /^\s*\d+\s*$/.test(rawLines[i + 1])) {
                     i++;
                 }
                 continue;
             }
-            let targetList = null;
             if (/^\s*A\.\s*(?:DRIVER\s+)?STANDBY/i.test(line)) {
-                targetList = standbyAuto;
-            } else if (/^\s*C\.\s*\*?_?MCU\*?_?/i.test(line)) {
-                targetList = mcuAuto;
-            } else if (/^\s*D\.\s*\*?_?INDUKSI\*?_?/i.test(line)) {
-                targetList = induksiAuto;
-            }
-
-            if (targetList !== null) {
                 out.push(line);
                 while (i + 1 < rawLines.length && /^\s*\d+\s*(?:\t.*|\s+.*)?$/.test(rawLines[i + 1])) {
                     i++;
                 }
-                for (let k = 0; k < targetList.length; k++) {
-                    out.push(`${k + 1}\t${targetList[k]}`);
+                for (let k = 0; k < standbyAuto.length; k++) {
+                    out.push(`${k + 1}\t${standbyAuto[k]}`);
                 }
+                continue;
+            }
+            if (/^\s*(?:[CD]\.)?\s*\*?_?MCU\*?_?/i.test(line)) {
+                while (i + 1 < rawLines.length && /^\s*\d+\s*(?:\t.*|\s+.*)?$/.test(rawLines[i + 1])) {
+                    i++;
+                }
+                if (i + 1 < rawLines.length && !rawLines[i + 1].trim()) {
+                    i++;
+                }
+                appendKeteranganSectionBlock(out, line, mcuAuto);
+                emittedMcu = true;
+                continue;
+            }
+            if (/^\s*(?:[CD]\.)?\s*\*?_?INDUKSI\*?_?/i.test(line)) {
+                while (i + 1 < rawLines.length && /^\s*\d+\s*(?:\t.*|\s+.*)?$/.test(rawLines[i + 1])) {
+                    i++;
+                }
+                if (i + 1 < rawLines.length && !rawLines[i + 1].trim()) {
+                    i++;
+                }
+                appendKeteranganSectionBlock(out, line, induksiAuto);
+                emittedInduksi = true;
                 continue;
             }
 
@@ -1491,10 +1656,36 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
             continue;
         }
 
+        if (formatKey === 'driver' && /^\s*\*?DRIVER\s+ELF\*?/i.test(line)) {
+            hasDriverElfHeader = true;
+        }
+
         // Deteksi baris NO LAMBUNG UNIT / BAY (mendukung bold WhatsApp: "▪️\t*LT2515*\t{...}" atau "▪️\tLT2515")
         const unitMatch = line.match(/^\s*(?:▪️|▪|•|-\s+)\s*[*_]*([A-Za-z0-9][A-Za-z0-9._-]*)[*_]*/);
         if (unitMatch) {
-            currentUnitKey = normalizeHullKey(unitMatch[1]);
+            const normUnit = normalizeHullKey(unitMatch[1]);
+            // Di Shift 2 Settingan Lifting, hilangkan unit day-only (MC7001, GR501, LB5801/LB8501)
+            if (isNwsLifting && section === 'units' && isDayOnlyLiftingUnit(normUnit)) {
+                while (i + 1 < rawLines.length) {
+                    const nxt = rawLines[i + 1];
+                    if (!nxt.trim()) {
+                        i++;
+                        break;
+                    }
+                    if (/^-{5,}/.test(nxt.trim())
+                        || /^\s*(?:▪️|▪|•|-\s+)/.test(nxt)
+                        || (/OIL\s+STORAGE|WASHPAD|KETERANGAN/i.test(nxt) && /---/.test(nxt))
+                        || /^\s*\*?NOTE\s*:\*?/i.test(nxt)
+                        || /^\s*---/.test(nxt)) {
+                        break;
+                    }
+                    i++;
+                }
+                currentUnitKey = null;
+                continue;
+            }
+            currentUnitKey = normUnit;
+            seenDriverUnitKeys.add(normUnit);
             optCounter = 0;
             helperCounter = 0;
             lastDriverEntry = null;
@@ -1510,14 +1701,14 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
             continue;
         }
 
-        // Isi baris DRV : + NO WA : untuk format Driver Truck
+        // Isi baris DRV : + NO WA : untuk format Driver Truck / Elf
         const drvMatch = line.match(/^(\s*DRV\s*:)(.*)$/i);
         if (drvMatch && currentUnitKey && section === 'units') {
             const crew = crewByUnit[currentUnitKey] || { operators: [] };
             const entry = crew.operators[optCounter] || null;
             optCounter++;
             lastDriverEntry = entry;
-            out.push(`${drvMatch[1]}\t${entry?.name || ''}`);
+            out.push(`${drvMatch[1]}\t${entry?.name || ROSTER_DAILY_MISSING_OPT_TEXT}`);
             continue;
         }
         const waMatch = line.match(/^(\s*NO\s*WA\s*:)(.*)$/i);
@@ -1536,7 +1727,7 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
                 out.push(line);
                 continue;
             }
-            out.push(`${optMatch[1]}\t${entry?.line || ''}`);
+            out.push(`${optMatch[1]}\t${entry?.line || ROSTER_DAILY_MISSING_OPT_TEXT}`);
             continue;
         }
 
@@ -1588,13 +1779,14 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
         out.push(line);
     }
 
+    flushPendingDriverElfUnits();
+    flushPendingKetSections();
     return out.join('\n');
 }
 
 function updateRosterDailyUiMeta(sourceMode = null) {
     const { fmt, dt, shiftCode } = getRosterDailyActiveContext();
     const meta = ROSTER_DAILY_FORMAT_META[fmt] || ROSTER_DAILY_FORMAT_META.ltwt;
-    const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
 
     // Dukung kompatibilitas boolean lama (true -> 'unsaved', false -> gunakan rosterDailyState.viewSource)
     let resolvedMode = rosterDailyState.viewSource || 'system_default';
@@ -1619,11 +1811,6 @@ function updateRosterDailyUiMeta(sourceMode = null) {
     const hintEl = document.getElementById('roster-daily-format-hint');
     if (hintEl) hintEl.textContent = meta.hint;
 
-    const spiTextEl = document.getElementById('roster-daily-spi-pill-text');
-    if (spiTextEl) {
-        spiTextEl.textContent = `SPI ${MONTH_SHORT_ID[dt.monthIdx]}: ${spi.kodePengawas} / ${spi.kodeOperator}`;
-    }
-
     const textarea = document.getElementById('roster-daily-preview');
     const metaEl = document.getElementById('roster-daily-preview-meta');
     if (metaEl && textarea) {
@@ -1646,6 +1833,59 @@ function updateRosterDailyUiMeta(sourceMode = null) {
             badgeEl.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-bold';
             badgeEl.textContent = 'Sinkron Roster ALL';
         }
+    }
+}
+
+let rosterDailyBackdropObserver = null;
+
+function syncRosterDailyBackdropGeometry() {
+    const textarea = document.getElementById('roster-daily-preview');
+    const backdrop = document.getElementById('roster-daily-backdrop');
+    if (!textarea || !backdrop) return;
+    const cs = window.getComputedStyle(textarea);
+    backdrop.style.width = `${textarea.clientWidth}px`;
+    backdrop.style.height = `${textarea.clientHeight}px`;
+    backdrop.style.paddingTop = cs.paddingTop;
+    backdrop.style.paddingRight = cs.paddingRight;
+    backdrop.style.paddingBottom = cs.paddingBottom;
+    backdrop.style.paddingLeft = cs.paddingLeft;
+    backdrop.style.fontFamily = cs.fontFamily;
+    backdrop.style.fontSize = cs.fontSize;
+    backdrop.style.lineHeight = cs.lineHeight;
+}
+
+function syncRosterDailyBackdropScroll() {
+    const textarea = document.getElementById('roster-daily-preview');
+    const backdrop = document.getElementById('roster-daily-backdrop');
+    if (!textarea || !backdrop) return;
+    const inner = backdrop.firstElementChild;
+    if (inner) {
+        inner.style.transform = `translate3d(${-textarea.scrollLeft}px, ${-textarea.scrollTop}px, 0)`;
+    }
+}
+
+function renderRosterDailyHighlightBackdrop() {
+    const textarea = document.getElementById('roster-daily-preview');
+    const backdrop = document.getElementById('roster-daily-backdrop');
+    if (!textarea || !backdrop) return;
+
+    syncRosterDailyBackdropGeometry();
+    const lines = String(textarea.value || '').replace(/\r\n/g, '\n').split('\n');
+    const htmlLines = lines.map(line => {
+        const safe = line ? escapeHtml(line) : ' ';
+        const highlighted = safe.replace(/(TIDAK\s+ADA\s+OPERATOR)/gi, '<span class="roster-daily-bd-missing-text">$1</span>');
+        return `<div class="roster-daily-bd-line">${highlighted}</div>`;
+    }).join('');
+
+    backdrop.innerHTML = `<div class="roster-daily-backdrop-inner">${htmlLines}</div>`;
+    syncRosterDailyBackdropScroll();
+
+    if (!rosterDailyBackdropObserver && typeof ResizeObserver === 'function') {
+        rosterDailyBackdropObserver = new ResizeObserver(() => {
+            syncRosterDailyBackdropGeometry();
+            syncRosterDailyBackdropScroll();
+        });
+        rosterDailyBackdropObserver.observe(textarea);
     }
 }
 
@@ -1757,7 +1997,7 @@ function syncSpecificUnitBlocksInText(templateText, formatKey, targetLineIndices
             const entry = crew.operators[optCounter] || null;
             optCounter++;
             lastDriverEntry = entry;
-            out[i] = `${drvMatch[1]}\t${entry?.name || ''}`;
+            out[i] = `${drvMatch[1]}\t${entry?.name || ROSTER_DAILY_MISSING_OPT_TEXT}`;
             continue;
         }
         const waMatch = line.match(/^(\s*NO\s*WA\s*:)(.*)$/i);
@@ -1777,7 +2017,7 @@ function syncSpecificUnitBlocksInText(templateText, formatKey, targetLineIndices
             } else if (/OPT\s+FMC/i.test(optMatch[2] || '') && ['LT52604', 'LT2612', 'LT2615', 'WT52654', 'LT2621', 'LT2539'].includes(activeUnitKey)) {
                 out[i] = line;
             } else {
-                out[i] = `${optMatch[1]}\t`;
+                out[i] = `${optMatch[1]}\t${ROSTER_DAILY_MISSING_OPT_TEXT}`;
             }
             continue;
         }
@@ -1864,6 +2104,7 @@ function flushRosterDailyLiveUnitSync(immediate = false) {
         }
         textarea.scrollTop = savedScrollTop;
         updateRosterDailyUiMeta('unsaved');
+        renderRosterDailyHighlightBackdrop();
         refreshRosterDailySearch(false);
     }
 }
@@ -1914,14 +2155,6 @@ function syncRosterDailyFormatsForUser(applyDefaultFormat = false) {
         btn.classList.toggle('inline-flex', !isViewOnly);
     });
 
-    const spiPill = document.getElementById('roster-daily-spi-pill');
-    if (spiPill) {
-        spiPill.disabled = isViewOnly;
-        spiPill.classList.toggle('pointer-events-none', isViewOnly);
-        spiPill.classList.toggle('cursor-default', isViewOnly);
-        spiPill.title = isViewOnly ? 'Kode SPI bulan aktif (View Only)' : 'Klik untuk memperbarui Kode SPI bulan aktif di Master Data';
-    }
-
     const textarea = document.getElementById('roster-daily-preview');
     if (textarea) {
         textarea.readOnly = isViewOnly;
@@ -1948,6 +2181,7 @@ function renderRosterDailyView() {
     rosterDailyLastUnitHeaders[fmt] = extractRosterDailyUnitHeaders(textarea.value);
     rosterDailyPendingUnitSync = null;
     updateRosterDailyUiMeta(resolved.source);
+    renderRosterDailyHighlightBackdrop();
     refreshRosterDailySearch(false);
 }
 
@@ -2010,6 +2244,7 @@ function onRosterDailyPreviewManualEdit() {
     }
 
     updateRosterDailyUiMeta('unsaved');
+    renderRosterDailyHighlightBackdrop();
     refreshRosterDailySearch(false);
 }
 
@@ -2025,7 +2260,7 @@ function saveRosterDailyAsDefault() {
     }
 
     const { fmt, dt, shiftCode, logKey } = getRosterDailyActiveContext();
-    const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
+    const spi = typeof getKodeSpiForDate === 'function' ? getKodeSpiForDate(dt.iso) : getKodeSpiForMonth(dt.year, dt.monthIdx);
     const label = ROSTER_DAILY_FORMAT_META[fmt]?.label || 'Roster Daily';
 
     rosterDailyState.customDefaults[fmt] = text;
@@ -2042,7 +2277,7 @@ function saveRosterDailyAsDefault() {
     updateRosterDailyUiMeta('custom_default');
 
     if (typeof supabaseUpsert === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-        supabaseUpsert('roster_daily_log', [{
+        const payloadRow = {
             tanggal: ROSTER_DAILY_CLOUD_DEFAULT_DATE,
             shift: ROSTER_DAILY_CLOUD_DEFAULT_SHIFT,
             format_type: fmt,
@@ -2051,7 +2286,15 @@ function saveRosterDailyAsDefault() {
             content_text: text,
             updated_by: getRosterDailyActorName(),
             updated_at: new Date().toISOString()
-        }], 'tanggal,shift,format_type').catch(err => {
+        };
+        if (typeof markLocalRecentWrite === 'function') {
+            markLocalRecentWrite('roster_daily_log', `${fmt}::${payloadRow.tanggal}::${payloadRow.shift}`);
+        }
+        supabaseUpsert('roster_daily_log', [payloadRow], 'tanggal,shift,format_type').then(() => {
+            if (typeof emitPantauRealtimeBroadcast === 'function') {
+                emitPantauRealtimeBroadcast('roster_daily_log', 'UPSERT', payloadRow);
+            }
+        }).catch(err => {
             console.warn('Simpan Default Roster Daily ke cloud gagal:', err?.message || err);
         });
 
@@ -2059,7 +2302,11 @@ function saveRosterDailyAsDefault() {
             supabaseDelete(
                 'roster_daily_log',
                 `tanggal=eq.${encodeURIComponent(dt.iso)}&shift=eq.${encodeURIComponent(shiftCode)}&format_type=eq.${encodeURIComponent(fmt)}`
-            ).catch(() => { /* ignore */ });
+            ).then(() => {
+                if (typeof emitPantauRealtimeBroadcast === 'function') {
+                    emitPantauRealtimeBroadcast('roster_daily_log', 'DELETE', { tanggal: dt.iso, shift: shiftCode, format_type: fmt });
+                }
+            }).catch(() => { /* ignore */ });
         }
     }
 
@@ -2084,7 +2331,7 @@ function saveRosterDailyNonDefault() {
     }
 
     const { fmt, dt, shiftCode, logKey } = getRosterDailyActiveContext();
-    const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
+    const spi = typeof getKodeSpiForDate === 'function' ? getKodeSpiForDate(dt.iso) : getKodeSpiForMonth(dt.year, dt.monthIdx);
     const label = ROSTER_DAILY_FORMAT_META[fmt]?.label || 'Roster Daily';
     const nowIso = new Date().toISOString();
 
@@ -2097,7 +2344,7 @@ function saveRosterDailyNonDefault() {
     updateRosterDailyUiMeta('saved_daily');
 
     if (typeof supabaseUpsert === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-        supabaseUpsert('roster_daily_log', [{
+        const payloadRow = {
             tanggal: dt.iso,
             shift: shiftCode,
             format_type: fmt,
@@ -2106,7 +2353,15 @@ function saveRosterDailyNonDefault() {
             content_text: text,
             updated_by: getRosterDailyActorName(),
             updated_at: nowIso
-        }], 'tanggal,shift,format_type').catch(err => {
+        };
+        if (typeof markLocalRecentWrite === 'function') {
+            markLocalRecentWrite('roster_daily_log', logKey);
+        }
+        supabaseUpsert('roster_daily_log', [payloadRow], 'tanggal,shift,format_type').then(() => {
+            if (typeof emitPantauRealtimeBroadcast === 'function') {
+                emitPantauRealtimeBroadcast('roster_daily_log', 'UPSERT', payloadRow);
+            }
+        }).catch(err => {
             console.warn('Simpan Roster Daily harian ke cloud gagal:', err?.message || err);
         });
     }
@@ -2151,6 +2406,7 @@ function syncRosterDailyFromRoster(showFeedback = false) {
         ? prevSource
         : 'unsaved';
     updateRosterDailyUiMeta(nextBadge);
+    renderRosterDailyHighlightBackdrop();
     refreshRosterDailySearch(false);
     if (showFeedback) {
         const label = ROSTER_DAILY_FORMAT_META[fmt]?.label || 'Roster Daily';
@@ -2179,10 +2435,15 @@ function resetRosterDailyTemplate() {
             delete rosterDailyState.savedLogs[logKey];
             persistRosterDailySavedLogsLocal();
             if (typeof supabaseDelete === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                if (typeof markLocalRecentWrite === 'function') markLocalRecentWrite('roster_daily_log', logKey);
                 supabaseDelete(
                     'roster_daily_log',
                     `tanggal=eq.${encodeURIComponent(dt.iso)}&shift=eq.${encodeURIComponent(shiftCode)}&format_type=eq.${encodeURIComponent(fmt)}`
-                ).catch(() => { /* ignore */ });
+                ).then(() => {
+                    if (typeof emitPantauRealtimeBroadcast === 'function') {
+                        emitPantauRealtimeBroadcast('roster_daily_log', 'DELETE', { tanggal: dt.iso, shift: shiftCode, format_type: fmt });
+                    }
+                }).catch(() => { /* ignore */ });
             }
         }
         renderRosterDailyView();
@@ -2201,10 +2462,21 @@ function resetRosterDailyTemplate() {
             rosterDailyState.customDefaults[fmt] = '';
             persistRosterDailyDefaultsLocal();
             if (typeof supabaseDelete === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                if (typeof markLocalRecentWrite === 'function') {
+                    markLocalRecentWrite('roster_daily_log', `${fmt}::${ROSTER_DAILY_CLOUD_DEFAULT_DATE}::${ROSTER_DAILY_CLOUD_DEFAULT_SHIFT}`);
+                }
                 supabaseDelete(
                     'roster_daily_log',
                     `tanggal=eq.${encodeURIComponent(ROSTER_DAILY_CLOUD_DEFAULT_DATE)}&shift=eq.${encodeURIComponent(ROSTER_DAILY_CLOUD_DEFAULT_SHIFT)}&format_type=eq.${encodeURIComponent(fmt)}`
-                ).catch(() => { /* ignore */ });
+                ).then(() => {
+                    if (typeof emitPantauRealtimeBroadcast === 'function') {
+                        emitPantauRealtimeBroadcast('roster_daily_log', 'DELETE', {
+                            tanggal: ROSTER_DAILY_CLOUD_DEFAULT_DATE,
+                            shift: ROSTER_DAILY_CLOUD_DEFAULT_SHIFT,
+                            format_type: fmt
+                        });
+                    }
+                }).catch(() => { /* ignore */ });
             }
             clearDailySpecificAndRender(`Format Default kustom ${label} dihapus dan dikembalikan ke susunan bawaan sistem.`);
         };
@@ -2313,6 +2585,7 @@ function scrollRosterDailyTextareaToMatch(match, shouldFocus = false) {
         textarea.setSelectionRange(match.start, match.end);
     }
     textarea.scrollTop = targetTop;
+    syncRosterDailyBackdropScroll();
 }
 
 function highlightRosterDailyLineHtml(lineText, matchStart, matchEnd) {
@@ -2492,7 +2765,7 @@ function clearRosterDailySearch() {
 function openActiveMonthKodeSpiModal() {
     if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     const dt = getRosterDailyTargetDate();
-    const spi = getKodeSpiForMonth(dt.year, dt.monthIdx);
+    const spi = typeof getKodeSpiForDate === 'function' ? getKodeSpiForDate(dt.iso) : getKodeSpiForMonth(dt.year, dt.monthIdx);
     if (spi.found && spi.record) {
         openMasterItemModal('kode-spi', spi.record.id);
     } else {

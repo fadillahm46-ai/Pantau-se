@@ -2993,6 +2993,13 @@ function openManpowerModal() {
     });
     const showAllCb = document.getElementById('mp-docs-show-all');
     if (showAllCb) showAllCb.checked = false;
+    const tiaJenisEl = document.getElementById('mp-tia-jenis');
+    if (tiaJenisEl) {
+        tiaJenisEl.value = 'TIA';
+        tiaJenisEl.dataset.lastRole = '';
+        tiaJenisEl.dataset.userPicked = '0';
+        tiaJenisEl.dataset.hadActiveTia = '0';
+    }
     const pwdInput = document.getElementById('mp-password');
     const pwdIcon = document.getElementById('mp-password-toggle-icon');
     if (pwdInput) pwdInput.type = 'password';
@@ -3077,15 +3084,18 @@ function formatWaHref(kontak) {
     return `https://wa.me/${digits}`;
 }
 
-function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true) {
+function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true, badgeText = '') {
     const hasDate = Boolean(String(dateStr || '').trim());
     const mediaObj = mp.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
     const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
+    const badgeHtml = badgeText
+        ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold tracking-wide uppercase">${escapeHtml(badgeText)}</span>`
+        : '';
 
     if (!hasDate) {
         return `
             <div class="py-2.5 flex items-center justify-between gap-3">
-                <span class="text-[12.5px] font-medium text-slate-600">${escapeHtml(label)}</span>
+                <span class="text-[12.5px] font-medium text-slate-600 inline-flex items-center gap-1.5">${escapeHtml(label)}${badgeHtml}</span>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <span class="text-[12px] italic text-slate-400">Belum Ada</span>
                     ${hasPhoto ? `
@@ -3103,7 +3113,7 @@ function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true) 
     if (!showStatus) {
         return `
             <div class="py-2.5 flex items-center justify-between gap-3">
-                <span class="text-[12.5px] font-medium text-slate-600">${escapeHtml(label)}</span>
+                <span class="text-[12.5px] font-medium text-slate-600 inline-flex items-center gap-1.5">${escapeHtml(label)}${badgeHtml}</span>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <span class="text-[13px] font-bold text-slate-800">${escapeHtml(formatDateID(dateStr))}</span>
                 </div>
@@ -3114,7 +3124,7 @@ function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true) 
     const st = formatManpowerDetailStatus(docKey, dateStr);
     return `
         <div class="py-2.5 flex items-center justify-between gap-3">
-            <span class="text-[12.5px] font-medium text-slate-600">${escapeHtml(label)}</span>
+            <span class="text-[12.5px] font-medium text-slate-600 inline-flex items-center gap-1.5">${escapeHtml(label)}${badgeHtml}</span>
             <div class="flex items-center gap-1.5 shrink-0">
                 <div class="text-right leading-tight mr-1">
                     <p class="text-[13px] font-bold text-slate-900">${escapeHtml(formatDateID(dateStr))}</p>
@@ -3140,7 +3150,8 @@ function renderManpowerDetailPanel(mp) {
     const roleMetaEl = document.getElementById('mp-profile-role-meta');
     const waWrap = document.getElementById('mp-profile-wa-wrap');
 
-    if (nameEl) nameEl.textContent = mp.nama || '-';
+    const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : (mp.nama || '');
+    if (nameEl) nameEl.textContent = cleanNama || '-';
     if (nrpEl) nrpEl.textContent = `NRP: ${mp.nrp || '-'}`;
     const metaParts = [mp.jabatan || '-', mp.perusahaan || '-', mp.domisili || ''].filter(Boolean);
     if (roleMetaEl) roleMetaEl.textContent = metaParts.join(' • ');
@@ -3164,7 +3175,15 @@ function renderManpowerDetailPanel(mp) {
         permitRows.push(buildMpDetailDocRowHtml(mp, 'Mine Permit BIB', 'PERMIT_BIB', docs.PERMIT_BIB, true));
     }
     if (reqDocs.includes('PERMIT_TIA')) {
-        permitRows.push(buildMpDetailDocRowHtml(mp, 'Mine Permit TIA', 'PERMIT_TIA', docs.PERMIT_TIA, true));
+        const linkedRosterRow = Array.isArray(rosterState)
+            ? rosterState.find(r => String(r.nrp || '').trim() === String(mp.nrp || '').trim())
+            : null;
+        const effectiveTiaRole = (typeof isDriverElfRole === 'function' && isDriverElfRole(linkedRosterRow?.jabatan || ''))
+            ? linkedRosterRow.jabatan
+            : (mp.jabatan || '');
+        const tiaTypeBadge = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(mp, effectiveTiaRole) : '';
+        const showTiaJenisBadge = Boolean(tiaTypeBadge && ((typeof supportsTiaTypeSelection === 'function' && supportsTiaTypeSelection(effectiveTiaRole)) || tiaTypeBadge === 'TIA ELF'));
+        permitRows.push(buildMpDetailDocRowHtml(mp, 'Mine Permit TIA', 'PERMIT_TIA', docs.PERMIT_TIA, true, showTiaJenisBadge ? tiaTypeBadge : ''));
     }
     if (reqDocs.includes('SIMPOL')) {
         permitRows.push(buildMpDetailDocRowHtml(mp, 'SIMPOL', 'SIMPOL', docs.SIMPOL, true));
@@ -3194,21 +3213,18 @@ function renderManpowerDetailPanel(mp) {
     let previewCardHtml = '';
     if (activeManpowerDetailDocKey) {
         const docKey = activeManpowerDetailDocKey;
-        const docMetaMap = {
-            PERMIT_BIB: 'Mine Permit BIB',
-            PERMIT_TIA: 'Mine Permit TIA',
-            SIMPOL: 'SIMPOL',
-            SIO: 'SIO',
-            MCU: 'MCU Ulang (9 Bln)',
-            LOTOTO: 'Danger Tag / LOTOTO',
-            KETINGGIAN: 'Sertifikat Ketinggian'
-        };
-        const docLabel = docMetaMap[docKey] || docKey;
+        const docLabel = getManpowerDocLabel(docKey);
         const docDate = docKey === 'MCU' ? effectiveMcu : (docs[docKey] || '');
         const st = formatManpowerDetailStatus(docKey, docDate);
         const mediaObj = mp.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
         const imgSrc = mediaObj?.viewUrl || mediaObj?.driveUrl || mediaObj?._localPreviewUrl || '';
         const driveUrl = mediaObj?.driveUrl || '';
+        const fileName = mediaObj?.fileName || '';
+        const isPdfMedia = Boolean(imgSrc && (
+            /pdf/i.test(String(mediaObj?.mimeType || ''))
+            || /\.pdf$/i.test(fileName)
+            || /^data:application\/pdf/i.test(imgSrc)
+        ));
 
         previewCardHtml = `
             <div id="mp-doc-preview-box" class="bg-white rounded-2xl border border-teal-200 shadow-sm p-3.5 space-y-2.5">
@@ -3223,11 +3239,27 @@ function renderManpowerDetailPanel(mp) {
                         <i class="fa-solid fa-xmark text-xs"></i>
                     </button>
                 </div>
-                ${imgSrc ? `
+                ${imgSrc ? (isPdfMedia ? `
+                    <div class="py-4 px-3.5 rounded-xl border border-gray-200 bg-gray-50 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-file-pdf text-base"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(fileName || `${docLabel}.pdf`)}</p>
+                                <p class="text-[10px] text-gray-500">Dokumen PDF tersimpan</p>
+                            </div>
+                        </div>
+                        <a href="${escapeHtml(driveUrl || imgSrc)}" target="_blank" rel="noopener noreferrer"
+                           class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-teal-300 text-[10.5px] font-semibold text-teal-700 shrink-0">
+                            Buka PDF
+                        </a>
+                    </div>
+                ` : `
                     <div class="rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
                         <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docLabel)}" class="w-full max-h-52 object-contain bg-white">
                     </div>
-                ` : `
+                `) : `
                     <div class="py-5 px-3 rounded-xl border border-dashed border-gray-200 bg-gray-50 text-center">
                         <i class="fa-regular fa-image text-xl text-gray-300 mb-1"></i>
                         <p class="text-[11px] text-gray-400">Foto dokumen ${escapeHtml(docLabel)} belum diunggah.</p>
@@ -3235,11 +3267,14 @@ function renderManpowerDetailPanel(mp) {
                 `}
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div class="flex flex-wrap items-center gap-1.5">
-                        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer transition-colors">
+                        <button type="button" id="btn-mp-doc-upload"
+                            onclick="triggerManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer transition-colors">
                             <i class="fa-solid fa-cloud-arrow-up"></i>
                             <span>${imgSrc ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen'}</span>
-                            <input type="file" accept="image/*" class="hidden" onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
-                        </label>
+                        </button>
+                        <input id="mp-doc-desktop-input" type="file" accept="image/*,application/pdf,.pdf" class="hidden"
+                            onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
                     </div>
                     ${driveUrl ? `
                         <a href="${escapeHtml(driveUrl)}" target="_blank" rel="noopener noreferrer"
@@ -3300,6 +3335,69 @@ function renderManpowerDetailPanel(mp) {
     `;
 }
 
+const MANPOWER_DOC_PREVIEW_LABELS = {
+    PERMIT_BIB: 'Mine Permit BIB',
+    PERMIT_TIA: 'Mine Permit TIA',
+    SIMPOL: 'SIMPOL',
+    SIO: 'SIO',
+    MCU: 'MCU Ulang (9 Bln)',
+    LOTOTO: 'Danger Tag / LOTOTO',
+    KETINGGIAN: 'Sertifikat Ketinggian'
+};
+
+function getManpowerDocLabel(docKey) {
+    return MANPOWER_DOC_PREVIEW_LABELS[docKey] || String(docKey || '');
+}
+
+function isMobileUploadDevice() {
+    const narrowScreen = typeof window !== 'undefined' && window.innerWidth < 1024;
+    const touchMobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    return narrowScreen || touchMobileUa || coarsePointer;
+}
+
+function openManpowerDocSourceSheet(mpId, docKey) {
+    const sheet = document.getElementById('modal-mp-doc-source');
+    if (!sheet) return false;
+    const labelEl = document.getElementById('mp-doc-source-label');
+    if (labelEl) labelEl.textContent = getManpowerDocLabel(docKey);
+
+    const bindInput = (id) => {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        inp.value = '';
+        inp.onchange = (ev) => {
+            closeManpowerDocSourceSheet();
+            handleManpowerDocPhotoUpload(ev, mpId, docKey);
+        };
+    };
+    bindInput('mp-doc-mobile-camera-input');
+    bindInput('mp-doc-mobile-doc-input');
+
+    sheet.classList.remove('hidden');
+    sheet.classList.add('flex');
+    return true;
+}
+
+function closeManpowerDocSourceSheet() {
+    const sheet = document.getElementById('modal-mp-doc-source');
+    if (!sheet) return;
+    sheet.classList.add('hidden');
+    sheet.classList.remove('flex');
+}
+
+function triggerManpowerDocPhotoUpload(event, mpId, docKey) {
+    if (event) event.preventDefault();
+    if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
+        return;
+    }
+    const desktopInput = document.getElementById('mp-doc-desktop-input');
+    if (desktopInput) {
+        desktopInput.value = '';
+        desktopInput.click();
+    }
+}
+
 function openManpowerDocPreview(mpId, docKey) {
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!mp) return;
@@ -3319,8 +3417,10 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     const file = event.target?.files?.[0];
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!file || !mp) return;
-    if (!/^image\//i.test(file.type || '') && !/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || '')) {
-        showToast('Harap pilih file foto/gambar (JPG, PNG, WEBP).', 'error');
+    const isImage = /^image\//i.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
+    const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+    if (!isImage && !isPdf) {
+        showToast('Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.', 'error');
         event.target.value = '';
         return;
     }
@@ -3333,22 +3433,25 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
 
         const prevEntry = mp.media_links[docKey] || {};
         const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
+        const mimeType = file.type || (isPdf ? 'application/pdf' : '');
 
         if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
             mp.media_links[docKey] = {
                 _localPreviewUrl: dataUrl,
-                fileName: file.name
+                fileName: file.name,
+                mimeType
             };
             activeManpowerDetailDocKey = docKey;
             renderManpowerDetailPanel(mp);
-            showToast('GAS Drive belum aktif — foto hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
+            showToast('GAS Drive belum aktif — dokumen hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
             return;
         }
 
         try {
-            showToast(`Mengunggah foto ${docKey} ke Google Drive...`, 'info');
+            showToast(`Mengunggah dokumen ${docKey} ke Google Drive...`, 'info');
             const gasRes = await uploadMediaToGas({
                 dataUrl,
+                mimeType,
                 fileName: `${docKey}_${mp.nrp}_${file.name}`,
                 module: 'MANPOWER_DOCS',
                 refId: `${mp.nrp}_${docKey}`,
@@ -3366,9 +3469,10 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
             mp.media_links[docKey] = {
                 mediaCode: String(gasRes.mediaCode || ''),
                 fileId: String(gasRes.fileId || ''),
-                viewUrl: safeView || safeDrive,
+                viewUrl: isPdf ? (safeDrive || safeView) : (safeView || safeDrive),
                 driveUrl: safeDrive || safeView,
-                fileName: String(gasRes.fileName || file.name)
+                fileName: String(gasRes.fileName || file.name),
+                mimeType
             };
 
             if (typeof patchManpowerMediaLinksToSupabase === 'function') {
@@ -3379,14 +3483,15 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
 
             activeManpowerDetailDocKey = docKey;
             renderManpowerDetailPanel(mp);
-            showToast(`Foto ${docKey} tersimpan di Google Drive${gasRes.mediaCode ? ` (${gasRes.mediaCode})` : ''} & link tersinkron.`, 'success');
+            showToast(`Dokumen ${docKey} tersimpan di Google Drive${gasRes.mediaCode ? ` (${gasRes.mediaCode})` : ''} & link tersinkron.`, 'success');
         } catch (err) {
             console.warn('Upload foto dokumen manpower ke GAS Drive gagal:', err);
             // Preview sementara di perangkat lokal; _localPreviewUrl otomatis dibuang sebelum kirim ke Supabase
             mp.media_links[docKey] = {
                 ...prevEntry,
                 _localPreviewUrl: dataUrl,
-                fileName: file.name
+                fileName: file.name,
+                mimeType
             };
             activeManpowerDetailDocKey = docKey;
             renderManpowerDetailPanel(mp);
@@ -3498,7 +3603,7 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     const setVal = (elId, v) => { const el = document.getElementById(elId); if (el) el.value = v || ''; };
     setVal('mp-edit-id', String(mp.id));
     setVal('mp-nrp', mp.nrp);
-    setVal('mp-nama', mp.nama);
+    setVal('mp-nama', typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama);
     setManpowerSelectValueSmart('mp-jabatan', mp.jabatan);
     setManpowerSelectValueSmart('mp-perusahaan', mp.perusahaan || 'PPA');
     setManpowerSelectValueSmart('mp-domisili', mp.domisili || 'Mess');
@@ -3511,6 +3616,24 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     if (pwdIcon) pwdIcon.className = 'fa-regular fa-eye text-xs';
     setVal('mp-exp-permit-bib', mp.docs?.PERMIT_BIB);
     setVal('mp-exp-permit-tia', mp.docs?.PERMIT_TIA);
+    const tiaJenisEl = document.getElementById('mp-tia-jenis');
+    if (tiaJenisEl) {
+        const explicitTiaJenis = typeof normalizeTiaJenisValue === 'function'
+            ? normalizeTiaJenisValue(mp.docs?.PERMIT_TIA_JENIS || mp.docs?.tia_jenis || '')
+            : '';
+        const linkedRosterRow = Array.isArray(rosterState)
+            ? rosterState.find(r => String(r.nrp || '').trim() === String(mp.nrp || '').trim())
+            : null;
+        const matchedRosterRole = (typeof isDriverElfRole === 'function' && isDriverElfRole(linkedRosterRow?.jabatan || ''))
+            ? linkedRosterRow.jabatan
+            : '';
+        const effectiveInitialRole = matchedRosterRole || mp.jabatan || '';
+        const resolvedTiaJenis = explicitTiaJenis || (typeof getDefaultTiaJenisForRole === 'function' ? getDefaultTiaJenisForRole(effectiveInitialRole) : 'TIA');
+        tiaJenisEl.value = resolvedTiaJenis;
+        tiaJenisEl.dataset.lastRole = effectiveInitialRole;
+        tiaJenisEl.dataset.userPicked = (explicitTiaJenis || Boolean(matchedRosterRole)) ? '1' : '0';
+        tiaJenisEl.dataset.hadActiveTia = (typeof isActivePermitTiaDate === 'function' && isActivePermitTiaDate(mp.docs?.PERMIT_TIA)) ? '1' : '0';
+    }
     setVal('mp-mcu-awal', mp.mcu_awal);
     setVal('mp-mcu-ulang', typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(mp) : (mp.mcu_ulang || mp.docs?.MCU));
     setVal('mp-exp-lototo', mp.docs?.LOTOTO);
@@ -3541,8 +3664,29 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
 }
 
 function closeManpowerModal() {
+    closeManpowerDocSourceSheet();
     const modal = document.getElementById('modal-manpower');
     if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+}
+
+function refreshOpenManpowerDetailModal() {
+    const modal = document.getElementById('modal-manpower');
+    if (!modal || modal.classList.contains('hidden')) return;
+    const panel = document.getElementById('manpower-detail-panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    if (!activeManpowerDetailId && activeManpowerDetailId !== 0) return;
+
+    const nrpInModal = String(document.getElementById('mp-nrp')?.value || '').trim();
+    const mp = (Array.isArray(manpowerState) ? manpowerState : []).find(m =>
+        Number(m.id) === Number(activeManpowerDetailId)
+        || (nrpInModal && String(m.nrp || '').trim() === nrpInModal)
+    );
+    if (!mp) {
+        closeManpowerModal();
+        return;
+    }
+    activeManpowerDetailId = Number(mp.id);
+    renderManpowerDetailPanel(mp);
 }
 
 function autoFillMcuUlangFromAwal() {
@@ -3561,13 +3705,21 @@ function handleManpowerSubmit(event) {
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('mp-edit-id');
     const nrp = getVal('mp-nrp');
-    const nama = getVal('mp-nama');
+    const rawNama = getVal('mp-nama');
+    const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
     const jabatan = getVal('mp-jabatan');
 
     if (!nrp || !nama || !jabatan) {
         showToast('NRP, Nama Lengkap, dan Jabatan wajib diisi.', 'error');
         return;
     }
+
+    const permitTiaExp = getVal('mp-exp-permit-tia');
+    const supportsTiaSelect = typeof supportsTiaTypeSelection === 'function' && supportsTiaTypeSelection(jabatan);
+    const selectedTiaJenis = typeof normalizeTiaJenisValue === 'function'
+        ? (normalizeTiaJenisValue(getVal('mp-tia-jenis')) || getDefaultTiaJenisForRole(jabatan))
+        : (getVal('mp-tia-jenis') || 'TIA');
+    const resolvedTiaJenis = (!permitTiaExp || !supportsTiaSelect) ? '' : selectedTiaJenis;
 
     const mcuAwal = getVal('mp-mcu-awal');
     const mcuUlangVal = getVal('mp-mcu-ulang') || (mcuAwal && typeof calculateMcuExpiryFromAwal === 'function' ? calculateMcuExpiryFromAwal(mcuAwal, 9) : '');
@@ -3585,7 +3737,8 @@ function handleManpowerSubmit(event) {
         mcu_ulang: mcuUlangVal,
         docs: {
             PERMIT_BIB: getVal('mp-exp-permit-bib'),
-            PERMIT_TIA: getVal('mp-exp-permit-tia'),
+            PERMIT_TIA: permitTiaExp,
+            PERMIT_TIA_JENIS: resolvedTiaJenis,
             MCU: mcuUlangVal,
             LOTOTO: getVal('mp-exp-lototo'),
             SIMPOL: getVal('mp-exp-simpol'),
@@ -3774,7 +3927,8 @@ function handleManpowerExcelFileChange(event) {
 
             pendingExcelManpower = rows.map(row => {
                 const nrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '').trim();
-                const nama = String(findRowValueByAliases(row, ['Nama Lengkap', 'Nama', 'Name']) || '').trim();
+                const rawNama = String(findRowValueByAliases(row, ['Nama Lengkap', 'Nama', 'Name']) || '').trim();
+                const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
                 const jabatan = String(findRowValueByAliases(row, ['Jabatan / Role', 'Jabatan', 'Role', 'Position']) || '').trim();
                 if (!nrp || !nama) return null;
                 const mcuAwal = normalizeExcelDate(findRowValueByAliases(row, ['Awal MCU', 'MCU Awal']));
