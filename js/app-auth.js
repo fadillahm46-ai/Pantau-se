@@ -206,12 +206,25 @@ function buildInitialsFromName(nama) {
     return clean.slice(0, 2).toUpperCase();
 }
 
+function findMatchingDemoProfileKey(nrp, roleType) {
+    if (typeof USER_ACCESS_PROFILES === 'undefined') return '';
+    const cleanNrp = String(nrp || '').trim().toLowerCase();
+    if (cleanNrp) {
+        for (const [key, prof] of Object.entries(USER_ACCESS_PROFILES)) {
+            if (prof && prof.nrp && String(prof.nrp).trim().toLowerCase() === cleanNrp) {
+                return key;
+            }
+        }
+    }
+    if (roleType === 'admin') return 'admin';
+    return '';
+}
+
 function buildSessionFromManpower(mp) {
     const roleType = deriveRoleTypeFromJabatan(mp.jabatan);
+    const existingKey = findMatchingDemoProfileKey(mp.nrp, roleType);
     const nrpClean = String(mp.nrp || mp.id || 'user').trim();
-    const profileKey = roleType === 'admin'
-        ? 'admin'
-        : `mp_${nrpClean.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+    const profileKey = existingKey || `mp_${nrpClean.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
     const roleLabel = roleType === 'admin'
         ? (mp.jabatan || 'Admin Support Equipment')
         : (roleType === 'section'
@@ -227,9 +240,6 @@ function buildSessionFromManpower(mp) {
         nama: String(mp.nama || nrpClean).trim(),
         jabatan: String(mp.jabatan || 'Karyawan').trim(),
         perusahaan: String(mp.perusahaan || '').trim(),
-        domisili: String(mp.domisili || '').trim(),
-        kontak: String(mp.kontak || '').trim(),
-        email: String(mp.email || '').trim(),
         roleLabel,
         signedInAt: new Date().toISOString()
     };
@@ -248,6 +258,15 @@ function getManpowerCandidatePool() {
     if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
         applyPasswordOverridesToList(manpowerState);
         manpowerState.forEach(pushItem);
+    }
+    if (typeof INITIAL_MANPOWER_MOCK !== 'undefined' && Array.isArray(INITIAL_MANPOWER_MOCK)) {
+        INITIAL_MANPOWER_MOCK.forEach((item) => {
+            const copy = { ...item };
+            const overrides = readPasswordOverrides();
+            const key = String(copy.nrp || '').trim().toLowerCase();
+            if (key && overrides[key]) copy.password = overrides[key];
+            pushItem(copy);
+        });
     }
     return merged;
 }
@@ -284,80 +303,39 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
         }
     }
 
-    // 2. Jika Supabase aktif, cari akun langsung di tabel public.manpower
-    //    (langsung berhasil di perangkat baru tanpa perlu login Admin terlebih dahulu)
-    let matchedMp = null;
+    // 2. Jika Supabase aktif, cek langsung data terbaru dari tabel `manpower`
+    let candidateList = getManpowerCandidatePool();
     if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseSelect === 'function') {
-        const selectCols = 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password';
-        const overrides = readPasswordOverrides();
-        const toMpObj = (r) => {
-            if (!r) return null;
-            const nrpStr = String(r.nrp ?? '').trim();
-            const nrpKey = nrpStr.toLowerCase();
-            const overridePwd = overrides[nrpKey];
-            const remotePwd = String(r.password ?? '').trim();
-            return {
-                id: r.id,
-                nrp: nrpStr,
-                nama: String(r.nama || nrpStr).trim(),
-                jabatan: String(r.jabatan || '').trim(),
-                perusahaan: String(r.perusahaan || 'PPA').trim(),
-                domisili: String(r.domisili || 'Mess').trim(),
-                kontak: String(r.kontak || '').trim(),
-                email: String(r.email || '').trim(),
-                password: overridePwd || remotePwd || nrpStr
-            };
-        };
-
         try {
-            // 2a. Pencarian langsung berdasarkan NRP (paling cepat & akurat)
-            let remoteRows = await supabaseSelect(
-                'manpower',
-                `${selectCols}&nrp=ilike.${encodeURIComponent(identity)}&limit=1`
-            );
-
-            // 2b. Jika tidak cocok exact NRP (mis. input Nama atau Email), cari via filter OR
-            if (!Array.isArray(remoteRows) || remoteRows.length === 0) {
-                const safeVal = identity.replace(/["\\,()]/g, '').trim();
-                if (safeVal) {
-                    const enc = encodeURIComponent(safeVal);
-                    remoteRows = await supabaseSelect(
-                        'manpower',
-                        `${selectCols}&or=(nrp.ilike.%22${enc}%22,nama.ilike.%22${enc}%22,email.ilike.%22${enc}%22)&limit=1`
-                    );
-                }
-            }
-
-            // 2c. Antisipasi spasi ekstra pada data NRP di database (mis. "24001234 ")
-            if (!Array.isArray(remoteRows) || remoteRows.length === 0) {
-                const fuzzyRows = await supabaseSelect(
-                    'manpower',
-                    `${selectCols}&nrp=ilike.${encodeURIComponent(`*${identity}*`)}&limit=5`
-                );
-                if (Array.isArray(fuzzyRows) && fuzzyRows.length > 0) {
-                    const exactTrim = fuzzyRows.find(r => String(r.nrp || '').trim().toLowerCase() === identityLower);
-                    if (exactTrim) remoteRows = [exactTrim];
-                }
-            }
-
+            const remoteRows = await supabaseSelect('manpower', 'select=*&order=id.asc');
             if (Array.isArray(remoteRows) && remoteRows.length > 0) {
-                matchedMp = toMpObj(remoteRows[0]);
+                if (typeof manpowerState !== 'undefined') {
+                    manpowerState = remoteRows.map((r) => ({
+                        id: r.id, nrp: r.nrp, nama: r.nama, jabatan: r.jabatan || '',
+                        perusahaan: r.perusahaan || 'PPA', domisili: r.domisili || 'Mess',
+                        kontak: r.kontak || '', email: r.email || '',
+                        password: r.password || r.nrp || '',
+                        bapak_asuh: r.bapak_asuh || '',
+                        mcu_awal: r.mcu_awal || '', mcu_ulang: r.mcu_ulang || '',
+                        atr: Number(r.atr ?? 100),
+                        docs: (r.docs && typeof r.docs === 'object') ? r.docs : {},
+                        media_links: (r.media_links && typeof r.media_links === 'object') ? r.media_links : {}
+                    }));
+                }
+                candidateList = getManpowerCandidatePool();
             }
         } catch (err) {
             console.warn('Cek login ke Supabase gagal, menggunakan data manpower lokal:', err);
         }
     }
 
-    // 3. Fallback cocokkan ke pool lokal bila offline / belum ditemukan di query remote
-    if (!matchedMp) {
-        const candidateList = getManpowerCandidatePool();
-        matchedMp = candidateList.find((mp) => {
-            const nrp = String(mp.nrp || '').trim().toLowerCase();
-            const nama = String(mp.nama || '').trim().toLowerCase();
-            const email = String(mp.email || '').trim().toLowerCase();
-            return identityLower === nrp || identityLower === nama || (email && identityLower === email);
-        });
-    }
+    // 3. Cocokkan dengan NRP, Nama Lengkap, atau Email di data Manpower
+    const matchedMp = candidateList.find((mp) => {
+        const nrp = String(mp.nrp || '').trim().toLowerCase();
+        const nama = String(mp.nama || '').trim().toLowerCase();
+        const email = String(mp.email || '').trim().toLowerCase();
+        return identityLower === nrp || identityLower === nama || (email && identityLower === email);
+    });
 
     if (!matchedMp) {
         return { ok: false, error: 'NRP / Username tidak ditemukan. Pastikan NRP terdaftar di Data Manpower.' };
@@ -399,6 +377,13 @@ function applyAuthenticatedSessionToApp(sessionObj) {
         setActiveUserProfile(sessionObj.profileKey, false);
     }
 
+    // Tampilkan role switcher hanya untuk akun Admin; sembunyikan untuk GL/Karyawan agar hak akses terkunci aman
+    const isAdminAccount = sessionObj.type === 'admin';
+    const sideSwitch = document.getElementById('sidebar-role-switcher');
+    const infoSwitch = document.getElementById('info-role-switcher');
+    if (sideSwitch) sideSwitch.classList.toggle('hidden', !isAdminAccount);
+    if (infoSwitch) infoSwitch.classList.toggle('hidden', !isAdminAccount);
+
     const sideName = document.getElementById('sidebar-user-name');
     const sideRole = document.getElementById('sidebar-user-role');
     const sideAvatar = document.getElementById('sidebar-user-avatar');
@@ -409,24 +394,19 @@ function applyAuthenticatedSessionToApp(sessionObj) {
             : (sessionObj.roleLabel || 'Admin Support Equipment');
     }
     if (sideAvatar) sideAvatar.textContent = sessionObj.avatar || buildInitialsFromName(sessionObj.nama);
-    if (typeof syncSidebarUserAvatarPhoto === 'function') syncSidebarUserAvatarPhoto();
 
     hidePantauLoginScreen();
     if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
     if (typeof applyRoleAccessAndNavigationUi === 'function') applyRoleAccessAndNavigationUi();
     if (typeof renderRosterTable === 'function') renderRosterTable();
-    // Jalankan sync hemat egress + Realtime WebSocket segera setelah sesi aktif
-    if (typeof bootstrapPantauCloudSync === 'function') {
-        bootstrapPantauCloudSync();
-    }
 }
 
 /* =====================================================================
  * 4. TAMPILAN LAYAR SIGN IN (DESAIN BERSIH & MODERN SEPERTI REFERENSI)
  * ===================================================================== */
 
-const PANTAU_AUTH_HERO_URL = 'https://lh3.googleusercontent.com/d/1qlu1Q7Zmxgl-GIRUCPzXilNfY1xRUg3a';
-const PANTAU_AUTH_HERO_FALLBACK = 'https://drive.google.com/thumbnail?id=1qlu1Q7Zmxgl-GIRUCPzXilNfY1xRUg3a&sz=w1200';
+const PANTAU_AUTH_HERO_URL = 'https://lh3.googleusercontent.com/d/1_Vjd7dVrMCm4EK0Clug3zNyXEeYCUx9A';
+const PANTAU_AUTH_HERO_FALLBACK = 'https://drive.google.com/thumbnail?id=1_Vjd7dVrMCm4EK0Clug3zNyXEeYCUx9A&sz=w1200';
 
 function ensurePantauLoginScreenElement() {
     let screen = document.getElementById('pantau-auth-screen');
@@ -434,18 +414,18 @@ function ensurePantauLoginScreenElement() {
 
     screen = document.createElement('div');
     screen.id = 'pantau-auth-screen';
-    screen.className = 'fixed inset-0 w-full max-w-full z-[9999] hidden flex-col md:items-center md:justify-center p-0 md:p-6 bg-[#F3F9F7] md:bg-gradient-to-br md:from-[#F7F4EF] md:via-[#F2F7F5] md:to-[#E3F0EC] overflow-x-hidden overflow-y-auto';
+    screen.className = 'fixed inset-0 w-full max-w-full z-[9999] hidden flex-col md:items-center md:justify-center p-0 md:p-6 bg-[#F5F5F5] md:bg-gradient-to-br md:from-[#F7F4EF] md:via-[#F2F7F5] md:to-[#E3F0EC] overflow-x-hidden overflow-y-auto';
     screen.innerHTML = `
-        <div id="auth-card-shell" class="w-full max-w-full min-h-[100dvh] md:min-h-0 md:w-auto md:max-w-[860px] flex flex-col md:flex-row md:items-stretch bg-transparent md:bg-white rounded-none md:rounded-[28px] shadow-none md:shadow-[0_24px_64px_-16px_rgba(15,76,92,0.2)] border-0 md:border md:border-gray-100 overflow-hidden">
+        <div id="auth-card-shell" class="w-full max-w-full min-h-[100dvh] md:min-h-0 md:w-auto md:max-w-[860px] flex flex-col md:flex-row md:items-stretch bg-[#F5F5F5] md:bg-white rounded-none md:rounded-[28px] shadow-none md:shadow-[0_24px_64px_-16px_rgba(15,76,92,0.2)] border-0 md:border md:border-gray-100 overflow-hidden">
 
-            <!-- KIRI (Desktop: latar bersih seperti referensi) / ATAS (HP: PNG transparan tanpa kotak latar) -->
-            <div id="auth-hero-col" class="flex-1 md:flex-none w-full max-w-full md:w-[400px] lg:w-[430px] shrink-0 bg-transparent md:bg-[#F7F8F8] flex items-center justify-center px-5 md:px-0 py-6 md:py-0 overflow-hidden">
+            <!-- KIRI (Desktop) / TENGAH (HP): Foto Utama PANTAU SE -->
+            <div id="auth-hero-col" class="flex-1 md:flex-none w-full max-w-full md:w-[400px] lg:w-[430px] shrink-0 bg-[#F5F5F5] flex items-center justify-center px-3 md:px-0 py-6 md:py-0 overflow-hidden">
                 <img
                     id="auth-hero-image"
                     src="${PANTAU_AUTH_HERO_URL}"
                     onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${PANTAU_AUTH_HERO_FALLBACK}';}"
                     alt="PANTAU SE — Support Equipment"
-                    class="block w-full max-w-[340px] sm:max-w-[370px] md:max-w-full h-[175px] sm:h-[200px] md:h-auto object-cover object-center select-none"
+                    class="block w-full max-w-[380px] md:max-w-full h-[210px] sm:h-[240px] md:h-auto object-cover object-center select-none"
                 >
             </div>
 
@@ -644,15 +624,10 @@ function showPantauLoginScreen() {
     screen.classList.remove('hidden');
     screen.classList.add('flex');
     document.body.classList.add('overflow-hidden');
-    if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('auth');
-    const sp = document.getElementById('pantau-splash-screen');
-    const splashStillVisible = sp && !sp.classList.contains('is-hidden');
-    if (!splashStillVisible && window.innerWidth >= 768) {
-        setTimeout(() => {
-            const inp = document.getElementById('auth-input-username');
-            if (inp) inp.focus();
-        }, 50);
-    }
+    setTimeout(() => {
+        const inp = document.getElementById('auth-input-username');
+        if (inp) inp.focus();
+    }, 50);
 }
 
 function hidePantauLoginScreen() {
@@ -662,7 +637,6 @@ function hidePantauLoginScreen() {
         screen.classList.remove('flex');
     }
     document.body.classList.remove('overflow-hidden');
-    if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('app');
 }
 
 function setPantauLoginError(message = '') {
@@ -798,27 +772,31 @@ async function handlePantauVerifyResetNrp(event) {
     if (lbl) lbl.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1.5"></i>Mencari NRP...';
 
     try {
-        // Cari HANYA 1 baris manpower yang cocok dengan NRP (Mode Hemat Egress & Log Query)
-        let matched = null;
+        // Sinkronkan data manpower terbaru dari Supabase bila sudah dikonfigurasi
         if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseSelect === 'function') {
             try {
-                const remoteRows = await supabaseSelect(
-                    'manpower',
-                    `select=id,nrp,nama,jabatan,perusahaan,email&nrp=ilike.${encodeURIComponent(rawNrp)}&limit=1`
-                );
-                if (Array.isArray(remoteRows) && remoteRows.length > 0) {
-                    matched = remoteRows[0];
+                const remoteRows = await supabaseSelect('manpower', 'select=*&order=id.asc');
+                if (Array.isArray(remoteRows) && remoteRows.length > 0 && typeof manpowerState !== 'undefined') {
+                    manpowerState = remoteRows.map((r) => ({
+                        id: r.id, nrp: r.nrp, nama: r.nama, jabatan: r.jabatan || '',
+                        perusahaan: r.perusahaan || 'PPA', domisili: r.domisili || 'Mess',
+                        kontak: r.kontak || '', email: r.email || '',
+                        password: r.password || r.nrp || '',
+                        bapak_asuh: r.bapak_asuh || '',
+                        mcu_awal: r.mcu_awal || '', mcu_ulang: r.mcu_ulang || '',
+                        atr: Number(r.atr ?? 100),
+                        docs: (r.docs && typeof r.docs === 'object') ? r.docs : {},
+                        media_links: (r.media_links && typeof r.media_links === 'object') ? r.media_links : {}
+                    }));
                 }
             } catch (_) {
                 /* fallback ke data manpower lokal */
             }
         }
 
-        if (!matched) {
-            const nrpLower = rawNrp.toLowerCase();
-            const candidateList = getManpowerCandidatePool();
-            matched = candidateList.find((mp) => String(mp.nrp || '').trim().toLowerCase() === nrpLower);
-        }
+        const nrpLower = rawNrp.toLowerCase();
+        const candidateList = getManpowerCandidatePool();
+        const matched = candidateList.find((mp) => String(mp.nrp || '').trim().toLowerCase() === nrpLower);
 
         if (!matched) {
             setPantauResetError(`NRP "${rawNrp}" tidak ditemukan di Data Manpower.`);
@@ -963,20 +941,12 @@ async function handlePantauLoginSubmit(event) {
         // Selalu simpan permanen secara otomatis (localStorage + IndexedDB)
         await persistAuthSession(res.session);
         applyAuthenticatedSessionToApp(res.session);
-        if (typeof navigateTo === 'function') {
-            navigateTo('informasi');
-        }
 
         // Bersihkan input form
         const form = document.getElementById('pantau-login-form');
         if (form) form.reset();
         const eyeIcon = document.getElementById('auth-toggle-pwd-icon');
         if (eyeIcon) eyeIcon.className = 'fa-regular fa-eye text-[15px]';
-
-        // Langsung masuk ke Menu Utama / Dashboard dengan animasi muncul 1 per 1 & count-up (tanpa loading screen ulang)
-        if (typeof triggerDashboardEntranceAnimation === 'function') {
-            triggerDashboardEntranceAnimation();
-        }
 
         if (typeof showToast === 'function') {
             showToast(`Selamat datang, ${res.session.nama}!`, 'success');
@@ -991,29 +961,24 @@ async function handlePantauLoginSubmit(event) {
 }
 
 function confirmPantauLogout() {
-    const modal = document.getElementById('modal-confirm-logout');
-    if (modal) {
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-        return;
+    const userName = pantauAuthCurrentSession?.nama || 'akun ini';
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Keluar dari Akun?',
+            message: `Anda sedang masuk sebagai <strong>${escapeHtml(userName)}</strong>. Jika keluar, Anda perlu memasukkan NRP &amp; Password kembali untuk masuk.`,
+            confirmText: 'Ya, Keluar',
+            onConfirm: async () => {
+                if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
+                await persistAuthSession(null);
+                showPantauLoginScreen();
+                if (typeof showToast === 'function') {
+                    showToast('Anda telah keluar dari akun.', 'info');
+                }
+            }
+        });
+    } else {
+        persistAuthSession(null).then(() => showPantauLoginScreen());
     }
-    executePantauLogout();
-}
-
-function closePantauLogoutModal() {
-    const modal = document.getElementById('modal-confirm-logout');
-    if (modal) {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-    }
-}
-
-async function executePantauLogout() {
-    closePantauLogoutModal();
-    if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
-    if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
-    await persistAuthSession(null);
-    showPantauLoginScreen();
 }
 
 function getPantauAuthSession() {
@@ -1029,9 +994,6 @@ async function initPantauAuthGate() {
     const localSession = readAuthFromLocalStorage();
     if (localSession) {
         applyAuthenticatedSessionToApp(localSession);
-        if (typeof playPantauSplashIntro === 'function') {
-            playPantauSplashIntro({ source: 'boot' });
-        }
         // Pastikan salinan cadangan di IndexedDB juga selalu sinkron + storage persistent
         writeAuthToIndexedDb(localSession).catch(() => { });
         requestDurableBrowserStorage();
@@ -1043,18 +1005,12 @@ async function initPantauAuthGate() {
     if (idbSession) {
         writeAuthToLocalStorage(idbSession);
         applyAuthenticatedSessionToApp(idbSession);
-        if (typeof playPantauSplashIntro === 'function') {
-            playPantauSplashIntro({ source: 'boot' });
-        }
         requestDurableBrowserStorage();
         return;
     }
 
-    // Belum pernah login -> siapkan layar Sign in di balik splash, lalu putar splash 1x saat buka aplikasi
+    // Belum pernah login (atau aplikasi/data baru saja dihapus) -> tampilkan layar Sign in
     showPantauLoginScreen();
-    if (typeof playPantauSplashIntro === 'function') {
-        playPantauSplashIntro({ source: 'boot' });
-    }
 }
 
 // Pasang layar login secara sinkron sebelum first-paint bila belum ada sesi di localStorage (bebas kedipan)

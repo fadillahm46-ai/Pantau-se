@@ -1,32 +1,26 @@
 /**
- * PANTAU SE â€” Service Worker (PWA)
+ * PANTAU SE — Service Worker (PWA)
  * - Pre-cache App Shell (HTML, JS lokal, manifest, ikon)
  * - Bypass total untuk request API Supabase, Google Apps Script (GAS), & Drive
  * - Network-First untuk dokumen & script aplikasi (selalu dapat update terbaru saat online)
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.117';
+const CACHE_VERSION = 'v1.0.10';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
-  './css/glass-theme.css',
   './manifest.json',
-  './icons/favicon.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-192.png',
-  './icons/icon-maskable-512.png',
+  './icons/icon.svg',
   './js/app-core.js',
   './js/app-manpower-performa.js',
   './js/app-atr-punishment.js',
   './js/app-roster-info-master.js',
   './js/app-roster-views.js',
   './js/app-operasional-se.js',
-  './js/app-kpi-dashboards.js',
   './js/app-table-bulk-select.js',
   './js/app-cloud-sync.js',
   './js/app-access-nav.js',
@@ -97,7 +91,7 @@ self.addEventListener('fetch', (event) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok && networkResponse.type === 'basic') {
             const copy = networkResponse.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => { });
+            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
           }
           return networkResponse;
         })
@@ -107,7 +101,7 @@ self.addEventListener('fetch', (event) => {
           if (request.mode === 'navigate') {
             return caches.match('./index.html');
           }
-          return new Response('Offline â€” resource tidak tersedia di cache.', {
+          return new Response('Offline — resource tidak tersedia di cache.', {
             status: 503,
             statusText: 'Service Unavailable',
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
@@ -124,7 +118,7 @@ self.addEventListener('fetch', (event) => {
       const networkFetch = fetch(request)
         .then((response) => {
           if (response && (response.ok || response.type === 'opaque')) {
-            cache.put(request, response.clone()).catch(() => { });
+            cache.put(request, response.clone()).catch(() => {});
           }
           return response;
         })

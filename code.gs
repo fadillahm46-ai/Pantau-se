@@ -3,10 +3,9 @@
  * PANTAU SE — GOOGLE APPS SCRIPT (code.gs)
  * Fungsi:
  *   1. Menerima upload media (foto eviden punishment, dokumen manpower,
- *      komisioning unit, lampiran informasi, foto papan KPI Pengawas / GL) dari aplikasi web PANTAU SE.
+ *      komisioning unit, lampiran informasi) dari aplikasi web PANTAU SE.
  *   2. Menyimpan file media ke Google Drive dengan struktur subfolder rapi:
- *      - Umum: PANTAU_SE_MEDIA / <MODULE> / YYYY-MM / <nama_file>
- *      - Foto Pengawas (KPI_PENGAWAS_PHOTO): PANTAU_SE_MEDIA / KPI_PENGAWAS_PHOTO / <nama_file> (otomatis arsip/trash foto lama NRP sama)
+ *      PANTAU_SE_MEDIA / <MODULE> / YYYY-MM / <nama_file>
  *   3. Membuat kode link unik (PSE-YYYYMMDD-XXXXXX) dan mencatat seluruh
  *      metadata + URL Google Drive ke Google Spreadsheet (sheet: MEDIA_LINKS).
  *   4. Menyediakan endpoint lookup, list, ping, dan soft-delete (Trash).
@@ -143,10 +142,10 @@ function doGet(e) {
  *      {
  *        action: "upload",
  *        token: "",
- *        module: "PUNISHMENT" | "MANPOWER_DOCS" | "KOMISIONING" | "INFORMASI" | "KPI_PENGAWAS_PHOTO",
+ *        module: "PUNISHMENT" | "MANPOWER_DOCS" | "KOMISIONING" | "INFORMASI",
  *        refId: "123",
  *        nrp: "21045101",
- *        label: "Eviden SP1 Nov 2026 / Foto Pengawas",
+ *        label: "Eviden SP1 Nov 2026",
  *        fileName: "eviden.jpg",
  *        mimeType: "image/jpeg",
  *        dataUrl: "data:image/jpeg;base64,...", // atau base64Data: "..."
@@ -217,16 +216,10 @@ function handleUploadMedia_(payload) {
 
   const rootFolder = getOrCreateRootFolder_();
   const now = new Date();
+  const ymFolderName = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Makassar', 'yyyy-MM');
   const modFolder = getOrCreateChildFolder_(rootFolder, moduleName);
-  const isFlatPortraitModule = (moduleName === 'KPI_PENGAWAS_PHOTO');
-  let targetFolder = modFolder;
-  let folderPath = rootFolder.getName() + '/' + moduleName;
-
-  if (!isFlatPortraitModule) {
-    const ymFolderName = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Makassar', 'yyyy-MM');
-    targetFolder = getOrCreateChildFolder_(modFolder, ymFolderName);
-    folderPath = folderPath + '/' + ymFolderName;
-  }
+  const targetFolder = getOrCreateChildFolder_(modFolder, ymFolderName);
+  const folderPath = rootFolder.getName() + '/' + moduleName + '/' + ymFolderName;
 
   const blob = Utilities.newBlob(bytes, mimeType, finalFileName);
   const file = targetFolder.createFile(blob);
@@ -249,36 +242,13 @@ function handleUploadMedia_(payload) {
   const sizeBytes = file.getSize();
   const sizeKb = Number((sizeBytes / 1024).toFixed(1));
   const driveUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
-  const viewUrl = 'https://lh3.googleusercontent.com/d/' + fileId + (isFlatPortraitModule ? '=w800' : '=w1600');
+  const viewUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=w1600';
   const thumbnailUrl = 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w600';
   const downloadUrl = 'https://drive.google.com/uc?export=download&id=' + fileId;
 
   // Catat kode link & metadata ke Google Spreadsheet
   const ss = getOrCreateSpreadsheet_(rootFolder);
   const sheet = getOrCreateLinkSheet_(ss);
-
-  // Khusus foto pengawas (KPI_PENGAWAS_PHOTO): tandai foto lama milik NRP yang sama sebagai REPLACED & rapikan Drive
-  if (isFlatPortraitModule && nrp) {
-    try {
-      const existingData = sheet.getDataRange().getValues();
-      const nrpNorm = nrp.toLowerCase();
-      for (let r = 1; r < existingData.length; r++) {
-        const rowMod = String(existingData[r][2] || '').trim().toUpperCase();
-        const rowNrp = String(existingData[r][4] || '').trim().toLowerCase();
-        const rowStatus = String(existingData[r][16] || '').trim().toUpperCase();
-        const rowOldFileId = String(existingData[r][9] || '').trim();
-        if (rowMod === 'KPI_PENGAWAS_PHOTO' && rowNrp === nrpNorm && rowStatus === 'ACTIVE') {
-          sheet.getRange(r + 1, 17).setValue('REPLACED');
-          if (rowOldFileId && rowOldFileId !== fileId && rowOldFileId !== String(payload.oldFileId || '')) {
-            try { DriveApp.getFileById(rowOldFileId).setTrashed(true); } catch (_) {}
-          }
-        }
-      }
-    } catch (cleanErr) {
-      Logger.log('Warning cleanup old KPI_PENGAWAS_PHOTO: ' + cleanErr);
-    }
-  }
-
   const tsText = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Makassar', 'yyyy-MM-dd HH:mm:ss');
 
   sheet.appendRow([
