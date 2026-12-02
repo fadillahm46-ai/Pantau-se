@@ -99,7 +99,8 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
         case 'master-perusahaan-tbody':
         case 'master-unit-tbody':
         case 'master-kode-roster-tbody':
-        case 'master-kode-spi-tbody': {
+        case 'master-kode-spi-tbody':
+        case 'master-tgl-merah-tbody': {
             const m = html.match(/confirmDeleteMasterItem\([^,]+,\s*(\d+)\)/) || html.match(/openMasterItemModal\([^,]+,\s*(\d+)\)/);
             return m ? m[1] : '';
         }
@@ -205,6 +206,7 @@ function getBulkDeleteLabel(tbodyId) {
         'master-perusahaan-tbody': 'Master Perusahaan',
         'master-kode-roster-tbody': 'Master Kode Roster',
         'master-kode-spi-tbody': 'Master Kode SPI',
+        'master-tgl-merah-tbody': 'Master Tanggal Merah',
         'performa-atr-tbody': 'data ATR periode aktif',
         'atr-weekly-tbody': 'data ATR Weekly periode tampil',
         'atr-monthly-tbody': 'data ATR Monthly tahun aktif',
@@ -393,6 +395,19 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             deletedCount = before - masterKodeSpiState.length;
             if (deletedItems.length && typeof deleteMasterKodeSpiFromSupabase === 'function') {
                 deleteMasterKodeSpiFromSupabase(deletedItems);
+            }
+            syncAllMasterConnections(false);
+            break;
+        }
+        case 'master-tgl-merah-tbody': {
+            const list = Array.isArray(masterTglMerahState) ? masterTglMerahState : [];
+            const before = list.length;
+            const deletedDates = list.filter(x => numSet.has(Number(x.id))).map(x => x.tanggal).filter(Boolean);
+            masterTglMerahState = list.filter(x => !numSet.has(Number(x.id)));
+            deletedCount = before - masterTglMerahState.length;
+            if (typeof saveMasterTglMerahLocal === 'function') saveMasterTglMerahLocal();
+            if (deletedDates.length && typeof deleteMasterTglMerahFromSupabase === 'function') {
+                deleteMasterTglMerahFromSupabase(deletedDates);
             }
             syncAllMasterConnections(false);
             break;

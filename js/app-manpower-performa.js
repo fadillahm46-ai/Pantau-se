@@ -164,6 +164,23 @@ function updateManpowerSyncBadges() {
     if (unregEl) unregEl.textContent = String(unregCount);
     if (outEl) outEl.textContent = String(outCount);
 
+    const btnUnreg = document.getElementById('btn-mp-badge-unregistered');
+    const btnOut = document.getElementById('btn-mp-badge-out');
+    const badgesWrap = document.getElementById('manpower-sync-badges');
+    if (btnUnreg) {
+        btnUnreg.classList.toggle('hidden', unregCount <= 0);
+        btnUnreg.classList.toggle('inline-flex', unregCount > 0);
+    }
+    if (btnOut) {
+        btnOut.classList.toggle('hidden', outCount <= 0);
+        btnOut.classList.toggle('inline-flex', outCount > 0);
+    }
+    if (badgesWrap) {
+        const hasAnyBadge = unregCount > 0 || outCount > 0;
+        badgesWrap.classList.toggle('hidden', !hasAnyBadge);
+        badgesWrap.classList.toggle('inline-flex', hasAnyBadge);
+    }
+
     const tabUnregEl = document.getElementById('mp-rec-tab-unreg-count');
     const tabOutEl = document.getElementById('mp-rec-tab-out-count');
     if (tabUnregEl) tabUnregEl.textContent = String(unregCount);
@@ -839,7 +856,28 @@ function onAtrMonitoringModeChange() {
     renderPerformaManpower();
 }
 
-function renderBapakAsuhDisplayHtml(mpId, val) {
+function getBapakAsuhCellId(mpId, scope = 'monitoring') {
+    const id = Number(mpId);
+    if (scope === 'weekly') return `atr-weekly-bapak-asuh-cell-${id}`;
+    if (scope === 'monthly') return `atr-monthly-bapak-asuh-cell-${id}`;
+    return `atr-bapak-asuh-cell-${id}`;
+}
+
+function getBapakAsuhInputId(mpId, scope = 'monitoring') {
+    const id = Number(mpId);
+    if (scope === 'weekly') return `atr-weekly-bapak-asuh-input-${id}`;
+    if (scope === 'monthly') return `atr-monthly-bapak-asuh-input-${id}`;
+    return `atr-bapak-asuh-input-${id}`;
+}
+
+function syncAllBapakAsuhCellsForMp(mpId, val) {
+    ['monitoring', 'weekly', 'monthly'].forEach(sc => {
+        const el = document.getElementById(getBapakAsuhCellId(mpId, sc));
+        if (el) el.innerHTML = renderBapakAsuhDisplayHtml(mpId, val, sc);
+    });
+}
+
+function renderBapakAsuhDisplayHtml(mpId, val, scope = 'monitoring') {
     const clean = String(val || '').trim();
     const label = clean ? escapeHtml(clean) : '-';
     const cls = clean
@@ -848,63 +886,130 @@ function renderBapakAsuhDisplayHtml(mpId, val) {
     return `
                 <button
                     type="button"
-                    onclick="startEditBapakAsuhCell(${Number(mpId)})"
+                    onclick="startEditBapakAsuhCell(${Number(mpId)}, '${scope}')"
                     title="${clean ? 'Klik untuk edit Bapak Asuh' : 'Klik untuk isi Bapak Asuh secara manual'}"
                     class="inline-flex items-center min-w-[44px] py-0.5 rounded px-1.5 -mx-1.5 hover:bg-teal-50 transition-colors cursor-pointer ${cls}"
                 >${label}</button>
             `;
 }
 
-function startEditBapakAsuhCell(mpId) {
-    const cellEl = document.getElementById(`atr-bapak-asuh-cell-${Number(mpId)}`);
+function startEditBapakAsuhCell(mpId, scope = 'monitoring') {
+    const cellEl = document.getElementById(getBapakAsuhCellId(mpId, scope));
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!cellEl || !mp) return;
 
     const prevVal = String(mp.bapak_asuh || '').trim();
+    const inputId = getBapakAsuhInputId(mpId, scope);
     cellEl.innerHTML = `
                 <input
-                    id="atr-bapak-asuh-input-${Number(mpId)}"
+                    id="${inputId}"
                     type="text"
                     list="bapak-asuh-gl-list"
                     data-prev-val="${escapeHtml(prevVal)}"
                     value="${escapeHtml(prevVal)}"
                     placeholder="Nama Bapak Asuh..."
-                    onkeydown="handleBapakAsuhKeydown(event, ${Number(mpId)})"
-                    onblur="commitBapakAsuhEdit(${Number(mpId)})"
-                    class="w-36 px-2 py-0.5 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    onkeydown="handleBapakAsuhKeydown(event, ${Number(mpId)}, '${scope}')"
+                    onblur="commitBapakAsuhEdit(${Number(mpId)}, '${scope}')"
+                    class="w-32 px-2 py-0.5 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
             `;
-    const inputEl = document.getElementById(`atr-bapak-asuh-input-${Number(mpId)}`);
+    const inputEl = document.getElementById(inputId);
     if (inputEl) {
         inputEl.focus();
         inputEl.select();
     }
 }
 
-function handleBapakAsuhKeydown(event, mpId) {
+function handleBapakAsuhKeydown(event, mpId, scope = 'monitoring') {
+    const inputId = getBapakAsuhInputId(mpId, scope);
     if (event.key === 'Enter') {
         event.preventDefault();
         event.target?.blur();
     } else if (event.key === 'Escape') {
         event.preventDefault();
-        const inputEl = document.getElementById(`atr-bapak-asuh-input-${Number(mpId)}`);
+        const inputEl = document.getElementById(inputId);
         const prevVal = inputEl ? (inputEl.getAttribute('data-prev-val') || '') : '';
         if (inputEl) inputEl.dataset.cancelled = '1';
         const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
         if (mp) mp.bapak_asuh = prevVal;
-        const cellEl = document.getElementById(`atr-bapak-asuh-cell-${Number(mpId)}`);
-        if (cellEl) cellEl.innerHTML = renderBapakAsuhDisplayHtml(mpId, prevVal);
+        syncAllBapakAsuhCellsForMp(mpId, prevVal);
     }
 }
 
-function commitBapakAsuhEdit(mpId) {
-    const inputEl = document.getElementById(`atr-bapak-asuh-input-${Number(mpId)}`);
+function commitBapakAsuhEdit(mpId, scope = 'monitoring') {
+    const inputId = getBapakAsuhInputId(mpId, scope);
+    const inputEl = document.getElementById(inputId);
     if (!inputEl || inputEl.dataset.cancelled === '1') return;
     const nextVal = String(inputEl.value || '').trim();
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (mp) mp.bapak_asuh = nextVal;
-    const cellEl = document.getElementById(`atr-bapak-asuh-cell-${Number(mpId)}`);
-    if (cellEl) cellEl.innerHTML = renderBapakAsuhDisplayHtml(mpId, nextVal);
+    if (mp) {
+        const changed = String(mp.bapak_asuh || '').trim() !== nextVal;
+        mp.bapak_asuh = nextVal;
+        if (changed && typeof pushManpowerToSupabase === 'function') {
+            pushManpowerToSupabase(mp).catch(() => { });
+        }
+    }
+    syncAllBapakAsuhCellsForMp(mpId, nextVal);
+}
+
+let absensiColorFilter = 'all';
+
+function setAbsensiColorFilter(mode) {
+    const next = (mode === 'green' || mode === 'red') ? mode : 'all';
+    absensiColorFilter = next;
+    syncAbsensiColorFilterButtons();
+    renderPerformaManpower('absensi-monitoring');
+    if (typeof updateMobileFilterActiveDots === 'function') {
+        updateMobileFilterActiveDots();
+    }
+}
+
+function syncAbsensiColorFilterButtons() {
+    document.querySelectorAll('#absensi-color-filter .abs-color-filter-btn').forEach(btn => {
+        const val = btn.getAttribute('data-abs-color');
+        const active = val === absensiColorFilter;
+        if (val === 'all') {
+            btn.className = active
+                ? 'abs-color-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-gray-900 shadow-xs transition-all'
+                : 'abs-color-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-gray-600 hover:text-gray-900 transition-all';
+        } else if (val === 'green') {
+            btn.className = active
+                ? 'abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white shadow-xs transition-all'
+                : 'abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition-all';
+            const cnt = btn.querySelector('#absensi-count-green');
+            if (cnt) {
+                cnt.className = active
+                    ? 'px-1.5 py-0.2 rounded-full bg-white/25 text-white text-[9.5px] font-mono font-bold leading-tight'
+                    : 'px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700 text-[9.5px] font-mono font-bold leading-tight';
+            }
+        } else if (val === 'red') {
+            btn.className = active
+                ? 'abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-600 text-white shadow-xs transition-all'
+                : 'abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-red-700 hover:bg-red-50 transition-all';
+            const cnt = btn.querySelector('#absensi-count-red');
+            if (cnt) {
+                cnt.className = active
+                    ? 'px-1.5 py-0.2 rounded-full bg-white/25 text-white text-[9.5px] font-mono font-bold leading-tight'
+                    : 'px-1.5 py-0.2 rounded-full bg-red-100 text-red-700 text-[9.5px] font-mono font-bold leading-tight';
+            }
+        }
+    });
+}
+
+function resolveMonitoringAbsensiStatus(rec) {
+    const rawStatus = String(rec?.status || '-').trim();
+    const shift = String(rec?.shift || '-').trim().toUpperCase();
+    // Status khusus/manual (Sakit, Izin, Cuti, OFF, Induksi, MCU, Training, Alpha) atau ada catatan validasi -> pertahankan
+    const specialManualStatuses = ['Sakit', 'Izin', 'Cuti', 'OFF', 'Induksi', 'MCU', 'Training', 'Alpha'];
+    if (specialManualStatuses.includes(rawStatus)) return rawStatus;
+    if (rec?.note && (rawStatus === 'Sesuai' || rawStatus === 'Telat Absensi' || rawStatus === 'NC')) {
+        return rawStatus;
+    }
+    if (shift === 'S1' || shift === 'S2') {
+        const ev = evaluateAbsensiByShiftAndTime(shift, rec?.cekin || '');
+        return ev.status;
+    }
+    return rawStatus || '-';
 }
 
 /**
@@ -1044,6 +1149,7 @@ function renderPerformaManpower(targetScope = 'all') {
 
     // --- 2. RENDER MONITORING ABSENSI HARIAN ---
     if (shouldRenderAbsensi) {
+        syncAbsensiColorFilterButtons();
         const dateInput = document.getElementById('absensi-monitoring-date');
         if (dateInput && !dateInput.value) {
             dateInput.value = getTodayISO();
@@ -1056,7 +1162,7 @@ function renderPerformaManpower(targetScope = 'all') {
         const absQuery = (document.getElementById('absensi-monitoring-search')?.value || '').trim().toLowerCase();
         const shiftFilter = document.getElementById('absensi-shift-filter')?.value || 'all';
 
-        let absRows = manpowerState.map(mp => {
+        const baseAbsRows = manpowerState.map(mp => {
             const rec = absensiRecordsState[`${mp.id}::${activeDateIso}`] || {
                 mpId: mp.id,
                 date: activeDateIso,
@@ -1066,6 +1172,7 @@ function renderPerformaManpower(targetScope = 'all') {
                 status: '-',
                 note: ''
             };
+            const resolvedStatus = resolveMonitoringAbsensiStatus(rec);
             return {
                 mp,
                 nrp: mp.nrp,
@@ -1076,7 +1183,7 @@ function renderPerformaManpower(targetScope = 'all') {
                 tanggalText: activeDateText,
                 shift: rec.shift || '-',
                 cekin: rec.cekin || '-',
-                absensi_status: rec.status || '-',
+                absensi_status: resolvedStatus,
                 note: rec.note || ''
             };
         }).filter(r => {
@@ -1089,6 +1196,19 @@ function renderPerformaManpower(targetScope = 'all') {
                     if (!hay.includes(absQuery)) return false;
                 }
             }
+            return true;
+        });
+
+        const greenCount = baseAbsRows.filter(r => r.absensi_status === 'Sesuai').length;
+        const redCount = baseAbsRows.filter(r => r.absensi_status === 'NC' || r.absensi_status === 'Telat Absensi').length;
+        const greenCountEl = document.getElementById('absensi-count-green');
+        const redCountEl = document.getElementById('absensi-count-red');
+        if (greenCountEl) greenCountEl.textContent = String(greenCount);
+        if (redCountEl) redCountEl.textContent = String(redCount);
+
+        let absRows = baseAbsRows.filter(r => {
+            if (absensiColorFilter === 'green') return r.absensi_status === 'Sesuai';
+            if (absensiColorFilter === 'red') return r.absensi_status === 'NC' || r.absensi_status === 'Telat Absensi';
             return true;
         });
 
@@ -1109,9 +1229,10 @@ function renderPerformaManpower(targetScope = 'all') {
                 absTbody.innerHTML = absRows.map(r => {
                     const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
                     const stBadgeCls = getAbsensiStatusBadgeClass(r.absensi_status);
+                    const isRedAbs = r.absensi_status === 'Telat Absensi' || r.absensi_status === 'NC';
                     const cekinColor = r.absensi_status === 'Sesuai'
-                        ? 'text-emerald-600'
-                        : (r.absensi_status === 'Telat Absensi' ? 'text-red-600' : 'text-gray-500');
+                        ? 'text-emerald-600 font-semibold'
+                        : (isRedAbs ? 'text-red-600 font-semibold' : 'text-gray-500');
                     const shiftHint = r.shift === 'S1' ? ' (S1)' : (r.shift === 'S2' ? ' (S2)' : '');
 
                     return `
@@ -1200,6 +1321,9 @@ function renderAtrWeeklyTable() {
                     <th onclick="toggleAtrWeeklySort('jabatan')" class="py-3 px-3 font-normal cursor-pointer select-none hover:bg-gray-100 transition-colors whitespace-nowrap sm:sticky sm:left-[136px] bg-gray-50 z-20 w-[148px] min-w-[148px] max-w-[148px] border-b border-r border-gray-200 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]">
                         <div class="flex items-center justify-between gap-2"><span>Jabatan / Perusahaan</span><i class="fa-solid ${getIconCls('jabatan')} text-[9px]"></i></div>
                     </th>
+                    <th onclick="toggleAtrWeeklySort('bapak_asuh')" class="py-3 px-3 font-normal cursor-pointer select-none hover:bg-gray-100 transition-colors whitespace-nowrap bg-gray-50 min-w-[128px] border-b border-r border-gray-100">
+                        <div class="flex items-center justify-between gap-2"><span>Bapak Asuh</span><i class="fa-solid ${getIconCls('bapak_asuh')} text-[9px]"></i></div>
+                    </th>
                     ${weeks.map(w => `
                         <th onclick="toggleAtrWeeklySort('${w.key}')" class="py-2.5 px-3 text-center font-normal cursor-pointer select-none hover:bg-gray-100 whitespace-nowrap bg-gray-50 border-b border-gray-100">
                             <div class="flex items-center justify-center gap-1"><span>${w.label}</span><i class="fa-solid ${getIconCls(w.key)} text-[8px]"></i></div>
@@ -1212,9 +1336,9 @@ function renderAtrWeeklyTable() {
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
-            return matchesManpowerSearchQuery(mp, query);
+            return matchesManpowerSearchQuery(mp, query, String(mp.bapak_asuh || ''));
         }
-        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
+        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.bapak_asuh || ''}`.toLowerCase().includes(query);
     });
 
     if (atrWeeklySortState.column && atrWeeklySortState.direction !== 'none') {
@@ -1223,6 +1347,7 @@ function renderAtrWeeklyTable() {
         rows = [...rows].sort((a, b) => {
             if (col === 'nama') return a.nama.localeCompare(b.nama, 'id') * dir;
             if (col === 'jabatan') return `${a.jabatan} ${a.perusahaan}`.localeCompare(`${b.jabatan} ${b.perusahaan}`, 'id') * dir;
+            if (col === 'bapak_asuh') return String(a.bapak_asuh || '').localeCompare(String(b.bapak_asuh || ''), 'id') * dir;
             const vA = atrWeeklyState[`${a.id}::${col}`]?.atr ?? -1;
             const vB = atrWeeklyState[`${b.id}::${col}`]?.atr ?? -1;
             return (vA - vB) * dir;
@@ -1230,7 +1355,7 @@ function renderAtrWeeklyTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${weeks.length + 2}" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR Weekly yang cocok.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${weeks.length + 3}" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR Weekly yang cocok.</td></tr>`;
         return;
     }
 
@@ -1246,6 +1371,9 @@ function renderAtrWeeklyTable() {
                         <td class="py-3 px-3 whitespace-nowrap sm:sticky sm:left-[136px] z-10 ${rowBg} group-hover:bg-teal-50 w-[148px] min-w-[148px] max-w-[148px] border-b border-r border-gray-200/80 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] transition-colors">
                             <p class="text-gray-700 truncate">${escapeHtml(mp.jabatan || '-')}</p>
                             <p class="text-[9px] text-gray-400 mt-0.5 truncate">${escapeHtml(mp.perusahaan || '-')}${mp.domisili ? ` (${escapeHtml(mp.domisili)})` : ''}</p>
+                        </td>
+                        <td id="atr-weekly-bapak-asuh-cell-${Number(mp.id)}" class="py-3 px-3 whitespace-nowrap border-b border-r border-gray-100 min-w-[128px]">
+                            ${renderBapakAsuhDisplayHtml(mp.id, mp.bapak_asuh, 'weekly')}
                         </td>
                         ${weeks.map(w => {
             const rec = atrWeeklyState[`${mp.id}::${w.key}`];
@@ -1296,9 +1424,9 @@ function renderAtrMonthlyTable() {
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
-            return matchesManpowerSearchQuery(mp, query);
+            return matchesManpowerSearchQuery(mp, query, String(mp.bapak_asuh || ''));
         }
-        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
+        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.bapak_asuh || ''}`.toLowerCase().includes(query);
     }).map(mp => {
         let sum = 0;
         let count = 0;
@@ -1329,6 +1457,7 @@ function renderAtrMonthlyTable() {
         rows.sort((a, b) => {
             if (col === 'nama') return a.mp.nama.localeCompare(b.mp.nama, 'id') * dir;
             if (col === 'jabatan') return `${a.mp.jabatan} ${a.mp.perusahaan}`.localeCompare(`${b.mp.jabatan} ${b.mp.perusahaan}`, 'id') * dir;
+            if (col === 'bapak_asuh') return String(a.mp.bapak_asuh || '').localeCompare(String(b.mp.bapak_asuh || ''), 'id') * dir;
             if (col === 'avg') return ((a.avg ?? -1) - (b.avg ?? -1)) * dir;
             if (col === 'pembinaan') {
                 const scoreA = a.timeline.currentActiveLevel * 100 + a.timeline.pendingCount;
@@ -1344,7 +1473,7 @@ function renderAtrMonthlyTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="16" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR Monthly yang cocok.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="17" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR Monthly yang cocok.</td></tr>';
         return;
     }
 
@@ -1379,6 +1508,9 @@ function renderAtrMonthlyTable() {
                         <td class="py-2.5 px-3 whitespace-nowrap sm:sticky sm:left-[136px] z-10 ${rowBg} group-hover:bg-teal-50 w-[148px] min-w-[148px] max-w-[148px] border-b border-r border-gray-200/80 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] transition-colors">
                             <p class="text-gray-700 truncate">${escapeHtml(r.mp.jabatan || '-')}</p>
                             <p class="text-[9px] text-gray-400 mt-0.5 truncate">${escapeHtml(r.mp.perusahaan || '-')}${r.mp.domisili ? ` (${escapeHtml(r.mp.domisili)})` : ''}</p>
+                        </td>
+                        <td id="atr-monthly-bapak-asuh-cell-${Number(r.mp.id)}" class="py-2.5 px-3 whitespace-nowrap border-b border-r border-gray-100 min-w-[128px]">
+                            ${renderBapakAsuhDisplayHtml(r.mp.id, r.mp.bapak_asuh, 'monthly')}
                         </td>
                         ${r.months.map((rec, mIdx) => {
             const mInfo = tl.months[mIdx];
@@ -1767,9 +1899,9 @@ function downloadAtrMonthlyExcel() {
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
-            return matchesManpowerSearchQuery(mp, query);
+            return matchesManpowerSearchQuery(mp, query, String(mp.bapak_asuh || ''));
         }
-        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
+        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.bapak_asuh || ''}`.toLowerCase().includes(query);
     }).map(mp => {
         let sum = 0;
         let count = 0;
@@ -1800,6 +1932,7 @@ function downloadAtrMonthlyExcel() {
         rows.sort((a, b) => {
             if (col === 'nama') return a.mp.nama.localeCompare(b.mp.nama, 'id') * dir;
             if (col === 'jabatan') return `${a.mp.jabatan} ${a.mp.perusahaan}`.localeCompare(`${b.mp.jabatan} ${b.mp.perusahaan}`, 'id') * dir;
+            if (col === 'bapak_asuh') return String(a.mp.bapak_asuh || '').localeCompare(String(b.mp.bapak_asuh || ''), 'id') * dir;
             if (col === 'avg') return ((a.avg ?? -1) - (b.avg ?? -1)) * dir;
             if (col === 'pembinaan') {
                 const scoreA = a.timeline.currentActiveLevel * 100 + a.timeline.pendingCount;
@@ -2352,14 +2485,45 @@ function normalizeAbsensiExcelDate(rawVal) {
     return '';
 }
 
+function evaluateAbsensiByShiftAndTime(shiftCode, cekinStr) {
+    const shift = String(shiftCode || '-').trim().toUpperCase();
+    if (shift !== 'S1' && shift !== 'S2') {
+        return { shift: '-', cekin: '', status: '-' };
+    }
+    const cleanCekin = parseExcelTimeToHHMMSS(cekinStr);
+    if (!cleanCekin) {
+        return { shift, cekin: '', status: 'NC' };
+    }
+
+    const parts = cleanCekin.split(':').map(x => parseInt(x, 10) || 0);
+    const totalSeconds = (parts[0] * 3600) + (parts[1] * 60) + parts[2];
+
+    if (shift === 'S1') {
+        // Shift 1: toleransi maksimal 06:15:00 — di atas 06:15:00 (06:15:01+) dihitung Telat Absensi
+        const limitS1 = (6 * 3600) + (15 * 60);
+        return {
+            shift,
+            cekin: cleanCekin,
+            status: totalSeconds > limitS1 ? 'Telat Absensi' : 'Sesuai'
+        };
+    }
+
+    // Shift 2: toleransi maksimal 18:15:00 — di atas 18:15:00 (atau lewat tengah malam < 06:00) dihitung Telat Absensi
+    const limitS2 = (18 * 3600) + (15 * 60);
+    const isLateS2 = totalSeconds > limitS2 || totalSeconds < (6 * 3600);
+    return {
+        shift,
+        cekin: cleanCekin,
+        status: isLateS2 ? 'Telat Absensi' : 'Sesuai'
+    };
+}
+
 function evaluateAbsensiRule(codeStr, cekinStr) {
     const code = String(codeStr || '').trim().toUpperCase();
-    const cleanCekin = parseExcelTimeToHHMMSS(cekinStr);
-
     // Aturan acuan shift dari kolom Code:
-    // - Awalan D -> Shift 1 (S1, batas cekin <= 06:15)
-    // - Awalan N -> Shift 2 (S2, batas cekin <= 18:15)
-    // - Selain itu -> dikasih strip (-)
+    // - Awalan D -> Shift 1 (S1, toleransi cekin <= 06:15:00, di atas 06:15 -> Telat Absensi, tidak absensi -> NC)
+    // - Awalan N -> Shift 2 (S2, toleransi cekin <= 18:15:00, di atas 18:15 -> Telat Absensi, tidak absensi -> NC)
+    // - Selain itu -> strip (-)
     let shift = '-';
     if (code.startsWith('D')) {
         shift = 'S1';
@@ -2368,18 +2532,7 @@ function evaluateAbsensiRule(codeStr, cekinStr) {
     } else {
         return { shift: '-', cekin: '', status: '-' };
     }
-
-    if (!cleanCekin) {
-        return { shift, cekin: '', status: 'NC' };
-    }
-    const parts = cleanCekin.split(':').map(x => parseInt(x, 10));
-    const totalMinutes = (parts[0] || 0) * 60 + (parts[1] || 0);
-    const limitMinutes = shift === 'S1' ? (6 * 60 + 15) : (18 * 60 + 15);
-    return {
-        shift,
-        cekin: cleanCekin,
-        status: totalMinutes > limitMinutes ? 'Telat Absensi' : 'Sesuai'
-    };
+    return evaluateAbsensiByShiftAndTime(shift, cekinStr);
 }
 
 function downloadSampleRawAbsensiExcel() {

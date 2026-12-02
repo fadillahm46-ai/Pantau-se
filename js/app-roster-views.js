@@ -71,16 +71,132 @@ const INDONESIA_FIXED_ANNUAL_HOLIDAYS = {
     '12-25': 'Hari Raya Natal'
 };
 
+const _indonesiaHolidayYearCache = new Map();
+
+function computeGregorianEasterUtc(year) {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31); // 3=Mar, 4=Apr
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return Date.UTC(year, month - 1, day);
+}
+
+function getIndonesiaNationalHolidaysMapForYear(year) {
+    const y = parseInt(year, 10);
+    if (isNaN(y) || y < 2000 || y > 2099) return {};
+    if (_indonesiaHolidayYearCache.has(y)) return _indonesiaHolidayYearCache.get(y);
+
+    const map = {};
+    const prefix = `${y}-`;
+    const hasExplicitYear = Object.keys(INDONESIA_NATIONAL_HOLIDAYS).some(k => k.startsWith(prefix));
+    if (hasExplicitYear) {
+        Object.entries(INDONESIA_NATIONAL_HOLIDAYS).forEach(([k, v]) => {
+            if (k.startsWith(prefix)) map[k] = v;
+        });
+        _indonesiaHolidayYearCache.set(y, map);
+        return map;
+    }
+
+    const fmtUtcIso = (ms) => {
+        const dt = new Date(ms);
+        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    };
+
+    // 1. Hari Libur Nasional Tetap (Masehi)
+    Object.entries(INDONESIA_FIXED_ANNUAL_HOLIDAYS).forEach(([mmdd, label]) => {
+        map[`${y}-${mmdd}`] = mmdd === '01-01' ? `Tahun Baru ${y} Masehi` : label;
+    });
+
+    // 2. Hari Libur Nasional Paskah (Wafat, Paskah, Kenaikan Yesus Kristus)
+    const easterMs = computeGregorianEasterUtc(y);
+    map[fmtUtcIso(easterMs - 2 * 86400000)] = 'Wafat Yesus Kristus';
+    map[fmtUtcIso(easterMs)] = 'Kebangkitan Yesus Kristus (Paskah)';
+    map[fmtUtcIso(easterMs + 39 * 86400000)] = 'Kenaikan Yesus Kristus';
+
+    // 3. Estimasi Otomatis Kalender Hijriah & Imlek (Intl API untuk tahun selain tabel SKB)
+    try {
+        const islamicFmt = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+            timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric'
+        });
+        const chineseFmt = new Intl.DateTimeFormat('en-u-ca-chinese', {
+            timeZone: 'UTC', month: 'numeric', day: 'numeric'
+        });
+        const startMs = Date.UTC(y, 0, 1);
+        const endMs = Date.UTC(y + 1, 0, 1);
+        const getParts = (fmt, dt) => {
+            const obj = {};
+            fmt.formatToParts(dt).forEach(p => { obj[p.type] = p.value; });
+            return obj;
+        };
+        const addLabel = (iso, lbl) => {
+            if (!map[iso]) map[iso] = lbl;
+            else if (!map[iso].includes(lbl)) map[iso] = `${map[iso]} / ${lbl}`;
+        };
+        for (let ms = startMs; ms < endMs; ms += 86400000) {
+            const dt = new Date(ms);
+            const iso = fmtUtcIso(ms);
+            const ip = getParts(islamicFmt, dt);
+            const im = parseInt(ip.month, 10);
+            const iday = parseInt(ip.day, 10);
+            const iyr = String(ip.year || '').replace(/[^0-9]/g, '');
+            if (im === 1 && iday === 1) addLabel(iso, `Tahun Baru Islam${iyr ? ` ${iyr} H` : ''}`);
+            else if (im === 3 && iday === 12) addLabel(iso, 'Maulid Nabi Muhammad SAW');
+            else if (im === 7 && iday === 27) addLabel(iso, 'Isra Mikraj Nabi Muhammad SAW');
+            else if (im === 10 && (iday === 1 || iday === 2)) addLabel(iso, `Hari Raya Idulfitri${iyr ? ` ${iyr} H` : ''}`);
+            else if (im === 12 && iday === 10) addLabel(iso, `Hari Raya Iduladha${iyr ? ` ${iyr} H` : ''}`);
+
+            const cp = getParts(chineseFmt, dt);
+            const cm = parseInt(cp.month, 10);
+            const cday = parseInt(cp.day, 10);
+            if (cm === 1 && cday === 1) {
+                addLabel(iso, `Tahun Baru Imlek ${y + 551} Kongzili`);
+            }
+        }
+    } catch (_) { /* fallback ke hari libur tetap & Paskah bila browser tidak mendukung Intl calendar */ }
+
+    _indonesiaHolidayYearCache.set(y, map);
+    return map;
+}
+
+function getIndonesiaNationalHolidayLabelForIso(isoDate) {
+    const clean = typeof normalizeMasterTglMerahDateIso === 'function'
+        ? normalizeMasterTglMerahDateIso(isoDate)
+        : String(isoDate || '').trim();
+    if (!clean || !/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+    const y = parseInt(clean.slice(0, 4), 10);
+    const map = getIndonesiaNationalHolidaysMapForYear(y);
+    return map[clean] || '';
+}
+
 function getIndonesiaNationalHolidaysForMonth(year, monthIdx) {
+    const y = parseInt(year, 10);
     const mm = String(monthIdx + 1).padStart(2, '0');
-    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const daysInMonth = new Date(y, monthIdx + 1, 0).getDate();
+    const yearMap = getIndonesiaNationalHolidaysMapForYear(y);
     const list = [];
     for (let d = 1; d <= daysInMonth; d++) {
         const dd = String(d).padStart(2, '0');
-        const iso = `${year}-${mm}-${dd}`;
-        const label = INDONESIA_NATIONAL_HOLIDAYS[iso] || (!INDONESIA_NATIONAL_HOLIDAYS[`${year}-01-01`] ? INDONESIA_FIXED_ANNUAL_HOLIDAYS[`${mm}-${dd}`] : '');
-        if (label) {
-            list.push({ day: d, iso, label });
+        const iso = `${y}-${mm}-${dd}`;
+        const nationalLabel = yearMap[iso] || '';
+        const isMasterHoliday = typeof isMasterTglMerahDate === 'function' && isMasterTglMerahDate(iso);
+        if (nationalLabel || isMasterHoliday) {
+            list.push({
+                day: d,
+                iso,
+                label: nationalLabel || 'Tanggal Merah Perusahaan',
+                isNational: Boolean(nationalLabel),
+                isMasterHoliday
+            });
         }
     }
     return list;
@@ -155,23 +271,28 @@ function getRosterOffEpochDays(row, year, monthIdx) {
 }
 
 /**
- * Menghitung total indeks bulanan karyawan berdasarkan siklus kerja 14 hari (13 hari kerja + 1 OFF):
+ * Menghitung total indeks bulanan karyawan berdasarkan siklus kerja 14 hari (13 hari kerja + 1 OFF)
+ * serta Tanggal Merah Lemburan dari Master Data -> Tgl Merah:
  * - OFF & Cuti (serta Sakit/Izin): 0 indeks, namun hitungan siklus tetap berjalan dari tanggal OFF
+ * - Jika hari kerja (Siang/Malam/Induksi) jatuh pada tanggal yang terdaftar di Master Data -> Tgl Merah:
+ *   otomatis mendapat indeks 25 (menggantikan 5,5 / 7,5 / 9,5)
  * - Hari kerja ke-1 s/d ke-5 : Siang/Induksi = 5,5 | Malam = 7,5
  * - Hari kerja ke-6          : 9,5
  * - Hari kerja ke-7          : 25 (baik Siang, Malam, maupun Induksi)
  * - Hari kerja ke-8 s/d ke-12: Siang/Induksi = 5,5 | Malam = 7,5
  * - Hari kerja ke-13         : 9,5
- * - Jika Induksi / masuk pada hari jadwal OFF (pos 0): normal 5,5 (atau 7,5 bila malam)
+ * - Jika Induksi / masuk pada hari jadwal OFF (pos 0): normal 5,5 (atau 7,5 bila malam), atau 25 jika Tgl Merah Master Data
  */
 function calculatePersonalMonthlyRosterIndex(row, year, monthIdx) {
     const ymKey = `${year}-${monthIdx}`;
     const sched = row?.scheduleByMonth?.[ymKey] || {};
     const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const mm = String(monthIdx + 1).padStart(2, '0');
     const toEpochDay = (y, mIdx, d) => Math.floor(Date.UTC(y, mIdx, d) / 86400000);
     const { allOffs } = getRosterOffEpochDays(row, year, monthIdx);
 
     let total = 0;
+    let masterHolidayWorkDays = 0;
     const perDay = {};
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -192,8 +313,15 @@ function calculatePersonalMonthlyRosterIndex(row, year, monthIdx) {
             pos = (((ep - anchor) % 14) + 14) % 14;
         }
 
+        const dateIso = `${year}-${mm}-${String(d).padStart(2, '0')}`;
+        const isMasterHoliday = typeof isMasterTglMerahDate === 'function' && isMasterTglMerahDate(dateIso);
+
         let idxVal = 0;
-        if (pos === 0) {
+        if (isMasterHoliday) {
+            // Hari kerja tepat pada Tanggal Merah yang didaftarkan di Master Data -> otomatis indeks 25
+            idxVal = 25;
+            masterHolidayWorkDays++;
+        } else if (pos === 0) {
             // Induksi / kerja tepat di hari jadwal OFF -> dihitung normal 5,5 (atau 7,5 jika malam)
             idxVal = kind === 'night' ? 7.5 : 5.5;
         } else if (pos === 7) {
@@ -212,7 +340,7 @@ function calculatePersonalMonthlyRosterIndex(row, year, monthIdx) {
     }
 
     const roundedTotal = Math.round(total * 100) / 100;
-    return { total: roundedTotal, perDay };
+    return { total: roundedTotal, perDay, masterHolidayWorkDays };
 }
 
 function formatRosterIndexNumber(val) {
@@ -362,7 +490,8 @@ function getRoleShortPrefix(jabatan, formatKey = '') {
     if (role.includes('oilman')) return 'OM';
     if (role.includes('washing')) return 'WM';
     if (role.includes('rigger') || role.includes('helper')) return 'RIG';
-    if (role.includes('group leader') || role === 'gl' || role.includes('pengawas')) return 'GL';
+    if (role.includes('section') || /\bsec\.?\s*head\b/.test(role)) return 'SH';
+    if (role.includes('group leader') || role === 'gl' || role.startsWith('gl ') || role.includes('pengawas')) return 'GL';
     if (role.includes('admin')) return 'ADM';
     if (role.includes('driver')) return 'DRV';
     if (formatKey === 'lifting') {
@@ -412,10 +541,52 @@ function getOwnRosterRowByActor() {
     return rosterState.find(r => String(r.nrp || '').trim().toLowerCase() === nrpLower) || null;
 }
 
+function getRosterPersonalTeamForJabatan(jabatan) {
+    const canon = (typeof normalizeJabatanCanonicalKey === 'function')
+        ? normalizeJabatanCanonicalKey(jabatan)
+        : String(jabatan || '').trim().toLowerCase();
+    if (canon === 'driver_elf' || canon === 'driver_truck') return 'driver';
+    if (canon === 'operator_lt_wt' || canon === 'oilman' || canon === 'washingman') return 'ltwt';
+    if (
+        canon === 'operator_crane' ||
+        canon === 'operator_telehandler' ||
+        canon === 'operator_forklift' ||
+        canon === 'operator_exca_dozer' ||
+        canon === 'rigger_helper_lowboy'
+    ) return 'lifting';
+    if (canon === 'admin' || canon === 'group_leader' || canon === 'section') return 'management';
+    return '';
+}
+
 function isRosterRowAllowedForTeam(row, teamInfo) {
-    if (!row || !teamInfo?.isManpower || !Array.isArray(teamInfo.allowedRosterSubTabs)) return true;
+    if (!row || !teamInfo?.isManpower) return true;
     if (teamInfo.nrp && String(row.nrp || '').trim().toLowerCase() === teamInfo.nrp.toLowerCase()) return true;
-    return teamInfo.allowedRosterSubTabs.some(k => typeof matchesRosterSubMenu === 'function' && matchesRosterSubMenu(row.jabatan, k));
+    const rowTeam = getRosterPersonalTeamForJabatan(row.jabatan);
+    if (teamInfo.team && rowTeam) {
+        return rowTeam === teamInfo.team;
+    }
+    if (Array.isArray(teamInfo.allowedRosterSubTabs)) {
+        return teamInfo.allowedRosterSubTabs.some(k => typeof matchesRosterSubMenu === 'function' && matchesRosterSubMenu(row.jabatan, k));
+    }
+    return false;
+}
+
+function isViewingOwnRosterPersonalRow(row) {
+    if (!row) return false;
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
+    const actorNrp = String(teamInfo?.nrp || actor?.nrp || '').trim().toLowerCase();
+    const rowNrp = String(row.nrp || '').trim().toLowerCase();
+    if (actorNrp && actorNrp !== 'admin' && rowNrp && actorNrp === rowNrp) return true;
+    const ownRow = getOwnRosterRowByActor();
+    if (ownRow && Number(ownRow.id) === Number(row.id)) return true;
+    return false;
+}
+
+function canViewPersonalRosterIndex(row) {
+    const accessRole = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : 'karyawan';
+    if (accessRole === 'admin' || accessRole === 'gl' || accessRole === 'section') return true;
+    return isViewingOwnRosterPersonalRow(row);
 }
 
 function populateRosterPersonalSelect(triggerRender = false) {
@@ -512,7 +683,7 @@ function isNonUnitPersonalRole(jabatan) {
         role.includes('pengawas') ||
         role.includes('admin') ||
         role.includes('section') ||
-        role.includes('sec head')
+        /\bsec\.?\s*head\b/.test(role)
     );
 }
 
@@ -851,8 +1022,10 @@ function renderRosterPersonalCalendar() {
     gridEl.innerHTML = cells.join('');
 
     if (footerNotesEl) {
-        const indexResult = calculatePersonalMonthlyRosterIndex(row, year, monthIdx);
-        const totalIdxStr = formatRosterIndexNumber(indexResult.total);
+        const showIndexCard = canViewPersonalRosterIndex(row);
+        const indexResult = showIndexCard ? calculatePersonalMonthlyRosterIndex(row, year, monthIdx) : null;
+        const totalIdxStr = indexResult ? formatRosterIndexNumber(indexResult.total) : '';
+        const hasMasterHolidayInMonth = holidaysMonth.some(h => h.isMasterHoliday);
         const holidayListHtml = holidaysMonth.length > 0
             ? `<ul class="mt-1 space-y-0.5 text-[11px] lg:text-xs text-gray-700">
                 ${holidaysMonth.map(h => `
@@ -865,6 +1038,18 @@ function renderRosterPersonalCalendar() {
                </ul>`
             : `<p class="mt-0.5 text-[11px] lg:text-xs text-gray-400">Tidak ada tanggal merah nasional di bulan ini.</p>`;
 
+        const indexNoteText = hasMasterHolidayInMonth
+            ? 'Note : jika ada izin atau sakit silahkan hitung secara manual (tanggal merah Master Data sudah otomatis masuk indeks 25).'
+            : 'Note : jika ada izin atau sakit dan tanggal merah nasional silahkan hitung secara manual.';
+
+        const indexCardHtml = showIndexCard
+            ? `<div id="roster-personal-index-card" class="rounded-xl bg-gray-50/90 border border-gray-200/80 px-3 py-2.5 text-[11px] lg:text-xs text-gray-700 leading-relaxed">
+                <p class="text-gray-600">Sesuai dengan roster</p>
+                <p class="text-gray-800 mt-0.5">Total indeks adalah <strong class="font-extrabold text-gray-950 font-mono text-[13px] lg:text-[14px]">${escapeHtml(totalIdxStr)}</strong></p>
+                <p class="text-[10px] lg:text-[11px] text-gray-500 italic mt-1">${escapeHtml(indexNoteText)}</p>
+            </div>`
+            : '';
+
         footerNotesEl.classList.remove('hidden');
         footerNotesEl.innerHTML = `
             <div class="rounded-xl bg-red-50/55 border border-red-100/90 px-3 py-2">
@@ -874,11 +1059,7 @@ function renderRosterPersonalCalendar() {
                 </p>
                 ${holidayListHtml}
             </div>
-            <div class="rounded-xl bg-gray-50/90 border border-gray-200/80 px-3 py-2.5 text-[11px] lg:text-xs text-gray-700 leading-relaxed">
-                <p class="text-gray-600">Sesuai dengan roster</p>
-                <p class="text-gray-800 mt-0.5">Total indeks adalah <strong class="font-extrabold text-gray-950 font-mono text-[13px] lg:text-[14px]">${escapeHtml(totalIdxStr)}</strong></p>
-                <p class="text-[10px] lg:text-[11px] text-gray-500 italic mt-1">Note : jika ada izin atau sakit dan tanggal merah nasional silahkan hitung secara manual.</p>
-            </div>
+            ${indexCardHtml}
         `;
     }
 }

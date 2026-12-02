@@ -92,8 +92,18 @@ function getManpowerTeamInfo() {
 
     const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
     const prof = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
-    const jabatan = String(actor?.jabatan || prof?.jabatan || '').trim();
     const nrp = String(actor?.nrp || prof?.nrp || '').trim();
+    let jabatan = String(actor?.jabatan || prof?.jabatan || '').trim();
+    if (!jabatan && nrp) {
+        const nrpLow = nrp.toLowerCase();
+        const mpRec = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+            ? manpowerState.find(m => String(m.nrp || '').trim().toLowerCase() === nrpLow)
+            : null;
+        const rosRec = (!mpRec && typeof rosterState !== 'undefined' && Array.isArray(rosterState))
+            ? rosterState.find(r => String(r.nrp || '').trim().toLowerCase() === nrpLow)
+            : null;
+        jabatan = String(mpRec?.jabatan || rosRec?.jabatan || '').trim();
+    }
     const canon = (typeof normalizeJabatanCanonicalKey === 'function')
         ? normalizeJabatanCanonicalKey(jabatan)
         : jabatan.toLowerCase();
@@ -266,7 +276,8 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
                 { key: 'perusahaan', label: 'Perusahaan', icon: 'fa-building' },
                 { key: 'unit', label: 'Unit, HM & Rental Rate', icon: 'fa-truck-monster' },
                 { key: 'kode-roster', label: 'Kode Roster', icon: 'fa-calendar-check' },
-                { key: 'kode-spi', label: 'Kode SPI', icon: 'fa-shield' }
+                { key: 'kode-spi', label: 'Kode SPI', icon: 'fa-shield' },
+                { key: 'tgl-merah', label: 'Tgl Merah', icon: 'fa-calendar-xmark' }
             ]
             : []
     };
@@ -441,6 +452,9 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
     if (backBtnEl) {
         backBtnEl.classList.toggle('hidden', !isSubMenu);
         backBtnEl.classList.toggle('flex', isSubMenu);
+    }
+    if (document.body) {
+        document.body.classList.toggle('is-mobile-subpage', isSubMenu);
     }
 
     if (grid) {
@@ -671,7 +685,8 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
             { title: 'Master Perusahaan', parent: 'Master Data', keywords: 'master data perusahaan kontraktor ppa bjm srj', icon: 'fa-building', action: () => navigateTo('master', 'perusahaan') },
             { title: 'Master Unit, HM Charge & Rental Rate', parent: 'Master Data', keywords: 'master data unit hm charge rate rental', icon: 'fa-truck-monster', action: () => navigateTo('master', 'unit') },
             { title: 'Master Kode Roster', parent: 'Master Data', keywords: 'master data kode roster dws nws off cuti mcu', icon: 'fa-calendar-check', action: () => navigateTo('master', 'kode-roster') },
-            { title: 'Master Kode SPI', parent: 'Master Data', keywords: 'master data kode spi pengawas operator', icon: 'fa-shield', action: () => navigateTo('master', 'kode-spi') }
+            { title: 'Master Kode SPI', parent: 'Master Data', keywords: 'master data kode spi pengawas operator', icon: 'fa-shield', action: () => navigateTo('master', 'kode-spi') },
+            { title: 'Master Tanggal Merah', parent: 'Master Data', keywords: 'master data tanggal merah tgl merah libur nasional lembur indeks 25', icon: 'fa-calendar-xmark', action: () => navigateTo('master', 'tgl-merah') }
         );
     }
 
@@ -908,7 +923,8 @@ function renderGlobalSearchResults() {
             const punishCount = (typeof punishmentHistoryState !== 'undefined' && Array.isArray(punishmentHistoryState))
                 ? punishmentHistoryState.filter(p => Number(p.mpId) === Number(mp.id) || String(p.nrp || '').trim().toLowerCase() === String(mp.nrp || '').trim().toLowerCase()).length
                 : 0;
-            const isGlEmp = String(mp.jabatan || '').toLowerCase().includes('group leader') || String(mp.jabatan || '').toLowerCase() === 'gl';
+            const empRoleLower = String(mp.jabatan || '').trim().toLowerCase();
+            const isGlEmp = empRoleLower.includes('group leader') || empRoleLower === 'gl' || empRoleLower.startsWith('gl ') || empRoleLower.includes('pengawas') || empRoleLower.includes('section') || /\bsec\.?\s*head\b/.test(empRoleLower);
             const outTag = (typeof isPersonOutOfRoster === 'function' && isPersonOutOfRoster(mp))
                 ? ' <span class="text-red-600 font-bold">(out)</span>'
                 : '';
@@ -1765,13 +1781,14 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'ops-ltwt-actions', selectors: ['#operasional-tab-lt-wt button[onclick="exportOpsLtWtExcel()"]', '#operasional-tab-lt-wt button[onclick="openOpsLtWtUploadModal()"]'] },
     { key: 'ops-lifting-actions', selectors: ['#operasional-tab-lifting button[onclick="exportOpsLiftingExcel()"]', '#operasional-tab-lifting button[onclick="openOpsLiftingUploadModal()"]'] },
     { key: 'roster-all-actions', selectors: ['#roster-view-all button[onclick="downloadRosterAllExcel()"]', '#btn-roster-upload', '#btn-roster-add-person', '#btn-toggle-roster-info'] },
-    { key: 'roster-daily-actions', selectors: ['#btn-roster-daily-save-default', '#btn-roster-daily-save-daily', '#roster-view-daily button[onclick="syncRosterDailyFromRoster(true)"]', '#roster-view-daily button[onclick="resetRosterDailyTemplate()"]', '#btn-copy-roster-daily'] },
+    { key: 'roster-daily-actions', mobileToggleHostSelector: '#roster-daily-mob-tools-host', selectors: ['#btn-roster-daily-save-default', '#btn-roster-daily-save-daily', '#roster-view-daily button[onclick="syncRosterDailyFromRoster(true)"]', '#roster-view-daily button[onclick="resetRosterDailyTemplate()"]', '#btn-copy-roster-daily'] },
     { key: 'master-mp-actions', selectors: ['#master-tab-manpower button[onclick="openManpowerModal()"]'] },
     { key: 'master-jab-actions', selectors: ['#master-tab-jabatan button[onclick="openMasterItemModal(\'jabatan\')"]'] },
     { key: 'master-comp-actions', selectors: ['#master-tab-perusahaan button[onclick="openMasterItemModal(\'perusahaan\')"]'] },
     { key: 'master-unit-actions', selectors: ['#master-tab-unit button[onclick="openMasterItemModal(\'unit\')"]'] },
     { key: 'master-koderoster-actions', selectors: ['#master-tab-kode-roster button[onclick="downloadMasterKodeRosterExcel()"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\')"]'] },
-    { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="downloadMasterKodeSpiExcel()"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] }
+    { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="downloadMasterKodeSpiExcel()"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] },
+    { key: 'master-tglmerah-actions', selectors: ['#master-tab-tgl-merah button[onclick="openMasterItemModal(\'tgl-merah\')"]'] }
 ];
 
 const MOBILE_FILTER_GROUP_SPECS = [
@@ -1854,7 +1871,8 @@ const MOBILE_FILTER_GROUP_SPECS = [
         items: [
             { selector: '#absensi-bar-menu', label: 'Menu Absensi', isBarMenu: true },
             { selector: '#absensi-monitoring-date', label: 'Tanggal Absensi' },
-            { selector: '#absensi-shift-filter', label: 'Shift Kerja' }
+            { selector: '#absensi-shift-filter', label: 'Shift Kerja' },
+            { selector: '#absensi-color-filter', label: 'Status (Hijau / Merah)', isBarMenu: true }
         ]
     },
     {
@@ -1970,6 +1988,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
     {
         key: 'roster-daily-filter',
         title: 'Filter Roster Daily',
+        triggerInsideStartSelector: '#roster-daily-mob-tools-host',
         items: [
             { selector: '#roster-daily-barmenu', label: 'Format Settingan', isBarMenu: true },
             { selector: '#roster-daily-date', label: 'Tanggal', wrapParent: true },
@@ -2024,6 +2043,15 @@ const MOBILE_FILTER_GROUP_SPECS = [
         items: [
             { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true }
         ]
+    },
+    {
+        key: 'master-tglmerah-filter',
+        title: 'Menu & Filter Tanggal Merah',
+        triggerInsideEndSelector: '#master-tgl-merah-search-wrap',
+        items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true },
+            { selector: '#master-tgl-merah-year-filter', label: 'Tahun' }
+        ]
     }
 ];
 
@@ -2065,7 +2093,10 @@ function closeAllMobileActionGroups(exceptWrap = null) {
         const { wrap, tray, toggleBtn } = activeFloatingActionState;
         activeFloatingActionState = null;
         if (wrap) wrap.classList.remove('is-open');
-        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+        if (toggleBtn) {
+            toggleBtn.classList.remove('is-open');
+            toggleBtn.setAttribute('aria-expanded', 'false');
+        }
         if (tray) {
             tray.classList.remove('is-floating-open', 'is-floating-visible');
             tray.style.left = '';
@@ -2078,15 +2109,18 @@ function closeAllMobileActionGroups(exceptWrap = null) {
     document.querySelectorAll('.mob-act-wrap.is-open').forEach(w => {
         if (w === exceptWrap) return;
         w.classList.remove('is-open');
-        const t = w.querySelector('.mob-act-toggle');
-        if (t) t.setAttribute('aria-expanded', 'false');
+        const t = w._mobActToggle || w.querySelector('.mob-act-toggle');
+        if (t) {
+            t.classList.remove('is-open');
+            t.setAttribute('aria-expanded', 'false');
+        }
     });
 }
 
 function toggleMobileActionGroup(wrapEl) {
     if (!wrapEl) return;
     const tray = wrapEl._mobActTray || wrapEl.querySelector('.mob-act-tray');
-    const toggleBtn = wrapEl.querySelector('.mob-act-toggle');
+    const toggleBtn = wrapEl._mobActToggle || wrapEl.querySelector('.mob-act-toggle');
     if (!tray || !toggleBtn) return;
 
     const willOpen = !wrapEl.classList.contains('is-open');
@@ -2098,6 +2132,7 @@ function toggleMobileActionGroup(wrapEl) {
     }
 
     wrapEl.classList.add('is-open');
+    toggleBtn.classList.add('is-open');
     toggleBtn.setAttribute('aria-expanded', 'true');
 
     // Portal ke document.body agar menu ngambang bebas dari clipping overflow/backdrop-filter kartu
@@ -2117,10 +2152,15 @@ function toggleMobileActionGroup(wrapEl) {
 function syncMobileActionGroupVisibility() {
     document.querySelectorAll('.mob-act-wrap').forEach(wrap => {
         const tray = wrap._mobActTray || wrap.querySelector('.mob-act-tray');
+        const toggleBtn = wrap._mobActToggle || wrap.querySelector('.mob-act-toggle');
         if (!tray) return;
         const buttons = Array.from(tray.children).filter(el => el.tagName === 'BUTTON');
         const hasVisibleBtn = buttons.some(btn => !btn.classList.contains('hidden'));
         wrap.classList.toggle('mob-act-empty', !hasVisibleBtn);
+        if (toggleBtn && toggleBtn.parentNode !== wrap) {
+            toggleBtn.classList.toggle('mob-act-empty', !hasVisibleBtn);
+            toggleBtn.classList.toggle('hidden', !hasVisibleBtn);
+        }
         if (!hasVisibleBtn && wrap.classList.contains('is-open')) {
             closeAllMobileActionGroups(null);
         }
@@ -2141,6 +2181,9 @@ function updateMobileFilterActiveDots() {
         const dot = entry.triggerBtn?.querySelector('.mob-flt-dot');
         if (!dot) return;
         const hasActive = entry.items.some(it => {
+            if (it.controlEl && it.controlEl.id === 'absensi-color-filter') {
+                return typeof absensiColorFilter !== 'undefined' && absensiColorFilter !== 'all';
+            }
             if (it.isBarMenu) return false;
             const target = it.controlEl || it.el;
             if (!target || target.classList.contains('hidden')) return false;
@@ -2295,6 +2338,8 @@ function initMobileMinimalToolbars() {
         tray.className = 'mob-act-tray';
         tray.setAttribute('role', 'menu');
         wrap._mobActTray = tray;
+        wrap._mobActToggle = toggleBtn;
+        toggleBtn._mobActWrap = wrap;
         tray._mobActWrap = wrap;
 
         // Tutup menu ngambang otomatis setelah tombol aksi di dalamnya diklik
@@ -2305,7 +2350,12 @@ function initMobileMinimalToolbars() {
         });
 
         parent.insertBefore(wrap, firstBtn);
-        wrap.appendChild(toggleBtn);
+        const toggleHost = spec.mobileToggleHostSelector ? document.querySelector(spec.mobileToggleHostSelector) : null;
+        if (toggleHost) {
+            toggleHost.appendChild(toggleBtn);
+        } else {
+            wrap.appendChild(toggleBtn);
+        }
         wrap.appendChild(tray);
 
         foundBtns.forEach(btn => {
@@ -2362,8 +2412,11 @@ function initMobileMinimalToolbars() {
             openMobileFilterDrawer(spec.key);
         });
 
+        const insideStartHost = spec.triggerInsideStartSelector ? document.querySelector(spec.triggerInsideStartSelector) : null;
         const insideHost = spec.triggerInsideEndSelector ? document.querySelector(spec.triggerInsideEndSelector) : null;
-        if (insideHost) {
+        if (insideStartHost) {
+            insideStartHost.insertBefore(triggerBtn, insideStartHost.firstChild);
+        } else if (insideHost) {
             insideHost.appendChild(triggerBtn);
         } else {
             const firstNonBar = resolvedItems.find(it => !it.isBarMenu) || resolvedItems[0];
@@ -2405,7 +2458,7 @@ function initMobileMinimalToolbars() {
 
     // Tutup menu ngambang titik 3 ketika klik di luar atau saat halaman di-scroll
     document.addEventListener('click', (e) => {
-        if (!e.target.closest('.mob-act-wrap') && !e.target.closest('.mob-act-tray.is-floating-open')) {
+        if (!e.target.closest('.mob-act-wrap') && !e.target.closest('.mob-act-toggle') && !e.target.closest('.mob-act-tray.is-floating-open')) {
             closeAllMobileActionGroups();
         }
     });
@@ -2887,8 +2940,10 @@ function initMobileKeyboardChatGuard() {
             : Math.round(vvH + vvTop);
         const kbInset = Math.max(0, Math.round(winH - vvH - vvTop));
         const shrinkDelta = Math.max(0, Math.round(baseHeight - Math.min(vvH, winH || vvH)));
-        const kbVisible = kbInset > 60 || shrinkDelta > 80;
-        const hideBottomNav = textFocused || kbVisible;
+        // Hanya anggap keyboard terbuka jika ada input teks aktif DAN viewport menyusut nyata (> 120px)
+        // Mencegah animasi address bar saat scroll ke bawah menyembunyikan tombol Kembali (<)
+        const kbVisible = textFocused && (kbInset > 120 || shrinkDelta > 140);
+        const hideBottomNav = chatFocused || kbVisible;
         const overlayMode = chatFocused && kbInset > 50;
 
         document.documentElement.style.setProperty('--mobile-kb-inset', `${kbInset}px`);

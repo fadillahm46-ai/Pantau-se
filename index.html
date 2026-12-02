@@ -1575,37 +1575,35 @@
 
                     <!-- Search Bar, Badge Selisih Roster & Tambah Manpower -->
                     <div
-                        class="bg-white rounded-xl shadow-sm border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2.5">
-                        <div class="flex flex-wrap items-center gap-2 min-w-0">
-                            <div class="relative w-56 sm:w-72 max-w-full">
-                                <i
-                                    class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                <input type="text" id="manpower-search" oninput="onManpowerSearchInput(this)"
-                                    placeholder="Cari NRP, nama, jabatan, atau out..."
-                                    class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
-                            </div>
-                            <div id="manpower-sync-badges" class="inline-flex flex-wrap items-center gap-1.5">
-                                <button type="button" id="btn-mp-badge-unregistered"
-                                    onclick="openManpowerReconcileModal('unregistered')"
-                                    title="Karyawan di Roster yang belum terdaftar di Data Manpower — klik untuk melihat daftar"
-                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-user-plus text-amber-600 text-[10px]"></i>
-                                    <span>Belum Terdaftar</span>
-                                    <span id="mp-badge-unregistered-count"
-                                        class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold font-mono leading-none">0</span>
-                                </button>
-                                <button type="button" id="btn-mp-badge-out"
-                                    onclick="openManpowerReconcileModal('out')"
-                                    title="Karyawan di Data Manpower yang sudah tidak ada di Roster (Out) — klik untuk melihat daftar"
-                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-user-xmark text-red-500 text-[10px]"></i>
-                                    <span>Sudah Out</span>
-                                    <span id="mp-badge-out-count"
-                                        class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[9.5px] font-bold font-mono leading-none">0</span>
-                                </button>
-                            </div>
+                        class="bg-white rounded-xl shadow-sm border border-gray-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                        <div class="order-1 flex-1 min-w-0 lg:flex-initial lg:w-72 relative">
+                            <i
+                                class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                            <input type="text" id="manpower-search" oninput="onManpowerSearchInput(this)"
+                                placeholder="Cari NRP, nama, jabatan, atau out..."
+                                class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                         </div>
-                        <div class="flex flex-wrap items-center gap-2">
+                        <div id="manpower-sync-badges" class="hidden order-3 lg:order-2 w-full lg:w-auto lg:mr-auto flex-wrap items-center gap-1.5">
+                            <button type="button" id="btn-mp-badge-unregistered"
+                                onclick="openManpowerReconcileModal('unregistered')"
+                                title="Karyawan di Roster yang belum terdaftar di Data Manpower — klik untuk melihat daftar"
+                                class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-semibold transition-colors cursor-pointer">
+                                <i class="fa-solid fa-user-plus text-amber-600 text-[10px]"></i>
+                                <span>Belum Terdaftar</span>
+                                <span id="mp-badge-unregistered-count"
+                                    class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold font-mono leading-none">0</span>
+                            </button>
+                            <button type="button" id="btn-mp-badge-out"
+                                onclick="openManpowerReconcileModal('out')"
+                                title="Karyawan di Data Manpower yang sudah tidak ada di Roster (Out) — klik untuk melihat daftar"
+                                class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-semibold transition-colors cursor-pointer">
+                                <i class="fa-solid fa-user-xmark text-red-500 text-[10px]"></i>
+                                <span>Sudah Out</span>
+                                <span id="mp-badge-out-count"
+                                    class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[9.5px] font-bold font-mono leading-none">0</span>
+                            </button>
+                        </div>
+                        <div class="order-2 lg:order-3 flex items-center gap-2 shrink-0">
                             <button type="button" onclick="downloadManpowerExcel()"
                                 title="Download Data Manpower ke Excel (.xlsx)"
                                 class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors shrink-0">
@@ -1949,7 +1947,7 @@
                                         <i
                                             class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                                         <input type="text" id="atr-weekly-search" oninput="onAtrWeeklySearchInput(this)"
-                                            placeholder="Cari NRP, nama, jabatan, atau out..."
+                                            placeholder="Cari NRP, nama, jabatan, bapak asuh, atau out..."
                                             class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                                     </div>
                                     <select id="atr-weekly-month" onchange="renderAtrWeeklyTable()"
@@ -1999,7 +1997,7 @@
                                         <i
                                             class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                                         <input type="text" id="atr-monthly-search" oninput="onAtrMonthlySearchInput(this)"
-                                            placeholder="Cari NRP, nama, jabatan, atau out..."
+                                            placeholder="Cari NRP, nama, jabatan, bapak asuh, atau out..."
                                             class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                                     </div>
                                     <label for="atr-monthly-year"
@@ -2046,6 +2044,12 @@
                                                 class="py-3 px-3 font-normal cursor-pointer select-none hover:bg-gray-100 transition-colors whitespace-nowrap sm:sticky sm:left-[136px] bg-gray-50 z-20 w-[148px] min-w-[148px] max-w-[148px] border-b border-r border-gray-200 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]">
                                                 <div class="flex items-center justify-between gap-2"><span>Jabatan /
                                                         Perusahaan</span><i data-atr-monthly-sort-icon="jabatan"
+                                                        class="fa-solid fa-sort text-gray-300 text-[9px]"></i></div>
+                                            </th>
+                                            <th onclick="toggleAtrMonthlySort('bapak_asuh')"
+                                                class="py-3 px-3 font-normal cursor-pointer select-none hover:bg-gray-100 transition-colors whitespace-nowrap bg-gray-50 min-w-[128px] border-b border-r border-gray-100">
+                                                <div class="flex items-center justify-between gap-2"><span>Bapak
+                                                        Asuh</span><i data-atr-monthly-sort-icon="bapak_asuh"
                                                         class="fa-solid fa-sort text-gray-300 text-[9px]"></i></div>
                                             </th>
                                             <th onclick="toggleAtrMonthlySort('m0')"
@@ -2288,6 +2292,29 @@
                                         <option value="S2">Shift 2 (Kode N)</option>
                                         <option value="-">Selain D / N (-)</option>
                                     </select>
+                                    <div id="absensi-color-filter"
+                                        class="inline-flex items-center gap-1 p-0.5 rounded-xl bg-gray-100 border border-gray-200/80">
+                                        <button type="button" data-abs-color="all" onclick="setAbsensiColorFilter('all')"
+                                            class="abs-color-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-gray-800 shadow-xs transition-all">
+                                            Semua
+                                        </button>
+                                        <button type="button" data-abs-color="green" onclick="setAbsensiColorFilter('green')"
+                                            title="Tampilkan absensi bagus / tepat waktu (S1 ≤ 06:15, S2 ≤ 18:15)"
+                                            class="abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition-all">
+                                            <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                            <span>Hijau</span>
+                                            <span id="absensi-count-green"
+                                                class="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700 text-[9.5px] font-mono font-bold leading-tight">0</span>
+                                        </button>
+                                        <button type="button" data-abs-color="red" onclick="setAbsensiColorFilter('red')"
+                                            title="Tampilkan NC (tidak absensi) &amp; Telat Absensi (S1 &gt; 06:15, S2 &gt; 18:15)"
+                                            class="abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-red-700 hover:bg-red-50 transition-all">
+                                            <span class="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>
+                                            <span>Merah</span>
+                                            <span id="absensi-count-red"
+                                                class="px-1.5 py-0.2 rounded-full bg-red-100 text-red-700 text-[9.5px] font-mono font-bold leading-tight">0</span>
+                                        </button>
+                                    </div>
                                 </div>
                                 <span id="absensi-today-date" class="text-[10px] text-teal-600 font-medium">-</span>
                             </div>
@@ -3827,9 +3854,9 @@
                             </div>
                         </div>
 
-                        <!-- Bar 2: Toolbar Tanggal, Shift, Kode SPI & Aksi -->
-                        <div
-                            class="bg-white rounded-xl shadow-sm border border-gray-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                        <!-- Bar 2: Toolbar Tanggal, Shift, Kode SPI & Aksi (Di HP disembunyikan; Filter & Titik 3 pindah ke header kartu) -->
+                        <div id="roster-daily-toolbar-bar2"
+                            class="hidden lg:flex bg-white rounded-xl shadow-sm border border-gray-200 px-4 py-2.5 flex-wrap items-center justify-between gap-2.5">
                             <div class="flex flex-wrap items-center gap-2">
                                 <div class="flex items-center gap-1.5">
                                     <label for="roster-daily-date"
@@ -3883,10 +3910,10 @@
                         </div>
 
                         <!-- Kanvas Tunggal Bersih: Format Broadcast Langsung Bisa Diedit & Disalin -->
-                        <div
-                            class="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden min-h-[540px]">
+                        <div id="roster-daily-canvas-card"
+                            class="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden min-h-[calc(100dvh-132px)] lg:min-h-[540px]">
                             <div
-                                class="px-4 py-2 bg-gray-50/80 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                                class="px-3.5 sm:px-4 py-2 bg-gray-50/80 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
                                 <div class="flex items-center gap-2 min-w-0">
                                     <i class="fa-brands fa-whatsapp text-emerald-600 text-sm shrink-0"></i>
                                     <p id="roster-daily-preview-meta"
@@ -3894,10 +3921,11 @@
                                         Siap salin ke grup WA / Telegram
                                     </p>
                                 </div>
-                                <div class="flex items-center gap-2 shrink-0">
+                                <div class="flex items-center justify-between lg:justify-end gap-2 w-full lg:w-auto shrink-0">
                                     <span id="roster-daily-sync-badge"
                                         class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-bold">Sinkron
                                         Roster ALL</span>
+                                    <div id="roster-daily-mob-tools-host" class="inline-flex lg:hidden items-center gap-1.5 shrink-0"></div>
                                 </div>
                             </div>
                             <!-- Panel Hasil Pencarian Roster Daily (Muncul otomatis saat mencari) -->
@@ -3950,6 +3978,10 @@
                             <button type="button" onclick="navigateTo('master', 'kode-spi')" data-master-tab="kode-spi"
                                 class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5">
                                 <i class="fa-solid fa-shield-halved"></i><span>Kode SPI</span>
+                            </button>
+                            <button type="button" onclick="navigateTo('master', 'tgl-merah')" data-master-tab="tgl-merah"
+                                class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5">
+                                <i class="fa-solid fa-calendar-xmark"></i><span>Tgl Merah</span>
                             </button>
                         </div>
                     </div>
@@ -4210,6 +4242,48 @@
                             </table>
                         </div>
                     </div>
+
+                    <!-- Sub-View M7: Master Tanggal Merah (Penentu Indeks 25 di Roster Personal) -->
+                    <div id="master-tab-tgl-merah"
+                        class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div
+                            class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                            <div id="master-tgl-merah-search-wrap" class="flex flex-wrap items-center gap-2">
+                                <div class="relative w-52 sm:w-64 max-w-full">
+                                    <i
+                                        class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                                    <input id="master-tgl-merah-search" type="text" oninput="renderMasterTglMerahTable()"
+                                        placeholder="Cari tanggal, bulan, tahun..."
+                                        class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                                </div>
+                                <select id="master-tgl-merah-year-filter" onchange="renderMasterTglMerahTable()"
+                                    class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    <option value="all">Semua Tahun</option>
+                                </select>
+                            </div>
+                            <button type="button" onclick="openMasterItemModal('tgl-merah')"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
+                                <i class="fa-solid fa-plus"></i><span>Tambah Tgl Merah</span>
+                            </button>
+                        </div>
+                        <div class="flex-1 overflow-x-auto">
+                            <table id="table-master-tgl-merah" class="w-full text-left border-collapse min-w-[600px]">
+                                <thead>
+                                    <tr
+                                        class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap w-12 text-center">NO</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">TANGGAL</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">BULAN</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">TAHUN</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">KALENDER NASIONAL (OTOMATIS)</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap text-center">AKSI</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="master-tgl-merah-tbody"
+                                    class="divide-y divide-gray-100/80 text-[10px] font-normal"></tbody>
+                            </table>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- ========================================================= -->
@@ -4254,7 +4328,7 @@
     <!-- 3. MOBILE BOTTOM NAVIGATION BAR & SUB-MENU CIRCULAR BACK BUTTON       -->
     <!-- ===================================================================== -->
     <nav id="mobile-bottom-nav"
-        class="lg:hidden fixed bottom-3 inset-x-0 px-3 z-30 pointer-events-none flex justify-center"
+        class="lg:hidden fixed bottom-3 inset-x-0 px-3 z-[45] pointer-events-none flex justify-center"
         aria-label="Mobile Navigation">
         <div id="mobile-bottom-nav-dock"
             class="pointer-events-auto relative overflow-hidden w-[86vw] min-w-[280px] max-w-[388px] bg-white/80 backdrop-blur-xl border border-white/90 rounded-full shadow-[0_10px_28px_-6px_rgba(15,23,42,0.16),0_2px_8px_rgba(0,0,0,0.06)] px-1 py-1">
@@ -5623,9 +5697,6 @@
                             <input id="info-photo-files" type="file" accept="image/*" multiple class="hidden"
                                 onchange="handleInfoPhotoFilesSelected(event)">
                         </div>
-                        <p class="text-[10px] text-gray-500">
-                            Foto otomatis dikompresi &amp; diunggah ke <strong>Google Drive (GAS)</strong>; hanya kode link media (<span class="font-mono">PSE-...</span>) yang disimpan ke database.
-                        </p>
                         <div id="info-photos-preview-grid" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
                         <p id="info-photo-upload-status" class="hidden text-[10px] text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5"></p>
                     </div>
@@ -5809,7 +5880,6 @@
         <div class="w-full max-w-4xl flex items-center justify-between gap-3 mb-2.5 text-white">
             <div class="min-w-0">
                 <p id="info-lightbox-title" class="text-xs sm:text-sm font-bold truncate">Foto Informasi</p>
-                <p id="info-lightbox-meta" class="text-[10px] text-white/70 font-mono truncate"></p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
                 <a id="info-lightbox-drive-link" href="#" target="_blank" rel="noopener noreferrer"
@@ -6017,6 +6087,20 @@
                             (Opsional)</label>
                         <input id="master-spi-ket" type="text" placeholder="Contoh: Kode SPI Tgl 01 Des 2026"
                             class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
+                    </div>
+                </div>
+
+                <!-- Fields: Tanggal Merah (Hanya Tanggal, Bulan, Tahun — Keterangan otomatis dari Kalender Nasional) -->
+                <div id="master-fields-tgl-merah" class="hidden space-y-3">
+                    <div>
+                        <label for="master-tgl-merah-date" class="block text-xs font-semibold text-gray-700 mb-1">Tanggal Merah (Tanggal / Bulan / Tahun) *</label>
+                        <input id="master-tgl-merah-date" type="date" oninput="updateMasterTglMerahAutoPreview()" onchange="updateMasterTglMerahAutoPreview()"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
+                    </div>
+                    <div id="master-tgl-merah-auto-preview"
+                        class="rounded-xl bg-red-50/70 border border-red-100 px-3 py-2.5 text-[11px] text-gray-700 leading-relaxed">
+                        <p class="font-semibold text-red-700">Pilih tanggal merah perusahaan untuk tahun berjalan.</p>
+                        <p class="text-[10px] text-gray-500 mt-0.5">Keterangan hari libur dibaca otomatis dari Kalender Nasional Indonesia. Hari kerja pada tanggal ini otomatis dihitung <strong>indeks 25</strong> di Roster Personal.</p>
                     </div>
                 </div>
 
@@ -6482,722 +6566,4 @@
     <!-- 4M. MODAL LIGHTBOX PRATINJAU EVIDEN FOTO PUNISHMENT                   -->
     <!-- ===================================================================== -->
     <div id="modal-punishment-eviden-preview" onclick="if(event.target===this) closePunishmentEvidenPreview()"
-        class="fixed inset-0 z-[65] hidden items-center justify-center p-4 bg-gray-900/75 backdrop-blur-sm">
-        <div
-            class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden">
-            <div class="px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
-                <div class="min-w-0">
-                    <h3 id="eviden-preview-title" class="text-sm font-bold text-gray-800 truncate">Eviden Foto
-                        Punishment</h3>
-                    <p id="eviden-preview-meta" class="text-[10px] text-gray-500 truncate mt-0.5">-</p>
-                </div>
-                <button type="button" onclick="closePunishmentEvidenPreview()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="flex-1 overflow-auto p-4 bg-slate-100 flex items-center justify-center">
-                <img id="eviden-preview-img" src="" alt="Eviden Foto Punishment"
-                    class="max-w-full max-h-[60vh] rounded-xl shadow-md object-contain bg-white border border-gray-200">
-            </div>
-            <div
-                class="px-5 py-3 bg-white border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <p id="eviden-preview-note" class="text-xs text-gray-700 flex-1 min-w-[180px]"></p>
-                <a id="eviden-preview-download" href="#" download="eviden-punishment.jpg"
-                    class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white border border-teal-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0">
-                    <i class="fa-solid fa-download"></i>
-                    <span>Unduh Foto</span>
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4N. MODAL UPLOAD HM & UA (3 TAHAP + PRATINJAU FORMAT 12 KOLOM)        -->
-    <!-- ===================================================================== -->
-    <div id="modal-hmua-upload" onclick="if(event.target===this) closeHmUaUploadModal()"
-        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
-                <div class="min-w-0">
-                    <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                        <i class="fa-solid fa-file-excel text-teal-600"></i>
-                        <span id="modal-hmua-upload-title">Upload HM Daily</span>
-                    </h3>
-                    <p id="hmua-upload-subtitle" class="text-[10px] text-gray-500 mt-0.5">Format: No, Tanggal, Shift, NRP, Nama Karyawan, Dept, Unit, HM Start, HM Stop, HM Diff, Activity, Parking.</p>
-                </div>
-                <button type="button" onclick="closeHmUaUploadModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
-                <input type="hidden" id="hmua-upload-mode" value="hm">
-
-                <!-- 1. Unduh Template Excel -->
-                <div class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
-                        <p id="hmua-upload-template-desc" class="text-[10px] text-teal-700 mt-0.5">Diambil untuk HM Daily: Tanggal, Shift, Unit, Nama Karyawan, dan HM Start.</p>
-                    </div>
-                    <button type="button" onclick="downloadSampleRawHmUaExcel()"
-                        class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-white hover:bg-teal-600 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
-                        <i class="fa-solid fa-download"></i>
-                        <span>Template</span>
-                    </button>
-                </div>
-
-                <div id="hmua-upload-period-row" class="hidden grid-cols-3 gap-2">
-                    <div id="hmua-upload-month-wrap" class="hidden">
-                        <label for="hmua-upload-month"
-                            class="block text-[10px] font-semibold text-gray-700 mb-1">Bulan</label>
-                        <select id="hmua-upload-month" onchange="populateHmUaUploadWeekOptions()"
-                            class="w-full px-2 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700">
-                            <option value="0">Jan</option>
-                            <option value="1">Feb</option>
-                            <option value="2">Mar</option>
-                            <option value="3">Apr</option>
-                            <option value="4">Mei</option>
-                            <option value="5">Jun</option>
-                            <option value="6">Jul</option>
-                            <option value="7">Agu</option>
-                            <option value="8">Sep</option>
-                            <option value="9">Okt</option>
-                            <option value="10" selected>Nov</option>
-                            <option value="11">Des</option>
-                        </select>
-                    </div>
-                    <div id="hmua-upload-year-wrap" class="hidden">
-                        <label for="hmua-upload-year"
-                            class="block text-[10px] font-semibold text-gray-700 mb-1">Tahun</label>
-                        <select id="hmua-upload-year" onchange="populateHmUaUploadWeekOptions()"
-                            class="w-full px-2 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700">
-                            <option value="2025">2025</option>
-                            <option value="2026" selected>2026</option>
-                            <option value="2027">2027</option>
-                        </select>
-                    </div>
-                    <div id="hmua-upload-week-wrap" class="hidden">
-                        <label for="hmua-upload-week"
-                            class="block text-[10px] font-semibold text-gray-700 mb-1">Week</label>
-                        <select id="hmua-upload-week" onchange="renderHmUaUploadPreview()"
-                            class="w-full px-2 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700"></select>
-                    </div>
-                </div>
-
-                <!-- 2. Pilih File Excel -->
-                <div>
-                    <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
-                    <label for="hmua-raw-file"
-                        class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
-                        <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
-                        <span id="hmua-raw-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel (.xlsx, .xls, .csv)</span>
-                    </label>
-                    <input id="hmua-raw-file" type="file" accept=".xlsx,.xls,.csv" onchange="handleHmUaRawFileUpload(event)"
-                        class="hidden">
-                </div>
-
-                <div id="hmua-upload-stats" class="hidden grid-cols-3 gap-2 text-center">
-                    <div class="p-2 rounded-xl bg-gray-50 border border-gray-200">
-                        <p class="text-[9px] text-gray-500">Total Baris</p>
-                        <p id="hmua-stat-total" class="text-xs font-extrabold font-mono text-gray-800">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <p class="text-[9px] text-emerald-700">Unit Cocok</p>
-                        <p id="hmua-stat-matched" class="text-xs font-extrabold font-mono text-emerald-700">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                        <p class="text-[9px] text-amber-700">Diabaikan</p>
-                        <p id="hmua-stat-ignored" class="text-xs font-extrabold font-mono text-amber-700">0</p>
-                    </div>
-                </div>
-
-                <!-- Pratinjau Data Sebelum Disimpan -->
-                <div id="hmua-upload-preview-wrap" class="hidden rounded-xl border border-gray-200 overflow-hidden">
-                    <div class="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
-                        <span id="hmua-upload-preview-title" class="text-[10.5px] font-bold text-gray-700">Pratinjau Data HM Daily</span>
-                        <span id="hmua-upload-preview-meta" class="text-[10px] text-gray-500 font-medium"></span>
-                    </div>
-                    <div class="max-h-52 overflow-auto">
-                        <table id="table-hmua-upload-preview" class="w-full text-left border-collapse text-[10px]">
-                            <thead id="hmua-upload-preview-thead"></thead>
-                            <tbody id="hmua-upload-preview-tbody" class="divide-y divide-gray-100"></tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <!-- 3. Mode Simpan Data -->
-                <div>
-                    <label for="hmua-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
-                    <select id="hmua-upload-save-mode"
-                        class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa Data Lama (Update data sama + Tambah baru)</option>
-                        <option value="append">Tambah Data Baru Saja (Data lama dipertahankan)</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-end gap-2 shrink-0">
-                <button type="button" onclick="closeHmUaUploadModal()"
-                    class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Batal</button>
-                <button type="button" id="btn-apply-hmua-upload" disabled onclick="applyPendingHmUaUpload()"
-                    class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
-                    <i class="fa-solid fa-check-double"></i>
-                    <span id="btn-apply-hmua-upload-text">Update Data</span>
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4O. MODAL UPLOAD DATA ATR (RINGKAS SEPERTI UPLOAD ROSTER)             -->
-    <!-- ===================================================================== -->
-    <div id="modal-atr-upload" onclick="if(event.target===this) closeAtrUploadModal()"
-        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
-                <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <i class="fa-solid fa-file-excel text-teal-600"></i>
-                    <span id="modal-atr-upload-title">Upload ATR Weekly</span>
-                </h3>
-                <button type="button" onclick="closeAtrUploadModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="p-5 space-y-3">
-                <input type="hidden" id="atr-upload-mode" value="weekly">
-                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <span class="text-xs font-semibold text-gray-700">Template Excel</span>
-                    <button type="button" onclick="downloadSampleRawAtrExcel()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
-                        <i class="fa-solid fa-download"></i>
-                        <span>Download Template</span>
-                    </button>
-                </div>
-
-                <div>
-                    <label for="atr-upload-save-mode" class="block text-xs font-semibold text-gray-700 mb-1">Mode
-                        Simpan</label>
-                    <select id="atr-upload-save-mode"
-                        class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa Data Lama</option>
-                        <option value="append">Tambah Data Baru</option>
-                    </select>
-                </div>
-
-                <div id="atr-upload-period-row" class="grid grid-cols-3 gap-2">
-                    <div>
-                        <label for="atr-upload-month"
-                            class="block text-[10px] font-semibold text-gray-700 mb-1">Bulan</label>
-                        <select id="atr-upload-month" onchange="populateAtrUploadWeekOptions()"
-                            class="w-full px-2 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700">
-                            <option value="0">Jan</option>
-                            <option value="1">Feb</option>
-                            <option value="2">Mar</option>
-                            <option value="3">Apr</option>
-                            <option value="4">Mei</option>
-                            <option value="5">Jun</option>
-                            <option value="6">Jul</option>
-                            <option value="7">Agu</option>
-                            <option value="8">Sep</option>
-                            <option value="9">Okt</option>
-                            <option value="10" selected>Nov</option>
-                            <option value="11">Des</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="atr-upload-year"
-                            class="block text-[10px] font-semibold text-gray-700 mb-1">Tahun</label>
-                        <select id="atr-upload-year" onchange="populateAtrUploadWeekOptions()"
-                            class="w-full px-2 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700">
-                            <option value="2025">2025</option>
-                            <option value="2026" selected>2026</option>
-                            <option value="2027">2027</option>
-                        </select>
-                    </div>
-                    <div id="atr-upload-week-wrap">
-                        <label for="atr-upload-week"
-                            class="block text-[10px] font-semibold text-gray-700 mb-1">Week</label>
-                        <select id="atr-upload-week" onchange="renderAtrUploadPreview()"
-                            class="w-full px-2 py-1.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-700"></select>
-                    </div>
-                </div>
-
-                <label for="atr-raw-file"
-                    class="cursor-pointer flex flex-col items-center justify-center gap-2 p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/40 hover:bg-teal-50 text-center transition-colors">
-                    <div class="w-10 h-10 rounded-xl bg-teal-500 text-white flex items-center justify-center shadow-sm">
-                        <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-                    </div>
-                    <span id="atr-raw-filename" class="text-xs font-bold text-teal-800">Pilih File ATR (.xlsx, .xls,
-                        .csv)</span>
-                </label>
-                <input id="atr-raw-file" type="file" accept=".xlsx,.xls,.csv" onchange="handleAtrRawFileUpload(event)"
-                    class="hidden">
-
-                <div id="atr-upload-stats" class="hidden grid-cols-3 gap-2 text-center">
-                    <div class="p-2 rounded-xl bg-gray-50 border border-gray-200">
-                        <p class="text-[9px] text-gray-500">Total</p>
-                        <p id="atr-stat-total" class="text-xs font-extrabold text-gray-800">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <p class="text-[9px] text-emerald-700">Cocok</p>
-                        <p id="atr-stat-matched" class="text-xs font-extrabold text-emerald-700">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                        <p class="text-[9px] text-amber-700">Diabaikan</p>
-                        <p id="atr-stat-ignored" class="text-xs font-extrabold text-amber-700">0</p>
-                    </div>
-                </div>
-
-                <div class="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeAtrUploadModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Tutup</button>
-                    <button type="button" id="btn-apply-atr-upload" disabled onclick="applyPendingAtrUpload()"
-                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-check-double"></i>
-                        <span id="btn-apply-atr-upload-text">Update ATR Weekly</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4P. MODAL UPLOAD DATA ABSENSI (RINGKAS SEPERTI UPLOAD ROSTER)         -->
-    <!-- ===================================================================== -->
-    <div id="modal-absensi-upload" onclick="if(event.target===this) closeAbsensiUploadModal()"
-        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
-                <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <i class="fa-solid fa-file-excel text-teal-600"></i>
-                    <span>Upload Data Absensi</span>
-                </h3>
-                <button type="button" onclick="closeAbsensiUploadModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="p-5 space-y-3">
-                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <span class="text-xs font-semibold text-gray-700">Template Excel</span>
-                    <button type="button" onclick="downloadSampleRawAbsensiExcel()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
-                        <i class="fa-solid fa-download"></i>
-                        <span>Download Template</span>
-                    </button>
-                </div>
-
-                <div>
-                    <label for="absensi-upload-save-mode" class="block text-xs font-semibold text-gray-700 mb-1">Mode
-                        Simpan</label>
-                    <select id="absensi-upload-save-mode"
-                        class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa Data Lama</option>
-                        <option value="append">Tambah Data Baru</option>
-                    </select>
-                </div>
-
-                <label for="absensi-raw-file"
-                    class="cursor-pointer flex flex-col items-center justify-center gap-2 p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/40 hover:bg-teal-50 text-center transition-colors">
-                    <div class="w-10 h-10 rounded-xl bg-teal-500 text-white flex items-center justify-center shadow-sm">
-                        <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-                    </div>
-                    <span id="absensi-raw-filename" class="text-xs font-bold text-teal-800">Pilih File Absensi (.xlsx,
-                        .xls, .csv)</span>
-                    <span class="text-[10px] text-gray-500 leading-snug">Otomatis mengambil <strong>NRP</strong>, <strong>Date</strong>, <strong>In</strong>, &amp; <strong>Code</strong> (awalan <strong>D</strong> = Shift 1, <strong>N</strong> = Shift 2, selain itu <strong>-</strong>)</span>
-                </label>
-                <input id="absensi-raw-file" type="file" accept=".xlsx,.xls,.csv,.tsv"
-                    onchange="handleAbsensiRawFileUpload(event)" class="hidden">
-
-                <div id="absensi-upload-stats" class="hidden grid-cols-3 gap-2 text-center">
-                    <div class="p-2 rounded-xl bg-gray-50 border border-gray-200">
-                        <p class="text-[9px] text-gray-500">Total</p>
-                        <p id="absensi-stat-total" class="text-xs font-extrabold text-gray-800">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <p class="text-[9px] text-emerald-700">Cocok</p>
-                        <p id="absensi-stat-matched" class="text-xs font-extrabold text-emerald-700">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                        <p class="text-[9px] text-amber-700">Diabaikan</p>
-                        <p id="absensi-stat-ignored" class="text-xs font-extrabold text-amber-700">0</p>
-                    </div>
-                </div>
-
-                <div class="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeAbsensiUploadModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Tutup</button>
-                    <button type="button" id="btn-apply-absensi-upload" disabled onclick="applyPendingAbsensiUpload()"
-                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-check-double"></i>
-                        <span>Update Absensi</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4Q. MODAL UPLOAD EXCEL LUBETRUCK / WATERTRUCK (MULTI-SHEET MERGE)     -->
-    <!-- ===================================================================== -->
-    <div id="modal-ops-ltwt-upload" onclick="if(event.target===this) closeOpsLtWtUploadModal()"
-        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
-                <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <i class="fa-solid fa-file-excel text-teal-600"></i>
-                    <span>Upload Lubetruck / Watertruck</span>
-                </h3>
-                <button type="button" onclick="closeOpsLtWtUploadModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="p-5 space-y-3">
-                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <span class="text-xs font-semibold text-gray-700">Template Excel</span>
-                    <button type="button" onclick="downloadSampleOpsLtWtExcel()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
-                        <i class="fa-solid fa-download"></i>
-                        <span>Download Template</span>
-                    </button>
-                </div>
-
-                <div>
-                    <label for="ops-ltwt-upload-save-mode" class="block text-xs font-semibold text-gray-700 mb-1">Mode
-                        Simpan</label>
-                    <select id="ops-ltwt-upload-save-mode"
-                        class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa / Update Data Lama</option>
-                        <option value="append">Tambah Data Baru Saja</option>
-                        <option value="replace_all">Ganti Semua Data</option>
-                    </select>
-                </div>
-
-                <label for="ops-ltwt-raw-file"
-                    class="cursor-pointer flex flex-col items-center justify-center gap-2 p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/40 hover:bg-teal-50 text-center transition-colors">
-                    <div class="w-10 h-10 rounded-xl bg-teal-500 text-white flex items-center justify-center shadow-sm">
-                        <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-                    </div>
-                    <span id="ops-ltwt-raw-filename" class="text-xs font-bold text-teal-800">Pilih File LT/WT
-                        Multi-Sheet (.xlsx, .xls, .csv)</span>
-                    <span class="text-[10px] text-gray-500">Semua sheet otomatis digabungkan menjadi 1 tabel</span>
-                </label>
-                <input id="ops-ltwt-raw-file" type="file" accept=".xlsx,.xls,.csv"
-                    onchange="handleOpsLtWtFileUpload(event)" class="hidden">
-
-                <div id="ops-ltwt-upload-stats" class="hidden grid-cols-3 gap-2 text-center">
-                    <div class="p-2 rounded-xl bg-teal-50 border border-teal-200">
-                        <p class="text-[9px] text-teal-700">Sheet</p>
-                        <p id="ops-ltwt-stat-sheets" class="text-xs font-extrabold text-teal-800">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <p class="text-[9px] text-emerald-700">Digabung</p>
-                        <p id="ops-ltwt-stat-rows" class="text-xs font-extrabold text-emerald-700">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                        <p class="text-[9px] text-amber-700">Diabaikan</p>
-                        <p id="ops-ltwt-stat-skipped" class="text-xs font-extrabold text-amber-700">0</p>
-                    </div>
-                </div>
-                <div id="ops-ltwt-upload-sheets" class="hidden flex flex-wrap gap-1.5 max-h-20 overflow-y-auto"></div>
-
-                <div class="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeOpsLtWtUploadModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Tutup</button>
-                    <button type="button" id="btn-apply-ops-ltwt-upload" disabled onclick="applyPendingOpsLtWtUpload()"
-                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-check-double"></i>
-                        <span>Simpan Data LT/WT</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4R. MODAL UPLOAD EXCEL LIFTING (SINGLE SHEET)                         -->
-    <!-- ===================================================================== -->
-    <div id="modal-ops-lifting-upload" onclick="if(event.target===this) closeOpsLiftingUploadModal()"
-        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
-                <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <i class="fa-solid fa-file-excel text-teal-600"></i>
-                    <span>Upload Data Lifting</span>
-                </h3>
-                <button type="button" onclick="closeOpsLiftingUploadModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="p-5 space-y-3">
-                <div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-gray-50 border border-gray-200">
-                    <span class="text-xs font-semibold text-gray-700">Template Excel</span>
-                    <button type="button" onclick="downloadSampleOpsLiftingExcel()"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
-                        <i class="fa-solid fa-download"></i>
-                        <span>Download Template</span>
-                    </button>
-                </div>
-
-                <div>
-                    <label for="ops-lifting-upload-save-mode"
-                        class="block text-xs font-semibold text-gray-700 mb-1">Mode Simpan</label>
-                    <select id="ops-lifting-upload-save-mode"
-                        class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa / Update Data Lama</option>
-                        <option value="append">Tambah Data Baru Saja</option>
-                        <option value="replace_all">Ganti Semua Data</option>
-                    </select>
-                </div>
-
-                <label for="ops-lifting-raw-file"
-                    class="cursor-pointer flex flex-col items-center justify-center gap-2 p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/40 hover:bg-teal-50 text-center transition-colors">
-                    <div class="w-10 h-10 rounded-xl bg-teal-500 text-white flex items-center justify-center shadow-sm">
-                        <i class="fa-solid fa-cloud-arrow-up text-base"></i>
-                    </div>
-                    <span id="ops-lifting-raw-filename" class="text-xs font-bold text-teal-800">Pilih File Lifting
-                        (.xlsx, .xls, .csv)</span>
-                </label>
-                <input id="ops-lifting-raw-file" type="file" accept=".xlsx,.xls,.csv"
-                    onchange="handleOpsLiftingFileUpload(event)" class="hidden">
-
-                <div id="ops-lifting-upload-stats" class="hidden grid-cols-3 gap-2 text-center">
-                    <div class="p-2 rounded-xl bg-gray-50 border border-gray-200">
-                        <p class="text-[9px] text-gray-500">Total</p>
-                        <p id="ops-lifting-stat-total" class="text-xs font-extrabold text-gray-800">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <p class="text-[9px] text-emerald-700">Valid</p>
-                        <p id="ops-lifting-stat-valid" class="text-xs font-extrabold text-emerald-700">0</p>
-                    </div>
-                    <div class="p-2 rounded-xl bg-amber-50 border border-amber-200">
-                        <p class="text-[9px] text-amber-700">Diabaikan</p>
-                        <p id="ops-lifting-stat-skipped" class="text-xs font-extrabold text-amber-700">0</p>
-                    </div>
-                </div>
-
-                <div class="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeOpsLiftingUploadModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Tutup</button>
-                    <button type="button" id="btn-apply-ops-lifting-upload" disabled
-                        onclick="applyPendingOpsLiftingUpload()"
-                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-check-double"></i>
-                        <span>Simpan Data Lifting</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4C. MODAL KONFIRMASI LOGOUT (CENTERED ENGLISH DIALOG)                 -->
-    <!-- ===================================================================== -->
-    <div id="modal-confirm-logout"
-        class="fixed inset-0 z-[70] hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
-        onclick="if(event.target === this) closePantauLogoutModal()">
-        <div
-            class="bg-white rounded-[22px] shadow-2xl border border-gray-200/90 w-full max-w-[320px] p-6 text-center overflow-hidden">
-            <div
-                class="w-16 h-16 rounded-full bg-red-50 text-[#E53E3E] mx-auto flex items-center justify-center">
-                <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M10 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6" />
-                    <path d="M14 12H4" />
-                    <path d="M8 8l-4 4 4 4" />
-                </svg>
-            </div>
-            <h3 class="text-[20px] font-extrabold text-gray-900 tracking-tight mt-4 leading-tight">Keluar</h3>
-            <p class="text-[12.5px] text-gray-500 mt-1.5 leading-snug">Apakah Anda yakin ingin keluar?</p>
-            <div class="mt-6 space-y-2.5">
-                <button type="button" id="btn-confirm-logout-ok" onclick="executePantauLogout()"
-                    class="w-full py-2.5 px-4 rounded-xl bg-[#E53E3E] hover:bg-[#D53333] active:scale-[0.99] text-white text-[13px] font-bold shadow-sm transition-all">
-                    Ya, Keluar
-                </button>
-                <button type="button" onclick="closePantauLogoutModal()"
-                    class="w-full py-2.5 px-4 rounded-xl bg-gray-100 hover:bg-gray-200/80 active:scale-[0.99] text-gray-800 text-[13px] font-bold transition-all">
-                    Batal
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Input File Tersembunyi untuk Upload Foto Profil Lokal -->
-    <input type="file" id="profil-photo-file-input" accept="image/*" class="hidden"
-        onchange="handleProfilPhotoSelected(event)">
-
-    <!-- ===================================================================== -->
-    <!-- MODAL EDIT PROFIL SAYA (KHUSUS NO HP, EMAIL & FOTO CACHE LOKAL)       -->
-    <!-- ===================================================================== -->
-    <div id="modal-profil-edit-contact"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        onclick="if(event.target === this) closeProfilEditContactModal()">
-        <div
-            class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden flex flex-col max-h-[92dvh]">
-            <!-- Tombol Tutup Ringkas -->
-            <div class="px-4 pt-3.5 pb-0 flex items-center justify-end shrink-0">
-                <button type="button" onclick="closeProfilEditContactModal()" title="Tutup"
-                    class="w-7 h-7 rounded-xl bg-white/80 hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-
-            <!-- Body Modal -->
-            <form id="form-profil-edit-contact" onsubmit="handleSaveProfilContact(event)"
-                class="px-5 pt-2.5 pb-5 space-y-4 overflow-y-auto" novalidate>
-
-                <!-- Foto Profil -->
-                <div class="flex items-center gap-3.5 p-3 rounded-2xl bg-teal-50/45 border border-teal-100/80">
-                    <div id="profil-modal-avatar-preview"
-                        onclick="triggerProfilPhotoPicker()"
-                        class="relative w-16 h-16 rounded-full bg-gradient-to-br from-[#18181B] to-[#3F3F46] border-2 border-gray-200 text-white flex items-center justify-center shrink-0 overflow-hidden cursor-pointer shadow-sm">
-                        <i class="fa-solid fa-user-tie text-2xl"></i>
-                    </div>
-                    <div class="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
-                        <button type="button" onclick="triggerProfilPhotoPicker()"
-                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold shadow-xs transition-colors">
-                            <i class="fa-solid fa-camera text-[10px]"></i>
-                            <span>Pilih / Ganti Foto</span>
-                        </button>
-                        <button type="button" id="btn-profil-remove-photo" onclick="handleRemoveProfilPhoto()"
-                            class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-red-50 text-red-600 border border-red-200 text-[10.5px] font-semibold transition-colors">
-                            <i class="fa-regular fa-trash-can text-[10px]"></i>
-                            <span>Hapus</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Identitas Terkunci (Read-Only) -->
-                <div class="p-3 rounded-xl bg-gray-50/90 border border-gray-200/80 space-y-0.5">
-                    <div class="flex items-center justify-between gap-2">
-                        <span id="profil-edit-readonly-name" class="text-xs font-extrabold text-gray-800 uppercase truncate">-</span>
-                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-200/80 text-gray-600 text-[9px] font-semibold shrink-0">
-                            <i class="fa-solid fa-lock text-[8px]"></i> Terkunci
-                        </span>
-                    </div>
-                    <p id="profil-edit-readonly-meta" class="text-[10px] text-gray-500 font-medium truncate">-</p>
-                </div>
-
-                <!-- Alert Error -->
-                <div id="profil-edit-error-box"
-                    class="hidden px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[11px] font-medium text-red-700 flex items-start gap-2">
-                    <i class="fa-solid fa-circle-exclamation mt-0.5 text-red-500 shrink-0"></i>
-                    <span id="profil-edit-error-text"></span>
-                </div>
-
-                <!-- Field Edit Kontak (Hanya No HP & Email) -->
-                <div id="profil-edit-contact-fields" class="space-y-3">
-                    <div>
-                        <label for="profil-edit-kontak" class="block text-[11px] font-bold text-gray-700 mb-1">
-                            <i class="fa-brands fa-whatsapp text-emerald-600 mr-1"></i>No HP / WhatsApp
-                        </label>
-                        <input type="tel" id="profil-edit-kontak" autocomplete="tel"
-                            placeholder="Contoh: 085828006588"
-                            class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-mono text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all">
-                    </div>
-
-                    <div>
-                        <label for="profil-edit-email" class="block text-[11px] font-bold text-gray-700 mb-1">
-                            <i class="fa-regular fa-envelope text-teal-600 mr-1"></i>Email
-                        </label>
-                        <input type="email" id="profil-edit-email" autocomplete="email"
-                            placeholder="Contoh: nama@email.com"
-                            class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all">
-                    </div>
-                </div>
-
-                <!-- Tombol Aksi -->
-                <div class="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeProfilEditContactModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-xs font-semibold text-gray-600 transition-colors">
-                        Batal
-                    </button>
-                    <button type="submit" id="btn-save-profil-contact"
-                        class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm inline-flex items-center gap-1.5 transition-colors">
-                        <i class="fa-solid fa-floppy-disk text-[11px]"></i>
-                        <span id="btn-save-profil-contact-label">Simpan Perubahan</span>
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- MODAL PILIH TEMA TAMPILAN (4 TEMA: COKLAT, HIJAU GLASS, PORCELAIN, ICE) -->
-    <!-- ===================================================================== -->
-    <div id="modal-pantau-theme"
-        class="fixed inset-0 z-[72] hidden items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm"
-        onclick="if(event.target === this) closePantauThemeModal()">
-        <div
-            class="bg-white rounded-2xl shadow-2xl border border-gray-200/90 w-full max-w-xl overflow-hidden flex flex-col max-h-[90dvh]">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="pantau-theme-modal-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs">
-                        <i class="fa-solid fa-palette text-sm"></i>
-                    </span>
-                    <div class="min-w-0">
-                        <h3 class="text-sm font-extrabold text-gray-900 leading-tight truncate">Pilih Tema Tampilan</h3>
-                        <p class="text-[10.5px] text-gray-500 mt-0.5 truncate">Ketuk tema untuk langsung mengaktifkan tampilan</p>
-                    </div>
-                </div>
-                <button type="button" onclick="closePantauThemeModal()" title="Tutup"
-                    class="w-8 h-8 rounded-xl bg-white/80 hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0 transition-colors">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-
-            <div id="pantau-theme-options-grid" class="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <!-- Dirender dinamis oleh renderPantauThemeModalOptions() -->
-            </div>
-
-            <div class="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-2 shrink-0 bg-gray-50/60">
-                <span class="text-[10px] text-gray-500 font-medium">Tema tersimpan otomatis di perangkat ini</span>
-                <button type="button" onclick="closePantauThemeModal()"
-                    class="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-all">
-                    Selesai
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Toast notification melayang dinonaktifkan -->
-    <div id="toast-container" class="hidden" aria-hidden="true"></div>
-
-    <!-- ===================================================================== -->
-    <!-- 6. KONFIGURASI API SUPABASE & GOOGLE APPS SCRIPT (GAS)                -->
-    <!-- Data disimpan di Supabase | Media di Google Drive via GAS | Link di Sheet -->
-    <!-- ===================================================================== -->
-    <script>
-        window.PANTAU_SE_CONFIG = {
-            SUPABASE_URL: 'https://mvwlxtoymuynydkxpmst.supabase.co',
-            SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12d2x4dG95bXV5bnlka3hwbXN0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3NDY5OTEsImV4cCI6MjExMTMyMjk5MX0.V6cGKPiF3uWFxY9fuB2uu0JlKm70pa86SLz7BP22NQg',
-            SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_dnaPJekN_dh84bdyN4YZjQ_Y_PDUCgQ',
-            GAS_UPLOAD_URL: 'https://script.google.com/macros/s/AKfycbwijU6BvyQt-TYsemfnIwVhyjToQZuLNZhzGAv8aikVmaXXXtHEwlvvirp3ePPpVqeuWg/exec',
-            GAS_API_TOKEN: ''
-        };
-    </script>
-
-    <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js"></script>
-    <script src="js/app-manpower-performa.js"></script>
-    <script src="js/app-atr-punishment.js"></script>
-    <script src="js/app-roster-info-master.js"></script>
-    <script src="js/app-roster-views.js"></script>
-    <script src="js/app-operasional-se.js"></script>
-    <script src="js/app-kpi-dashboards.js"></script>
-    <script src="js/app-table-bulk-select.js"></script>
-    <script src="js/app-cloud-sync.js"></script>
-    <script src="js/app-access-nav.js"></script>
-    <script src="js/app-auth.js"></script>
-    <script>
-        if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
-            window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
-        }
-    </script>
-</body>
-
-</html>
+... [truncated for diff preview]

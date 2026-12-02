@@ -17,7 +17,7 @@ const ROSTER_SUBMENU_CONFIG = {
         roleWord: 'GL',
         defaultJabatan: 'Group Leader',
         usesUnit: false,
-        match: (j) => j.includes('group leader') || j === 'gl' || j.includes('pengawas'),
+        match: (j) => j.includes('group leader') || j === 'gl' || j.startsWith('gl ') || j.includes('pengawas') || j.includes('section') || /\bsec\.?\s*head\b/.test(j),
         unitMatch: () => false
     },
     'admin': {
@@ -66,7 +66,7 @@ const ROSTER_SUBMENU_CONFIG = {
         roleWord: 'Operator LT & WT',
         defaultJabatan: 'Operator LT & WT',
         usesUnit: true,
-        match: (j) => j.includes('lt') || j.includes('wt'),
+        match: (j) => /\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck|lt\s*&\s*wt|lt\/wt/.test(j),
         unitMatch: (u) => {
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
             return u.kategori_unit === 'lt_wt' || /lube|water/.test(txt) || /^(lt|wt)[\s\-0-9]/i.test(String(u.no_unit || '').trim());
@@ -88,7 +88,7 @@ const ROSTER_SUBMENU_CONFIG = {
         roleWord: 'Driver Elf',
         defaultJabatan: 'Driver Elf',
         usesUnit: true,
-        match: (j) => j.includes('driver') || /\belf\b/.test(j),
+        match: (j) => (j.includes('driver') || /\belf\b/.test(j)) && !/\bcrane\b|\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(j),
         unitMatch: (u) => {
             const cat = (typeof getUnitCategoryGroup === 'function')
                 ? getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit)
@@ -113,7 +113,7 @@ const ROSTER_SUBMENU_CONFIG = {
         roleWord: 'Oilman',
         defaultJabatan: 'Oilman',
         usesUnit: true,
-        match: (j) => j.includes('oilman'),
+        match: (j) => /\boil\s*man\b/.test(j) || j.includes('oilman'),
         unitMatch: (u) => {
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
             return /lube/.test(txt) || /^lt[\s\-0-9]/i.test(String(u.no_unit || '').trim());
@@ -124,7 +124,7 @@ const ROSTER_SUBMENU_CONFIG = {
         roleWord: 'Washingman',
         defaultJabatan: 'Washingman',
         usesUnit: true,
-        match: (j) => j.includes('washing'),
+        match: (j) => /\bwash(?:ing)?\s*man\b/.test(j) || j.includes('washing') || j.includes('washman'),
         unitMatch: (u) => {
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
             return /water|wash/.test(txt) || /^wt[\s\-0-9]/i.test(String(u.no_unit || '').trim());
@@ -1350,8 +1350,14 @@ function isOperatorOrDriverRole(jabatan) {
     return role.includes('operator') || role.includes('driver');
 }
 
+function isSectionHeadRole(jabatan) {
+    const role = String(jabatan || '').trim().toLowerCase();
+    if (!role) return false;
+    return role === 'section' || role.includes('section') || /\bsec\.?\s*head\b/.test(role);
+}
+
 function isUnitBasedRole(jabatan) {
-    return !matchesRosterSubMenu(jabatan, 'gl') && !matchesRosterSubMenu(jabatan, 'admin');
+    return !matchesRosterSubMenu(jabatan, 'gl') && !matchesRosterSubMenu(jabatan, 'admin') && !isSectionHeadRole(jabatan);
 }
 
 function getRosterConflictRoleGroup(jabatan) {
@@ -5094,7 +5100,6 @@ function renderInfoPhotoLightboxState() {
     if (!p) return;
     const imgEl = document.getElementById('info-lightbox-img');
     const titleEl = document.getElementById('info-lightbox-title');
-    const metaEl = document.getElementById('info-lightbox-meta');
     const driveEl = document.getElementById('info-lightbox-drive-link');
     const prevBtn = document.getElementById('info-lightbox-prev');
     const nextBtn = document.getElementById('info-lightbox-next');
@@ -5113,10 +5118,6 @@ function renderInfoPhotoLightboxState() {
         titleEl.textContent = _infoLightboxPhotos.length > 1
             ? `${_infoLightboxTitle} (${_infoLightboxIndex + 1}/${_infoLightboxPhotos.length})`
             : _infoLightboxTitle;
-    }
-    if (metaEl) {
-        const parts = [p.mediaCode ? `Kode GAS: ${p.mediaCode}` : '', p.fileName || ''].filter(Boolean);
-        metaEl.textContent = parts.join(' • ');
     }
     if (driveEl) {
         const openHref = p.driveUrl || p.url || '';
@@ -5239,7 +5240,7 @@ async function handleInfoPhotoFilesSelected(event) {
     }
 
     if (statusEl) {
-        statusEl.textContent = `Memproses & mengompresi ${picked.length} foto...`;
+        statusEl.textContent = 'Loading...';
         statusEl.classList.remove('hidden');
     }
 
@@ -6304,15 +6305,16 @@ function deleteInfoComment(infoId, commentId) {
 }
 
 function toggleAllInfoAudience(checked) {
-    if (checked) {
-        document.querySelectorAll('.info-audience-checkbox').forEach(cb => { cb.checked = false; });
-    }
+    document.querySelectorAll('.info-audience-checkbox').forEach(cb => {
+        cb.checked = Boolean(checked);
+    });
 }
 
 function onSpecificInfoAudienceChange() {
-    const anyChecked = Array.from(document.querySelectorAll('.info-audience-checkbox')).some(cb => cb.checked);
+    const allCbs = Array.from(document.querySelectorAll('.info-audience-checkbox'));
+    const allChecked = allCbs.length > 0 && allCbs.every(cb => cb.checked);
     const allCb = document.getElementById('info-audience-all');
-    if (allCb && anyChecked) allCb.checked = false;
+    if (allCb) allCb.checked = allChecked;
 }
 
 function addInfoLinkRow(url = '', label = '') {
@@ -6397,10 +6399,12 @@ function openInformasiModal(infoId = null) {
             ? `${String(item.deskripsi || '').trim()}\n\n${legacyUnembedded.map(l => (l.label && l.label !== l.url ? `${l.label}\n${l.url}` : l.url)).join('\n')}`
             : String(item.deskripsi || '');
         document.getElementById('info-deskripsi').value = descWithLegacy;
-        document.getElementById('info-audience-all').checked = Boolean(item.audiensAll);
+        const isAllAud = Boolean(item.audiensAll);
+        document.getElementById('info-audience-all').checked = isAllAud;
         document.querySelectorAll('.info-audience-checkbox').forEach(cb => {
-            cb.checked = !item.audiensAll && Array.isArray(item.audiens) && item.audiens.includes(cb.value);
+            cb.checked = isAllAud || (Array.isArray(item.audiens) && item.audiens.includes(cb.value));
         });
+        onSpecificInfoAudienceChange();
         infoModalPhotos = getInformasiPhotos(item).map(p => ({ ...p, isNew: false, dataUrl: '' }));
         document.getElementById('info-chat-enabled').checked = Boolean(item.chatEnabled);
         document.getElementById('info-cooldown-value').value = String(item.chatCooldownValue || 0);
@@ -6408,7 +6412,7 @@ function openInformasiModal(infoId = null) {
     } else {
         document.getElementById('info-kategori').value = 'OPERASIONAL';
         document.getElementById('info-audience-all').checked = true;
-        document.querySelectorAll('.info-audience-checkbox').forEach(cb => { cb.checked = false; });
+        document.querySelectorAll('.info-audience-checkbox').forEach(cb => { cb.checked = true; });
         infoModalPhotos = [];
         document.getElementById('info-chat-enabled').checked = true;
         document.getElementById('info-cooldown-value').value = '0';
@@ -6470,10 +6474,12 @@ async function handleInformasiSubmit(event) {
     const kategori = document.getElementById('info-kategori').value;
     const judul = document.getElementById('info-judul').value.trim();
     const deskripsi = document.getElementById('info-deskripsi').value.trim();
-    const audiensAll = document.getElementById('info-audience-all').checked;
-    const audiens = Array.from(document.querySelectorAll('.info-audience-checkbox'))
+    const allAudCbs = Array.from(document.querySelectorAll('.info-audience-checkbox'));
+    const audiens = allAudCbs
         .filter(cb => cb.checked)
         .map(cb => cb.value);
+    const audiensAll = Boolean(document.getElementById('info-audience-all').checked) ||
+        (allAudCbs.length > 0 && audiens.length === allAudCbs.length);
 
     if (!judul || !deskripsi) {
         showToast('Judul dan deskripsi informasi wajib diisi.', 'error');
@@ -6499,16 +6505,18 @@ async function handleInformasiSubmit(event) {
         if (submitBtn.disabled) return;
         submitBtn.disabled = true;
     }
-    if (submitLbl) submitLbl.textContent = 'Menyimpan...';
+    if (submitLbl) submitLbl.textContent = 'Loading...';
 
     const photoStatusEl = document.getElementById('info-photo-upload-status');
+    if (photoStatusEl) {
+        photoStatusEl.textContent = '';
+        photoStatusEl.classList.add('hidden');
+    }
 
     try {
         // Upload foto baru (jika ada) ke Google Drive via GAS -> simpan hanya kode link & URL Google Drive
         const finalPhotos = [];
-        const newPhotosToUpload = infoModalPhotos.filter(p => p && p.isNew && p.dataUrl);
         const totalModalPhotos = infoModalPhotos.length;
-        let uploadedIdx = 0;
 
         for (let idx = 0; idx < totalModalPhotos; idx++) {
             const p = infoModalPhotos[idx];
@@ -6525,13 +6533,8 @@ async function handleInformasiSubmit(event) {
                 continue;
             }
             if (p.isNew && p.dataUrl) {
-                uploadedIdx++;
                 if (typeof isGasConfigured === 'function' && isGasConfigured() && typeof uploadMediaToGas === 'function') {
-                    if (photoStatusEl) {
-                        photoStatusEl.textContent = `Mengunggah foto ${uploadedIdx}/${newPhotosToUpload.length} ke Google Drive (GAS)...`;
-                        photoStatusEl.classList.remove('hidden');
-                    }
-                    if (submitLbl) submitLbl.textContent = `Upload Foto (${uploadedIdx}/${newPhotosToUpload.length})...`;
+                    if (submitLbl) submitLbl.textContent = 'Loading...';
                     const gasRes = await uploadMediaToGas({
                         module: 'INFORMASI',
                         refId: String(editId || 'NEW'),
@@ -6545,7 +6548,7 @@ async function handleInformasiSubmit(event) {
                         ? sanitizeSafeMediaUrl(gasRes?.viewUrl || gasRes?.driveUrl || '')
                         : (gasRes?.viewUrl || gasRes?.driveUrl || '');
                     if (!gasRes || !gasRes.ok || !safeView) {
-                        throw new Error(gasRes?.error || 'GAS tidak mengembalikan link Google Drive.');
+                        throw new Error(gasRes?.error || 'Gagal menyimpan foto.');
                     }
                     finalPhotos.push({
                         mediaCode: String(gasRes.mediaCode || ''),
@@ -6555,13 +6558,13 @@ async function handleInformasiSubmit(event) {
                         fileName: titledFileName
                     });
                 } else {
-                    throw new Error('URL Google Apps Script (GAS_UPLOAD_URL) belum aktif — foto tidak dapat disimpan ke Google Drive.');
+                    throw new Error('Layanan penyimpanan foto belum aktif.');
                 }
             }
         }
 
         if (photoStatusEl) photoStatusEl.classList.add('hidden');
-        if (submitLbl) submitLbl.textContent = 'Menyimpan...';
+        if (submitLbl) submitLbl.textContent = 'Loading...';
 
         const primaryPhoto = finalPhotos[0] || null;
         const photoMeta = {
@@ -6669,10 +6672,10 @@ async function handleInformasiSubmit(event) {
         renderInformasiSection();
     } catch (uploadErr) {
         if (photoStatusEl) {
-            photoStatusEl.textContent = uploadErr?.message || 'Gagal mengunggah foto ke Google Drive (GAS).';
+            photoStatusEl.textContent = uploadErr?.message || 'Gagal menyimpan foto.';
             photoStatusEl.classList.remove('hidden');
         }
-        showToast(uploadErr?.message || 'Gagal mengunggah foto ke Google Drive (GAS).', 'error');
+        showToast(uploadErr?.message || 'Gagal menyimpan foto.', 'error');
     } finally {
         if (submitBtn) submitBtn.disabled = false;
         if (submitLbl && prevLblText) submitLbl.textContent = prevLblText;
@@ -7043,6 +7046,118 @@ function renderMasterDataSection(activeTab = '') {
     if (!tab || tab === 'unit') renderMasterUnitTable();
     if (!tab || tab === 'kode-roster') renderMasterKodeRosterTable();
     if (!tab || tab === 'kode-spi') renderMasterKodeSpiTable();
+    if (!tab || tab === 'tgl-merah') renderMasterTglMerahTable();
+}
+
+function getAutoNationalHolidayLabel(isoDate) {
+    const clean = typeof normalizeMasterTglMerahDateIso === 'function' ? normalizeMasterTglMerahDateIso(isoDate) : String(isoDate || '').trim();
+    if (!clean) return '';
+    if (typeof getIndonesiaNationalHolidayLabelForIso === 'function') {
+        return getIndonesiaNationalHolidayLabelForIso(clean) || '';
+    }
+    return '';
+}
+
+function populateMasterTglMerahYearFilter() {
+    const sel = document.getElementById('master-tgl-merah-year-filter');
+    if (!sel) return;
+    const prev = sel.value || 'all';
+    const years = new Set([new Date().getFullYear(), 2025, 2026, 2027]);
+    (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).forEach(item => {
+        const iso = typeof normalizeMasterTglMerahDateIso === 'function' ? normalizeMasterTglMerahDateIso(item?.tanggal) : '';
+        if (iso) years.add(Number(iso.slice(0, 4)));
+    });
+    const sorted = Array.from(years).filter(y => !isNaN(y)).sort((a, b) => a - b);
+    sel.innerHTML = `<option value="all">Semua Tahun</option>${sorted.map(y => `<option value="${y}">${y}</option>`).join('')}`;
+    if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+        sel.value = prev;
+    } else {
+        sel.value = 'all';
+    }
+}
+
+function updateMasterTglMerahAutoPreview() {
+    const box = document.getElementById('master-tgl-merah-auto-preview');
+    const dateVal = document.getElementById('master-tgl-merah-date')?.value || '';
+    if (!box) return;
+    const clean = typeof normalizeMasterTglMerahDateIso === 'function' ? normalizeMasterTglMerahDateIso(dateVal) : '';
+    if (!clean) {
+        box.innerHTML = `
+            <p class="font-semibold text-red-700">Pilih tanggal merah perusahaan untuk tahun berjalan.</p>
+            <p class="text-[10px] text-gray-500 mt-0.5">Keterangan hari libur dibaca otomatis dari Kalender Nasional Indonesia. Hari kerja pada tanggal ini otomatis dihitung <strong>indeks 25</strong> di Roster Personal.</p>
+        `;
+        return;
+    }
+    const dt = new Date(clean + 'T00:00:00');
+    const dayName = typeof DAYS_FULL_ID !== 'undefined' ? (DAYS_FULL_ID[dt.getDay()] || '') : (typeof DAYS_SHORT_ID !== 'undefined' ? (DAYS_SHORT_ID[dt.getDay()] || '') : '');
+    const mName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[dt.getMonth()]) ? MONTH_NAMES_ID[dt.getMonth()] : '';
+    const dateText = `${dayName ? dayName + ', ' : ''}${String(dt.getDate()).padStart(2, '0')} ${mName} ${dt.getFullYear()}`;
+    const autoLabel = getAutoNationalHolidayLabel(clean);
+    box.innerHTML = `
+        <p class="font-semibold text-red-700 flex items-center gap-1.5">
+            <i class="fa-solid fa-calendar-check text-[10px]"></i>
+            <span>${escapeHtml(dateText)}</span>
+        </p>
+        <p class="text-[10.5px] text-gray-700 mt-1">
+            Kalender Nasional: <strong class="${autoLabel ? 'text-red-700' : 'text-gray-600'}">${escapeHtml(autoLabel || 'Tanggal Merah Perusahaan (Custom)')}</strong>
+        </p>
+        <p class="text-[10px] text-gray-500 mt-0.5">Setiap hari kerja (Siang/Malam/Induksi) pada tanggal ini otomatis mendapat <strong>indeks 25</strong> di Roster Personal.</p>
+    `;
+}
+
+function renderMasterTglMerahTable() {
+    const tbody = document.getElementById('master-tgl-merah-tbody');
+    if (!tbody) return;
+    populateMasterTglMerahYearFilter();
+
+    const query = (document.getElementById('master-tgl-merah-search')?.value || '').trim().toLowerCase();
+    const yearFilter = document.getElementById('master-tgl-merah-year-filter')?.value || 'all';
+    const normalized = typeof normalizeMasterTglMerahList === 'function'
+        ? normalizeMasterTglMerahList(masterTglMerahState)
+        : (Array.isArray(masterTglMerahState) ? [...masterTglMerahState] : []);
+
+    const rows = normalized.filter(item => {
+        const iso = item.tanggal;
+        const yr = iso.slice(0, 4);
+        if (yearFilter !== 'all' && yr !== yearFilter) return false;
+        if (!query) return true;
+        const dt = new Date(iso + 'T00:00:00');
+        const dNum = String(dt.getDate()).padStart(2, '0');
+        const mName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[dt.getMonth()]) ? MONTH_NAMES_ID[dt.getMonth()] : '';
+        const dayName = typeof DAYS_SHORT_ID !== 'undefined' ? (DAYS_SHORT_ID[dt.getDay()] || '') : '';
+        const autoLabel = getAutoNationalHolidayLabel(iso);
+        return `${iso} ${dNum} ${dayName} ${mName} ${yr} ${autoLabel}`.toLowerCase().includes(query);
+    });
+
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-10 text-center text-xs text-gray-400">Belum ada data Tanggal Merah perusahaan. Klik <strong>Tambah Tgl Merah</strong> untuk menambahkan.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = rows.map((item, idx) => {
+        const dt = new Date(item.tanggal + 'T00:00:00');
+        const dNum = String(dt.getDate()).padStart(2, '0');
+        const dayShort = typeof DAYS_SHORT_ID !== 'undefined' ? (DAYS_SHORT_ID[dt.getDay()] || '') : '';
+        const mName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[dt.getMonth()]) ? MONTH_NAMES_ID[dt.getMonth()] : '-';
+        const yr = dt.getFullYear();
+        const autoLabel = getAutoNationalHolidayLabel(item.tanggal);
+        const labelBadge = autoLabel
+            ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200/80 text-red-700 font-semibold">${escapeHtml(autoLabel)}</span>`
+            : '<span class="text-gray-400 italic">Tanggal Merah Perusahaan</span>';
+        return `
+            <tr class="bg-white even:bg-gray-50/60 hover:bg-red-50/30 transition-colors">
+                <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
+                <td class="py-2.5 px-4 font-mono font-bold text-red-600 whitespace-nowrap">${escapeHtml(dNum)}${dayShort ? ` <span class="text-[9px] font-sans font-medium text-gray-400">(${escapeHtml(dayShort)})</span>` : ''}</td>
+                <td class="py-2.5 px-4 font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(mName)}</td>
+                <td class="py-2.5 px-4 font-mono text-gray-700 whitespace-nowrap">${yr}</td>
+                <td class="py-2.5 px-4 text-gray-600">${labelBadge}</td>
+                <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
+                    <button type="button" onclick="openMasterItemModal('tgl-merah', ${Number(item.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
+                    <button type="button" onclick="confirmDeleteMasterItem('tgl-merah', ${Number(item.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                </td>
+            </tr>
+        `;
+    }).join('');
 }
 
 function formatMasterSpiDateLabel(item) {
@@ -7544,7 +7659,7 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
     document.getElementById('master-item-type').value = type;
     document.getElementById('master-item-edit-id').value = editId ? String(editId) : '';
 
-    ['jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi'].forEach(panelType => {
+    ['jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah'].forEach(panelType => {
         document.getElementById(`master-fields-${panelType}`)?.classList.toggle('hidden', panelType !== type);
     });
 
@@ -7566,7 +7681,8 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
         perusahaan: editId ? 'Edit Master Perusahaan' : 'Tambah Perusahaan Baru',
         unit: editId ? 'Edit Unit, Type, HM Charge & Rental Rate' : 'Tambah Unit & Tarif Baru',
         'kode-roster': editId ? 'Edit Kode Roster' : 'Tambah / Upload Kode Roster',
-        'kode-spi': editId ? 'Edit Kode SPI Harian' : 'Tambah / Upload Kode SPI Harian'
+        'kode-spi': editId ? 'Edit Kode SPI Harian' : 'Tambah / Upload Kode SPI Harian',
+        'tgl-merah': editId ? 'Edit Tanggal Merah' : 'Tambah Tanggal Merah'
     };
     document.getElementById('modal-master-title').textContent = titles[type] || 'Master Data';
     document.getElementById('btn-submit-master-text').textContent = editId ? 'Simpan Perubahan' : 'Simpan Data';
@@ -7627,6 +7743,16 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
             const cleanDaily = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(dailyDateStr) : '';
             if (dateEl) dateEl.value = cleanDaily || todayIso;
         }
+    } else if (type === 'tgl-merah') {
+        const dateEl = document.getElementById('master-tgl-merah-date');
+        const todayIso = typeof getTodayISO === 'function' ? getTodayISO() : '';
+        if (editId) {
+            const item = (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).find(x => Number(x.id) === Number(editId));
+            if (dateEl) dateEl.value = item?.tanggal || todayIso;
+        } else if (dateEl) {
+            dateEl.value = todayIso;
+        }
+        updateMasterTglMerahAutoPreview();
     }
 
     modal.classList.remove('hidden');
@@ -7888,6 +8014,49 @@ function handleMasterItemSubmit(event) {
         }
         if (savedSpi && typeof pushMasterKodeSpiToSupabase === 'function') {
             pushMasterKodeSpiToSupabase([savedSpi]);
+        }
+    } else if (type === 'tgl-merah') {
+        const rawTanggal = document.getElementById('master-tgl-merah-date')?.value || '';
+        const tanggal = typeof normalizeMasterTglMerahDateIso === 'function' ? normalizeMasterTglMerahDateIso(rawTanggal) : rawTanggal.trim();
+        if (!tanggal) {
+            showToast('Tanggal Merah wajib diisi.', 'error');
+            return;
+        }
+        if (!Array.isArray(masterTglMerahState)) masterTglMerahState = [];
+        const dup = masterTglMerahState.some(x =>
+            (typeof normalizeMasterTglMerahDateIso === 'function' ? normalizeMasterTglMerahDateIso(x.tanggal) : x.tanggal) === tanggal
+            && Number(x.id) !== editId
+        );
+        if (dup) {
+            showToast(`Tanggal ${typeof formatDateID === 'function' ? formatDateID(tanggal) : tanggal} sudah terdaftar di Master Tanggal Merah.`, 'error');
+            return;
+        }
+
+        let oldDateToDelete = '';
+        let savedItem = null;
+        if (editId) {
+            const item = masterTglMerahState.find(x => Number(x.id) === editId);
+            if (!item) return;
+            if (item.tanggal && item.tanggal !== tanggal) oldDateToDelete = item.tanggal;
+            item.id = typeof makeMasterTglMerahId === 'function' ? makeMasterTglMerahId(tanggal, item.id) : item.id;
+            item.tanggal = tanggal;
+            savedItem = item;
+            showToast(`Tanggal Merah diperbarui ke ${typeof formatDateID === 'function' ? formatDateID(tanggal) : tanggal} & tersinkron ke Indeks Roster Personal.`, 'success');
+        } else {
+            savedItem = {
+                id: typeof makeMasterTglMerahId === 'function' ? makeMasterTglMerahId(tanggal, nextIdFor(masterTglMerahState)) : nextIdFor(masterTglMerahState),
+                tanggal
+            };
+            masterTglMerahState.push(savedItem);
+            showToast(`Tanggal Merah ${typeof formatDateID === 'function' ? formatDateID(tanggal) : tanggal} ditambahkan & tersinkron ke Indeks Roster Personal.`, 'success');
+        }
+        masterTglMerahState = typeof normalizeMasterTglMerahList === 'function' ? normalizeMasterTglMerahList(masterTglMerahState) : masterTglMerahState;
+        if (typeof saveMasterTglMerahLocal === 'function') saveMasterTglMerahLocal();
+        if (oldDateToDelete && typeof deleteMasterTglMerahFromSupabase === 'function') {
+            deleteMasterTglMerahFromSupabase([oldDateToDelete]);
+        }
+        if (savedItem && typeof pushMasterTglMerahToSupabase === 'function') {
+            pushMasterTglMerahToSupabase([savedItem]);
         }
     }
 
@@ -8426,6 +8595,13 @@ function confirmDeleteMasterItem(type, id) {
         'kode-spi': () => {
             const s = masterKodeSpiState.find(x => Number(x.id) === Number(id));
             return s ? `Kode SPI ${formatMasterSpiDateLabel(s)} (${s.kodePengawas}/${s.kodeOperator})` : null;
+        },
+        'tgl-merah': () => {
+            const t = (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).find(x => Number(x.id) === Number(id));
+            if (!t) return null;
+            const autoLabel = getAutoNationalHolidayLabel(t.tanggal);
+            const dateStr = typeof formatDateID === 'function' ? formatDateID(t.tanggal) : t.tanggal;
+            return autoLabel ? `Tgl Merah ${dateStr} (${autoLabel})` : `Tgl Merah ${dateStr}`;
         }
     };
     const targetLabel = labelMap[type]?.() || `#${id}`;
@@ -8461,6 +8637,14 @@ function confirmDeleteMasterItem(type, id) {
                 masterKodeSpiState = masterKodeSpiState.filter(s => Number(s.id) !== Number(id));
                 if (delSpi && typeof deleteMasterKodeSpiFromSupabase === 'function') {
                     deleteMasterKodeSpiFromSupabase([delSpi]);
+                }
+            }
+            if (type === 'tgl-merah') {
+                const delTgl = (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).find(x => Number(x.id) === Number(id));
+                masterTglMerahState = (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).filter(x => Number(x.id) !== Number(id));
+                if (typeof saveMasterTglMerahLocal === 'function') saveMasterTglMerahLocal();
+                if (delTgl?.tanggal && typeof deleteMasterTglMerahFromSupabase === 'function') {
+                    deleteMasterTglMerahFromSupabase([delTgl.tanggal]);
                 }
             }
             syncAllMasterConnections(false);

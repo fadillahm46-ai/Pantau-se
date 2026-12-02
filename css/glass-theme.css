@@ -1445,7 +1445,8 @@ body.theme-glass #mob-filter-sheet-panel>div:last-child {
             inset 0 1px 0 rgba(255, 255, 255, 0.98);
     }
 
-    body.theme-glass .mob-act-wrap.is-open .mob-act-toggle {
+    body.theme-glass .mob-act-wrap.is-open .mob-act-toggle,
+    body.theme-glass .mob-act-toggle.is-open {
         background: var(--glass-primary-grad);
         color: #FFFFFF;
         border-color: rgba(255, 255, 255, 0.22);
@@ -1563,8 +1564,30 @@ body.theme-glass #pantau-auth-screen #auth-form-col {
     }
 
     body.theme-glass #mobile-bottom-nav {
+        position: fixed !important;
         bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+        z-index: 45;
         transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.theme-glass #mobile-bottom-nav.is-scrolled #mobile-subpage-back-btn {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(244, 245, 248, 0.76) 100%);
+        box-shadow:
+            0 12px 30px -6px rgba(15, 23, 42, 0.28),
+            0 2px 10px -2px rgba(15, 23, 42, 0.14),
+            0 0 0 1px rgba(24, 24, 27, 0.08),
+            inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
+    }
+
+    /* Mode Sub-Halaman HP (tombol kembali melayang di atas layar): konten penuh sampai dasar layar */
+    body.is-mobile-subpage #app-main-shell main {
+        padding-bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    /* Roster Daily HP: kartu penuh sampai bawah layar, teks bawah tetap nyaman di-scroll melewati tombol kembali */
+    #roster-view-daily #roster-daily-preview,
+    #roster-view-daily #roster-daily-backdrop {
+        padding-bottom: 4.75rem !important;
     }
 
     /* Mode Ngetik di HP: Sembunyikan Bottom Nav (tidak ikut naik di atas keyboard) */

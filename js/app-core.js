@@ -466,7 +466,7 @@ function normalizeJabatanCanonicalKey(rawJabatan) {
     if (/\btelehandler\b/.test(clean)) return 'operator_telehandler';
     if (/\bforklift\b/.test(clean)) return 'operator_forklift';
     if (/\bexca|\bexcavator|\bdozer|\bpc\s*\d|\bdz\s*\d|\bd\d{2,3}\b/.test(clean)) return 'operator_exca_dozer';
-    if (/\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
+    if (/\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
     if ((/\bdriver\b|\btruck\b|\belf\b/.test(clean)) && !/\bcrane\b/.test(clean)) return 'driver_elf';
     if (/\brigger\b|\blowboy\b|\bhelper\b/.test(clean)) return 'rigger_helper_lowboy';
     if (/\boil\s*man\b|\boilman\b/.test(clean)) return 'oilman';
@@ -579,6 +579,71 @@ function unpackSupabaseMasterKodeSpiRows(cloudRows = []) {
         });
     });
     return out;
+}
+
+// Master Tanggal Merah Lemburan Perusahaan per Tanggal (YYYY-MM-DD, diisi di Master Data -> Tgl Merah)
+const MASTER_TGL_MERAH_STORAGE_KEY = 'pantau_se_master_tgl_merah_v1';
+let masterTglMerahState = [];
+
+function normalizeMasterTglMerahDateIso(rawDate) {
+    const clean = String(rawDate || '').trim();
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const y = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const d = parseInt(m[3], 10);
+    if (y < 2000 || y > 2099 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    const check = new Date(Date.UTC(y, mo - 1, d));
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== (mo - 1) || check.getUTCDate() !== d) return '';
+    return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+function makeMasterTglMerahId(tanggalIso, fallbackId = 0) {
+    const cleanIso = normalizeMasterTglMerahDateIso(tanggalIso);
+    if (cleanIso) return Number(cleanIso.replace(/-/g, ''));
+    return Number(fallbackId) || Date.now();
+}
+
+function normalizeMasterTglMerahList(rows) {
+    if (!Array.isArray(rows)) return [];
+    const byIso = new Map();
+    rows.forEach((item, idx) => {
+        const rawDate = typeof item === 'object' ? (item?.tanggal || item?.date || '') : item;
+        const iso = normalizeMasterTglMerahDateIso(rawDate);
+        if (!iso) return;
+        const idNum = (typeof item === 'object' && item?.id != null && !isNaN(Number(item.id)))
+            ? Number(item.id)
+            : makeMasterTglMerahId(iso, idx + 1);
+        if (!byIso.has(iso)) {
+            byIso.set(iso, { id: idNum, tanggal: iso });
+        }
+    });
+    return Array.from(byIso.values()).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+}
+
+function saveMasterTglMerahLocal() {
+    try {
+        const normalized = normalizeMasterTglMerahList(masterTglMerahState);
+        localStorage.setItem(MASTER_TGL_MERAH_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) { /* abaikan bila storage penuh */ }
+}
+
+function hydrateMasterTglMerahLocal() {
+    try {
+        const raw = localStorage.getItem(MASTER_TGL_MERAH_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+            masterTglMerahState = normalizeMasterTglMerahList(parsed);
+        }
+    } catch (_) { /* abaikan */ }
+}
+hydrateMasterTglMerahLocal();
+
+function isMasterTglMerahDate(dateIso) {
+    const clean = normalizeMasterTglMerahDateIso(dateIso);
+    if (!clean || !Array.isArray(masterTglMerahState) || !masterTglMerahState.length) return false;
+    return masterTglMerahState.some(item => normalizeMasterTglMerahDateIso(item?.tanggal) === clean);
 }
 
 let rentalBibState = [];
@@ -869,6 +934,7 @@ const PAGE_META = {
     'master:unit': { title: 'Master Data — Unit, HM Charge & Rental Rate', subtitle: 'Atur nama unit, type unit, standar HM charge, & harga rental per unit' },
     'master:kode-roster': { title: 'Master Data — Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
     'master:kode-spi': { title: 'Master Data — Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
+    'master:tgl-merah': { title: 'Master Data — Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
     'searching': { title: 'Searching', subtitle: 'Cari menu, sub-menu, dan data karyawan lintas seluruh modul' },
     'profil': { title: 'Profil', subtitle: 'Informasi akun pengguna dan akses menu lainnya' }
 };
@@ -1165,7 +1231,7 @@ function navigateTo(section, subSection = null, opts = {}) {
             renderRosterTable();
         }
     } else if (section === 'master') {
-        ['manpower', 'jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi'].forEach(tab => {
+        ['manpower', 'jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah'].forEach(tab => {
             const el = document.getElementById(`master-tab-${tab}`);
             if (el) {
                 if (tab === currentSubSection) { el.classList.remove('hidden'); el.classList.add('flex'); }
