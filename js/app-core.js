@@ -1483,7 +1483,9 @@ function syncMobileThemeColor(mode = 'app') {
         'warm-linen': '#F2EEE7',
         'emerald-glass': '#F3F9F7',
         'porcelain-obsidian': '#F4F4F5',
-        'cloud-ice': '#E8EEF7'
+        'cloud-ice': '#E8EEF7',
+        'obsidian-glass': '#1E1D20',
+        'soft-pastel': '#F5F5F7'
     };
     let activeTheme = document.documentElement.getAttribute('data-pantau-theme') || '';
     if (!themeColorMap[activeTheme]) {
@@ -1513,6 +1515,31 @@ function syncMobileThemeColor(mode = 'app') {
     if (msMeta && msMeta.getAttribute('content') !== color) {
         msMeta.setAttribute('content', color);
     }
+}
+
+function syncChartJsColorsForTheme(isDark = false) {
+    if (typeof Chart === 'undefined' || !Chart.defaults) return;
+    const textColor = isDark ? '#D4D3DC' : '#52525B';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.06)';
+    Chart.defaults.color = textColor;
+    Chart.defaults.borderColor = gridColor;
+    try {
+        const instances = Chart.instances ? Object.values(Chart.instances) : [];
+        instances.forEach((ch) => {
+            if (!ch || !ch.options) return;
+            if (ch.options.scales) {
+                Object.values(ch.options.scales).forEach((sc) => {
+                    if (!sc) return;
+                    if (sc.ticks) sc.ticks.color = textColor;
+                    if (sc.grid && sc.grid.display !== false) sc.grid.color = gridColor;
+                });
+            }
+            if (ch.options.plugins?.legend?.labels) {
+                ch.options.plugins.legend.labels.color = textColor;
+            }
+            if (typeof ch.update === 'function') ch.update('none');
+        });
+    } catch (_) { /* abaikan bila grafik belum siap */ }
 }
 
 function animateNumericElement(el, targetValue, options = {}) {

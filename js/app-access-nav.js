@@ -2674,7 +2674,7 @@ function initDesktopHoverSidebar() {
 }
 
 /* =====================================================================
- * 5C. SISTEM 4 TEMA TAMPILAN (KLASIK COKLAT, EMERALD GLASS, PORCELAIN, CLOUD ICE)
+ * 5C. SISTEM 6 TEMA TAMPILAN (KLASIK COKLAT, EMERALD GLASS, PORCELAIN, CLOUD ICE, DARK GLASS, SOFT PASTEL)
  * ===================================================================== */
 
 const PANTAU_THEME_LS_KEY = 'pantau_se_theme_v1';
@@ -2743,6 +2743,42 @@ const PANTAU_THEME_CATALOG = [
             pillSoft: '#DCE7F9',
             dot2: '#DF6B6B'
         }
+    },
+    {
+        id: 'obsidian-glass',
+        name: 'Dark Glassmorphism',
+        desc: 'Kaca buram gelap smoked charcoal dengan aura hangat, aksen lime lembut & tombol putih kontras',
+        themeColor: '#1E1D20',
+        isDark: true,
+        swatches: ['#232124', '#3E3C42', '#FFFFFF', '#B6E682'],
+        preview: {
+            canvas: 'radial-gradient(circle at 26% 24%, rgba(224, 118, 58, 0.36), transparent 58%), radial-gradient(circle at 82% 76%, rgba(182, 230, 130, 0.18), transparent 56%), linear-gradient(150deg, #2D2729 0%, #1F1E22 52%, #171619 100%)',
+            rail: 'rgba(62, 60, 66, 0.72)',
+            card: 'rgba(72, 70, 76, 0.58)',
+            border: 'rgba(255, 255, 255, 0.18)',
+            accent: '#FFFFFF',
+            ctaText: '#18181B',
+            pillSoft: 'rgba(255, 255, 255, 0.16)',
+            dot2: '#B6E682'
+        }
+    },
+    {
+        id: 'soft-pastel',
+        name: 'Soft Pastel UI',
+        desc: 'Desain matte flat modern tanpa blur dengan palet mint, pink, krem, lilac & aksen hitam tegas',
+        themeColor: '#F5F5F7',
+        swatches: ['#D1E6E2', '#FFD4EA', '#FEE7A6', '#E2CEF4'],
+        preview: {
+            canvas: '#F5F5F7',
+            rail: '#FFFFFF',
+            card: '#FFFFFF',
+            card2: '#D1E6E2',
+            card3: '#FFD4EA',
+            border: '#EAEAEF',
+            accent: '#111114',
+            pillSoft: '#FEE7A6',
+            dot2: '#E2CEF4'
+        }
     }
 ];
 
@@ -2776,8 +2812,11 @@ function applyPantauTheme(themeId, persist = true) {
     if (themeMetaEl) themeMetaEl.setAttribute('content', meta.themeColor);
     const msNavEl = document.querySelector('meta[name="msapplication-navbutton-color"]');
     if (msNavEl) msNavEl.setAttribute('content', meta.themeColor);
+    const colorSchemeEl = document.querySelector('meta[name="color-scheme"]');
+    if (colorSchemeEl) colorSchemeEl.setAttribute('content', meta.isDark ? 'dark' : 'light');
     document.documentElement.style.backgroundColor = meta.themeColor;
     if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('app');
+    if (typeof syncChartJsColorsForTheme === 'function') syncChartJsColorsForTheme(Boolean(meta.isDark));
 
     const profName = document.getElementById('profil-theme-active-name');
     if (profName) profName.textContent = meta.name;
@@ -2799,6 +2838,8 @@ function renderPantauThemeModalOptions() {
     grid.innerHTML = PANTAU_THEME_CATALOG.map((t, idx) => {
         const isActive = t.id === activeId;
         const p = t.preview;
+        const ctaColor = p.ctaText || '#FFFFFF';
+        const miniDotBg = t.isDark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.90)';
         return `
             <button type="button" onclick="applyPantauTheme('${t.id}', true)"
                 class="pantau-theme-option-card ${isActive ? 'is-selected' : ''} group text-left rounded-2xl p-3 border transition-all focus:outline-none">
@@ -2809,19 +2850,19 @@ function renderPantauThemeModalOptions() {
                     <div class="w-5 h-full rounded-lg flex flex-col items-center py-1.5 gap-1.5 shrink-0"
                         style="background: ${p.rail}; border: 1px solid ${p.border};">
                         <span class="w-2.5 h-2.5 rounded-full" style="background: ${p.accent};"></span>
-                        <span class="w-2.5 h-2.5 rounded-full bg-white/90 border" style="border-color: ${p.border};"></span>
-                        <span class="w-2.5 h-2.5 rounded-full bg-white/90 border" style="border-color: ${p.border};"></span>
+                        <span class="w-2.5 h-2.5 rounded-full border" style="background: ${miniDotBg}; border-color: ${p.border};"></span>
+                        <span class="w-2.5 h-2.5 rounded-full border" style="background: ${miniDotBg}; border-color: ${p.border};"></span>
                     </div>
                     <!-- Mini Canvas Content -->
                     <div class="flex-1 flex flex-col gap-1.5 min-w-0">
                         <div class="h-4 rounded-md px-1.5 flex items-center justify-between"
                             style="background: ${p.card}; border: 1px solid ${p.border};">
-                            <span class="w-10 h-1.5 rounded-full opacity-70" style="background: ${p.accent};"></span>
-                            <span class="px-1.5 py-0.5 rounded-full text-[6px] font-bold text-white leading-none" style="background: ${p.accent};">CTA</span>
+                            <span class="w-10 h-1.5 rounded-full opacity-75" style="background: ${p.accent};"></span>
+                            <span class="px-1.5 py-0.5 rounded-full text-[6px] font-bold leading-none" style="background: ${p.accent}; color: ${ctaColor};">CTA</span>
                         </div>
                         <div class="flex-1 grid grid-cols-2 gap-1.5">
                             <div class="rounded-lg p-1.5 flex flex-col justify-between"
-                                style="background: ${p.card}; border: 1px solid ${p.border};">
+                                style="background: ${p.card2 || p.card}; border: 1px solid ${p.border};">
                                 <span class="w-8 h-1 rounded-full" style="background: ${p.pillSoft};"></span>
                                 <div class="flex items-end gap-1 h-6">
                                     <span class="flex-1 h-3 rounded-t-xs" style="background: ${p.pillSoft};"></span>
@@ -2830,16 +2871,16 @@ function renderPantauThemeModalOptions() {
                                 </div>
                             </div>
                             <div class="rounded-lg p-1.5 flex flex-col justify-between"
-                                style="background: ${p.card}; border: 1px solid ${p.border};">
+                                style="background: ${p.card3 || p.card}; border: 1px solid ${p.border};">
                                 <span class="w-9 h-1.5 rounded-full" style="background: ${p.pillSoft};"></span>
                                 <span class="w-full h-2.5 rounded-md" style="background: ${p.pillSoft};"></span>
-                                <span class="w-7 h-1.5 rounded-full" style="background: ${p.dot2}; opacity: 0.85;"></span>
+                                <span class="w-7 h-1.5 rounded-full" style="background: ${p.dot2}; opacity: 0.90;"></span>
                             </div>
                         </div>
                     </div>
                     ${isActive ? `
-                        <span class="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8.5px] font-extrabold text-white shadow-sm"
-                            style="background: ${p.accent};">
+                        <span class="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8.5px] font-extrabold shadow-sm"
+                            style="background: ${p.accent}; color: ${ctaColor};">
                             <i class="fa-solid fa-check text-[7.5px]"></i>
                             <span>Aktif</span>
                         </span>
