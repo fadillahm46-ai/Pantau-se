@@ -53,8 +53,8 @@ PANTAU SE/
 - **4 Level Hak Akses & Navigasi Responsif (Desktop & HP)**:
   - **Admin**: Full akses ke seluruh menu termasuk **Master Data** dan **Atur PIC Roster**.
   - **GL & Section**: Akses operasional lengkap **tanpa Master Data**; edit Roster mengikuti PIC masing-masing (atau Password PIC).
-  - **Manpower** *(semua jabatan selain Admin, GL, & Section)*: Hanya menampilkan menu **Beranda**, **KPI SE**, **Roster**, dan **Profil** (baik di Desktop maupun HP).
-  - **Tampilan HP**: Bottom navigation khusus Admin/GL/Section (*Beranda, KPI, Manpower, Searching, Profil*), tombol **Sidebar Sub-Menu di pojok kanan atas** saat menu memiliki sub-menu, halaman **Searching** (cari menu/sub-menu & karyawan lintas modul), serta menu sisa ber-dropdown panah bawah di halaman **Profil**.
+  - **Manpower** *(semua jabatan selain Admin, GL, & Section)*: Hanya menampilkan menu **Beranda**, **KPI SE**, dan **Roster** (ditambah menu **Profil** khusus pada tampilan HP).
+  - **Tampilan HP**: Bottom navigation khusus Admin/GL/Section (*Beranda, KPI, Manpower, Searching, Profil*) dan Manpower (*Beranda, KPI SE, Roster, Profil*), tombol **Sidebar Sub-Menu di pojok kanan atas** saat menu memiliki sub-menu, halaman **Searching** (cari menu/sub-menu & karyawan lintas modul), serta menu sisa ber-dropdown panah bawah di halaman **Profil** (menu **Profil** khusus mode HP karena semua menu sudah tampil di sidebar desktop).
 - **Hak Akses & PIC per Roster**:
   - Setiap kategori roster di **Roster ALL** memiliki **PIC (Group Leader)** yang ditampilkan di bar atas tabel (`PIC : Nama GL`) dan disimpan pada tabel Supabase `public.roster_pic`.
   - **Admin SE** memiliki **Full Akses** untuk mengatur PIC tiap roster (*Atur PIC*) dan mengedit seluruh roster.

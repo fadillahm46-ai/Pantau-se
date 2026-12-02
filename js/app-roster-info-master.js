@@ -83,15 +83,18 @@ const ROSTER_SUBMENU_CONFIG = {
             return /\b(exca|excavator|dozer|bulldozer)\b|\bpc\s?\d+/.test(txt) || /^(ex|dz|pc)[\s\-0-9]/i.test(String(u.no_unit || '').trim());
         }
     },
-    'driver-truck': {
-        label: 'Driver Truck',
-        roleWord: 'Driver Truck',
-        defaultJabatan: 'Driver Truck',
+    'driver-elf': {
+        label: 'Driver Elf',
+        roleWord: 'Driver Elf',
+        defaultJabatan: 'Driver Elf',
         usesUnit: true,
-        match: (j) => j.includes('driver'),
+        match: (j) => j.includes('driver') || /\belf\b/.test(j),
         unitMatch: (u) => {
+            const cat = (typeof getUnitCategoryGroup === 'function')
+                ? getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit)
+                : String(u.kategori_unit || '').toLowerCase();
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
-            return /dump\s*truck|lowboy|flatbed|hiab|prime\s*mover|trailer/.test(txt) || /^(dt|lb|ft|tr)[\s\-0-9]/i.test(String(u.no_unit || '').trim());
+            return cat === 'driver_elf' || /\belf\b|manhaul|microbus|dump\s*truck|flatbed|hiab|prime\s*mover|trailer/.test(txt) || /^(elf|dt|ft|tr|tt|tf|ts|th02)[\s\-0-9]?/i.test(String(u.no_unit || '').trim());
         }
     },
     'rigger-lowboy': {
@@ -140,6 +143,13 @@ let rosterPicConfigLoaded = false;
 const rosterPicUnlockedGrants = new Map(); // scopeKey -> { picNrp, picNama, unlockedAt }
 let pendingRosterPicUnlock = null;      // { scopeKey, pic, onAuthorized }
 
+function normalizeRosterSubMenuKey(subMenuKey) {
+    const clean = String(subMenuKey || '').trim().toLowerCase();
+    if (!clean) return 'all';
+    if (clean === 'driver-truck') return 'driver-elf';
+    return clean;
+}
+
 function getRosterPicSubMenuKeys() {
     return Object.keys(ROSTER_SUBMENU_CONFIG).filter(k => k !== 'all');
 }
@@ -171,53 +181,34 @@ function saveRosterPicConfigToLocal() {
 function ensureRosterPicConfigLoaded() {
     if (rosterPicConfigLoaded) return;
     rosterPicConfigLoaded = true;
-    let hasStored = false;
     try {
         const raw = localStorage.getItem(ROSTER_PIC_STORAGE_KEY);
         if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
+                if (parsed['driver-truck'] && !parsed['driver-elf']) {
+                    parsed['driver-elf'] = parsed['driver-truck'];
+                }
+                delete parsed['driver-truck'];
                 rosterPicConfigState = parsed;
-                hasStored = true;
             }
         }
     } catch (_) { /* abaikan */ }
-
-    if (!hasStored && Object.keys(rosterPicConfigState).length === 0) {
-        const gls = getRosterPicGlCandidates();
-        const findGl = (nrp) => gls.find(g => String(g.nrp || '').trim() === nrp);
-        const gl1 = findGl('21010012') || gls[0] || null;
-        const gl2 = findGl('21010024') || gls[1] || gl1;
-        const gl3 = findGl('21010038') || gls[2] || gl1;
-        if (gl1) {
-            const mk = (g) => g ? { nrp: String(g.nrp || '').trim(), nama: String(g.nama || '').trim() } : null;
-            rosterPicConfigState = {
-                'gl': mk(gl1),
-                'admin': mk(gl3),
-                'operator-crane': mk(gl1),
-                'operator-telehandler': mk(gl1),
-                'operator-forklift': mk(gl1),
-                'operator-lt-wt': mk(gl2),
-                'operator-exca-dozer': mk(gl3),
-                'driver-truck': mk(gl3),
-                'rigger-lowboy': mk(gl1),
-                'oilman': mk(gl2),
-                'washingman': mk(gl2)
-            };
-        }
-    }
 }
 
 function hydrateRosterPicFromSupabase(rows) {
     if (!Array.isArray(rows)) return;
     const next = {};
     rows.forEach(r => {
-        const key = String(r.submenu_key || '').trim();
-        if (!key) return;
+        const rawKey = String(r.submenu_key || '').trim();
+        const key = normalizeRosterSubMenuKey(rawKey);
+        if (!key || key === 'all') return;
         const nrp = String(r.pic_nrp || '').trim();
         const nama = String(r.pic_nama || '').trim();
         if (nrp || nama) {
-            next[key] = { nrp, nama };
+            if (!next[key] || rawKey === key) {
+                next[key] = { nrp, nama };
+            }
         }
     });
     rosterPicConfigState = next;
@@ -257,7 +248,8 @@ function getCurrentRosterActor() {
 
 function getRosterPicForScope(scopeKey) {
     ensureRosterPicConfigLoaded();
-    const rec = rosterPicConfigState[scopeKey];
+    const normScope = normalizeRosterSubMenuKey(scopeKey);
+    const rec = rosterPicConfigState[normScope];
     if (!rec || (!rec.nrp && !rec.nama)) return null;
     const nrpClean = String(rec.nrp || '').trim();
     const mpList = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
@@ -277,26 +269,33 @@ function clearRosterPicUnlockedGrants() {
 }
 
 function hasRosterEditAccess(scopeKey = activeRosterSubMenu) {
+    const normScope = normalizeRosterSubMenuKey(scopeKey);
     const actor = getCurrentRosterActor();
-    const pic = getRosterPicForScope(scopeKey);
+    if (actor.type === 'karyawan') {
+        return { allowed: false, reason: 'view_only', scopeKey: normScope, pic: null, actor };
+    }
+    const pic = getRosterPicForScope(normScope);
     if (actor.isAdmin) {
-        return { allowed: true, reason: 'admin', scopeKey, pic, actor };
+        return { allowed: true, reason: 'admin', scopeKey: normScope, pic, actor };
     }
     if (!pic || !pic.nrp) {
-        return { allowed: false, reason: 'no_pic', scopeKey, pic: null, actor };
+        return { allowed: false, reason: 'no_pic', scopeKey: normScope, pic: null, actor };
     }
     if (actor.nrp && actor.nrp.toLowerCase() === pic.nrp.toLowerCase()) {
-        return { allowed: true, reason: 'pic_owner', scopeKey, pic, actor };
+        return { allowed: true, reason: 'pic_owner', scopeKey: normScope, pic, actor };
     }
-    const grant = rosterPicUnlockedGrants.get(scopeKey);
+    const grant = rosterPicUnlockedGrants.get(normScope);
     if (grant && String(grant.picNrp || '').toLowerCase() === pic.nrp.toLowerCase()) {
-        return { allowed: true, reason: 'pic_password', scopeKey, pic, actor };
+        return { allowed: true, reason: 'pic_password', scopeKey: normScope, pic, actor };
     }
-    return { allowed: false, reason: 'locked', scopeKey, pic, actor };
+    return { allowed: false, reason: 'locked', scopeKey: normScope, pic, actor };
 }
 
 function hasRosterRowEditAccess(row) {
     const actor = getCurrentRosterActor();
+    if (actor.type === 'karyawan') {
+        return { allowed: false, reason: 'view_only', scopeKey: activeRosterSubMenu, pic: null, actor };
+    }
     if (actor.isAdmin) {
         const sc = activeRosterSubMenu !== 'all' ? activeRosterSubMenu : getRosterSubMenuKeyForJabatan(row?.jabatan);
         return { allowed: true, reason: 'admin', scopeKey: sc, pic: getRosterPicForScope(sc), actor };
@@ -310,8 +309,10 @@ function hasRosterRowEditAccess(row) {
 function requireRosterEditAccess(scopeKey = activeRosterSubMenu, row = null, onAuthorized = null) {
     const check = row ? hasRosterRowEditAccess(row) : hasRosterEditAccess(scopeKey);
     if (check.allowed) {
-        if (typeof onAuthorized === 'function') onAuthorized();
         return true;
+    }
+    if (check.reason === 'view_only') {
+        return false;
     }
     if (check.reason === 'no_pic') {
         if (check.scopeKey === 'all') {
@@ -358,6 +359,7 @@ function lockRosterPicAccess(scopeKey = activeRosterSubMenu) {
 }
 
 function openRosterPicPasswordModal(scopeKey = activeRosterSubMenu, picOverride = null, onAuthorized = null) {
+    if (getCurrentRosterActor().type === 'karyawan') return;
     const pic = picOverride || getRosterPicForScope(scopeKey);
     const subLabel = ROSTER_SUBMENU_CONFIG[scopeKey]?.label || scopeKey;
     if (!pic || !pic.nrp) {
@@ -597,7 +599,27 @@ function renderRosterPicBar() {
     ensureRosterPicConfigLoaded();
 
     const actor = getCurrentRosterActor();
+    const isViewOnlyUser = actor.type === 'karyawan';
     const isAllTab = activeRosterSubMenu === 'all';
+
+    if (isViewOnlyUser) {
+        const pic = getRosterPicForScope(activeRosterSubMenu);
+        const picBadgeHtml = pic ? `
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-gray-800 shadow-2xs">
+                <i class="fa-solid fa-user-tie text-teal-600 text-[10px]"></i>
+                <span class="text-gray-500 font-semibold">PIC :</span>
+                <span class="font-bold text-gray-900">${escapeHtml(pic.nama)}</span>
+            </span>
+        ` : '';
+        wrap.innerHTML = `
+            ${picBadgeHtml}
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-bold">
+                <i class="fa-regular fa-eye text-[9px]"></i>
+                <span>Mode Lihat Saja (View Only)</span>
+            </span>
+        `;
+        return;
+    }
 
     if (isAllTab) {
         const ownedTabs = !actor.isAdmin && actor.nrp
@@ -644,7 +666,14 @@ function renderRosterPicBar() {
             `;
         }
 
-        wrap.innerHTML = `${picLabelHtml}${statusHtml}`;
+        const dotLegendHtml = `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold" title="Sel bertitik biru berarti kode settingan khusus unit/area berhasil terbaca dari Master Kode Roster">
+                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                <span>Titik Biru = Settingan Khusus Terbaca</span>
+            </span>
+        `;
+
+        wrap.innerHTML = `${picLabelHtml}${statusHtml}${dotLegendHtml}`;
         return;
     }
 
@@ -709,24 +738,68 @@ function renderRosterPicBar() {
         `;
     }
 
-    wrap.innerHTML = `${picBadgeHtml}${rightHtml}`;
+    const dotLegendHtml = `
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold" title="Sel bertitik biru berarti kode settingan khusus unit/area berhasil terbaca dari Master Kode Roster">
+            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+            <span>Titik Biru = Settingan Khusus Terbaca</span>
+        </span>
+    `;
+
+    wrap.innerHTML = `${picBadgeHtml}${rightHtml}${dotLegendHtml}`;
+}
+
+function syncRosterCategoryBarForUser() {
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const isScoped = Boolean(teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs));
+    if (isScoped && !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+        activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+    }
+
+    document.querySelectorAll('.roster-subtab-btn[data-roster-subtab]').forEach(btn => {
+        const key = btn.getAttribute('data-roster-subtab');
+        const visible = !isScoped || teamInfo.allowedRosterSubTabs.includes(key);
+        btn.classList.toggle('hidden', !visible);
+        const isAct = key === activeRosterSubMenu;
+        btn.className = `${visible ? '' : 'hidden '}roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs ${isAct ? 'font-semibold bg-white text-teal-600 shadow-sm' : 'font-medium text-gray-600 hover:text-gray-800'} transition-all`;
+    });
 }
 
 function syncRosterEditToolbarState() {
+    const actor = getCurrentRosterActor();
+    const isViewOnlyUser = actor.type === 'karyawan';
     const scopeAccess = hasRosterEditAccess(activeRosterSubMenu);
-    const canEditActiveScope = scopeAccess.allowed;
+    const canEditActiveScope = !isViewOnlyUser && scopeAccess.allowed;
     const addIcon = document.getElementById('btn-roster-add-person-icon');
     const upIcon = document.getElementById('btn-roster-upload-icon');
     const addBtn = document.getElementById('btn-roster-add-person');
     const upBtn = document.getElementById('btn-roster-upload');
     const blockBtn = document.getElementById('btn-roster-block-mode');
+    const undoBtn = document.getElementById('btn-roster-undo');
+    const selStatus = document.getElementById('roster-selection-status');
+    const infoToggleBtn = document.getElementById('btn-toggle-roster-info');
+    const infoDrawerWrap = document.getElementById('roster-info-drawer-wrap');
+
+    if (addBtn) addBtn.classList.toggle('hidden', isViewOnlyUser);
+    if (upBtn) upBtn.classList.toggle('hidden', isViewOnlyUser);
+    if (infoToggleBtn) infoToggleBtn.classList.toggle('hidden', isViewOnlyUser);
+    if (infoDrawerWrap) infoDrawerWrap.classList.toggle('hidden', isViewOnlyUser);
+
+    if (isViewOnlyUser) {
+        if (blockBtn) blockBtn.classList.add('hidden');
+        if (undoBtn) undoBtn.classList.add('hidden');
+        if (selStatus) selStatus.classList.add('hidden');
+        if (typeof rosterTouchBlockMode !== 'undefined' && rosterTouchBlockMode) {
+            rosterTouchBlockMode = false;
+            document.getElementById('table-roster')?.classList.remove('roster-touch-block-mode');
+        }
+        return;
+    }
 
     if (addIcon) addIcon.className = canEditActiveScope ? 'fa-solid fa-user-plus' : 'fa-solid fa-lock text-[9px]';
     if (upIcon) upIcon.className = canEditActiveScope ? 'fa-solid fa-file-excel' : 'fa-solid fa-lock text-[9px]';
     if (addBtn) addBtn.title = canEditActiveScope ? 'Tambah personil ke roster' : 'Perlu akses PIC / Password PIC untuk menambah personil';
     if (upBtn) upBtn.title = canEditActiveScope ? 'Upload file Excel roster' : 'Perlu akses PIC / Password PIC untuk upload roster';
     if (blockBtn) {
-        const actor = getCurrentRosterActor();
         const hasAnyRowAccess = canEditActiveScope || (activeRosterSubMenu === 'all' && !actor.isAdmin && getRosterPicSubMenuKeys().some(k => hasRosterEditAccess(k).allowed));
         blockBtn.classList.toggle('hidden', !hasAnyRowAccess);
         if (!hasAnyRowAccess && rosterTouchBlockMode) {
@@ -737,14 +810,16 @@ function syncRosterEditToolbarState() {
 }
 
 function matchesRosterSubMenu(jabatan, subMenuKey) {
-    const cfg = ROSTER_SUBMENU_CONFIG[subMenuKey] || ROSTER_SUBMENU_CONFIG.all;
-    if (subMenuKey === 'all') return true;
+    const normKey = normalizeRosterSubMenuKey(subMenuKey);
+    const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
+    if (normKey === 'all') return true;
     return cfg.match(String(jabatan || '').trim().toLowerCase());
 }
 
 function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
-    const cfg = ROSTER_SUBMENU_CONFIG[subMenuKey] || ROSTER_SUBMENU_CONFIG.all;
-    if (subMenuKey === 'all') return komisioningState;
+    const normKey = normalizeRosterSubMenuKey(subMenuKey);
+    const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
+    if (normKey === 'all') return komisioningState;
     if (!cfg.usesUnit) return [];
 
     const assignedKeys = new Set(
@@ -773,55 +848,69 @@ function countRosterOffDays(scheduleMap, daysInMonth) {
         const raw = String(scheduleMap[d] || '').trim().toUpperCase();
         if (!raw) continue;
         const rule = resolveRosterCodeRule(raw);
-        if (rule?.artiSistem === 'LIBUR' || raw.startsWith('OFF')) count++;
+        if (rule?.artiSistem === 'LIBUR' || /^O+FF/.test(raw)) count++;
     }
     return count;
 }
 
 /**
- * Warna sel Roster berdasarkan kode awalan sesuai aturan Master Kode Roster:
- * - Awalan D (Siang / Shift 1, mis. DWS, D520): Putih
- * - Awalan N (Malam / Shift 2, mis. NWS, N520): Hijau
- * - OFF: Merah
- * - CCUTI / CUTI: Biru
- * - INDK (Induksi): Orange
- * - MCU: Ungu
- * - TR (Training): Kuning
+ * Palet warna pekat Roster (dipakai seragam di Web & Download Excel .xlsx):
+ * - DWS / Shift 1 (Awalan D): Putih (#FFFFFF) teks hitam pekat
+ * - NWS / Shift 2 (Awalan N): Hijau pekat (#006740) teks putih
+ * - OFF / OOFF (Libur)      : Merah pekat (#FF0000) teks putih
+ * - CCUTI / CUTI            : Biru pekat (#00B0F0) teks hitam pekat
+ * - INDK (Induksi)          : Kuning-Amber pekat (#FFC000) teks hitam pekat
+ * - MCU                     : Ungu pekat (#7030A0) teks putih
+ * - TR (Training)           : Kuning pekat (#FFFF00) teks hitam pekat
+ * - SAKIT / IZIN            : Oranye pekat (#ED7D31) teks putih
  */
-function getRosterCodeCellStyle(rawCode) {
+const ROSTER_SHIFT2_HEX = '006740';
+
+function getRosterCodePalette(rawCode) {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code || code === '-') {
-        return { cellCls: 'bg-white text-gray-300', tooltip: 'Klik untuk isi kode roster' };
+        return {
+            cellCls: 'bg-white text-gray-300',
+            fillHex: 'FFFFFF',
+            fontHex: '9CA3AF',
+            bold: false,
+            tooltip: 'Klik untuk isi kode roster'
+        };
     }
     const rule = resolveRosterCodeRule(code);
     const arti = rule?.artiSistem || '';
     const tooltip = rule ? `${code} — ${rule.keterangan}` : code;
 
-    if (arti === 'LIBUR' || code.startsWith('OFF')) {
-        return { cellCls: 'bg-red-200 text-red-900 font-semibold', tooltip };
+    if (arti === 'LIBUR' || /^O+FF/.test(code)) {
+        return { cellCls: 'bg-[#FF0000] text-white font-bold', fillHex: 'FF0000', fontHex: 'FFFFFF', bold: true, tooltip };
     }
     if (arti === 'CUTI' || code.startsWith('CCUTI') || code.startsWith('CUTI')) {
-        return { cellCls: 'bg-blue-200 text-blue-900 font-semibold', tooltip };
+        return { cellCls: 'bg-[#00B0F0] text-gray-950 font-bold', fillHex: '00B0F0', fontHex: '000000', bold: true, tooltip };
     }
     if (arti === 'INDUKSI' || code.startsWith('INDK') || code.startsWith('INDUKSI')) {
-        return { cellCls: 'bg-orange-200 text-orange-900 font-semibold', tooltip };
+        return { cellCls: 'bg-[#FFC000] text-gray-950 font-bold', fillHex: 'FFC000', fontHex: '000000', bold: true, tooltip };
     }
     if (arti === 'MCU' || code.startsWith('MCU')) {
-        return { cellCls: 'bg-purple-200 text-purple-900 font-semibold', tooltip };
+        return { cellCls: 'bg-[#7030A0] text-white font-bold', fillHex: '7030A0', fontHex: 'FFFFFF', bold: true, tooltip };
     }
     if (arti === 'TRAINING' || code.startsWith('TR')) {
-        return { cellCls: 'bg-yellow-200 text-yellow-900 font-semibold', tooltip };
+        return { cellCls: 'bg-[#FFFF00] text-gray-950 font-bold', fillHex: 'FFFF00', fontHex: '000000', bold: true, tooltip };
     }
     if (arti === 'SHIFT_2' || code.startsWith('N') || code === 'S2') {
-        return { cellCls: 'bg-emerald-200 text-emerald-950 font-semibold', tooltip };
+        return { cellCls: 'bg-[#006740] text-white font-bold', fillHex: ROSTER_SHIFT2_HEX, fontHex: 'FFFFFF', bold: true, tooltip };
     }
     if (arti === 'SHIFT_1' || code.startsWith('D') || code === 'S1') {
-        return { cellCls: 'bg-white text-gray-800 font-semibold', tooltip };
+        return { cellCls: 'bg-white text-gray-900 font-bold', fillHex: 'FFFFFF', fontHex: '000000', bold: true, tooltip };
     }
     if (arti === 'SAKIT' || arti === 'IZIN') {
-        return { cellCls: 'bg-amber-100 text-amber-800 font-semibold', tooltip };
+        return { cellCls: 'bg-[#ED7D31] text-white font-bold', fillHex: 'ED7D31', fontHex: 'FFFFFF', bold: true, tooltip };
     }
-    return { cellCls: 'bg-gray-100 text-gray-700 font-medium', tooltip };
+    return { cellCls: 'bg-gray-200 text-gray-900 font-semibold', fillHex: 'E5E7EB', fontHex: '111827', bold: true, tooltip };
+}
+
+function getRosterCodeCellStyle(rawCode) {
+    const p = getRosterCodePalette(rawCode);
+    return { cellCls: p.cellCls, tooltip: p.tooltip };
 }
 
 function getRosterCodeShiftNumber(rawCode) {
@@ -830,7 +919,7 @@ function getRosterCodeShiftNumber(rawCode) {
     const rule = resolveRosterCodeRule(code);
     const arti = rule?.artiSistem || '';
     if (
-        arti === 'LIBUR' || code.startsWith('OFF') ||
+        arti === 'LIBUR' || /^O+FF/.test(code) ||
         arti === 'CUTI' || code.startsWith('CCUTI') || code.startsWith('CUTI') ||
         arti === 'INDUKSI' || code.startsWith('INDK') || code.startsWith('INDUKSI') ||
         arti === 'MCU' || code.startsWith('MCU') ||
@@ -845,11 +934,19 @@ function getRosterCodeShiftNumber(rawCode) {
 }
 
 function getFilteredRosterRows() {
+    const { ymKey } = getRosterActiveMonthYear();
     const query = (document.getElementById('roster-search')?.value || '').trim().toLowerCase();
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const effectiveSubMenu = (teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu))
+        ? teamInfo.defaultRosterSubTab
+        : activeRosterSubMenu;
     return rosterState.filter(r => {
-        if (!matchesRosterSubMenu(r.jabatan, activeRosterSubMenu)) return false;
+        if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
+        if (!matchesRosterSubMenu(r.jabatan, effectiveSubMenu)) return false;
         if (!query) return true;
-        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit}`.toLowerCase().includes(query);
+        const linkedMp = typeof findManpowerForRosterRow === 'function' ? findManpowerForRosterRow(r) : null;
+        const domisiliTxt = linkedMp?.domisili || r.domisili || '';
+        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''} ${domisiliTxt}`.toLowerCase().includes(query);
     });
 }
 
@@ -888,34 +985,34 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
     const shift2Cells = days.map(d => {
         const cnt = shift2Counts[d];
         const titleTxt = `Tgl ${d}${monthName ? ' ' + monthName : ''} ${year} • Shift 2 (Malam): ${cnt} orang`;
-        return `<td title="${escapeHtml(titleTxt)}" class="py-2 px-1 text-center font-mono text-[10px] whitespace-nowrap bg-emerald-200 ${cnt > 0 ? 'font-bold text-emerald-950' : 'font-normal text-emerald-800/40'}">${cnt}</td>`;
+        return `<td title="${escapeHtml(titleTxt)}" class="py-2 px-1 text-center font-mono text-[10px] whitespace-nowrap bg-[#006740] ${cnt > 0 ? 'font-bold text-white' : 'font-normal text-white/45'}">${cnt}</td>`;
     }).join('');
 
     tfoot.innerHTML = `
         <tr class="roster-summary-s1 bg-white">
             <td colspan="2" data-bulk-merge-col="1" class="py-2 px-3 sticky left-0 z-20 bg-white border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
                 <div class="flex items-center gap-2">
-                    <span class="w-2 h-2 rounded-full bg-white border border-gray-400 shrink-0"></span>
-                    <span class="font-bold tracking-wide text-gray-800 text-[10px]">SHIFT 1</span>
+                    <span class="w-2 h-2 rounded-full bg-white border border-gray-500 shrink-0"></span>
+                    <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
                 </div>
             </td>
-            <td class="py-2 px-2.5 sm:sticky sm:left-[132px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
-                <span class="text-[8.5px] font-medium text-gray-400">Siang (DWS)</span>
+            <td class="py-2 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+                <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
             </td>
-            <td colspan="2" class="py-2 px-2 bg-white whitespace-nowrap"></td>
+            <td colspan="4" class="py-2 px-2 bg-white whitespace-nowrap"></td>
             ${shift1Cells}
         </tr>
-        <tr class="roster-summary-s2 bg-emerald-200 text-emerald-950">
-            <td colspan="2" data-bulk-merge-col="1" class="py-2 px-3 sticky left-0 z-20 bg-emerald-200 border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+        <tr class="roster-summary-s2 bg-[#006740] text-white">
+            <td colspan="2" data-bulk-merge-col="1" class="py-2 px-3 sticky left-0 z-20 bg-[#006740] border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
                 <div class="flex items-center gap-2">
-                    <span class="w-2 h-2 rounded-full bg-emerald-600 shrink-0"></span>
-                    <span class="font-bold tracking-wide text-emerald-950 text-[10px]">SHIFT 2</span>
+                    <span class="w-2 h-2 rounded-full bg-white shrink-0"></span>
+                    <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
                 </div>
             </td>
-            <td class="py-2 px-2.5 sm:sticky sm:left-[132px] z-20 bg-emerald-200 sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
-                <span class="text-[8.5px] font-medium text-emerald-800/80">Malam (NWS)</span>
+            <td class="py-2 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+                <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
             </td>
-            <td colspan="2" class="py-2 px-2 bg-emerald-200 whitespace-nowrap"></td>
+            <td colspan="4" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
             ${shift2Cells}
         </tr>
     `;
@@ -933,15 +1030,29 @@ function toggleRosterSort(column) {
     renderRosterTable();
 }
 
+let rosterTablePage = 1;
+let rosterTablePageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+let rosterTableLastSig = '';
+
 function renderRosterTable() {
     const thead = document.getElementById('roster-table-head');
     const tbody = document.getElementById('roster-table-body');
+    const tableEl = document.getElementById('table-roster');
     if (!thead || !tbody) return;
+    if (tableEl) tableEl.dataset.manualPagination = 'true';
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
     renderRosterLegend();
+
+    const lokasiDatalist = document.getElementById('roster-lokasi-datalist');
+    if (lokasiDatalist) {
+        const uniqLokasi = Array.from(new Set(
+            rosterState.map(r => String(r.lokasi || '').trim()).filter(v => v && v !== '-')
+        )).sort((a, b) => a.localeCompare(b, 'id'));
+        lokasiDatalist.innerHTML = uniqLokasi.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+    }
 
     const getIconCls = (col) => {
         if (rosterSortState.column === col && rosterSortState.direction === 'desc') return 'fa-sort-down text-teal-600';
@@ -949,32 +1060,47 @@ function renderRosterTable() {
         return 'fa-sort text-gray-300';
     };
 
+    const isViewOnlyUser = getCurrentRosterActor().type === 'karyawan';
+    syncRosterCategoryBarForUser();
+
     thead.innerHTML = `
                 <tr class="bg-gray-50 text-[10px] font-semibold text-gray-600">
                     <th rowspan="2" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
-                    <th rowspan="2" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[88px] min-w-[88px] max-w-[88px] whitespace-nowrap">
+                    <th rowspan="2" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NRP</span><i class="fa-solid ${getIconCls('nrp')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[132px] z-20 bg-gray-50 w-[148px] min-w-[148px] max-w-[148px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
+                    <th rowspan="2" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NAMA</span><i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></div>
+                    </th>
+                    <th rowspan="2" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>JABATAN</span><i class="fa-solid ${getIconCls('jabatan')} text-[8px]"></i></div>
                     </th>
                     <th rowspan="2" onclick="toggleRosterSort('unit')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[92px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>UNIT</span><i class="fa-solid ${getIconCls('unit')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('off')" class="py-2 px-2 text-center cursor-pointer select-none hover:bg-gray-100 bg-red-50/70 text-red-700 min-w-[78px] whitespace-nowrap">
+                    <th rowspan="2" onclick="toggleRosterSort('lokasi')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[116px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>LOKASI</span><i class="fa-solid ${getIconCls('lokasi')} text-[8px]"></i></div>
+                    </th>
+                    <th rowspan="2" onclick="toggleRosterSort('off')" class="roster-th-off py-2 px-2 text-center cursor-pointer select-none hover:bg-red-100 bg-red-50 text-red-700 min-w-[78px] whitespace-nowrap">
                         <div class="flex items-center justify-center gap-1"><span>OFF</span><i class="fa-solid ${getIconCls('off')} text-[8px]"></i></div>
                     </th>
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
         const isWknd = dow === 0 || dow === 6;
-        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d} (Ctrl/Shift untuk gabung)" class="roster-col-select-th py-1.5 px-1 text-center font-mono cursor-pointer hover:bg-sky-100/70 transition-colors ${isWknd ? 'bg-red-50/50 text-red-700' : 'bg-gray-50 text-gray-700'} min-w-[48px] whitespace-nowrap">${d}</th>`;
+        const thAttrs = isViewOnlyUser
+            ? `class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'} py-1.5 px-1 text-center font-mono min-w-[48px] whitespace-nowrap"`
+            : `onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d} (Ctrl/Shift untuk gabung)" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-700' : 'bg-gray-50 text-gray-700'} py-1.5 px-1 text-center font-mono cursor-pointer hover:bg-sky-100 transition-colors min-w-[48px] whitespace-nowrap"`;
+        return `<th data-col-day="${d}" ${thAttrs}>${d}</th>`;
     }).join('')}
                 </tr>
                 <tr class="text-[8.5px] font-medium">
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
         const isWknd = dow === 0 || dow === 6;
-        return `<th data-col-day="${d}" onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d}" class="roster-col-select-th py-1 px-1 text-center cursor-pointer hover:bg-sky-100/70 transition-colors ${isWknd ? 'bg-red-50/50 text-red-600' : 'bg-gray-50/90 text-gray-500'} whitespace-nowrap">${DAYS_SHORT_ID[dow]}</th>`;
+        const thAttrs = isViewOnlyUser
+            ? `class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-600' : 'bg-gray-50 text-gray-500'} py-1 px-1 text-center whitespace-nowrap"`
+            : `onmousedown="handleRosterColHeaderMouseDown(event, ${d})" ontouchstart="handleRosterColHeaderTouchStart(event, ${d})" title="Klik atau seret (kursor/jari) untuk blok kolom tgl ${d}" class="roster-col-select-th ${isWknd ? 'roster-th-wknd bg-red-50 text-red-600' : 'bg-gray-50 text-gray-500'} py-1 px-1 text-center cursor-pointer hover:bg-sky-100 transition-colors whitespace-nowrap"`;
+        return `<th data-col-day="${d}" ${thAttrs}>${DAYS_SHORT_ID[dow]}</th>`;
     }).join('')}
                 </tr>
             `;
@@ -996,16 +1122,39 @@ function renderRosterTable() {
         });
     }
 
+    window.rosterFilteredIds = rows.map(r => String(r.id));
+
     if (rows.length === 0) {
+        rosterTablePage = 1;
         const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'kategori ini';
-        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 5}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong>. Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.</td></tr>`;
+        const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
+        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>.${isViewOnlyUser ? '' : ' Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.'}</td></tr>`;
         renderRosterShiftSummaryFooter([]);
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, 0, 1, rosterTablePageSize, () => { });
+        }
         syncRosterEditToolbarState();
-        renderRosterInfoPanel();
+        if (!isViewOnlyUser) renderRosterInfoPanel();
         return;
     }
 
-    tbody.innerHTML = rows.map((r, idx) => {
+    const searchQuery = (document.getElementById('roster-search')?.value || '').trim().toLowerCase();
+    const pageSig = `${ymKey}|${activeRosterSubMenu}|${searchQuery}|${rosterSortState.column || ''}|${rosterSortState.direction || ''}|${rows.length}`;
+    if (pageSig !== rosterTableLastSig) {
+        rosterTablePage = 1;
+        rosterTableLastSig = pageSig;
+    }
+    const effSize = typeof resolveEffectivePageSize === 'function'
+        ? resolveEffectivePageSize(rosterTablePageSize, rows.length)
+        : (rosterTablePageSize === 'all' ? Math.max(1, rows.length) : (parseInt(rosterTablePageSize, 10) || 50));
+    const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
+    if (rosterTablePage > totalPages) rosterTablePage = totalPages;
+    if (rosterTablePage < 1) rosterTablePage = 1;
+    const startIdx = (rosterTablePage - 1) * effSize;
+    const pageRows = rows.slice(startIdx, startIdx + effSize);
+
+    tbody.innerHTML = pageRows.map((r, idx) => {
+        const displayNo = startIdx + idx + 1;
         const rowBg = idx % 2 === 1 ? 'bg-gray-50' : 'bg-white';
         const sched = r.scheduleByMonth?.[ymKey] || {};
         const offRaw = r.offDay || detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-';
@@ -1013,23 +1162,63 @@ function renderRosterTable() {
         const offTitle = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(offRaw) : offRaw;
         const rowAccess = hasRosterRowEditAccess(r);
         const canEditRow = rowAccess.allowed;
-        const lockedHint = rowAccess.pic
-            ? `Terkunci — hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
-            : 'Terkunci — PIC roster belum ditentukan. Hubungi Admin.';
+        const lockedHint = isViewOnlyUser
+            ? 'Mode lihat saja (View Only)'
+            : (rowAccess.pic
+                ? `Terkunci — hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
+                : 'Terkunci — PIC roster belum ditentukan. Hubungi Admin.');
+
+        const noCellHtml = isViewOnlyUser
+            ? `<span class="font-mono text-gray-500 px-1">${displayNo}</span>`
+            : `<button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${displayNo}</button>`;
+
+        const linkedMp = typeof findManpowerForRosterRow === 'function'
+            ? findManpowerForRosterRow(r)
+            : (Array.isArray(manpowerState) ? manpowerState.find(m => String(m.nrp || '').trim() === String(r.nrp || '').trim()) : null);
+        const domisiliVal = String(linkedMp?.domisili || r.domisili || '').trim();
+        const domisiliBadgeHtml = (domisiliVal && domisiliVal !== '-')
+            ? `<span class="domisili-badge-gray inline-flex items-center px-1.5 py-0.5 rounded bg-gray-500 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none" title="Domisili: ${escapeHtml(domisiliVal)}">${escapeHtml(domisiliVal)}</span>`
+            : '';
+
+        const nrpCellHtml = isViewOnlyUser
+            ? `<div class="flex items-center gap-1.5 max-w-full min-w-0"><span class="font-mono text-teal-700 text-left truncate min-w-0">${escapeHtml(r.nrp)}</span>${domisiliBadgeHtml}</div>`
+            : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer group/nrp' : 'cursor-not-allowed opacity-90'} max-w-full w-full block"><div class="flex items-center gap-1.5 max-w-full min-w-0"><span class="font-mono text-teal-700 ${canEditRow ? 'group-hover/nrp:underline' : ''} truncate min-w-0">${escapeHtml(r.nrp)}</span>${domisiliBadgeHtml}</div></button>`;
+
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+        const tiaType = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(linkedMp, r.jabatan) : '';
+        const tiaBadgeHtml = tiaType
+            ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none">${escapeHtml(tiaType)}</span>`
+            : '';
+
+        const namaCellHtml = isViewOnlyUser
+            ? `<div class="flex items-center gap-1.5 max-w-full min-w-0"><p class="text-gray-800 font-medium truncate min-w-0">${escapeHtml(cleanNama)}</p>${tiaBadgeHtml}</div>`
+            : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ganti nama dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer' : 'cursor-not-allowed'} group/name max-w-full w-full block"><div class="flex items-center gap-1.5 max-w-full min-w-0"><p class="text-gray-800 font-medium truncate min-w-0 ${canEditRow ? 'group-hover/name:text-teal-700' : ''}">${escapeHtml(cleanNama)}</p>${tiaBadgeHtml}</div></button>`;
+
+        const jabatanCellHtml = isViewOnlyUser
+            ? `<span class="text-left text-[10px] text-gray-700 truncate max-w-full block">${escapeHtml(r.jabatan || '-')}</span>`
+            : `<button type="button" onclick="openRosterJabatanInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah jabatan dari Master Data Jabatan' : lockedHint)}" class="text-left text-[10px] text-gray-700 truncate max-w-full block ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'}">${escapeHtml(r.jabatan || '-')}</button>`;
+
+        const offCellHtml = isViewOnlyUser
+            ? `<span class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'}">${escapeHtml(offDisplay)}</span>`
+            : `<button type="button" onclick="openRosterOffInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? `${offTitle} — Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}" class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none">${escapeHtml(offDisplay)}</button>`;
+
+        const readonlyAttr = canEditRow ? '' : (isViewOnlyUser ? 'readonly tabindex="-1"' : 'readonly');
+        const lockedClickAttr = (!canEditRow && !isViewOnlyUser) ? `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"` : '';
+        const lockedCursorCls = isViewOnlyUser ? 'cursor-default' : 'cursor-not-allowed select-none';
 
         return `
                     <tr class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
                         <td class="py-2 px-1.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
-                            <button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${idx + 1}</button>
+                            ${noCellHtml}
                         </td>
-                        <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[88px] min-w-[88px] max-w-[88px] whitespace-nowrap">
-                            <button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="font-mono text-teal-700 ${canEditRow ? 'hover:underline cursor-pointer' : 'cursor-not-allowed opacity-90'} text-left truncate max-w-full">${escapeHtml(r.nrp)}</button>
+                        <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                            ${nrpCellHtml}
                         </td>
-                        <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[132px] z-10 ${rowBg} group-hover:bg-teal-50 w-[148px] min-w-[148px] max-w-[148px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
-                            <button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ganti nama dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer' : 'cursor-not-allowed'} group/name max-w-full block">
-                                <p class="text-gray-800 font-medium truncate ${canEditRow ? 'group-hover/name:text-teal-700' : ''}">${escapeHtml(r.nama)}</p>
-                                <p class="text-[8.5px] text-gray-400 truncate">${escapeHtml(r.jabatan || '-')}</p>
-                            </button>
+                        <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[188px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
+                            ${namaCellHtml}
+                        </td>
+                        <td id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
+                            ${jabatanCellHtml}
                         </td>
                         <td id="roster-unit-cell-${r.id}" class="p-0 whitespace-nowrap">
                             <input
@@ -1041,30 +1230,47 @@ function renderRosterTable() {
                                 value="${escapeHtml(r.unit || '-')}"
                                 autocomplete="off"
                                 spellcheck="false"
-                                ${canEditRow ? '' : 'readonly'}
+                                ${readonlyAttr}
                                 title="${escapeHtml(canEditRow ? "Ketik langsung No Unit sesuai Master Data Unit (atau '-' untuk tanpa unit)" : lockedHint)}"
-                                ${canEditRow ? 'onfocus="this.select()"' : `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"`}
+                                ${canEditRow ? 'onfocus="this.select()"' : lockedClickAttr}
                                 oninput="handleRosterUnitDirectInput(this)"
                                 onkeydown="handleRosterUnitDirectKeydown(event, this)"
                                 onblur="commitRosterUnitDirectInput(this)"
-                                class="roster-grid-input w-full min-w-[88px] h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
+                                class="roster-grid-input w-full min-w-[88px] h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
+                            >
+                        </td>
+                        <td id="roster-lokasi-cell-${r.id}" class="p-0 whitespace-nowrap">
+                            <input
+                                type="text"
+                                id="roster-lokasi-input-${r.id}"
+                                list="roster-lokasi-datalist"
+                                data-row-id="${Number(r.id)}"
+                                data-prev="${escapeHtml(r.lokasi || '-')}"
+                                value="${escapeHtml(r.lokasi || '-')}"
+                                autocomplete="off"
+                                spellcheck="false"
+                                ${readonlyAttr}
+                                title="${escapeHtml(canEditRow ? "Ketik langsung Lokasi penempatan (atau '-' untuk kosong)" : lockedHint)}"
+                                ${canEditRow ? 'onfocus="this.select()"' : lockedClickAttr}
+                                onkeydown="handleRosterLokasiDirectKeydown(event, this)"
+                                onblur="commitRosterLokasiDirectInput(this)"
+                                class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
                             >
                         </td>
                         <td id="roster-off-cell-${r.id}" class="py-2 px-2 text-center whitespace-nowrap ${offDisplay !== '-' ? 'bg-red-50/70' : ''}">
-                            <button
-                                type="button"
-                                onclick="openRosterOffInlineEdit(${Number(r.id)})"
-                                title="${escapeHtml(canEditRow ? `${offTitle} — Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}"
-                                class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none"
-                            >${escapeHtml(offDisplay)}</button>
+                            ${offCellHtml}
                         </td>
                         ${days.map(d => {
             const code = String(sched[d] || '').trim().toUpperCase();
             const st = getRosterCodeCellStyle(code);
-            const hasCustomUnit = typeof hasCustomRosterUnitForDate === 'function' && hasCustomRosterUnitForDate(r, ymKey, d);
-            const unitOnDay = hasCustomUnit ? getRosterUnitForDate(r, ymKey, d) : '';
-            const baseCellTitle = hasCustomUnit ? `${st.tooltip} • Settingan Unit Tgl ${d}: ${unitOnDay}` : st.tooltip;
-            const cellTitle = canEditRow ? baseCellTitle : `${baseCellTitle} — ${lockedHint}`;
+            const assign = typeof getRosterUnitAssignmentForDate === 'function' ? getRosterUnitAssignmentForDate(r, ymKey, d) : null;
+            const hasCustomUnit = Boolean(assign ? assign.isCustom : (typeof hasCustomRosterUnitForDate === 'function' && hasCustomRosterUnitForDate(r, ymKey, d)));
+            const unitOnDay = assign ? assign.unit : (hasCustomUnit ? getRosterUnitForDate(r, ymKey, d) : '');
+            const customLabel = assign?.source === 'code'
+                ? `Settingan Khusus Kode ${code} → Unit ${unitOnDay}`
+                : `Settingan Unit Tgl ${d}: ${unitOnDay}`;
+            const baseCellTitle = hasCustomUnit ? `${st.tooltip} • ${customLabel}` : st.tooltip;
+            const cellTitle = (canEditRow || isViewOnlyUser) ? baseCellTitle : `${baseCellTitle} — ${lockedHint}`;
             return `
                                 <td id="roster-day-cell-${r.id}-${d}" class="p-0 text-center whitespace-nowrap relative ${st.cellCls}">
                                     <input
@@ -1079,9 +1285,9 @@ function renderRosterTable() {
                                         placeholder="-"
                                         autocomplete="off"
                                         spellcheck="false"
-                                        ${canEditRow ? '' : 'readonly'}
+                                        ${readonlyAttr}
                                         title="${escapeHtml(cellTitle)}"
-                                        ${canEditRow ? '' : `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"`}
+                                        ${canEditRow ? '' : lockedClickAttr}
                                         onmousedown="handleRosterGridMouseDown(event, this)"
                                         onmouseenter="handleRosterGridMouseEnter(event, this)"
                                         ontouchstart="handleRosterGridTouchStart(event, this)"
@@ -1091,8 +1297,8 @@ function renderRosterTable() {
                                         onblur="handleRosterGridBlur(this)"
                                         oncopy="handleRosterGridCopy(event, this)"
                                         onpaste="handleRosterGridPaste(event, this)"
-                                        class="roster-grid-input w-full h-full min-h-[28px] px-0.5 py-1.5 text-center font-mono text-[9.5px] uppercase bg-transparent text-inherit placeholder:text-gray-300 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : 'cursor-not-allowed select-none'}"
-                                    >${hasCustomUnit ? '<span class="pointer-events-none absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-500" title="Unit khusus tanggal ini"></span>' : ''}
+                                        class="roster-grid-input w-full h-full min-h-[28px] px-0.5 py-1.5 text-center font-mono text-[9.5px] uppercase bg-transparent text-inherit placeholder:text-gray-300 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
+                                    >${hasCustomUnit ? `<span data-custom-unit-dot="1" class="pointer-events-none absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-500" title="${escapeHtml(customLabel)}"></span>` : ''}
                                 </td>
                             `;
         }).join('')}
@@ -1101,10 +1307,38 @@ function renderRosterTable() {
     }).join('');
 
     renderRosterShiftSummaryFooter(rows);
+    if (tableEl && typeof renderSharedPaginationBar === 'function') {
+        renderSharedPaginationBar(tableEl, rows.length, rosterTablePage, rosterTablePageSize, (nextPage) => {
+            rosterTablePage = nextPage;
+            renderRosterTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        }, (nextSize) => {
+            rosterTablePageSize = nextSize;
+            rosterTablePage = 1;
+            renderRosterTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        });
+    }
     syncRosterEditToolbarState();
     clearRosterGridSelection(false);
     updateRosterUndoButton();
     renderRosterInfoPanel();
+    syncRosterStickyHeaderHeight();
+    if (typeof updateManpowerSyncBadges === 'function') updateManpowerSyncBadges();
+}
+
+function syncRosterStickyHeaderHeight() {
+    const tableEl = document.getElementById('table-roster');
+    const dayTh = tableEl?.querySelector('thead#roster-table-head tr:first-child th[data-col-day]');
+    if (!tableEl || !dayTh) return;
+    requestAnimationFrame(() => {
+        const h = dayTh.getBoundingClientRect().height;
+        if (h > 0) {
+            tableEl.style.setProperty('--roster-thead-r1-h', `${Math.floor(h)}px`);
+        }
+    });
 }
 
 /* ----- LAYAR INFORMASI SETTINGAN ROSTER (UNIT KOSONG, DOUBLE SETTING, BELUM SETTING) ----- */
@@ -1126,6 +1360,162 @@ function getRosterConflictRoleGroup(jabatan) {
     if (matchesRosterSubMenu(jabatan, 'oilman')) return { key: 'oilman', label: 'Oilman' };
     if (matchesRosterSubMenu(jabatan, 'washingman')) return { key: 'washingman', label: 'Washingman' };
     return null;
+}
+
+const ROSTER_ALERT_UNIT_ALIASES = {
+    'LT2506': 'LT52506',
+    'LT2507': 'LT52507',
+    'WA52534': 'WT52534',
+    'WT2654': 'WT52654',
+    'CT25508': 'CT52508'
+};
+
+// Kuota maksimal MP per 1 shift sesuai Settingan Roster Daily (fallback jika array di app-roster-views.js belum dimuat)
+const ROSTER_UNIT_QUOTA_FALLBACK = {
+    oilman: {
+        'LT2515': 2, 'LT2510': 2, 'LT2525': 2, 'LT2541': 2, 'LT2514': 2, 'LT2518': 2, 'LT52506': 2,
+        'LT2622': 2, 'LT2535': 2, 'LT2530': 2, 'LT2536': 2, 'LT52507': 2,
+        'LT52605': 1, 'LT2540': 1, 'LT52604': 1, 'LT2612': 1, 'LT2615': 1,
+        'W1': 4, 'W2': 4, 'HL': 2, 'PU': 3, 'HU': 2, 'PT': 3, 'PR': 2, 'PS': 2, 'SP': 2, 'TA': 2
+    },
+    washingman: {
+        'WT2640': 2, 'WT52534': 2, 'WT2645': 2, 'WT2520': 2, 'WT2623': 2, 'WT2636': 2, 'WT2620': 2, 'WT2638': 2, 'WT2644': 2,
+        'WT52654': 1,
+        'HS': 4, 'PU': 2, 'PT': 2, 'PS': 2, 'WB': 3, 'TF': 2
+    },
+    rigger: {
+        'MC7001': 2, 'GR501': 2, 'LB5801': 1,
+        'CT52503': 1, 'CT52505': 1, 'CT52508': 1, 'CT2514': 1, 'CT2515': 1
+    }
+};
+
+function normalizeRosterQuotaRole(roleGroupKey) {
+    const k = String(roleGroupKey || '').trim().toLowerCase();
+    if (k === 'oilman') return 'oilman';
+    if (k === 'washingman') return 'washingman';
+    if (k === 'rigger' || k === 'rigger-lowboy') return 'rigger';
+    return 'operator';
+}
+
+function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
+    const rawUpper = String(unitStr || '').trim().toUpperCase();
+    if (!rawUpper || rawUpper === '-') return '';
+
+    // Tangani penulisan gabungan seperti "LT52605 & SP" -> ambil no lambung unit utama
+    const primaryToken = rawUpper.includes('&') && /^(LT|WT|CT|MC|GR|LB)\d+/i.test(rawUpper)
+        ? rawUpper.split('&')[0].trim()
+        : rawUpper;
+
+    const clean = primaryToken.replace(/[\s\-_\.]+/g, '');
+    const aliasMap = (typeof ROSTER_UNIT_HULL_ALIASES === 'object' && ROSTER_UNIT_HULL_ALIASES)
+        ? ROSTER_UNIT_HULL_ALIASES
+        : ROSTER_ALERT_UNIT_ALIASES;
+    if (aliasMap[clean]) return aliasMap[clean];
+
+    // Samakan penulisan nama panjang area Pitstop / Workshop ke kode area baku
+    const role = normalizeRosterQuotaRole(roleGroupKey);
+    if (role === 'washingman' || role === 'oilman') {
+        if (/^(WHS|HAULING&?SUPP|WORKSHOPHAULING&?SUPP|WASHPADHAULING)/.test(clean)) return 'HS';
+        if (/^(WSBARU|WORKSHOPBARU|WASHPADWORKSHOPBARU)/.test(clean)) return 'WB';
+        if (/^(PITSTOP(?:KGU)?UTARA|WASHPADPITSTOPUTARA)$/.test(clean)) return 'PU';
+        if (/^(PITSTOP(?:KGU)?TENGAH|WASHPADPITSTOPTENGAH)$/.test(clean)) return 'PT';
+        if (/^(PITSTOP(?:KGU)?SELATAN|WASHPADPITSTOPSELATAN)$/.test(clean)) return 'PS';
+        if (/^(PITSTOPHAULING(?:KGU)?UTARA)$/.test(clean)) return 'HU';
+        if (/^(PITSTOPTRACK(?:KGU)?TENGAH)$/.test(clean)) return 'PR';
+        if (/^(?:WORKSHOP|WS)?WHEEL0?1/.test(clean)) return 'W1';
+        if (/^(?:WORKSHOP|WS)?WHEEL0?2/.test(clean)) return 'W2';
+        if (role === 'washingman' && /^(TRACK|WORKSHOPTRACK|WASHPADTRACK)/.test(clean)) return 'TF';
+        if (role === 'oilman' && /^(WORKSHOPHAULING|WSHAULING)$/.test(clean)) return 'HL';
+        if (role === 'oilman' && /^(?:WS)?SUPPORTTEMP/.test(clean)) return 'SP';
+        if (role === 'oilman' && /^(?:WS)?TRACKASSEMBL/.test(clean)) return 'TA';
+    }
+
+    return clean;
+}
+
+/**
+ * Menentukan kuota maksimal manpower per 1 shift pada sebuah unit/area sesuai Settingan Roster Daily:
+ * - Operator & Driver : 1 orang / shift
+ * - Oilman            : sesuai slot OM pada LT (standar 2, khusus WS Support/Hauling/FMC 1) & Oil Storage (2–4)
+ * - Washingman        : sesuai slot WM pada WT (standar 2, khusus FMC 1) & Washpad (2–4)
+ * - Rigger & Lowboy   : sesuai slot RIG pada Lifting (Big Crane MC7001/GR501 = 2, Crane Truck/Lowboy = 1, Telehandler/Forklift = 0)
+ * Double Settingan hanya terbaca jika jumlah personil pada shift tersebut MELEBIHI kuota ini.
+ */
+function getRosterUnitShiftQuota(unitKey, roleGroupKey) {
+    const role = normalizeRosterQuotaRole(roleGroupKey);
+    if (role === 'operator') return 1;
+
+    const uKey = canonicalizeRosterUnitKey(unitKey, role);
+    if (!uKey) return 1;
+
+    if (role === 'oilman') {
+        if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+            for (const zone of DEFAULT_LTWT_ZONES) {
+                for (const u of (zone.units || [])) {
+                    if (u.type === 'LT' && canonicalizeRosterUnitKey(u.code, 'oilman') === uKey) {
+                        return Math.max(1, Number(u.slots) || 1);
+                    }
+                }
+            }
+        }
+        if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+            for (const bay of DEFAULT_OIL_STORAGE_BAYS) {
+                if (canonicalizeRosterUnitKey(bay.code, 'oilman') === uKey) {
+                    return Math.max(1, Number(bay.slots) || 1);
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.oilman, uKey)) {
+            return ROSTER_UNIT_QUOTA_FALLBACK.oilman[uKey];
+        }
+        if (/^LT52605/.test(uKey)) return 1;
+        if (/^LT\d+/.test(uKey)) return 2;
+        return 1;
+    }
+
+    if (role === 'washingman') {
+        if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+            for (const zone of DEFAULT_LTWT_ZONES) {
+                for (const u of (zone.units || [])) {
+                    if (u.type === 'WT' && canonicalizeRosterUnitKey(u.code, 'washingman') === uKey) {
+                        return Math.max(1, Number(u.slots) || 1);
+                    }
+                }
+            }
+        }
+        if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+            for (const bay of DEFAULT_WASHPAD_BAYS) {
+                if (canonicalizeRosterUnitKey(bay.code, 'washingman') === uKey) {
+                    return Math.max(1, Number(bay.slots) || 1);
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.washingman, uKey)) {
+            return ROSTER_UNIT_QUOTA_FALLBACK.washingman[uKey];
+        }
+        if (/^WT\d+/.test(uKey)) return 2;
+        return 1;
+    }
+
+    if (role === 'rigger') {
+        if (typeof DEFAULT_LIFTING_GROUPS !== 'undefined' && Array.isArray(DEFAULT_LIFTING_GROUPS)) {
+            for (const grp of DEFAULT_LIFTING_GROUPS) {
+                for (const u of (grp.units || [])) {
+                    if (canonicalizeRosterUnitKey(u.code, 'rigger') === uKey) {
+                        return Math.max(0, Number(u.rigSlots ?? 1));
+                    }
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.rigger, uKey)) {
+            return ROSTER_UNIT_QUOTA_FALLBACK.rigger[uKey];
+        }
+        if (/^(MC|GR)\d+/.test(uKey)) return 2;
+        if (/^(THD|FL)\d*/.test(uKey)) return 0;
+        return 1;
+    }
+
+    return 1;
 }
 
 let rosterInfoPanelOpen = true;
@@ -1318,9 +1708,12 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
     const scopedManpower = isAll
         ? manpowerState
         : manpowerState.filter(mp => matchesRosterSubMenu(mp.jabatan, scopeKey));
+    const monthRoster = rosterState.filter(r =>
+        typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true
+    );
     const scopedRoster = isAll
-        ? rosterState
-        : rosterState.filter(r => matchesRosterSubMenu(r.jabatan, scopeKey));
+        ? monthRoster
+        : monthRoster.filter(r => matchesRosterSubMenu(r.jabatan, scopeKey));
     const scopedUnits = getScopedUnitsForRosterSubMenu(scopeKey, scopedRoster);
 
     // Jika tabel roster pada bar menu & bulan aktif masih kosong (belum ada personil atau belum ada kode jadwal sama sekali),
@@ -1344,9 +1737,9 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         };
     }
 
-    // 1. Cek personil pada kategori aktif di Master Manpower yang belum masuk daftar Roster sama sekali
+    // 1. Cek personil pada kategori aktif di Master Manpower yang belum masuk daftar Roster bulan aktif
     scopedManpower.forEach(mp => {
-        const inRoster = rosterState.some(r =>
+        const inRoster = monthRoster.some(r =>
             String(r.nrp).trim().toLowerCase() === String(mp.nrp).trim().toLowerCase() ||
             String(r.nama).trim().toLowerCase() === String(mp.nama).trim().toLowerCase()
         );
@@ -1407,21 +1800,32 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 ? getRosterUnitForDate(r, ymKey, d)
                 : (r.unit || '-');
             const cleanUnit = String(effectiveUnit || '').trim();
-            if (!cleanUnit || cleanUnit === '-') {
-                alerts.push({
-                    key: `${ymKey}::${scopeKey}::belum_unit::${d}::${r.id}`,
-                    type: 'belum_setting',
-                    day: d,
-                    dayLabel,
-                    unit: '-',
-                    shift: shiftName,
-                    title: `${r.nama}`,
-                    desc: `${r.jabatan} masuk ${shiftName} (${rawCode}), tetapi kolom UNIT masih kosong (-).`
-                });
+            const isSpare = typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(cleanUnit) : (!cleanUnit || cleanUnit === '-');
+            if (isSpare) {
+                const rawBaseUnit = String(r.unit || '').trim().toUpperCase();
+                // MP dengan unit eksplisit SPARE/CADANGAN/STANDBY tidak dianggap error 'belum isi unit'
+                // (jika di tanggal tsb tidak ada kode khusus, otomatis masuk daftar STANDBY di Roster Daily)
+                if (!rawBaseUnit || rawBaseUnit === '-') {
+                    alerts.push({
+                        key: `${ymKey}::${scopeKey}::belum_unit::${d}::${r.id}`,
+                        type: 'belum_setting',
+                        day: d,
+                        dayLabel,
+                        unit: '-',
+                        shift: shiftName,
+                        title: `${r.nama}`,
+                        desc: `${r.jabatan} masuk ${shiftName} (${rawCode}), tetapi kolom UNIT masih kosong (-). Isi Unit Batangan atau SPARE.`
+                    });
+                }
                 return;
             }
 
-            const uKey = normalizeUnitKey(cleanUnit);
+            const conflictGrp = isAll
+                ? getRosterConflictRoleGroup(r.jabatan)
+                : { key: scopeKey, label: roleWord };
+            const uKey = canonicalizeRosterUnitKey(cleanUnit, conflictGrp?.key || scopeKey);
+            if (!uKey) return;
+
             const countsForUnitCoverage = isAll ? isOperatorOrDriverRole(r.jabatan) : true;
             if (countsForUnitCoverage) {
                 if (!unitCoverageByShift[uKey]) {
@@ -1430,9 +1834,6 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 unitCoverageByShift[uKey][shiftName].push(r);
             }
 
-            const conflictGrp = isAll
-                ? getRosterConflictRoleGroup(r.jabatan)
-                : { key: scopeKey, label: roleWord };
             if (conflictGrp) {
                 const cKey = `${uKey}::${conflictGrp.key}`;
                 if (!unitConflictByGroup[cKey]) {
@@ -1452,7 +1853,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         // Cek 2A: Unit Kosong sesuai kategori menu bar aktif
         if (isAll || cfg.usesUnit) {
             scopedUnits.forEach(u => {
-                const uKey = normalizeUnitKey(u.no_unit);
+                const uKey = canonicalizeRosterUnitKey(u.no_unit, scopeKey);
                 const hasS1 = (unitCoverageByShift[uKey]?.['Shift 1']?.length || 0) > 0;
                 const hasS2 = (unitCoverageByShift[uKey]?.['Shift 2']?.length || 0) > 0;
 
@@ -1492,11 +1893,12 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 }
             });
 
-            // Cek 2B: Double Settingan (2+ personil peran sama di unit & shift yang sama)
+            // Cek 2B: Double Settingan (terbaca hanya jika jumlah MP pada unit & shift tsb MELEBIHI kuota)
             Object.values(unitConflictByGroup).forEach(info => {
+                const maxQuota = getRosterUnitShiftQuota(info.uKey, info.groupKey);
                 ['Shift 1', 'Shift 2'].forEach(shiftName => {
                     const ops = info[shiftName];
-                    if (ops.length >= 2) {
+                    if (ops.length > maxQuota) {
                         alerts.push({
                             key: `${ymKey}::${scopeKey}::double_unit::${d}::${info.groupKey}::${shiftName}::${info.uKey}`,
                             type: 'double_setting',
@@ -1504,8 +1906,10 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                             dayLabel,
                             unit: info.unitNo,
                             shift: shiftName,
+                            quotaCount: ops.length,
+                            quotaMax: maxQuota,
                             title: `${info.unitNo}`,
-                            desc: `Bentrok pada ${shiftName}: ${ops.map(o => `${o.nama} (${o.jabatan})`).join(', ')}.`
+                            desc: `Melebihi kuota ${info.groupLabel} (${ops.length}/${maxQuota} MP) pada ${shiftName}: ${ops.map(o => `${o.nama} (${o.jabatan})`).join(', ')}.`
                         });
                     }
                 });
@@ -1578,7 +1982,7 @@ function renderRosterInfoPanel() {
     const filtered = activeAlerts.filter(a => {
         if (typeFilter !== 'all' && a.type !== typeFilter) return false;
         if (dayFilter !== 'all' && a.day !== 0 && String(a.day) !== String(dayFilter)) return false;
-        if (unitFilter !== 'all' && normalizeUnitKey(a.unit) !== normalizeUnitKey(unitFilter)) return false;
+        if (unitFilter !== 'all' && canonicalizeRosterUnitKey(a.unit, scopeKey) !== canonicalizeRosterUnitKey(unitFilter, scopeKey)) return false;
         if (shiftFilter !== 'all') {
             if (a.shift !== shiftFilter && a.shift !== 'Shift 1 & 2' && a.shift !== 'Semua') return false;
         }
@@ -1650,8 +2054,11 @@ function renderRosterInfoPanel() {
 
     listEl.innerHTML = visibleSlice.map(a => {
         const st = ALERT_STYLE[a.type] || ALERT_STYLE.unit_kosong;
+        const quotaBadge = a.type === 'double_setting' && Number.isFinite(a.quotaCount) && Number.isFinite(a.quotaMax)
+            ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300/70 text-amber-900 font-mono text-[8.5px] font-bold">${a.quotaCount}/${a.quotaMax} MP</span>`
+            : '';
         const compactSub = a.type === 'double_setting' && a.desc
-            ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(String(a.desc).replace(/^Bentrok pada [^:]+:\s*/i, ''))}</p>`
+            ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(String(a.desc).replace(/^(?:Bentrok|Melebihi kuota[^:]*)\s*(?:pada [^:]+)?:\s*/i, ''))}</p>`
             : '';
         return `
                     <div title="${escapeHtml(a.desc || '')}" class="p-2 rounded-xl border border-l-4 ${st.card} shadow-xs space-y-1">
@@ -1660,6 +2067,7 @@ function renderRosterInfoPanel() {
                                 <span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${st.badge}">${st.label}</span>
                                 <span class="px-1.5 py-0.5 rounded bg-white/80 border border-black/5 text-gray-600 font-mono text-[8.5px]">${escapeHtml(a.dayLabel)}</span>
                                 <span class="px-1.5 py-0.5 rounded bg-white/85 border border-teal-200/60 text-teal-700 text-[8.5px] font-semibold">${escapeHtml(a.shift)}</span>
+                                ${quotaBadge}
                             </div>
                             <button
                                 type="button"
@@ -1708,13 +2116,71 @@ function commitRosterPersonEdit(rowId, mpId) {
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!row || !mp) { renderRosterTable(); return; }
     if (!hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
+    const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama;
     row.nrp = mp.nrp;
-    row.nama = mp.nama;
+    row.nama = cleanNama;
     row.jabatan = mp.jabatan;
     if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
     renderRosterTable();
     renderManpowerTable();
-    showToast(`Baris roster diubah ke ${mp.nama} (${mp.nrp}).`, 'success');
+    showToast(`Baris roster diubah ke ${cleanNama} (${mp.nrp}).`, 'success');
+}
+
+function openRosterJabatanInlineEdit(rowId) {
+    const row = rosterState.find(r => Number(r.id) === Number(rowId));
+    const cell = document.getElementById(`roster-jabatan-cell-${rowId}`);
+    if (!row || !cell) return;
+    if (!requireRosterEditAccess(null, row, () => openRosterJabatanInlineEdit(rowId))) return;
+
+    const currentJab = String(row.jabatan || '').trim();
+    const jabatanList = Array.isArray(masterJabatanState)
+        ? masterJabatanState.map(j => String(j?.nama || j || '').trim()).filter(Boolean)
+        : [];
+    if (currentJab && !jabatanList.some(j => j.toLowerCase() === currentJab.toLowerCase())) {
+        jabatanList.unshift(currentJab);
+    }
+    const opts = ['<option value="">-</option>'].concat(
+        jabatanList.map(j => {
+            const selected = j.toLowerCase() === currentJab.toLowerCase() ? 'selected' : '';
+            return `<option value="${escapeHtml(j)}" ${selected}>${escapeHtml(j)}</option>`;
+        })
+    ).join('');
+
+    cell.innerHTML = `
+                <select
+                    id="roster-jabatan-select-${rowId}"
+                    onchange="commitRosterJabatanEdit(${Number(rowId)}, this.value)"
+                    onblur="renderRosterTable()"
+                    class="w-40 px-1.5 py-1 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                >${opts}</select>
+            `;
+    document.getElementById(`roster-jabatan-select-${rowId}`)?.focus();
+}
+
+function commitRosterJabatanEdit(rowId, jabatanVal) {
+    const row = rosterState.find(r => Number(r.id) === Number(rowId));
+    if (row && !hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
+    if (row) {
+        const oldJabatan = String(row.jabatan || '').trim();
+        const newJabatan = String(jabatanVal || '').trim();
+        row.jabatan = newJabatan;
+        if (typeof isDriverElfRole === 'function' && isDriverElfRole(oldJabatan) && !isDriverElfRole(newJabatan)) {
+            const linkedMp = typeof findManpowerForRosterRow === 'function'
+                ? findManpowerForRosterRow(row)
+                : (Array.isArray(manpowerState) ? manpowerState.find(m => String(m.nrp || '').trim() === String(row.nrp || '').trim()) : null);
+            if (linkedMp && typeof isActivePermitTiaDate === 'function' && isActivePermitTiaDate(linkedMp.docs?.PERMIT_TIA)) {
+                const currentExplicit = typeof normalizeTiaJenisValue === 'function'
+                    ? normalizeTiaJenisValue(linkedMp.docs?.PERMIT_TIA_JENIS || linkedMp.docs?.tia_jenis || '')
+                    : '';
+                if (!currentExplicit) {
+                    linkedMp.docs = { ...(linkedMp.docs || {}), PERMIT_TIA_JENIS: 'TIA ELF' };
+                    if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([linkedMp]);
+                }
+            }
+        }
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+    }
+    renderRosterTable();
 }
 
 function openRosterUnitInlineEdit(rowId) {
@@ -1723,7 +2189,7 @@ function openRosterUnitInlineEdit(rowId) {
     if (!row || !cell) return;
     if (!requireRosterEditAccess(null, row, () => openRosterUnitInlineEdit(rowId))) return;
 
-    const opts = ['<option value="-">-</option>'].concat(
+    const opts = ['<option value="-">-</option>', '<option value="SPARE">SPARE (MP Cadangan)</option>'].concat(
         komisioningState.map(u => {
             const selected = normalizeUnitKey(u.no_unit) === normalizeUnitKey(row.unit) ? 'selected' : '';
             return `<option value="${escapeHtml(u.no_unit)}" ${selected}>${escapeHtml(u.no_unit)} (${escapeHtml(u.model_tipe)})</option>`;
@@ -2125,12 +2591,35 @@ function selectRosterColumn(dayNum, event) {
 
 function handleRosterColHeaderMouseDown(event, dayNum) {
     if (event.button !== 0) return;
-    event.preventDefault();
+    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
+    const isShift = Boolean(event.shiftKey);
+    const allowColDrag = Boolean(rosterTouchBlockMode || isCtrl || isShift);
+
     if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
-    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
-    const isShift = Boolean(event.shiftKey);
+
+    if (!allowColDrag) {
+        // Saat Mode Blok OFF: biarkan klik tahan & tarik menggeser tabel ke samping; klik biasa tetap memilih kolom
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const onUp = (upEv) => {
+            window.removeEventListener('mouseup', onUp);
+            if (Math.hypot(upEv.clientX - startX, upEv.clientY - startY) < 6) {
+                rosterGridDragBase = new Set();
+                selectRosterColumnRange(Number(dayNum), Number(dayNum), null);
+                const firstCell = getRosterGridInputByPos(0, dayNum);
+                if (firstCell) {
+                    activeRosterGridInputEl = firstCell;
+                    firstCell.focus({ preventScroll: true });
+                }
+            }
+        };
+        window.addEventListener('mouseup', onUp);
+        return;
+    }
+
+    event.preventDefault();
     if (isShift && rosterGridAnchor) {
         selectRosterColumnRange(rosterGridAnchor.day, Number(dayNum), null);
     } else {
@@ -2295,21 +2784,31 @@ function handleRosterGridMouseDown(event, inputEl) {
     // Jika Mode Blok aktif, langsung cegah fokus teks agar kursor langsung geser blok
     if (rosterTouchBlockMode) {
         event.preventDefault();
+        rosterGridSelection.clear();
+        rosterGridSelection.add(key);
+        rosterGridAnchor = pos;
+        rosterGridCursor = pos;
+        rosterGridDragBase = new Set();
+        isRosterGridDragging = true;
+        rosterDragState.active = true;
+        rosterDragState.viaTouch = false;
+        rosterDragState.mode = 'cell';
+        rosterDragState.moved = false;
+        rosterDragState.startX = event.clientX;
+        rosterDragState.startY = event.clientY;
+        activeRosterGridInputEl = inputEl;
+        refreshRosterSelectionStyles();
+        return;
     }
 
-    // Klik biasa: mulai seleksi tunggal + siap drag kursor mulus ala Excel
+    // Mode Blok OFF: klik biasa memilih & mengedit sel tunggal; klik tahan + tarik kiri/kanan menggeser tabel horizontal
     rosterGridSelection.clear();
     rosterGridSelection.add(key);
     rosterGridAnchor = pos;
     rosterGridCursor = pos;
     rosterGridDragBase = new Set();
-    isRosterGridDragging = true;
-    rosterDragState.active = true;
-    rosterDragState.viaTouch = false;
-    rosterDragState.mode = 'cell';
-    rosterDragState.moved = false;
-    rosterDragState.startX = event.clientX;
-    rosterDragState.startY = event.clientY;
+    isRosterGridDragging = false;
+    rosterDragState.active = false;
     activeRosterGridInputEl = inputEl;
     refreshRosterSelectionStyles();
 }
@@ -2428,6 +2927,8 @@ function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
     refreshRosterSelectionStyles();
     renderRosterShiftSummaryFooter();
     renderRosterInfoPanel();
+    if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+    if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
     return undoBatch.length;
 }
 
@@ -2496,10 +2997,34 @@ function isValidMasterRosterPrefix(rawCode) {
     return false;
 }
 
+function isRosterSpareUnit(rawUnit) {
+    const clean = String(rawUnit || '').trim().toUpperCase();
+    if (!clean || clean === '-') return true;
+    return /^(SPARE|CADANGAN|STANDBY|STB|BACKUP|NON[\s\-]?UNIT)$/.test(clean);
+}
+
+function getKnownRosterBayCodes() {
+    const set = new Set();
+    if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+        DEFAULT_OIL_STORAGE_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
+    }
+    if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+        DEFAULT_WASHPAD_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
+    }
+    return set;
+}
+
 function validateMasterUnitCode(rawUnit) {
     const clean = String(rawUnit || '').trim().toUpperCase();
     if (!clean || clean === '-') {
         return { valid: true, canonical: '-' };
+    }
+    if (/^(SPARE|CADANGAN|STANDBY|STB|BACKUP)$/.test(clean)) {
+        return { valid: true, canonical: 'SPARE' };
+    }
+    const bayCodes = getKnownRosterBayCodes();
+    if (bayCodes.has(clean)) {
+        return { valid: true, canonical: clean };
     }
     const targetKey = normalizeUnitKey(clean);
     const matched = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
@@ -2520,7 +3045,12 @@ function flashRosterCellRejected(cellEl) {
 function handleRosterUnitDirectInput(inputEl) {
     if (!inputEl) return;
     const val = String(inputEl.value || '').trim().toUpperCase();
-    if (!val || val === '-') {
+    if (!val || val === '-' || 'SPARE'.startsWith(val) || 'CADANGAN'.startsWith(val) || 'STANDBY'.startsWith(val)) {
+        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        return;
+    }
+    const bayCodes = getKnownRosterBayCodes();
+    if (Array.from(bayCodes).some(b => b.startsWith(val))) {
         inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
         return;
     }
@@ -2538,8 +3068,10 @@ function handleRosterUnitDirectKeydown(event, inputEl) {
         event.preventDefault();
         if (commitRosterUnitDirectInput(inputEl)) {
             const rowId = Number(inputEl.dataset.rowId);
+            const lokasiInput = document.getElementById(`roster-lokasi-input-${rowId}`);
             const firstDay = document.getElementById(`roster-day-input-${rowId}-1`);
-            if (firstDay) firstDay.focus();
+            if (lokasiInput) lokasiInput.focus();
+            else if (firstDay) firstDay.focus();
             else inputEl.blur();
         }
     } else if (event.key === 'Escape') {
@@ -2548,6 +3080,43 @@ function handleRosterUnitDirectKeydown(event, inputEl) {
         inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
         inputEl.blur();
     }
+}
+
+function handleRosterLokasiDirectKeydown(event, inputEl) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        if (commitRosterLokasiDirectInput(inputEl)) {
+            const rowId = Number(inputEl.dataset.rowId);
+            const firstDay = document.getElementById(`roster-day-input-${rowId}-1`);
+            if (firstDay) firstDay.focus();
+            else inputEl.blur();
+        }
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        inputEl.value = inputEl.dataset.prev || '-';
+        inputEl.blur();
+    }
+}
+
+function commitRosterLokasiDirectInput(inputEl) {
+    if (!inputEl) return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const prevVal = String(inputEl.dataset.prev || '-').trim() || '-';
+    const nextVal = String(inputEl.value || '').trim() || '-';
+    const row = rosterState.find(r => Number(r.id) === rowId);
+    if (!row) return false;
+    if (!hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevVal;
+        return false;
+    }
+
+    inputEl.value = nextVal;
+    inputEl.dataset.prev = nextVal;
+    if (String(row.lokasi || '-').trim() !== nextVal) {
+        row.lokasi = nextVal;
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+    }
+    return true;
 }
 
 function commitRosterUnitDirectInput(inputEl) {
@@ -2610,14 +3179,30 @@ function handleRosterGridInput(inputEl) {
 
 function updateRosterDayCellVisual(tdEl, inputEl, row, ymKey, dayNum, code) {
     const st = getRosterCodeCellStyle(code);
-    const hasCustomUnit = typeof hasCustomRosterUnitForDate === 'function' && hasCustomRosterUnitForDate(row, ymKey, dayNum);
-    const unitOnDay = hasCustomUnit ? getRosterUnitForDate(row, ymKey, dayNum) : '';
-    const cellTitle = hasCustomUnit ? `${st.tooltip} • Settingan Unit Tgl ${dayNum}: ${unitOnDay}` : st.tooltip;
+    const assign = typeof getRosterUnitAssignmentForDate === 'function' ? getRosterUnitAssignmentForDate(row, ymKey, dayNum) : null;
+    const hasCustomUnit = Boolean(assign ? assign.isCustom : (typeof hasCustomRosterUnitForDate === 'function' && hasCustomRosterUnitForDate(row, ymKey, dayNum)));
+    const unitOnDay = assign ? assign.unit : (hasCustomUnit ? getRosterUnitForDate(row, ymKey, dayNum) : '');
+    const customLabel = assign?.source === 'code'
+        ? `Settingan Khusus Kode ${code} → Unit ${unitOnDay}`
+        : `Settingan Unit Tgl ${dayNum}: ${unitOnDay}`;
+    const cellTitle = hasCustomUnit ? `${st.tooltip} • ${customLabel}` : st.tooltip;
 
     if (tdEl) {
         const wasSelected = tdEl.classList.contains('roster-cell-selected');
         const wasAnchor = tdEl.classList.contains('roster-cell-anchor');
         tdEl.className = `p-0 text-center whitespace-nowrap relative ${st.cellCls}${wasSelected ? ' roster-cell-selected' : ''}${wasAnchor ? ' roster-cell-anchor' : ''}`;
+        let dot = tdEl.querySelector('[data-custom-unit-dot="1"]');
+        if (hasCustomUnit) {
+            if (!dot) {
+                dot = document.createElement('span');
+                dot.dataset.customUnitDot = '1';
+                dot.className = 'pointer-events-none absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-500';
+                tdEl.appendChild(dot);
+            }
+            dot.title = customLabel;
+        } else if (dot) {
+            dot.remove();
+        }
     }
     if (inputEl) {
         inputEl.value = code;
@@ -3099,10 +3684,15 @@ function openAddRosterRowModal() {
         ).join('');
     }
     if (unitSel) {
-        unitSel.innerHTML = ['<option value="-">- (Tanpa Unit)</option>'].concat(
+        unitSel.innerHTML = [
+            '<option value="-">- (Tanpa Unit)</option>',
+            '<option value="SPARE">SPARE — MP Cadangan / Standby</option>'
+        ].concat(
             komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.no_unit)} — ${escapeHtml(u.model_tipe)}</option>`)
         ).join('');
     }
+    const lokasiEl = document.getElementById('roster-add-lokasi');
+    if (lokasiEl) lokasiEl.value = '';
     const offEl = document.getElementById('roster-add-off-day');
     if (offEl) offEl.value = 'Senin 1';
 
@@ -3119,6 +3709,7 @@ function handleAddRosterRowSubmit(event) {
     event.preventDefault();
     const mpId = Number(document.getElementById('roster-add-mp')?.value);
     const unitVal = document.getElementById('roster-add-unit')?.value || '-';
+    const lokasiVal = String(document.getElementById('roster-add-lokasi')?.value || '').trim() || '-';
     const offDayVal = document.getElementById('roster-add-off-day')?.value || 'Senin 1';
     const mp = manpowerState.find(m => Number(m.id) === mpId);
     if (!mp) return;
@@ -3138,6 +3729,7 @@ function handleAddRosterRowSubmit(event) {
     const offLabel = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(normalizedOff) : normalizedOff;
     if (existing) {
         existing.unit = unitVal;
+        existing.lokasi = lokasiVal !== '-' ? lokasiVal : (existing.lokasi || '-');
         existing.jabatan = mp.jabatan;
         existing.offDay = normalizedOff;
         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
@@ -3148,9 +3740,10 @@ function handleAddRosterRowSubmit(event) {
         rosterState.push({
             id: nextId,
             nrp: mp.nrp,
-            nama: mp.nama,
+            nama: typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama,
             jabatan: mp.jabatan,
             unit: unitVal,
+            lokasi: lokasiVal,
             offDay: normalizedOff,
             scheduleByMonth: { [ymKey]: monthSched }
         });
@@ -3164,22 +3757,38 @@ function handleAddRosterRowSubmit(event) {
 
     closeAddRosterRowModal();
     renderRosterTable();
+    if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+    if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
     renderManpowerTable();
 }
 
 function removePersonFromRosterById(rowId) {
     const person = rosterState.find(r => Number(r.id) === Number(rowId));
     if (!person) return;
+    const { monthIdx, year, ymKey } = getRosterActiveMonthYear();
+    const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
+    const otherMonthsCount = (typeof getRosterRowMonthKeys === 'function')
+        ? getRosterRowMonthKeys(person).filter(k => k !== ymKey).length
+        : 0;
+    const extraNote = otherMonthsCount > 0
+        ? ` Data roster bulan lainnya (${otherMonthsCount} bulan) <strong>tetap aman</strong> dan tidak ikut terhapus.`
+        : ' Karena belum ada jadwal di bulan lain, nama yang bersangkutan akan ditandai <strong class="text-red-600">(out)</strong> di Data Manpower.';
 
     openConfirmDeleteModal({
-        title: 'Keluarkan dari Roster SE',
-        message: `Apakah Anda yakin ingin mengeluarkan <strong>${escapeHtml(person.nama)}</strong> (NRP: ${escapeHtml(person.nrp)}) dari Roster aktif? Nama yang bersangkutan akan otomatis ditandai <strong class="text-red-600">(out)</strong> di Data Manpower.`,
-        confirmText: 'Ya, Keluarkan',
+        title: `Hapus dari Roster ${periodLabel}`,
+        message: `Apakah Anda yakin ingin menghapus <strong>${escapeHtml(person.nama)}</strong> (NRP: ${escapeHtml(person.nrp)}) dari Roster bulan <strong>${escapeHtml(periodLabel)}</strong>?${extraNote}`,
+        confirmText: 'Ya, Hapus Bulan Ini',
         onConfirm: () => {
-            rosterState = rosterState.filter(r => Number(r.id) !== Number(rowId));
+            if (typeof deleteRosterRowsForMonth === 'function') {
+                deleteRosterRowsForMonth([rowId], ymKey);
+            } else {
+                rosterState = rosterState.filter(r => Number(r.id) !== Number(rowId));
+            }
             renderRosterTable();
             renderManpowerTable();
-            showToast(`${person.nama} dikeluarkan dari roster dan ditandai (out) di Data Manpower.`, 'info');
+            if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+            if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+            showToast(`${person.nama} dihapus dari Roster ${periodLabel}.`, 'info');
         }
     });
 }
@@ -3191,8 +3800,8 @@ function downloadRosterExcelTemplate() {
     }
     const { monthIdx, year, daysInMonth } = getRosterActiveMonthYear();
     const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
-    const row1 = ['NO', 'NRP', 'NAMA', 'UNIT', 'OFF'];
-    const row2 = ['', '', '', '', ''];
+    const row1 = ['NO', 'NRP', 'NAMA', 'JABATAN', 'UNIT', 'LOKASI', 'OFF'];
+    const row2 = ['', '', '', '', '', '', ''];
     for (let d = 1; d <= daysInMonth; d++) {
         row1.push(d);
         row2.push(DAYS_SHORT_ID[new Date(year, monthIdx, d).getDay()]);
@@ -3200,7 +3809,7 @@ function downloadRosterExcelTemplate() {
 
     const ws = XLSX.utils.aoa_to_sheet([row1, row2]);
     ws['!cols'] = [
-        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 12 }, { wch: 11 },
+        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 20 }, { wch: 12 }, { wch: 16 }, { wch: 11 },
         ...Array.from({ length: daysInMonth }, () => ({ wch: 7 }))
     ];
     const wb = XLSX.utils.book_new();
@@ -3240,8 +3849,8 @@ function downloadRosterAllExcel() {
         return;
     }
 
-    const row1 = ['NO', 'NRP', 'NAMA', 'JABATAN', 'UNIT', 'OFF'];
-    const row2 = ['', '', '', '', '', ''];
+    const row1 = ['NO', 'NRP', 'NAMA', 'JABATAN', 'UNIT', 'LOKASI', 'OFF'];
+    const row2 = ['', '', '', '', '', '', ''];
     for (let d = 1; d <= daysInMonth; d++) {
         row1.push(d);
         row2.push(DAYS_SHORT_ID[new Date(year, monthIdx, d).getDay()]);
@@ -3254,13 +3863,15 @@ function downloadRosterAllExcel() {
         const sched = r.scheduleByMonth?.[ymKey] || {};
         const offRaw = r.offDay || detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-';
         const offDisplay = typeof formatRosterOffDayShort === 'function' ? formatRosterOffDayShort(offRaw) : offRaw;
+        const cleanExportNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
         const line = [
             idx + 1,
             String(r.nrp || ''),
-            String(r.nama || ''),
+            cleanExportNama.toUpperCase(),
             String(r.jabatan || '-'),
-            String(r.unit || '-'),
-            String(offDisplay || '-')
+            String(r.unit || '-').toUpperCase(),
+            String(r.lokasi || '-'),
+            String(offDisplay || '-').toUpperCase()
         ];
         for (let d = 1; d <= daysInMonth; d++) {
             const code = String(sched[d] || '').trim().toUpperCase();
@@ -3272,8 +3883,8 @@ function downloadRosterAllExcel() {
         return line;
     });
 
-    const summaryShift1 = ['SHIFT 1', '', '', 'Siang (DWS)', '', ''];
-    const summaryShift2 = ['SHIFT 2', '', '', 'Malam (NWS)', '', ''];
+    const summaryShift1 = ['SHIFT 1', '', '', 'Siang (DWS)', '', '', ''];
+    const summaryShift2 = ['SHIFT 2', '', '', 'Malam (NWS)', '', '', ''];
     for (let d = 1; d <= daysInMonth; d++) {
         summaryShift1.push(shift1Counts[d]);
         summaryShift2.push(shift2Counts[d]);
@@ -3281,16 +3892,297 @@ function downloadRosterAllExcel() {
 
     const aoa = [row1, row2, ...dataRows, summaryShift1, summaryShift2];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [
-        { wch: 8 }, { wch: 13 }, { wch: 24 }, { wch: 20 }, { wch: 12 }, { wch: 11 },
-        ...Array.from({ length: daysInMonth }, () => ({ wch: 7 }))
+    const totalCols = 7 + daysInMonth;
+    const totalRows = aoa.length;
+    const s1RowIdx = 2 + dataRows.length;
+    const s2RowIdx = s1RowIdx + 1;
+
+    const thinBorder = {
+        top: { style: 'thin', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left: { style: 'thin', color: { rgb: '000000' } },
+        right: { style: 'thin', color: { rgb: '000000' } }
+    };
+    const footerTopBorder = {
+        top: { style: 'medium', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left: { style: 'thin', color: { rgb: '000000' } },
+        right: { style: 'thin', color: { rgb: '000000' } }
+    };
+
+    const ensureCellStyle = (rIdx, cIdx, styleObj) => {
+        const ref = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+        if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+        ws[ref].s = styleObj;
+    };
+
+    // 1. Styling Header (Baris 0 & 1)
+    for (let c = 0; c < totalCols; c++) {
+        const isDayCol = c >= 7;
+        const dNum = c - 6;
+        const dow = isDayCol ? new Date(year, monthIdx, dNum).getDay() : -1;
+        const isWeekend = dow === 0 || dow === 6;
+        const hdrFill = isWeekend ? 'FEE2E2' : 'E5E7EB';
+        const hdrFont = isWeekend ? 'B91C1C' : '111827';
+        const hdrStyle = {
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: hdrFont } },
+            fill: { patternType: 'solid', fgColor: { rgb: hdrFill } },
+            alignment: { horizontal: 'center', vertical: 'center', wrapText: false },
+            border: thinBorder
+        };
+        ensureCellStyle(0, c, hdrStyle);
+        ensureCellStyle(1, c, hdrStyle);
+    }
+
+    // 2. Styling Baris Data Personil (pekat & border tipis hitam seperti referensi Excel)
+    for (let i = 0; i < dataRows.length; i++) {
+        const rIdx = 2 + i;
+        for (let c = 0; c < totalCols; c++) {
+            if (c < 7) {
+                const isLeft = (c === 2 || c === 3 || c === 5);
+                ensureCellStyle(rIdx, c, {
+                    font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '000000' } },
+                    fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFF' } },
+                    alignment: { horizontal: isLeft ? 'left' : 'center', vertical: 'center' },
+                    border: thinBorder
+                });
+            } else {
+                const code = String(dataRows[i][c] || '').trim().toUpperCase();
+                const pal = getRosterCodePalette(code);
+                ensureCellStyle(rIdx, c, {
+                    font: { name: 'Calibri', sz: 10, bold: pal.bold, color: { rgb: pal.fontHex } },
+                    fill: { patternType: 'solid', fgColor: { rgb: pal.fillHex } },
+                    alignment: { horizontal: 'center', vertical: 'center' },
+                    border: thinBorder
+                });
+            }
+        }
+    }
+
+    // 3. Styling Footer Ringkasan SHIFT 1 (Putih) & SHIFT 2 (Hijau Foto 1 #006740)
+    for (let c = 0; c < totalCols; c++) {
+        ensureCellStyle(s1RowIdx, c, {
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '000000' } },
+            fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFF' } },
+            alignment: { horizontal: c === 0 ? 'left' : 'center', vertical: 'center' },
+            border: footerTopBorder
+        });
+        ensureCellStyle(s2RowIdx, c, {
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
+            fill: { patternType: 'solid', fgColor: { rgb: ROSTER_SHIFT2_HEX } },
+            alignment: { horizontal: c === 0 ? 'left' : 'center', vertical: 'center' },
+            border: thinBorder
+        });
+    }
+
+    // Merge vertikal kolom A-G di header & merge label SHIFT 1 / SHIFT 2 di footer
+    ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+        { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+        { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } },
+        { s: { r: 0, c: 4 }, e: { r: 1, c: 4 } },
+        { s: { r: 0, c: 5 }, e: { r: 1, c: 5 } },
+        { s: { r: 0, c: 6 }, e: { r: 1, c: 6 } },
+        { s: { r: s1RowIdx, c: 0 }, e: { r: s1RowIdx, c: 2 } },
+        { s: { r: s1RowIdx, c: 3 }, e: { r: s1RowIdx, c: 6 } },
+        { s: { r: s2RowIdx, c: 0 }, e: { r: s2RowIdx, c: 2 } },
+        { s: { r: s2RowIdx, c: 3 }, e: { r: s2RowIdx, c: 6 } }
     ];
+
+    ws['!cols'] = [
+        { wch: 5 }, { wch: 12 }, { wch: 24 }, { wch: 20 }, { wch: 11 }, { wch: 16 }, { wch: 10 },
+        ...Array.from({ length: daysInMonth }, () => ({ wch: 6.5 }))
+    ];
+    ws['!rows'] = Array.from({ length: totalRows }, (_, idx) => ({ hpt: idx < 2 ? 20 : 19 }));
+
     const wb = XLSX.utils.book_new();
     const safeSheetName = `Roster ${MONTH_NAMES_ID[monthIdx]} ${year}`.slice(0, 31);
     XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
     const safeSub = subLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
     XLSX.writeFile(wb, `Roster_ALL_${safeSub}_${MONTH_NAMES_ID[monthIdx]}_${year}.xlsx`);
-    showToast(`Berhasil mengunduh Roster ${subLabel} (${rows.length} personil • ${MONTH_NAMES_ID[monthIdx]} ${year}).`, 'success');
+    showToast(`Berhasil mengunduh Roster ${subLabel} berwarna (${rows.length} personil • ${MONTH_NAMES_ID[monthIdx]} ${year}).`, 'success');
+}
+
+let pendingRosterExcelUpload = null;
+
+function resetRosterUploadModalState() {
+    pendingRosterExcelUpload = null;
+    const fileInput = document.getElementById('roster-excel-file');
+    const nameEl = document.getElementById('roster-excel-filename');
+    const summaryEl = document.getElementById('roster-excel-summary');
+    const wrapEl = document.getElementById('roster-upload-review-wrap');
+    const statsEl = document.getElementById('roster-upload-stats');
+    const warnEl = document.getElementById('roster-upload-warnings');
+    const prevEl = document.getElementById('roster-upload-preview');
+    const metaEl = document.getElementById('roster-upload-preview-meta');
+    const hintEl = document.getElementById('roster-upload-footer-hint');
+    const btn = document.getElementById('btn-apply-roster-upload');
+    const modeSel = document.getElementById('roster-upload-save-mode');
+    if (fileInput) fileInput.value = '';
+    if (nameEl) nameEl.textContent = 'Pilih file Excel (.xlsx, .xls, .csv)';
+    if (summaryEl) { summaryEl.classList.add('hidden'); summaryEl.textContent = ''; }
+    if (wrapEl) wrapEl.classList.add('hidden');
+    if (statsEl) statsEl.innerHTML = '';
+    if (warnEl) { warnEl.classList.add('hidden'); warnEl.innerHTML = ''; }
+    if (prevEl) prevEl.innerHTML = '';
+    if (metaEl) metaEl.textContent = '';
+    if (hintEl) hintEl.textContent = 'Belum ada file dipilih.';
+    if (btn) btn.disabled = true;
+    if (modeSel) modeSel.value = 'overwrite';
+}
+
+function renderRosterUploadPreview() {
+    const staged = pendingRosterExcelUpload;
+    const wrapEl = document.getElementById('roster-upload-review-wrap');
+    const statsEl = document.getElementById('roster-upload-stats');
+    const warnEl = document.getElementById('roster-upload-warnings');
+    const prevEl = document.getElementById('roster-upload-preview');
+    const metaEl = document.getElementById('roster-upload-preview-meta');
+    const hintEl = document.getElementById('roster-upload-footer-hint');
+    const btn = document.getElementById('btn-apply-roster-upload');
+    if (!staged || !Array.isArray(staged.parsedRows) || !staged.parsedRows.length) {
+        if (wrapEl) wrapEl.classList.add('hidden');
+        if (btn) btn.disabled = true;
+        return;
+    }
+
+    const saveMode = document.getElementById('roster-upload-save-mode')?.value || 'overwrite';
+    const rows = staged.parsedRows;
+    const activeYmKey = staged.ymKey;
+    const inActiveMonthRows = rosterState.filter(r =>
+        typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, activeYmKey) : true
+    );
+    let estNew = 0;
+    let estUpdate = 0;
+    let estSkip = 0;
+    let estRemove = 0;
+
+    if (saveMode === 'replace_all') {
+        estNew = rows.length;
+        estRemove = inActiveMonthRows.length;
+    } else {
+        rows.forEach(item => {
+            const existing = rosterState.find(r =>
+                (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
+                (item.nama !== '-' && String(r.nama).trim().toLowerCase() === item.nama.toLowerCase())
+            );
+            const existsInThisMonth = existing
+                ? (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(existing, activeYmKey) : true)
+                : false;
+            if (existsInThisMonth) {
+                if (saveMode === 'append') estSkip++;
+                else estUpdate++;
+            } else {
+                estNew++;
+            }
+        });
+    }
+
+    // Deteksi kode roster di Excel yang belum terdaftar di Master Kode Roster
+    const unknownCodes = new Set();
+    rows.forEach(item => {
+        Object.values(item.monthSched || {}).forEach(code => {
+            const c = String(code || '').trim().toUpperCase();
+            if (!c || c === '-') return;
+            if (typeof validateMasterRosterCode === 'function' && !validateMasterRosterCode(c).valid) {
+                unknownCodes.add(c);
+            }
+        });
+    });
+
+    if (wrapEl) wrapEl.classList.remove('hidden');
+    const summaryEl = document.getElementById('roster-excel-summary');
+    if (summaryEl) {
+        const periodTxt = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`.trim();
+        summaryEl.textContent = `${rows.length} personil terbaca • ${periodTxt} (${staged.dayColCount} kolom tgl)`;
+        summaryEl.classList.remove('hidden');
+    }
+    if (statsEl) {
+        const periodTxt = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`;
+        const fourthCard = saveMode === 'replace_all'
+            ? `<div class="p-2.5 rounded-xl bg-red-50 border border-red-200 text-center"><p class="text-xs font-extrabold font-mono text-red-700">${estRemove}</p><p class="text-[9px] font-semibold text-red-600 mt-0.5">Data Bulan Ini Diganti</p></div>`
+            : (saveMode === 'append'
+                ? `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-center"><p class="text-xs font-extrabold font-mono text-amber-700">${estSkip}</p><p class="text-[9px] font-semibold text-amber-700 mt-0.5">Dilewati (Sudah Ada)</p></div>`
+                : `<div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-center"><p class="text-xs font-extrabold font-mono text-sky-700">${estUpdate}</p><p class="text-[9px] font-semibold text-sky-700 mt-0.5">Diperbarui</p></div>`);
+        statsEl.innerHTML = `
+            <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-center">
+                <p class="text-xs font-extrabold font-mono text-teal-700">${rows.length}</p>
+                <p class="text-[9px] font-semibold text-teal-700 mt-0.5">Total Personil</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-center">
+                <p class="text-[11px] font-extrabold text-gray-800 truncate">${escapeHtml(periodTxt)}</p>
+                <p class="text-[9px] font-semibold text-gray-500 mt-0.5">${staged.dayColCount} Kolom Tgl</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
+                <p class="text-xs font-extrabold font-mono text-emerald-700">${estNew}</p>
+                <p class="text-[9px] font-semibold text-emerald-700 mt-0.5">${saveMode === 'replace_all' ? 'Masuk Bulan Ini' : 'Personil Baru'}</p>
+            </div>
+            ${fourthCard}
+        `;
+    }
+
+    if (warnEl) {
+        if (unknownCodes.size > 0) {
+            const listTxt = Array.from(unknownCodes).slice(0, 10).join(', ');
+            warnEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-600"></i><strong>Info Kode Khusus:</strong> Ditemukan ${unknownCodes.size} kode belum terdaftar di Master Data Kode Roster (<strong>${escapeHtml(listTxt)}${unknownCodes.size > 10 ? ', ...' : ''}</strong>). Data tetap bisa diimport, lalu daftarkan kode tsb di <em>Master Data → Kode Roster</em> agar prioritas unitnya terbaca di Roster Daily.`;
+            warnEl.classList.remove('hidden');
+        } else {
+            warnEl.classList.add('hidden');
+            warnEl.innerHTML = '';
+        }
+    }
+
+    if (metaEl) {
+        metaEl.textContent = `Menampilkan ${Math.min(rows.length, 15)} dari ${rows.length} personil`;
+    }
+
+    if (prevEl) {
+        const sample = rows.slice(0, 15);
+        prevEl.innerHTML = `
+            <table class="w-full text-left border-collapse text-[10px] min-w-[560px]">
+                <thead class="bg-gray-50 border-b border-gray-200 text-[9px] font-bold uppercase text-gray-600 sticky top-0">
+                    <tr>
+                        <th class="py-1.5 px-2 text-center w-8">No</th>
+                        <th class="py-1.5 px-2">NRP</th>
+                        <th class="py-1.5 px-2">Nama</th>
+                        <th class="py-1.5 px-2">Jabatan</th>
+                        <th class="py-1.5 px-2">Unit</th>
+                        <th class="py-1.5 px-2">Lokasi</th>
+                        <th class="py-1.5 px-2 text-center">OFF</th>
+                        <th class="py-1.5 px-2 text-center">Jadwal</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    ${sample.map((item, idx) => {
+            const filledDays = Object.keys(item.monthSched || {}).length;
+            const offDisp = typeof formatRosterOffDayShort === 'function' ? formatRosterOffDayShort(item.offDay || '-') : (item.offDay || '-');
+            return `
+                            <tr class="hover:bg-teal-50/30">
+                                <td class="py-1.5 px-2 text-center font-mono text-gray-400">${idx + 1}</td>
+                                <td class="py-1.5 px-2 font-mono text-teal-700 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
+                                <td class="py-1.5 px-2 font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.nama)}</td>
+                                <td class="py-1.5 px-2 text-gray-600 whitespace-nowrap">${escapeHtml(item.jabatan || '-')}</td>
+                                <td class="py-1.5 px-2 font-mono text-gray-700 whitespace-nowrap">${escapeHtml(item.unit || '-')}</td>
+                                <td class="py-1.5 px-2 text-gray-600 whitespace-nowrap">${escapeHtml(item.lokasi || '-')}</td>
+                                <td class="py-1.5 px-2 text-center font-semibold text-red-600 whitespace-nowrap">${escapeHtml(offDisp)}</td>
+                                <td class="py-1.5 px-2 text-center font-mono text-gray-600 whitespace-nowrap">${filledDays}/${staged.daysInMonth} hr</td>
+                            </tr>
+                        `;
+        }).join('')}
+                </tbody>
+            </table>
+            ${rows.length > 15 ? `<p class="px-3 py-1.5 bg-gray-50 border-t border-gray-100 text-[9.5px] text-gray-500 text-center">+ ${rows.length - 15} personil lainnya siap diimport...</p>` : ''}
+        `;
+    }
+
+    if (hintEl) {
+        const periodTxt = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`.trim();
+        hintEl.textContent = saveMode === 'replace_all'
+            ? `Mengganti data bulan ${periodTxt} dengan ${rows.length} personil (data bulan lain tetap aman).`
+            : `Siap mengimport ${rows.length} personil ke bulan ${periodTxt} (bulan lain tetap aman).`;
+    }
+    if (btn) btn.disabled = false;
 }
 
 function handleRosterExcelUpload(event) {
@@ -3306,6 +4198,9 @@ function handleRosterExcelUpload(event) {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
     }
+
+    const nameEl = document.getElementById('roster-excel-filename');
+    if (nameEl) nameEl.textContent = file.name;
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const defaultJabatan = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.defaultJabatan || 'Operator Crane';
@@ -3330,9 +4225,10 @@ function handleRosterExcelUpload(event) {
 
             const nrpCol = findCol(['NRP', 'NIK']);
             const namaCol = findCol(['NAMA', 'NAMA MANPOWER', 'NAME']);
+            const jabatanCol = findCol(['JABATAN', 'ROLE', 'POSITION', 'POSISI']);
             const unitCol = findCol(['UNIT', 'NO UNIT']);
+            const lokasiCol = findCol(['LOKASI', 'LOCATION', 'AREA', 'CLUSTER', 'PIT', 'SITE', 'PENEMPATAN']);
             const offCol = findCol(['OFF', 'HARI OFF', 'OFF DAY']);
-            const jabatanCol = findCol(['JABATAN', 'ROLE', 'POSITION']);
 
             const dayCols = {};
             headerRow.forEach((h, idx) => {
@@ -3348,14 +4244,15 @@ function handleRosterExcelUpload(event) {
                 const row = aoa[rIdx];
                 if (!Array.isArray(row)) continue;
                 const nrp = nrpCol >= 0 ? String(row[nrpCol] || '').trim() : '';
-                const nama = namaCol >= 0 ? String(row[namaCol] || '').trim() : '';
+                const rawNama = namaCol >= 0 ? String(row[namaCol] || '').trim() : '';
+                const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
 
                 if (!nrp && !nama) continue;
                 if (/^shift\s*[12]$/i.test(nama) || /^shift\s*[12]$/i.test(nrp)) continue;
 
                 const matchedMp = manpowerState.find(m =>
                     (nrp && String(m.nrp).trim().toLowerCase() === nrp.toLowerCase()) ||
-                    (nama && String(m.nama).trim().toLowerCase() === nama.toLowerCase())
+                    (nama && (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m.nama) : String(m.nama).trim()).toLowerCase() === nama.toLowerCase())
                 );
 
                 let monthSched = {};
@@ -3376,79 +4273,44 @@ function handleRosterExcelUpload(event) {
                     offDay = detectOffDayFromSchedule(year, monthIdx, monthSched, daysInMonth);
                 }
 
+                const excelJabatan = jabatanCol >= 0 ? String(row[jabatanCol] || '').trim() : '';
+                const excelLokasi = lokasiCol >= 0 ? String(row[lokasiCol] || '').trim() : '';
+
+                const cleanExcelNama = typeof stripLegacyTiaSuffix === 'function'
+                    ? stripLegacyTiaSuffix(nama || matchedMp?.nama || '-') || '-'
+                    : (nama || matchedMp?.nama || '-');
                 parsedRows.push({
                     nrp: nrp || matchedMp?.nrp || '-',
-                    nama: nama || matchedMp?.nama || '-',
-                    jabatan: matchedMp?.jabatan || (jabatanCol >= 0 ? String(row[jabatanCol] || '').trim() : '') || defaultJabatan,
+                    nama: cleanExcelNama,
+                    jabatan: (excelJabatan && excelJabatan !== '-' ? excelJabatan : '') || matchedMp?.jabatan || defaultJabatan,
                     unit: unitCol >= 0 ? (String(row[unitCol] || '').trim().toUpperCase() || '-') : '-',
+                    lokasi: (excelLokasi && excelLokasi !== '-') ? excelLokasi : '-',
                     offDay: offDay || '-',
                     monthSched
                 });
             }
 
             if (!parsedRows.length) {
+                resetRosterUploadModalState();
+                const hintEl = document.getElementById('roster-upload-footer-hint');
+                if (hintEl) hintEl.textContent = 'File kosong atau header NRP / NAMA tidak ditemukan.';
                 showToast('File Roster kosong atau header NRP/NAMA tidak ditemukan.', 'error');
                 return;
             }
 
-            const saveMode = document.getElementById('roster-upload-save-mode')?.value || 'overwrite';
-            let added = 0;
-            let updated = 0;
-            let skipped = 0;
-            let nextId = rosterState.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
-
-            if (saveMode === 'overwrite' && activeRosterSubMenu === 'all') {
-                updated = rosterState.length;
-                rosterState = parsedRows.map(item => ({
-                    id: nextId++,
-                    nrp: item.nrp,
-                    nama: item.nama,
-                    jabatan: item.jabatan,
-                    unit: item.unit,
-                    offDay: item.offDay,
-                    scheduleByMonth: { [ymKey]: item.monthSched }
-                }));
-                added = rosterState.length;
-            } else {
-                parsedRows.forEach(item => {
-                    const existing = rosterState.find(r =>
-                        (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
-                        (item.nama !== '-' && String(r.nama).trim().toLowerCase() === item.nama.toLowerCase())
-                    );
-                    if (existing) {
-                        if (saveMode === 'append') {
-                            skipped++;
-                        } else {
-                            existing.nama = item.nama;
-                            existing.jabatan = item.jabatan;
-                            if (item.unit && item.unit !== '-') existing.unit = item.unit;
-                            if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
-                            if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
-                            existing.scheduleByMonth[ymKey] = item.monthSched;
-                            updated++;
-                        }
-                    } else {
-                        rosterState.push({
-                            id: nextId++,
-                            nrp: item.nrp,
-                            nama: item.nama,
-                            jabatan: item.jabatan,
-                            unit: item.unit,
-                            offDay: item.offDay,
-                            scheduleByMonth: { [ymKey]: item.monthSched }
-                        });
-                        added++;
-                    }
-                });
-            }
-
-            if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase(rosterState);
-            renderRosterTable();
-            renderManpowerTable();
-            closeRosterUploadModal();
-            showToast(formatUploadResultToast(`Roster SE (${daysInMonth} hari)`, { added, updated, skipped }, saveMode), 'success');
+            pendingRosterExcelUpload = {
+                fileName: file.name,
+                monthIdx,
+                year,
+                ymKey,
+                daysInMonth,
+                dayColCount: Object.keys(dayCols).length,
+                parsedRows
+            };
+            renderRosterUploadPreview();
         } catch (err) {
             console.error('Gagal membaca Excel Roster:', err);
+            resetRosterUploadModalState();
             showToast('File Excel Roster tidak dapat dibaca.', 'error');
         } finally {
             event.target.value = '';
@@ -3457,8 +4319,165 @@ function handleRosterExcelUpload(event) {
     reader.readAsArrayBuffer(file);
 }
 
+async function applyPendingRosterExcelUpload() {
+    const staged = pendingRosterExcelUpload;
+    if (!staged || !Array.isArray(staged.parsedRows) || !staged.parsedRows.length) return;
+    if (!hasRosterEditAccess(activeRosterSubMenu).allowed) {
+        closeRosterUploadModal();
+        requireRosterEditAccess(activeRosterSubMenu);
+        return;
+    }
+
+    const saveMode = document.getElementById('roster-upload-save-mode')?.value || 'overwrite';
+    const { ymKey, daysInMonth, parsedRows } = staged;
+
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        let nextId = rosterState.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
+        const touchedSet = new Set();
+        let removedNrps = [];
+
+        if (saveMode === 'replace_all') {
+            // Hapus hanya jadwal pada bulan aktif (ymKey); jadwal bulan lain (mis. Desember) tetap dipertahankan!
+            rosterState.forEach(r => {
+                const wasInMonth = typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true;
+                if (wasInMonth) {
+                    updated++;
+                    touchedSet.add(r);
+                }
+                if (r.scheduleByMonth && Object.prototype.hasOwnProperty.call(r.scheduleByMonth, ymKey)) {
+                    delete r.scheduleByMonth[ymKey];
+                }
+                if (r.unitByMonth && Object.prototype.hasOwnProperty.call(r.unitByMonth, ymKey)) {
+                    delete r.unitByMonth[ymKey];
+                }
+            });
+
+            parsedRows.forEach(item => {
+                const existing = rosterState.find(r =>
+                    (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
+                    (item.nama !== '-' && (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama).trim()).toLowerCase() === item.nama.toLowerCase())
+                );
+                if (existing) {
+                    existing.nama = item.nama;
+                    existing.jabatan = item.jabatan;
+                    if (item.unit && item.unit !== '-') existing.unit = item.unit;
+                    if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
+                    if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
+                    if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
+                    existing.scheduleByMonth[ymKey] = item.monthSched;
+                    touchedSet.add(existing);
+                } else {
+                    const newRow = {
+                        id: nextId++,
+                        nrp: item.nrp,
+                        nama: item.nama,
+                        jabatan: item.jabatan,
+                        unit: item.unit,
+                        lokasi: item.lokasi || '-',
+                        offDay: item.offDay,
+                        scheduleByMonth: { [ymKey]: item.monthSched }
+                    };
+                    rosterState.push(newRow);
+                    touchedSet.add(newRow);
+                }
+                added++;
+            });
+
+            // Pangkas baris yang sudah tidak memiliki jadwal di bulan mana pun
+            const keptRoster = [];
+            const orphanNrps = [];
+            rosterState.forEach(r => {
+                const remKeys = typeof getRosterRowMonthKeys === 'function'
+                    ? getRosterRowMonthKeys(r)
+                    : Object.keys(r.scheduleByMonth || {});
+                if (remKeys.length > 0) {
+                    keptRoster.push(r);
+                } else {
+                    touchedSet.delete(r);
+                    const cleanNrp = String(r.nrp || '').trim();
+                    if (cleanNrp && cleanNrp !== '-') orphanNrps.push(cleanNrp);
+                }
+            });
+            rosterState = keptRoster;
+            const survivingNrpSet = new Set(rosterState.map(r => String(r.nrp || '').trim().toLowerCase()));
+            removedNrps = orphanNrps.filter(n => !survivingNrpSet.has(n.toLowerCase()));
+        } else {
+            parsedRows.forEach(item => {
+                const existing = rosterState.find(r =>
+                    (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
+                    (item.nama !== '-' && (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama).trim()).toLowerCase() === item.nama.toLowerCase())
+                );
+                const existsInThisMonth = existing
+                    ? (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(existing, ymKey) : true)
+                    : false;
+                if (existing) {
+                    if (existsInThisMonth && saveMode === 'append') {
+                        skipped++;
+                    } else {
+                        existing.nama = item.nama;
+                        existing.jabatan = item.jabatan;
+                        if (item.unit && item.unit !== '-') existing.unit = item.unit;
+                        if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
+                        if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
+                        if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
+                        existing.scheduleByMonth[ymKey] = item.monthSched;
+                        touchedSet.add(existing);
+                        if (existsInThisMonth) updated++;
+                        else added++;
+                    }
+                } else {
+                    const newRow = {
+                        id: nextId++,
+                        nrp: item.nrp,
+                        nama: item.nama,
+                        jabatan: item.jabatan,
+                        unit: item.unit,
+                        lokasi: item.lokasi || '-',
+                        offDay: item.offDay,
+                        scheduleByMonth: { [ymKey]: item.monthSched }
+                    };
+                    rosterState.push(newRow);
+                    touchedSet.add(newRow);
+                    added++;
+                }
+            });
+        }
+
+        if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {
+            await deleteRosterRowsFromSupabase(removedNrps).catch(() => { });
+        }
+        const rowsToPush = Array.from(touchedSet);
+        if (rowsToPush.length > 0 && typeof pushRosterRowsToSupabase === 'function') {
+            const ok = await pushRosterRowsToSupabase(rowsToPush);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Roster SE gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        renderRosterTable();
+        if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+        if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+        renderManpowerTable();
+        if (typeof finishUploadProgressVisual === 'function') {
+            await finishUploadProgressVisual('Roster berhasil tersimpan!');
+        }
+        closeRosterUploadModal();
+        showToast(formatUploadResultToast(`Roster SE (${daysInMonth} hari)`, { added, updated, skipped }, saveMode), 'success');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-roster-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
+}
+
 function openRosterUploadModal() {
     if (!requireRosterEditAccess(activeRosterSubMenu, null, () => openRosterUploadModal())) return;
+    resetRosterUploadModalState();
     const modal = document.getElementById('modal-roster-upload');
     if (modal) {
         modal.classList.remove('hidden');
@@ -3467,6 +4486,7 @@ function openRosterUploadModal() {
 }
 
 function closeRosterUploadModal() {
+    resetRosterUploadModalState();
     const modal = document.getElementById('modal-roster-upload');
     if (modal) {
         modal.classList.add('hidden');
@@ -3530,14 +4550,32 @@ function toggleGenericTableSort(tableId, colIndex, type = 'text') {
 /* =====================================================================
  * 8. MODAL KONFIRMASI HAPUS DATA (REUSABLE)
  * ===================================================================== */
-function openConfirmDeleteModal({ title, message, confirmText, onConfirm }) {
+function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, onConfirm }) {
     pendingConfirmDeleteAction = typeof onConfirm === 'function' ? onConfirm : null;
+    const rowEl = document.getElementById('confirm-delete-row');
     const titleEl = document.getElementById('confirm-delete-title');
     const msgEl = document.getElementById('confirm-delete-message');
+    const btnIconEl = document.getElementById('btn-confirm-delete-icon');
     const btnTextEl = document.getElementById('btn-confirm-delete-text');
 
     if (titleEl) titleEl.textContent = title || 'Konfirmasi Hapus Data';
-    if (msgEl) msgEl.innerHTML = message || 'Apakah Anda yakin ingin menghapus data ini?';
+    const hasMessage = message === undefined ? true : Boolean(String(message || '').trim());
+    if (msgEl) {
+        if (hasMessage) {
+            msgEl.innerHTML = message === undefined ? 'Apakah Anda yakin ingin menghapus data ini?' : message;
+            msgEl.classList.remove('hidden');
+        } else {
+            msgEl.innerHTML = '';
+            msgEl.classList.add('hidden');
+        }
+    }
+    if (rowEl) {
+        rowEl.classList.toggle('items-center', !hasMessage);
+        rowEl.classList.toggle('items-start', hasMessage);
+    }
+    if (btnIconEl) {
+        btnIconEl.className = `fa-solid ${confirmIcon || 'fa-trash-can'}`;
+    }
     if (btnTextEl) btnTextEl.textContent = confirmText || 'Ya, Hapus';
 
     const modal = document.getElementById('modal-confirm-delete');
@@ -3628,29 +4666,8 @@ function normalizeExcelDate(val) {
 }
 
 function showToast(message, type = 'info') {
-    const container = document.getElementById('toast-container');
-    if (!container) return;
-
-    const styles = {
-        success: { bg: 'bg-emerald-600', icon: 'fa-circle-check' },
-        error: { bg: 'bg-red-600', icon: 'fa-circle-exclamation' },
-        info: { bg: 'bg-gray-800', icon: 'fa-circle-info' }
-    };
-    const st = styles[type] || styles.info;
-
-    const el = document.createElement('div');
-    el.className = `pointer-events-auto ${st.bg} text-white px-3.5 py-2.5 rounded-xl shadow-lg flex items-center gap-2.5 text-xs font-medium transition-all duration-300 opacity-0 translate-y-2`;
-    el.innerHTML = `<i class="fa-solid ${st.icon} shrink-0"></i><span class="leading-snug">${escapeHtml(message)}</span>`;
-    container.appendChild(el);
-
-    requestAnimationFrame(() => {
-        el.classList.remove('opacity-0', 'translate-y-2');
-    });
-
-    setTimeout(() => {
-        el.classList.add('opacity-0', 'translate-y-2');
-        setTimeout(() => el.remove(), 300);
-    }, 3400);
+    // Notifikasi toast melayang dinonaktifkan sepenuhnya sesuai preferensi UI bersih
+    return;
 }
 
 /* =====================================================================
@@ -3674,6 +4691,78 @@ function sanitizeExternalUrl(rawUrl) {
     if (/^javascript:|^data:|^vbscript:/i.test(trimmed)) return '';
     if (/^https?:\/\//i.test(trimmed)) return trimmed;
     return `https://${trimmed}`;
+}
+
+const INFO_AUTO_LINK_REGEX = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|(?<![@\w/.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|co\.id|go\.id|or\.id|ac\.id|sch\.id|web\.id|my\.id|id|net|org|io|app|me|ly|gle|ee|be|gg|ai|dev|xyz|at|link|site|online)(?:\/[^\s<>"']*)?)/gi;
+
+function splitTrailingUrlPunctuation(rawToken) {
+    let url = String(rawToken || '');
+    let trail = '';
+    while (url.length > 0) {
+        const last = url[url.length - 1];
+        if (/[.,;:!?'"\]\}>]/.test(last)) {
+            trail = last + trail;
+            url = url.slice(0, -1);
+            continue;
+        }
+        if (last === ')') {
+            const opens = (url.match(/\(/g) || []).length;
+            const closes = (url.match(/\)/g) || []).length;
+            if (closes > opens) {
+                trail = last + trail;
+                url = url.slice(0, -1);
+                continue;
+            }
+        }
+        break;
+    }
+    return { url, trail };
+}
+
+function linkifyInfoText(rawText, variant = 'light') {
+    const str = String(rawText ?? '');
+    if (!str) return '';
+    const linkCls = variant === 'dark'
+        ? 'text-white underline decoration-white/80 underline-offset-2 break-all font-medium hover:text-blue-100'
+        : 'text-sky-600 hover:text-sky-700 underline decoration-sky-400/70 underline-offset-2 break-all font-medium';
+
+    INFO_AUTO_LINK_REGEX.lastIndex = 0;
+    let out = '';
+    let lastIndex = 0;
+    let match;
+
+    while ((match = INFO_AUTO_LINK_REGEX.exec(str)) !== null) {
+        const startIdx = match.index;
+        const fullMatch = match[0];
+        if (startIdx > lastIndex) {
+            out += escapeHtml(str.slice(lastIndex, startIdx));
+        }
+
+        const { url, trail } = splitTrailingUrlPunctuation(fullMatch);
+        const safeHref = url ? sanitizeExternalUrl(url) : '';
+        if (safeHref) {
+            out += `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="${linkCls}">${escapeHtml(url)}</a>${escapeHtml(trail)}`;
+        } else {
+            out += escapeHtml(fullMatch);
+        }
+        lastIndex = startIdx + fullMatch.length;
+    }
+
+    if (lastIndex < str.length) {
+        out += escapeHtml(str.slice(lastIndex));
+    }
+    return out;
+}
+
+function getUnembeddedLegacyInfoLinks(item) {
+    if (!item || !Array.isArray(item.links) || !item.links.length) return [];
+    const descLower = String(item.deskripsi || '').toLowerCase();
+    return item.links.filter(lnk => {
+        const u = String(lnk?.url || '').trim();
+        if (!u) return false;
+        const bare = u.replace(/^https?:\/\//i, '').toLowerCase();
+        return !descLower.includes(u.toLowerCase()) && !descLower.includes(bare);
+    });
 }
 
 function formatNowWitaLabel() {
@@ -3719,7 +4808,11 @@ function formatCountdownClock(ms) {
 function isInfoVisibleToProfile(item, profile) {
     if (profile.type === 'admin') return true;
     if (item.audiensAll) return true;
-    return Array.isArray(item.audiens) && item.audiens.includes(profile.jabatan);
+    return Array.isArray(item.audiens) && item.audiens.some(aud =>
+        typeof matchesMasterJabatan === 'function'
+            ? matchesMasterJabatan(profile.jabatan, aud)
+            : String(aud || '').trim().toLowerCase() === String(profile.jabatan || '').trim().toLowerCase()
+    );
 }
 
 /**
@@ -3730,11 +4823,6 @@ function setActiveUserProfile(profileKey, notify = true) {
     if (!USER_ACCESS_PROFILES[profileKey]) return;
     activeUserProfileKey = profileKey;
     const profile = getActiveUserProfile();
-
-    const sideSelect = document.getElementById('sidebar-role-switcher');
-    const infoSelect = document.getElementById('info-role-switcher');
-    if (sideSelect) sideSelect.value = profileKey;
-    if (infoSelect) infoSelect.value = profileKey;
 
     const avatarEl = document.getElementById('sidebar-user-avatar');
     const nameEl = document.getElementById('sidebar-user-name');
@@ -3856,12 +4944,340 @@ function getInfoCategoryDotColor(kategori) {
 const INFO_QUICK_EMOJIS = ['👍', '❤️', '🔥', '✅', '👏', '🙏', '💪', '⚠️'];
 let openInfoEmojiPickerId = null;
 let openChatEmojiBarId = null;
+let _infoChatShouldScrollBottom = false;
+let _activeShareInfoContext = null;
+let infoModalPhotos = [];
+let infoModalRemovedPhotos = [];
+let _infoLightboxPhotos = [];
+let _infoLightboxIndex = 0;
+let _infoLightboxTitle = '';
 
 function ensureInfoSocialState(item) {
     if (!item) return;
     if (!Array.isArray(item.likes)) item.likes = [];
     if (!item.reactions || typeof item.reactions !== 'object') item.reactions = {};
     if (typeof item.shares !== 'number' || Number.isNaN(item.shares)) item.shares = 0;
+    if (!Array.isArray(item.photos)) item.photos = [];
+}
+
+function getInformasiPhotos(item) {
+    if (!item) return [];
+    const safeUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function'
+        ? sanitizeSafeMediaUrl(u)
+        : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
+    const out = [];
+    const seen = new Set();
+    const addEntry = (p) => {
+        if (!p || typeof p !== 'object') return;
+        const url = safeUrl(p.url || p.viewUrl || p.photoUrl || p.driveUrl || '') || (p._localPreviewUrl || '');
+        if (!url) return;
+        const fileId = String(p.fileId || p.driveFileId || '').trim();
+        const mediaCode = String(p.mediaCode || '').trim();
+        const driveUrl = safeUrl(p.driveUrl || '') || (fileId ? `https://drive.google.com/file/d/${fileId}/view` : url);
+        const fileName = String(p.fileName || p.name || '').trim();
+        const dedup = fileId || mediaCode || url;
+        if (seen.has(dedup)) return;
+        seen.add(dedup);
+        out.push({ url, driveUrl, fileId, mediaCode, fileName });
+    };
+    if (Array.isArray(item.photos)) item.photos.forEach(addEntry);
+    if (item.photoUrl) {
+        addEntry({
+            url: item.photoUrl,
+            driveUrl: item.photoDriveFileId ? `https://drive.google.com/file/d/${item.photoDriveFileId}/view` : item.photoUrl,
+            fileId: item.photoDriveFileId || '',
+            mediaCode: item.photoMediaCode || '',
+            fileName: item.photoName || ''
+        });
+    }
+    return out;
+}
+
+function compressInfoPhotoFile(file, maxEdge = 1440, quality = 0.84) {
+    return new Promise((resolve, reject) => {
+        if (!file || !file.type || !file.type.startsWith('image/')) {
+            reject(new Error('File harus berupa gambar (JPG, PNG, atau WEBP).'));
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Format gambar tidak dapat diproses.'));
+            img.onload = () => {
+                try {
+                    const origW = img.width || maxEdge;
+                    const origH = img.height || maxEdge;
+                    const scale = Math.min(1, maxEdge / Math.max(origW, origH));
+                    const outW = Math.max(1, Math.round(origW * scale));
+                    const outH = Math.max(1, Math.round(origH * scale));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = outW;
+                    canvas.height = outH;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, outW, outH);
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(img, 0, 0, outW, outH);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+function buildInfoImgFallbackOnError(fileId) {
+    const cleanId = String(fileId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!cleanId) return '';
+    return `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${cleanId}&sz=w1200';}"`;
+}
+
+function buildInformasiPhotosGalleryHtml(item, inChatRoom = false) {
+    const photos = getInformasiPhotos(item);
+    if (!photos.length) return '';
+
+    if (photos.length === 1) {
+        const p = photos[0];
+        const maxHCls = inChatRoom ? 'max-h-[520px]' : 'max-h-[400px]';
+        return `
+            <div class="mt-2">
+                <button type="button" onclick="openInfoPhotoLightbox(${item.id}, 0)"
+                    class="block w-full sm:w-auto max-w-full rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 hover:opacity-95 transition-opacity text-left group"
+                    title="Klik untuk memperbesar foto">
+                    <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.fileName || item.judul || 'Foto Informasi')}" loading="lazy"
+                        ${buildInfoImgFallbackOnError(p.fileId)}
+                        class="w-full sm:w-auto max-w-full ${maxHCls} object-contain bg-gray-50 block">
+                </button>
+            </div>
+        `;
+    }
+
+    const gridCols = photos.length === 2 ? 'grid-cols-2' : 'grid-cols-2';
+    return `
+        <div class="mt-2 grid ${gridCols} gap-1.5 max-w-xl">
+            ${photos.map((p, idx) => `
+                <button type="button" onclick="openInfoPhotoLightbox(${item.id}, ${idx})"
+                    class="relative rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 aspect-[4/3] hover:opacity-95 transition-opacity group"
+                    title="Klik untuk memperbesar foto (${idx + 1}/${photos.length})">
+                    <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.fileName || item.judul || 'Foto Informasi')}" loading="lazy"
+                        ${buildInfoImgFallbackOnError(p.fileId)}
+                        class="w-full h-full object-cover block">
+                </button>
+            `).join('')}
+        </div>
+    `;
+}
+
+function openInfoPhotoLightbox(infoId, startIdx = 0) {
+    const item = informasiState.find(i => Number(i.id) === Number(infoId));
+    if (!item) return;
+    const photos = getInformasiPhotos(item);
+    if (!photos.length) return;
+    _infoLightboxPhotos = photos;
+    _infoLightboxIndex = Math.max(0, Math.min(startIdx, photos.length - 1));
+    _infoLightboxTitle = item.judul || 'Foto Informasi';
+    renderInfoPhotoLightboxState();
+    const modal = document.getElementById('modal-info-photo-lightbox');
+    if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+}
+
+function renderInfoPhotoLightboxState() {
+    const p = _infoLightboxPhotos[_infoLightboxIndex];
+    if (!p) return;
+    const imgEl = document.getElementById('info-lightbox-img');
+    const titleEl = document.getElementById('info-lightbox-title');
+    const metaEl = document.getElementById('info-lightbox-meta');
+    const driveEl = document.getElementById('info-lightbox-drive-link');
+    const prevBtn = document.getElementById('info-lightbox-prev');
+    const nextBtn = document.getElementById('info-lightbox-next');
+
+    if (imgEl) {
+        delete imgEl.dataset.fb;
+        imgEl.onerror = () => {
+            if (!imgEl.dataset.fb && p.fileId) {
+                imgEl.dataset.fb = '1';
+                imgEl.src = `https://drive.google.com/thumbnail?id=${p.fileId}&sz=w1600`;
+            }
+        };
+        imgEl.src = p.url;
+    }
+    if (titleEl) {
+        titleEl.textContent = _infoLightboxPhotos.length > 1
+            ? `${_infoLightboxTitle} (${_infoLightboxIndex + 1}/${_infoLightboxPhotos.length})`
+            : _infoLightboxTitle;
+    }
+    if (metaEl) {
+        const parts = [p.mediaCode ? `Kode GAS: ${p.mediaCode}` : '', p.fileName || ''].filter(Boolean);
+        metaEl.textContent = parts.join(' • ');
+    }
+    if (driveEl) {
+        const openHref = p.driveUrl || p.url || '';
+        if (openHref && /^https?:\/\//i.test(openHref)) {
+            driveEl.href = openHref;
+            driveEl.classList.remove('hidden');
+            driveEl.classList.add('inline-flex');
+        } else {
+            driveEl.classList.add('hidden');
+            driveEl.classList.remove('inline-flex');
+        }
+    }
+    const multi = _infoLightboxPhotos.length > 1;
+    if (prevBtn) {
+        prevBtn.classList.toggle('hidden', !multi);
+        prevBtn.classList.toggle('flex', multi);
+    }
+    if (nextBtn) {
+        nextBtn.classList.toggle('hidden', !multi);
+        nextBtn.classList.toggle('flex', multi);
+    }
+}
+
+function stepInfoPhotoLightbox(delta) {
+    if (!_infoLightboxPhotos.length) return;
+    _infoLightboxIndex = (_infoLightboxIndex + delta + _infoLightboxPhotos.length) % _infoLightboxPhotos.length;
+    renderInfoPhotoLightboxState();
+}
+
+function closeInfoPhotoLightbox() {
+    const modal = document.getElementById('modal-info-photo-lightbox');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+function renderInfoModalPhotosPreview() {
+    const grid = document.getElementById('info-photos-preview-grid');
+    if (!grid) return;
+    if (!infoModalPhotos.length) {
+        grid.innerHTML = '';
+        grid.classList.add('hidden');
+        return;
+    }
+    grid.classList.remove('hidden');
+    grid.innerHTML = infoModalPhotos.map((p, idx) => {
+        const previewSrc = p.dataUrl || p.url || '';
+        const badgeText = p.mediaCode ? p.mediaCode : (p.isNew ? 'Siap Upload' : 'Tersimpan');
+        const badgeCls = p.isNew
+            ? 'bg-amber-500/90 text-white'
+            : 'bg-teal-600/90 text-white';
+        return `
+            <div class="relative rounded-xl overflow-hidden border border-gray-200 bg-white group">
+                <div class="aspect-square bg-gray-100 overflow-hidden">
+                    <img src="${escapeHtml(previewSrc)}" alt="${escapeHtml(p.fileName || 'Foto')}"
+                        ${buildInfoImgFallbackOnError(p.fileId)}
+                        class="w-full h-full object-cover">
+                </div>
+                <button type="button" onclick="removeInfoModalPhoto(${idx})" title="Hapus foto"
+                    class="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600/90 hover:bg-red-700 text-white flex items-center justify-center text-[10px] shadow-xs">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+                <div class="px-1.5 py-1 bg-white border-t border-gray-100">
+                    <p class="text-[8.5px] font-medium text-gray-700 truncate" title="${escapeHtml(p.fileName || '')}">${escapeHtml(p.fileName || `Foto ${idx + 1}`)}</p>
+                    <span class="inline-block mt-0.5 px-1 py-0.2 rounded text-[7.5px] font-mono font-semibold ${badgeCls}">${escapeHtml(badgeText)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function buildInfoPhotoFileNameFromTitle(judul, photoIdx = 0, totalPhotos = 1) {
+    const cleanTitle = String(judul || '')
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, ' ')
+        .replace(/[^a-zA-Z0-9\s_-]+/g, '')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 75);
+    const base = cleanTitle || 'Informasi_Beranda';
+    const suffix = totalPhotos > 1 ? `_${photoIdx + 1}` : '';
+    return `${base}${suffix}.jpg`;
+}
+
+function syncInfoModalPhotoNamesWithTitle() {
+    if (!Array.isArray(infoModalPhotos) || !infoModalPhotos.length) return;
+    const judulVal = String(document.getElementById('info-judul')?.value || '').trim();
+    if (!judulVal) return;
+    const total = infoModalPhotos.length;
+    let changed = false;
+    infoModalPhotos.forEach((p, idx) => {
+        if (p && p.isNew) {
+            const nextName = buildInfoPhotoFileNameFromTitle(judulVal, idx, total);
+            if (p.fileName !== nextName) {
+                p.fileName = nextName;
+                changed = true;
+            }
+        }
+    });
+    if (changed) renderInfoModalPhotosPreview();
+}
+
+async function handleInfoPhotoFilesSelected(event) {
+    const files = Array.from(event?.target?.files || []);
+    if (!files.length) return;
+    const statusEl = document.getElementById('info-photo-upload-status');
+    const maxPhotos = 4;
+    const remain = maxPhotos - infoModalPhotos.length;
+    if (remain <= 0) {
+        showToast(`Maksimal ${maxPhotos} foto per informasi.`, 'error');
+        event.target.value = '';
+        return;
+    }
+
+    const picked = files.slice(0, remain);
+    if (files.length > remain) {
+        showToast(`Hanya ${remain} foto tambahan yang diproses (maksimal ${maxPhotos} foto).`, 'info');
+    }
+
+    if (statusEl) {
+        statusEl.textContent = `Memproses & mengompresi ${picked.length} foto...`;
+        statusEl.classList.remove('hidden');
+    }
+
+    try {
+        const currentJudul = String(document.getElementById('info-judul')?.value || '').trim();
+        for (const f of picked) {
+            if (!f.type || !f.type.startsWith('image/')) continue;
+            const dataUrl = await compressInfoPhotoFile(f, 1440, 0.84);
+            const fallbackBase = String(f.name || 'foto_informasi.jpg').replace(/\.[^.]+$/, '');
+            infoModalPhotos.push({
+                isNew: true,
+                dataUrl,
+                url: '',
+                driveUrl: '',
+                mediaCode: '',
+                fileId: '',
+                fileName: currentJudul ? '' : `${fallbackBase}.jpg`
+            });
+        }
+        syncInfoModalPhotoNamesWithTitle();
+        renderInfoModalPhotosPreview();
+    } catch (err) {
+        showToast(err?.message || 'Gagal memproses foto yang dipilih.', 'error');
+    } finally {
+        if (statusEl) statusEl.classList.add('hidden');
+        if (event?.target) event.target.value = '';
+    }
+}
+
+function removeInfoModalPhoto(idx) {
+    const removed = infoModalPhotos[idx];
+    if (!removed) return;
+    if (!removed.isNew && (removed.fileId || removed.mediaCode)) {
+        infoModalRemovedPhotos.push({ fileId: removed.fileId, mediaCode: removed.mediaCode });
+    }
+    infoModalPhotos.splice(idx, 1);
+    syncInfoModalPhotoNamesWithTitle();
+    renderInfoModalPhotosPreview();
 }
 
 function getInfoAuthorInitials(name) {
@@ -3886,6 +5302,7 @@ function toggleInfoLike(infoId) {
     if (idx >= 0) item.likes.splice(idx, 1);
     else item.likes.push(key);
     renderInformasiSection();
+    if (typeof schedulePatchInformasiSocial === 'function') schedulePatchInformasiSocial(item);
 }
 
 function toggleInfoEmojiPicker(infoId, event) {
@@ -3917,6 +5334,7 @@ function toggleInfoEmojiReaction(infoId, emoji) {
     }
     openInfoEmojiPickerId = null;
     renderInformasiSection();
+    if (typeof schedulePatchInformasiSocial === 'function') schedulePatchInformasiSocial(item);
 }
 
 function extractFirstEmojiToken(rawStr) {
@@ -3978,53 +5396,195 @@ function copyTextFallback(text) {
     return ok;
 }
 
-async function shareInformasiPost(infoId) {
-    const item = informasiState.find(i => Number(i.id) === Number(infoId));
+function buildInfoSharePayload(item) {
+    const baseHref = window.location.href.split('#')[0];
+    const shareUrl = /^https?:\/\//i.test(baseHref) ? `${baseHref}#info-${item.id}` : '';
+    const firstLink = Array.isArray(item.links) && item.links.length ? item.links[0].url : '';
+    const photos = getInformasiPhotos(item);
+    const firstPhoto = photos.length ? (photos[0].driveUrl || photos[0].url) : '';
+    const shareTitle = String(item.judul || 'Informasi PANTAU SE').trim();
+    const lines = [
+        `*${shareTitle}*`,
+        '',
+        String(item.deskripsi || '').trim()
+    ];
+    if (firstPhoto) lines.push('', `Foto: ${firstPhoto}`);
+    if (firstLink) lines.push(`Lampiran: ${firstLink}`);
+    const shareTextNoUrl = lines.join('\n').trim();
+    const fullText = shareUrl ? `${shareTextNoUrl}\n\n${shareUrl}` : shareTextNoUrl;
+    const shortText = `${shareTitle} — ${String(item.deskripsi || '').replace(/\s+/g, ' ').trim().slice(0, 180)}`;
+    return {
+        infoId: item.id,
+        shareTitle,
+        shareUrl: shareUrl || firstLink || firstPhoto || window.location.href,
+        shareTextNoUrl,
+        fullText,
+        shortText,
+        previewThumb: photos.length ? photos[0].url : '',
+        previewFileId: photos.length ? photos[0].fileId : ''
+    };
+}
+
+function recordInfoShareSuccess(item) {
     if (!item) return;
     ensureInfoSocialState(item);
+    item.shares += 1;
+    renderInformasiSection();
+    if (typeof schedulePatchInformasiSocial === 'function') schedulePatchInformasiSocial(item);
+}
 
-    const baseHref = window.location.href.split('#')[0];
-    const shareUrl = `${baseHref}#info-${item.id}`;
-    const firstLink = Array.isArray(item.links) && item.links.length ? item.links[0].url : '';
-    const shareTitle = `[${item.kategori}] ${item.judul}`;
-    const shareText = `${shareTitle}\n${item.deskripsi}${firstLink ? `\nLampiran: ${firstLink}` : ''}\n${shareUrl}`;
+function openInfoShareSheet(item, payload) {
+    _activeShareInfoContext = { item, payload };
+    const modal = document.getElementById('modal-info-share-sheet');
+    const previewEl = document.getElementById('info-share-preview');
+    const nativeBtn = document.getElementById('btn-info-share-native');
+    if (previewEl) {
+        const snippet = String(item.deskripsi || '').replace(/\s+/g, ' ').trim();
+        previewEl.innerHTML = `
+            ${payload.previewThumb ? `
+                <img src="${escapeHtml(payload.previewThumb)}" alt="Preview"
+                    ${buildInfoImgFallbackOnError(payload.previewFileId)}
+                    class="w-12 h-12 rounded-lg object-cover border border-gray-200 shrink-0 bg-white">
+            ` : `
+                <div class="w-10 h-10 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-bullhorn text-sm"></i>
+                </div>
+            `}
+            <div class="min-w-0 flex-1">
+                <p class="text-xs font-bold text-gray-900 line-clamp-1">${escapeHtml(item.judul)}</p>
+                <p class="text-[10.5px] text-gray-500 line-clamp-2 mt-0.5">${escapeHtml(snippet)}</p>
+            </div>
+        `;
+    }
+    if (nativeBtn) {
+        const hasNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+        nativeBtn.classList.toggle('hidden', !hasNativeShare);
+        nativeBtn.classList.toggle('inline-flex', hasNativeShare);
+    }
+    if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+}
 
-    try {
-        if (navigator.share && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
-            await navigator.share({ title: shareTitle, text: `${shareTitle}\n${item.deskripsi}`, url: shareUrl });
-            item.shares += 1;
-            renderInformasiSection();
-            showToast('Postingan berhasil dibagikan.', 'success');
-            return;
+function closeInfoShareSheet() {
+    const modal = document.getElementById('modal-info-share-sheet');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+async function triggerInfoShareTarget(target) {
+    const ctx = _activeShareInfoContext;
+    if (!ctx || !ctx.item || !ctx.payload) return;
+    const { item, payload } = ctx;
+
+    if (target === 'native') {
+        try {
+            if (navigator.share) {
+                const shareData = { title: payload.shareTitle, text: payload.shareTextNoUrl };
+                if (/^https?:\/\//i.test(payload.shareUrl)) shareData.url = payload.shareUrl;
+                await navigator.share(shareData);
+                closeInfoShareSheet();
+                recordInfoShareSuccess(item);
+                showToast('Informasi berhasil dibagikan.', 'success');
+                return;
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
         }
-    } catch (err) {
-        if (err && err.name === 'AbortError') return;
+        showToast('Perangkat/browser ini tidak mendukung menu bagikan sistem.', 'info');
+        return;
     }
 
+    if (target === 'whatsapp') {
+        window.open(`https://wa.me/?text=${encodeURIComponent(payload.fullText)}`, '_blank', 'noopener,noreferrer');
+        closeInfoShareSheet();
+        recordInfoShareSuccess(item);
+        return;
+    }
+
+    if (target === 'facebook') {
+        const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(payload.shareUrl)}&quote=${encodeURIComponent(payload.shareTextNoUrl)}`;
+        window.open(fbUrl, '_blank', 'noopener,noreferrer');
+        closeInfoShareSheet();
+        recordInfoShareSuccess(item);
+        return;
+    }
+
+    if (target === 'telegram') {
+        const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(payload.shareUrl)}&text=${encodeURIComponent(payload.shareTextNoUrl)}`;
+        window.open(tgUrl, '_blank', 'noopener,noreferrer');
+        closeInfoShareSheet();
+        recordInfoShareSuccess(item);
+        return;
+    }
+
+    if (target === 'twitter') {
+        const twUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(payload.shortText)}&url=${encodeURIComponent(payload.shareUrl)}`;
+        window.open(twUrl, '_blank', 'noopener,noreferrer');
+        closeInfoShareSheet();
+        recordInfoShareSuccess(item);
+        return;
+    }
+
+    if (target === 'email') {
+        window.location.href = `mailto:?subject=${encodeURIComponent(payload.shareTitle)}&body=${encodeURIComponent(payload.fullText)}`;
+        closeInfoShareSheet();
+        recordInfoShareSuccess(item);
+        return;
+    }
+
+    // Default / copy
     let copied = false;
     try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(shareText);
+            await navigator.clipboard.writeText(payload.fullText);
             copied = true;
         }
     } catch (_) {
         copied = false;
     }
-    if (!copied) copied = copyTextFallback(shareText);
-
-    item.shares += 1;
-    renderInformasiSection();
+    if (!copied) copied = copyTextFallback(payload.fullText);
+    closeInfoShareSheet();
+    recordInfoShareSuccess(item);
     showToast(
-        copied ? 'Link & isi postingan berhasil disalin — siap dibagikan!' : 'Siap dibagikan.',
+        copied ? 'Isi & link informasi berhasil disalin — siap ditempel di aplikasi apa saja!' : 'Siap dibagikan.',
         copied ? 'success' : 'info'
     );
+}
+
+async function shareInformasiPost(infoId) {
+    const item = informasiState.find(i => Number(i.id) === Number(infoId));
+    if (!item) return;
+    ensureInfoSocialState(item);
+
+    const payload = buildInfoSharePayload(item);
+
+    // 1. Pada HP (Android/iOS/PWA) & Desktop yang mendukung Web Share API (Edge/Safari),
+    //    langsung munculkan OS Share Sheet berisi aplikasi terpasang (WA, FB, Telegram, dll.)
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+        try {
+            const shareData = { title: payload.shareTitle, text: payload.shareTextNoUrl };
+            if (/^https?:\/\//i.test(payload.shareUrl)) shareData.url = payload.shareUrl;
+            await navigator.share(shareData);
+            recordInfoShareSuccess(item);
+            showToast('Postingan berhasil dibagikan.', 'success');
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+        }
+    }
+
+    // 2. Fallback untuk Chrome Desktop / Firefox / browser tanpa Web Share API:
+    //    tampilkan modal pilihan aplikasi berbagi (WhatsApp, Facebook, Telegram, X, Email, Salin)
+    openInfoShareSheet(item, payload);
 }
 
 function buildThreadsActionBarHtml(item, profile, inChatRoom = false) {
     ensureInfoSocialState(item);
     const key = profile.key;
-    const likeCount = item.likes.length;
-    const liked = item.likes.includes(key);
     const commentCount = Array.isArray(item.comments) ? item.comments.length : 0;
     const reactionEntries = Object.entries(item.reactions).filter(([, users]) => Array.isArray(users) && users.length > 0);
     const totalReactions = getInfoReactionTotal(item);
@@ -4072,29 +5632,23 @@ function buildThreadsActionBarHtml(item, profile, inChatRoom = false) {
 
     return `
         ${reactionChipsHtml}
-        <div class="relative flex flex-wrap items-center gap-0.5 sm:gap-1 mt-1.5 -ml-1.5 select-none">
-            <button type="button" onclick="toggleInfoLike(${item.id})" title="Suka"
-                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full hover:bg-rose-50 transition-colors ${liked ? 'text-rose-600' : 'text-gray-600 hover:text-rose-600'}">
-                <i class="${liked ? 'fa-solid' : 'fa-regular'} fa-heart text-[10.5px]"></i>
-                ${likeCount > 0 ? `<span class="text-[9px] font-medium tabular-nums">${likeCount}</span>` : ''}
-            </button>
-
-            <button type="button" onclick="${commentBtnAction}" title="Respon &amp; Komentar"
+        <div class="relative flex flex-wrap items-center gap-1 sm:gap-1.5 mt-1.5 -ml-1.5 select-none">
+            <button type="button" onclick="${commentBtnAction}" title="Obrolan &amp; Komentar"
                 class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors">
-                <i class="fa-regular fa-comment text-[10.5px]"></i>
-                ${commentCount > 0 ? `<span class="text-[9px] font-medium tabular-nums">${commentCount}</span>` : ''}
+                <i class="fa-regular fa-comment text-[11px]"></i>
+                ${commentCount > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${commentCount}</span>` : ''}
             </button>
 
-            <button type="button" onclick="toggleInfoEmojiPicker(${item.id}, event)" title="Kirim Stiker / Emoji Keyboard HP"
+            <button type="button" onclick="toggleInfoEmojiPicker(${item.id}, event)" title="Kirim Stiker / Emoji"
                 class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full transition-colors ${isPickerOpen ? 'bg-teal-50 text-teal-700' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}">
-                <i class="fa-regular fa-face-smile text-[10.5px]"></i>
-                ${totalReactions > 0 ? `<span class="text-[9px] font-medium tabular-nums">${totalReactions}</span>` : ''}
+                <i class="fa-regular fa-face-smile text-[11px]"></i>
+                ${totalReactions > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${totalReactions}</span>` : ''}
             </button>
 
-            <button type="button" onclick="shareInformasiPost(${item.id})" title="Bagikan / Salin Link Postingan"
+            <button type="button" onclick="shareInformasiPost(${item.id})" title="Bagikan ke WhatsApp, Facebook, dll."
                 class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors">
-                <i class="fa-regular fa-paper-plane text-[10px]"></i>
-                ${item.shares > 0 ? `<span class="text-[9px] font-medium tabular-nums">${item.shares}</span>` : ''}
+                <i class="fa-regular fa-paper-plane text-[10.5px]"></i>
+                ${item.shares > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${item.shares}</span>` : ''}
             </button>
             ${pickerPopoverHtml}
         </div>
@@ -4130,9 +5684,10 @@ function renderInformasiChatRoom(item, profile) {
     const cardAccent = getInfoCardAccent(item.kategori);
     const editedMeta = item.editedBy ? ` · Diedit oleh ${escapeHtml(item.editedBy)}` : '';
 
-    const linksHtml = Array.isArray(item.links) && item.links.length
+    const legacyLinks = getUnembeddedLegacyInfoLinks(item);
+    const linksHtml = legacyLinks.length
         ? `<div class="flex flex-wrap items-center gap-2 mt-2">
-                ${item.links.map(lnk => `
+                ${legacyLinks.map(lnk => `
                     <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50/70 hover:bg-teal-100 border border-teal-200 text-[10px] font-medium text-teal-700 transition-colors">
                         <i class="fa-solid fa-link text-[9px]"></i>
                         <span>${escapeHtml(lnk.label || lnk.url)}</span>
@@ -4141,10 +5696,6 @@ function renderInformasiChatRoom(item, profile) {
                 `).join('')}
            </div>`
         : '';
-
-    const roleOptionsHtml = Object.values(USER_ACCESS_PROFILES).map(u =>
-        `<option value="${escapeHtml(u.key)}" ${u.key === profile.key ? 'selected' : ''}>${escapeHtml(u.nama)} (${escapeHtml(u.jabatan)})</option>`
-    ).join('');
 
     const messagesHtml = comments.length
         ? comments.map(c => {
@@ -4164,7 +5715,7 @@ function renderInformasiChatRoom(item, profile) {
                                     ` : ''}
                                 </div>
                             </div>
-                            <p class="text-xs text-white leading-relaxed break-words whitespace-pre-line">${escapeHtml(c.text)}</p>
+                            <p class="text-xs text-white leading-relaxed break-words whitespace-pre-line">${linkifyInfoText(c.text, 'dark')}</p>
                         </div>
                     </div>
                 `;
@@ -4197,7 +5748,7 @@ function renderInformasiChatRoom(item, profile) {
                                 ` : ''}
                             </div>
                         </div>
-                        <p class="text-xs text-gray-700 leading-relaxed break-words whitespace-pre-line">${escapeHtml(c.text)}</p>
+                        <p class="text-xs text-gray-700 leading-relaxed break-words whitespace-pre-line">${linkifyInfoText(c.text, 'light')}</p>
                     </div>
                 </div>
             `;
@@ -4250,6 +5801,7 @@ function renderInformasiChatRoom(item, profile) {
                     <input
                         type="text"
                         id="info-comment-input-${item.id}"
+                        data-info-chat-input="1"
                         required
                         autocomplete="off"
                         placeholder="Tulis balasan atau emoji sebagai ${escapeHtml(profile.nama)}..."
@@ -4264,27 +5816,25 @@ function renderInformasiChatRoom(item, profile) {
         `;
     }
 
+    const photosHtml = buildInformasiPhotosGalleryHtml(item, true);
+
     chatView.innerHTML = `
         <!-- Header Ruang Obrolan -->
         <div class="px-4 py-2.5 bg-white border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
                 <button type="button" onclick="closeInfoChatRoom()"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-teal-50 text-gray-700 hover:text-teal-700 text-xs font-semibold transition-colors shrink-0">
+                    class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-teal-50 text-gray-700 hover:text-teal-700 text-xs font-semibold transition-colors shrink-0">
                     <i class="fa-solid fa-arrow-left text-[10px]"></i>
                     <span>Kembali</span>
                 </button>
                 <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
-                        <span class="px-1.5 py-0.5 rounded-full text-[8px] leading-tight font-bold shrink-0 ${catStyle}">${escapeHtml(item.kategori)}</span>
+                        ${isAdmin ? `<span class="px-1.5 py-0.5 rounded-full text-[8px] leading-tight font-bold shrink-0 ${catStyle}">${escapeHtml(item.kategori)}</span>` : ''}
                         <h3 class="text-[13px] sm:text-[14px] font-bold text-gray-900 truncate">${escapeHtml(item.judul)}</h3>
                     </div>
                 </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-                <select onchange="setActiveUserProfile(this.value)" title="Simulasi Akun Obrolan"
-                    class="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-[10px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    ${roleOptionsHtml}
-                </select>
                 ${canEdit ? `
                     <button type="button" onclick="openInformasiModal(${item.id})" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-teal-50 text-gray-600 hover:text-teal-700 text-[10px] font-semibold transition-colors" title="Edit Informasi">
                         <i class="fa-solid fa-pen-to-square"></i>
@@ -4298,66 +5848,170 @@ function renderInformasiChatRoom(item, profile) {
             </div>
         </div>
 
-        <!-- Informasi Utama (Tetap Tampil di Atas Obrolan agar Fokus) -->
-        <div class="px-3.5 sm:px-5 py-2.5 bg-white border-b border-gray-200 shrink-0 max-h-[34vh] overflow-y-auto">
-            <div class="flex items-start gap-2.5">
-                <div class="relative w-7 h-7 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-[9px] shrink-0 shadow-xs">
-                    ${escapeHtml(getInfoAuthorInitials(item.createdBy || 'Admin SE'))}
-                    <span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${getInfoCategoryDotColor(item.kategori)} ring-2 ring-white"></span>
-                </div>
-                <div class="flex-1 min-w-0">
-                    <div class="flex flex-wrap items-center justify-between gap-1">
-                        <div class="flex items-center gap-1 min-w-0">
-                            <span class="text-[10px] font-bold text-gray-900">${escapeHtml(item.createdBy || 'Admin SE')}</span>
-                            <i class="fa-solid fa-circle-check text-teal-600 text-[8.5px]"></i>
-                            <span class="text-[8.5px] text-gray-400">· ${escapeHtml(item.createdAtLabel)}${editedMeta}</span>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-1">
-                            <span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold tracking-wide ${catStyle}">${escapeHtml(item.kategori)}</span>
-                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium bg-gray-100 text-gray-600">
-                                <i class="fa-solid fa-users text-[6.5px] text-gray-400"></i>
-                                <span>${escapeHtml(audLabel)}</span>
-                            </span>
-                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium border ${cooldownStyle}">
-                                <i class="fa-solid ${cooldownIcon} text-[6.5px]"></i>
-                                <span>${escapeHtml(cooldownText)}</span>
-                            </span>
-                        </div>
+        <!-- Area Scroll Terpadu: Full Informasi Utama + Daftar Pesan Obrolan -->
+        <div id="info-chat-scroll-body" class="flex-1 min-h-0 overflow-y-auto bg-slate-50/70">
+            <!-- Informasi Utama (Tampil Full tanpa terpotong) -->
+            <div id="info-chat-pinned-post" class="px-3.5 sm:px-5 py-3.5 bg-white border-b border-gray-200">
+                <div class="flex items-start gap-2.5">
+                    <div class="relative w-7 h-7 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-[9px] shrink-0 shadow-xs">
+                        ${escapeHtml(getInfoAuthorInitials(item.createdBy || 'Admin SE'))}
+                        <span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${getInfoCategoryDotColor(item.kategori)} ring-2 ring-white"></span>
                     </div>
-                    <h4 class="text-[11px] sm:text-[11.5px] font-bold text-gray-900 leading-snug tracking-tight mt-1">${escapeHtml(item.judul)}</h4>
-                    <p class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line">${escapeHtml(item.deskripsi)}</p>
-                    ${linksHtml}
-                    ${buildThreadsActionBarHtml(item, profile, true)}
+                    <div class="flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center justify-between gap-1">
+                            <div class="flex items-center gap-1 min-w-0">
+                                <span class="text-[10px] font-bold text-gray-900">${escapeHtml(item.createdBy || 'Admin SE')}</span>
+                                <i class="fa-solid fa-circle-check text-teal-600 text-[8.5px]"></i>
+                                <span class="text-[8.5px] text-gray-400">· ${escapeHtml(item.createdAtLabel)}${editedMeta}</span>
+                            </div>
+                            ${isAdmin ? `
+                                <div class="flex flex-wrap items-center gap-1">
+                                    <span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold tracking-wide ${catStyle}">${escapeHtml(item.kategori)}</span>
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium bg-gray-100 text-gray-600">
+                                        <i class="fa-solid fa-users text-[6.5px] text-gray-400"></i>
+                                        <span>${escapeHtml(audLabel)}</span>
+                                    </span>
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium border ${cooldownStyle}">
+                                        <i class="fa-solid ${cooldownIcon} text-[6.5px]"></i>
+                                        <span>${escapeHtml(cooldownText)}</span>
+                                    </span>
+                                </div>
+                            ` : ''}
+                        </div>
+                        <h4 class="text-[11px] sm:text-[11.5px] font-bold text-gray-900 leading-snug tracking-tight mt-1">${escapeHtml(item.judul)}</h4>
+                        <p class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line break-words">${linkifyInfoText(item.deskripsi, 'light')}</p>
+                        ${photosHtml}
+                        ${linksHtml}
+                        ${buildThreadsActionBarHtml(item, profile, true)}
+                    </div>
                 </div>
+            </div>
+
+            <!-- Daftar Pesan Obrolan -->
+            <div id="info-chat-messages" class="px-4 py-4 space-y-2.5">
+                ${comments.length ? `
+                    <div class="flex items-center gap-2 pb-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Obrolan (${comments.length})</span>
+                        <div class="h-px flex-1 bg-gray-200/80"></div>
+                    </div>
+                ` : ''}
+                ${messagesHtml}
             </div>
         </div>
 
-        <!-- Daftar Pesan Obrolan -->
-        <div id="info-chat-messages" class="flex-1 overflow-y-auto px-4 py-4 space-y-2.5 bg-slate-50/70">
-            ${messagesHtml}
-        </div>
-
         <!-- Kolom Kirim Pesan -->
-        <div class="px-4 py-3 bg-white border-t border-gray-200 shrink-0">
+        <div id="info-chat-composer-bar" class="info-chat-composer-bar px-3.5 sm:px-4 py-2.5 sm:py-3 bg-white border-t border-gray-200 shrink-0">
             ${composerHtml}
         </div>
     `;
 
-    const msgBox = document.getElementById('info-chat-messages');
-    if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+    const scrollBody = document.getElementById('info-chat-scroll-body');
+    if (scrollBody) {
+        if (_infoChatShouldScrollBottom) {
+            scrollBody.scrollTop = scrollBody.scrollHeight;
+            _infoChatShouldScrollBottom = false;
+        } else {
+            scrollBody.scrollTop = 0;
+        }
+    }
+}
+
+const INFO_READ_STORAGE_PREFIX = 'pantau_se_read_info_ids_v1:';
+
+function getInformasiReaderKey() {
+    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
+    const prof = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
+    const raw = actor?.nrp || prof?.nrp || prof?.key || actor?.nama || 'guest';
+    return String(raw).trim().toLowerCase() || 'guest';
+}
+
+function getReadInformasiIdSet() {
+    try {
+        const raw = localStorage.getItem(INFO_READ_STORAGE_PREFIX + getInformasiReaderKey());
+        if (!raw) return new Set();
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) return new Set();
+        return new Set(arr.map(x => String(x)));
+    } catch (_) {
+        return new Set();
+    }
+}
+
+function saveReadInformasiIdSet(idSet) {
+    try {
+        const arr = Array.from(idSet).slice(-500);
+        localStorage.setItem(INFO_READ_STORAGE_PREFIX + getInformasiReaderKey(), JSON.stringify(arr));
+    } catch (_) { /* ignore storage quota */ }
+}
+
+function markVisibleInformasiAsRead(visibleItems = null) {
+    const profile = getActiveUserProfile();
+    const list = Array.isArray(visibleItems)
+        ? visibleItems
+        : informasiState.filter(item => isInfoVisibleToProfile(item, profile));
+    if (!list.length) return;
+    const readSet = getReadInformasiIdSet();
+    let changed = false;
+    list.forEach(item => {
+        const key = String(item.id);
+        if (!readSet.has(key)) {
+            readSet.add(key);
+            changed = true;
+        }
+    });
+    if (changed) saveReadInformasiIdSet(readSet);
+}
+
+function getUnreadInformasiCount(visibleItems = null) {
+    const profile = getActiveUserProfile();
+    const list = Array.isArray(visibleItems)
+        ? visibleItems
+        : informasiState.filter(item => isInfoVisibleToProfile(item, profile));
+    if (!list.length) return 0;
+    const readSet = getReadInformasiIdSet();
+    return list.reduce((acc, item) => acc + (readSet.has(String(item.id)) ? 0 : 1), 0);
+}
+
+function syncInformasiUnreadBadges(visibleItems = null) {
+    const unreadCount = getUnreadInformasiCount(visibleItems);
+    const badgeEl = document.getElementById('sidebar-informasi-badge');
+    if (badgeEl) {
+        if (unreadCount > 0) {
+            badgeEl.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+            badgeEl.classList.remove('hidden');
+        } else {
+            badgeEl.textContent = '';
+            badgeEl.classList.add('hidden');
+        }
+    }
+    const mobBadgeEl = document.getElementById('mobile-informasi-badge');
+    if (mobBadgeEl) {
+        if (unreadCount > 0) {
+            mobBadgeEl.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+            mobBadgeEl.classList.remove('hidden');
+            mobBadgeEl.classList.add('inline-flex');
+        } else {
+            mobBadgeEl.textContent = '';
+            mobBadgeEl.classList.add('hidden');
+            mobBadgeEl.classList.remove('inline-flex');
+        }
+    }
+    return unreadCount;
 }
 
 function renderInformasiSection() {
     const feedView = document.getElementById('informasi-feed-view');
     const chatView = document.getElementById('informasi-chat-view');
     const container = document.getElementById('informasi-list-container');
-    const badgeEl = document.getElementById('sidebar-informasi-badge');
     const profile = getActiveUserProfile();
     const isAdmin = profile.type === 'admin';
     const canEdit = isAdmin || profile.type === 'gl' || profile.type === 'section';
 
     const visibleAll = informasiState.filter(item => isInfoVisibleToProfile(item, profile));
-    if (badgeEl) badgeEl.textContent = String(visibleAll.length);
+    if (typeof currentSection !== 'undefined' && currentSection === 'informasi') {
+        markVisibleInformasiAsRead(visibleAll);
+    }
+    syncInformasiUnreadBadges(visibleAll);
 
     // Jika sedang membuka ruang obrolan salah satu informasi
     const activeItem = activeInfoChatId !== null
@@ -4426,9 +6080,10 @@ function renderInformasiSection() {
             : (getInfoCooldownMs(item) > 0 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200');
         const cooldownIcon = !item.chatEnabled ? 'fa-comment-slash' : (getInfoCooldownMs(item) > 0 ? 'fa-clock' : 'fa-comments');
 
-        const linksHtml = Array.isArray(item.links) && item.links.length
+        const legacyLinks = getUnembeddedLegacyInfoLinks(item);
+        const linksHtml = legacyLinks.length
             ? `<div class="flex flex-wrap items-center gap-1 mt-1.5">
-                        ${item.links.map(lnk => `
+                        ${legacyLinks.map(lnk => `
                             <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[8.5px] font-medium text-teal-700 transition-colors">
                                 <i class="fa-solid fa-link text-[7.5px]"></i>
                                 <span>${escapeHtml(lnk.label || lnk.url)}</span>
@@ -4453,6 +6108,29 @@ function renderInformasiSection() {
             `<span class="w-3.5 h-3.5 rounded-full ${idx === 0 ? 'bg-slate-600' : 'bg-teal-600'} text-white text-[6px] font-bold inline-flex items-center justify-center ring-1 ring-white ${idx > 0 ? '-ml-1' : ''}">${escapeHtml(init)}</span>`
         ).join('');
 
+        const photosHtml = buildInformasiPhotosGalleryHtml(item, false);
+        const isPendingSync = Boolean(item._pendingSync || Number(item.id) >= 1e12);
+        const adminBadgesRowHtml = (isAdmin || isPendingSync) ? `
+                                        <div class="flex flex-wrap items-center gap-1 mt-1">
+                                            ${isAdmin ? `
+                                                <span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold tracking-wide ${catStyle}">${escapeHtml(item.kategori)}</span>
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium bg-gray-100 text-gray-600">
+                                                    <i class="fa-solid fa-users text-[6.5px] text-gray-400"></i>
+                                                    <span>${escapeHtml(audLabel)}</span>
+                                                </span>
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium border ${cooldownStyle}">
+                                                    <i class="fa-solid ${cooldownIcon} text-[6.5px]"></i>
+                                                    <span>${escapeHtml(cooldownText)}</span>
+                                                </span>
+                                            ` : ''}
+                                            ${isPendingSync ? `
+                                                <button type="button" onclick="if(typeof syncBerandaFromSupabase==='function'){syncBerandaFromSupabase({deltaOnly:false});}" title="Belum tersinkron ke server — klik untuk kirim ulang" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100">
+                                                    <i class="fa-solid fa-cloud-arrow-up text-[6.5px]"></i>
+                                                    <span>Menunggu Sinkron</span>
+                                                </button>
+                                            ` : ''}
+                                        </div>` : '';
+
         return `
                     <article id="info-post-${item.id}" class="px-3.5 sm:px-5 py-3 bg-white hover:bg-gray-50/40 transition-colors">
                         <div class="flex items-start gap-2.5 max-w-4xl">
@@ -4470,7 +6148,7 @@ function renderInformasiSection() {
                                 ` : ''}
                             </div>
 
-                            <!-- Kolom Kanan: Header, Badge Kecil, Isi Informasi, & Action Bar Gaya Threads (Kompak -35%) -->
+                            <!-- Kolom Kanan: Header, Badge Kecil (Khusus Admin), Isi Informasi, Foto, & Action Bar -->
                             <div class="flex-1 min-w-0">
                                 <div class="flex items-start justify-between gap-2">
                                     <div class="min-w-0">
@@ -4479,17 +6157,7 @@ function renderInformasiSection() {
                                             <i class="fa-solid fa-circle-check text-teal-600 text-[8.5px]" title="Resmi Support Equipment"></i>
                                             <span class="text-[8.5px] text-gray-400 leading-none">${escapeHtml(item.createdAtLabel)}${editedMeta}</span>
                                         </div>
-                                        <div class="flex flex-wrap items-center gap-1 mt-1">
-                                            <span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold tracking-wide ${catStyle}">${escapeHtml(item.kategori)}</span>
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium bg-gray-100 text-gray-600">
-                                                <i class="fa-solid fa-users text-[6.5px] text-gray-400"></i>
-                                                <span>${escapeHtml(audLabel)}</span>
-                                            </span>
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium border ${cooldownStyle}">
-                                                <i class="fa-solid ${cooldownIcon} text-[6.5px]"></i>
-                                                <span>${escapeHtml(cooldownText)}</span>
-                                            </span>
-                                        </div>
+                                        ${adminBadgesRowHtml}
                                     </div>
 
                                     <div class="flex items-center gap-0.5 shrink-0">
@@ -4508,10 +6176,11 @@ function renderInformasiSection() {
 
                                 <!-- Konten Postingan (Proporsional & Kompak) -->
                                 <h4 class="text-[11px] sm:text-[11.5px] font-bold text-gray-900 leading-snug tracking-tight mt-1.5">${escapeHtml(item.judul)}</h4>
-                                <p class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line">${escapeHtml(item.deskripsi)}</p>
+                                <p class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line break-words">${linkifyInfoText(item.deskripsi, 'light')}</p>
+                                ${photosHtml}
                                 ${linksHtml}
 
-                                <!-- Bar Aksi Bawah (Suka, Komentar, Stiker/Emoji Keyboard HP, Share Link) -->
+                                <!-- Bar Aksi Bawah (Obrolan, Emoji, Share) -->
                                 ${buildThreadsActionBarHtml(item, profile, false)}
 
                                 ${commentCount > 0 ? `
@@ -4531,15 +6200,30 @@ function renderInformasiSection() {
 }
 
 function openInfoChatRoom(infoId) {
-    activeInfoChatId = Number(infoId);
-    renderInformasiSection();
-    const input = document.getElementById(`info-comment-input-${activeInfoChatId}`);
-    if (input) input.focus();
+    _infoChatShouldScrollBottom = false;
+    if (typeof navigateTo === 'function') {
+        navigateTo('informasi', String(Number(infoId)));
+    } else {
+        activeInfoChatId = Number(infoId);
+        renderInformasiSection();
+    }
+    if (window.innerWidth >= 1024) {
+        const input = document.getElementById(`info-comment-input-${Number(infoId)}`);
+        if (input) input.focus();
+    }
 }
 
 function closeInfoChatRoom() {
-    activeInfoChatId = null;
-    renderInformasiSection();
+    if (typeof handleMobileAppBack === 'function' && typeof _pantauHistoryDepth !== 'undefined' && _pantauHistoryDepth > 0 && currentSection === 'informasi' && activeInfoChatId !== null) {
+        handleMobileAppBack();
+        return;
+    }
+    if (typeof navigateTo === 'function') {
+        navigateTo('informasi');
+    } else {
+        activeInfoChatId = null;
+        renderInformasiSection();
+    }
 }
 
 function toggleInfoComments(infoId) {
@@ -4568,24 +6252,39 @@ function submitInfoComment(event, infoId) {
     if (!text) return;
 
     if (!Array.isArray(item.comments)) item.comments = [];
-    item.comments.push({
+    const commentObj = {
         id: Date.now(),
         authorKey: profile.key,
         authorName: profile.nama,
         authorRole: profile.jabatan,
         authorType: profile.type,
         text,
-        timeLabel: formatNowWitaLabel().replace('Hari ini, ', '')
-    });
+        timeLabel: formatNowWitaLabel().replace('Hari ini, ', ''),
+        _pendingSync: true
+    };
+    item.comments.push(commentObj);
+    if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
 
     if (profile.type !== 'admin' && getInfoCooldownMs(item) > 0) {
         infoCommentCooldowns[`${infoId}::${profile.key}`] = Date.now();
     }
 
     activeInfoChatId = Number(infoId);
+    _infoChatShouldScrollBottom = true;
     renderInformasiSection();
     const nextInput = document.getElementById(`info-comment-input-${infoId}`);
     if (nextInput) nextInput.focus();
+
+    // Kirim realtime ke Supabase + Broadcast ke seluruh audiens online
+    if (typeof pushInformasiCommentToSupabase === 'function') {
+        pushInformasiCommentToSupabase(item.id, commentObj).then((saved) => {
+            if (saved && saved.id) {
+                commentObj.id = Number(saved.id);
+                delete commentObj._pendingSync;
+                if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+            }
+        }).catch(() => { });
+    }
 }
 
 function deleteInfoComment(infoId, commentId) {
@@ -4593,10 +6292,14 @@ function deleteInfoComment(infoId, commentId) {
         showToast('Hanya Admin yang dapat menghapus komentar.', 'error');
         return;
     }
-    const item = informasiState.find(i => i.id === infoId);
+    const item = informasiState.find(i => Number(i.id) === Number(infoId));
     if (!item || !Array.isArray(item.comments)) return;
-    item.comments = item.comments.filter(c => c.id !== commentId);
+    item.comments = item.comments.filter(c => Number(c.id) !== Number(commentId));
+    if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
     renderInformasiSection();
+    if (typeof deleteInformasiCommentFromSupabase === 'function') {
+        deleteInformasiCommentFromSupabase(infoId, commentId);
+    }
     showToast('Komentar dihapus oleh Admin.', 'success');
 }
 
@@ -4674,23 +6377,31 @@ function openInformasiModal(infoId = null) {
     document.getElementById('info-edit-id').value = item ? String(item.id) : '';
     document.getElementById('modal-info-title').textContent = item ? 'Edit Informasi' : 'Tambah Informasi Baru';
     document.getElementById('modal-info-subtitle').textContent = item
-        ? (isAdmin ? 'Perbarui konten, audiens target, link, & pembatasan chat' : 'Mode Group Leader: edit keterangan, judul, deskripsi, & lampiran link')
-        : 'Bagikan pengumuman beserta audiens target, link lampiran, & pembatasan chat';
+        ? (isAdmin ? 'Perbarui konten, audiens target, foto, & pembatasan chat' : 'Mode Group Leader: edit keterangan, judul, deskripsi, & lampiran foto')
+        : 'Bagikan pengumuman beserta audiens target, foto, & pembatasan chat';
     document.getElementById('btn-submit-info-text').textContent = item ? 'Simpan Perubahan' : 'Bagikan Informasi';
 
-    const linksContainer = document.getElementById('info-links-container');
-    linksContainer.innerHTML = '';
+    infoModalRemovedPhotos = [];
+    const photoStatusEl = document.getElementById('info-photo-upload-status');
+    if (photoStatusEl) {
+        photoStatusEl.textContent = '';
+        photoStatusEl.classList.add('hidden');
+    }
 
     if (item) {
         document.getElementById('info-kategori').value = item.kategori;
         document.getElementById('info-judul').value = item.judul;
-        document.getElementById('info-deskripsi').value = item.deskripsi;
+        // Jika informasi lama pernah punya lampiran link terpisah yang belum ada di deskripsi, gabungkan otomatis ke deskripsi
+        const legacyUnembedded = getUnembeddedLegacyInfoLinks(item);
+        const descWithLegacy = legacyUnembedded.length
+            ? `${String(item.deskripsi || '').trim()}\n\n${legacyUnembedded.map(l => (l.label && l.label !== l.url ? `${l.label}\n${l.url}` : l.url)).join('\n')}`
+            : String(item.deskripsi || '');
+        document.getElementById('info-deskripsi').value = descWithLegacy;
         document.getElementById('info-audience-all').checked = Boolean(item.audiensAll);
         document.querySelectorAll('.info-audience-checkbox').forEach(cb => {
             cb.checked = !item.audiensAll && Array.isArray(item.audiens) && item.audiens.includes(cb.value);
         });
-        const links = Array.isArray(item.links) && item.links.length ? item.links : [{ label: '', url: '' }];
-        links.forEach(l => addInfoLinkRow(l.url, l.label));
+        infoModalPhotos = getInformasiPhotos(item).map(p => ({ ...p, isNew: false, dataUrl: '' }));
         document.getElementById('info-chat-enabled').checked = Boolean(item.chatEnabled);
         document.getElementById('info-cooldown-value').value = String(item.chatCooldownValue || 0);
         document.getElementById('info-cooldown-unit').value = item.chatCooldownUnit || 'minutes';
@@ -4698,11 +6409,12 @@ function openInformasiModal(infoId = null) {
         document.getElementById('info-kategori').value = 'OPERASIONAL';
         document.getElementById('info-audience-all').checked = true;
         document.querySelectorAll('.info-audience-checkbox').forEach(cb => { cb.checked = false; });
-        addInfoLinkRow();
+        infoModalPhotos = [];
         document.getElementById('info-chat-enabled').checked = true;
         document.getElementById('info-cooldown-value').value = '0';
         document.getElementById('info-cooldown-unit').value = 'minutes';
     }
+    renderInfoModalPhotosPreview();
 
     // Kunci kontrol pembatasan audiens, slow mode chat & hapus bila user adalah GL (hanya Admin)
     const lockAdminControls = !isAdmin;
@@ -4740,7 +6452,7 @@ function closeInformasiModal() {
     }
 }
 
-function handleInformasiSubmit(event) {
+async function handleInformasiSubmit(event) {
     event.preventDefault();
     const profile = getActiveUserProfile();
     const isAdmin = profile.type === 'admin';
@@ -4750,8 +6462,8 @@ function handleInformasiSubmit(event) {
         showToast('Hanya Admin yang dapat menambahkan informasi baru.', 'error');
         return;
     }
-    if (editId && !isAdmin && profile.type !== 'gl') {
-        showToast('Hanya Admin atau Group Leader yang dapat mengedit informasi.', 'error');
+    if (editId && !isAdmin && profile.type !== 'gl' && profile.type !== 'section') {
+        showToast('Hanya Admin, Section, atau Group Leader yang dapat mengedit informasi.', 'error');
         return;
     }
 
@@ -4763,63 +6475,208 @@ function handleInformasiSubmit(event) {
         .filter(cb => cb.checked)
         .map(cb => cb.value);
 
+    if (!judul || !deskripsi) {
+        showToast('Judul dan deskripsi informasi wajib diisi.', 'error');
+        return;
+    }
+
     if (isAdmin && !audiensAll && audiens.length === 0) {
         showToast('Pilih "Semua Karyawan" atau minimal satu jabatan audiens.', 'error');
         return;
     }
 
+    // Link kini dibaca otomatis dari teks deskripsi (tidak perlu input lampiran link terpisah)
     const links = [];
-    document.querySelectorAll('#info-links-container .info-link-row').forEach(row => {
-        const rawUrl = row.querySelector('.info-link-url')?.value || '';
-        const label = String(row.querySelector('.info-link-label')?.value || '').trim();
-        const safeUrl = sanitizeExternalUrl(rawUrl);
-        if (safeUrl) links.push({ label: label || safeUrl, url: safeUrl });
-    });
 
     const chatEnabled = Boolean(document.getElementById('info-chat-enabled').checked);
     const rawCooldown = Math.max(0, parseInt(document.getElementById('info-cooldown-value').value, 10) || 0);
     const chatCooldownUnit = document.getElementById('info-cooldown-unit').value === 'hours' ? 'hours' : 'minutes';
 
-    if (editId) {
-        const target = informasiState.find(i => i.id === editId);
-        if (!target) return;
-        target.kategori = kategori;
-        target.judul = judul;
-        target.deskripsi = deskripsi;
-        target.links = links;
-        target.editedBy = `${profile.nama} (${profile.type === 'admin' ? 'Admin' : (profile.type === 'section' ? 'Section' : 'GL')})`;
-        if (isAdmin) {
-            target.audiensAll = audiensAll;
-            target.audiens = audiensAll ? [] : audiens;
-            target.chatEnabled = chatEnabled;
-            target.chatCooldownValue = rawCooldown;
-            target.chatCooldownUnit = chatCooldownUnit;
-        }
-        showToast('Informasi berhasil diperbarui.', 'success');
-    } else {
-        const newId = Date.now();
-        informasiState.unshift({
-            id: newId,
-            kategori,
-            judul,
-            deskripsi,
-            audiensAll,
-            audiens: audiensAll ? [] : audiens,
-            links,
-            chatEnabled,
-            chatCooldownValue: rawCooldown,
-            chatCooldownUnit,
-            createdBy: profile.nama,
-            createdAtLabel: formatNowWitaLabel(),
-            editedBy: '',
-            comments: []
-        });
-        expandedInfoCommentIds.add(newId);
-        showToast('Informasi baru berhasil dibagikan ke audiens.', 'success');
+    const submitBtn = document.querySelector('#form-informasi button[type="submit"]');
+    const submitLbl = document.getElementById('btn-submit-info-text');
+    const prevLblText = submitLbl ? submitLbl.textContent : '';
+    if (submitBtn) {
+        if (submitBtn.disabled) return;
+        submitBtn.disabled = true;
     }
+    if (submitLbl) submitLbl.textContent = 'Menyimpan...';
 
-    closeInformasiModal();
-    renderInformasiSection();
+    const photoStatusEl = document.getElementById('info-photo-upload-status');
+
+    try {
+        // Upload foto baru (jika ada) ke Google Drive via GAS -> simpan hanya kode link & URL Google Drive
+        const finalPhotos = [];
+        const newPhotosToUpload = infoModalPhotos.filter(p => p && p.isNew && p.dataUrl);
+        const totalModalPhotos = infoModalPhotos.length;
+        let uploadedIdx = 0;
+
+        for (let idx = 0; idx < totalModalPhotos; idx++) {
+            const p = infoModalPhotos[idx];
+            if (!p) continue;
+            const titledFileName = buildInfoPhotoFileNameFromTitle(judul, idx, totalModalPhotos);
+            if (!p.isNew && p.url) {
+                finalPhotos.push({
+                    mediaCode: String(p.mediaCode || ''),
+                    url: String(p.url || ''),
+                    driveUrl: String(p.driveUrl || p.url || ''),
+                    fileId: String(p.fileId || ''),
+                    fileName: String(p.fileName || titledFileName)
+                });
+                continue;
+            }
+            if (p.isNew && p.dataUrl) {
+                uploadedIdx++;
+                if (typeof isGasConfigured === 'function' && isGasConfigured() && typeof uploadMediaToGas === 'function') {
+                    if (photoStatusEl) {
+                        photoStatusEl.textContent = `Mengunggah foto ${uploadedIdx}/${newPhotosToUpload.length} ke Google Drive (GAS)...`;
+                        photoStatusEl.classList.remove('hidden');
+                    }
+                    if (submitLbl) submitLbl.textContent = `Upload Foto (${uploadedIdx}/${newPhotosToUpload.length})...`;
+                    const gasRes = await uploadMediaToGas({
+                        module: 'INFORMASI',
+                        refId: String(editId || 'NEW'),
+                        label: `Info Beranda: ${judul.slice(0, 60)}`,
+                        fileName: titledFileName,
+                        mimeType: 'image/jpeg',
+                        dataUrl: p.dataUrl,
+                        uploadedBy: profile.nama || 'Admin SE'
+                    });
+                    const safeView = typeof sanitizeSafeMediaUrl === 'function'
+                        ? sanitizeSafeMediaUrl(gasRes?.viewUrl || gasRes?.driveUrl || '')
+                        : (gasRes?.viewUrl || gasRes?.driveUrl || '');
+                    if (!gasRes || !gasRes.ok || !safeView) {
+                        throw new Error(gasRes?.error || 'GAS tidak mengembalikan link Google Drive.');
+                    }
+                    finalPhotos.push({
+                        mediaCode: String(gasRes.mediaCode || ''),
+                        url: safeView,
+                        driveUrl: String(gasRes.driveUrl || safeView),
+                        fileId: String(gasRes.fileId || ''),
+                        fileName: titledFileName
+                    });
+                } else {
+                    throw new Error('URL Google Apps Script (GAS_UPLOAD_URL) belum aktif — foto tidak dapat disimpan ke Google Drive.');
+                }
+            }
+        }
+
+        if (photoStatusEl) photoStatusEl.classList.add('hidden');
+        if (submitLbl) submitLbl.textContent = 'Menyimpan...';
+
+        const primaryPhoto = finalPhotos[0] || null;
+        const photoMeta = {
+            photoMediaCode: String(primaryPhoto?.mediaCode || ''),
+            photoUrl: String(primaryPhoto?.url || ''),
+            photoDriveFileId: String(primaryPhoto?.fileId || ''),
+            photoName: String(primaryPhoto?.fileName || ''),
+            photos: finalPhotos
+        };
+
+        if (editId) {
+            const target = informasiState.find(i => Number(i.id) === editId);
+            if (!target) return;
+            target.kategori = kategori;
+            target.judul = judul;
+            target.deskripsi = deskripsi;
+            target.links = links;
+            Object.assign(target, photoMeta);
+            target.editedBy = `${profile.nama} (${profile.type === 'admin' ? 'Admin' : (profile.type === 'section' ? 'Section' : 'GL')})`;
+            if (isAdmin) {
+                target.audiensAll = audiensAll;
+                target.audiens = audiensAll ? [] : audiens;
+                target.chatEnabled = chatEnabled;
+                target.chatCooldownValue = rawCooldown;
+                target.chatCooldownUnit = chatCooldownUnit;
+            }
+            target._pendingSync = true;
+            target._pendingAction = Number(target.id) >= 1e12 ? 'insert' : 'update';
+            if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+
+            if (typeof pushInformasiPostToSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                try {
+                    await pushInformasiPostToSupabase(target, Number(target.id) >= 1e12, { throwOnError: true });
+                    showToast('Informasi berhasil diperbarui & tersimpan di server.', 'success');
+                } catch (err) {
+                    showToast(`Perubahan tersimpan lokal (gagal kirim ke server: ${err?.message || 'koneksi terganggu'}). Akan dicoba ulang otomatis.`, 'error');
+                }
+            } else {
+                showToast('Informasi berhasil diperbarui (tersimpan lokal).', 'success');
+            }
+
+            if (infoModalRemovedPhotos.length && typeof deleteMediaBatchFromGas === 'function') {
+                deleteMediaBatchFromGas(infoModalRemovedPhotos).catch(() => { });
+                infoModalRemovedPhotos = [];
+            }
+        } else {
+            const tempId = Date.now();
+            const newItem = {
+                id: tempId,
+                kategori,
+                judul,
+                deskripsi,
+                audiensAll,
+                audiens: audiensAll ? [] : audiens,
+                links,
+                ...photoMeta,
+                chatEnabled,
+                chatCooldownValue: rawCooldown,
+                chatCooldownUnit,
+                createdBy: profile.nama,
+                createdAtLabel: formatNowWitaLabel(),
+                editedBy: '',
+                likes: [],
+                reactions: {},
+                shares: 0,
+                comments: [],
+                _pendingSync: true,
+                _pendingAction: 'insert'
+            };
+            informasiState.unshift(newItem);
+            expandedInfoCommentIds.add(tempId);
+            if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+            renderInformasiSection();
+
+            if (typeof pushInformasiPostToSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                try {
+                    const saved = await pushInformasiPostToSupabase(newItem, true, { throwOnError: true });
+                    if (saved && saved.id) {
+                        const realId = Number(saved.id);
+                        newItem.id = realId;
+                        expandedInfoCommentIds.delete(tempId);
+                        expandedInfoCommentIds.add(realId);
+                        if (Number(activeInfoChatId) === Number(tempId)) {
+                            activeInfoChatId = realId;
+                        }
+                        const readSet = getReadInformasiIdSet();
+                        readSet.add(String(realId));
+                        saveReadInformasiIdSet(readSet);
+                        if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+                        showToast('Informasi baru berhasil disimpan & dikirim realtime ke seluruh audiens.', 'success');
+                    } else {
+                        showToast('Informasi tersimpan lokal — respon server kosong, akan otomatis disinkronkan ulang.', 'info');
+                    }
+                } catch (err) {
+                    showToast(`Informasi tersimpan di perangkat (gagal kirim ke server: ${err?.message || 'koneksi terganggu'}). Otomatis dicoba ulang saat refresh/online.`, 'error');
+                }
+            } else {
+                showToast('Informasi baru berhasil disimpan secara lokal.', 'success');
+            }
+        }
+
+        infoModalPhotos = [];
+        infoModalRemovedPhotos = [];
+        closeInformasiModal();
+        renderInformasiSection();
+    } catch (uploadErr) {
+        if (photoStatusEl) {
+            photoStatusEl.textContent = uploadErr?.message || 'Gagal mengunggah foto ke Google Drive (GAS).';
+            photoStatusEl.classList.remove('hidden');
+        }
+        showToast(uploadErr?.message || 'Gagal mengunggah foto ke Google Drive (GAS).', 'error');
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+        if (submitLbl && prevLblText) submitLbl.textContent = prevLblText;
+    }
 }
 
 function confirmDeleteInformasi(infoId) {
@@ -4827,16 +6684,24 @@ function confirmDeleteInformasi(infoId) {
         showToast('Hanya Admin yang dapat menghapus informasi.', 'error');
         return;
     }
-    const item = informasiState.find(i => i.id === infoId);
+    const item = informasiState.find(i => Number(i.id) === Number(infoId));
     if (!item) return;
+    const itemPhotos = getInformasiPhotos(item);
     openConfirmDeleteModal({
         title: 'Hapus Informasi?',
         message: `Informasi "${item.judul}" beserta seluruh komentarnya akan dihapus.`,
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
-            informasiState = informasiState.filter(i => i.id !== infoId);
+            informasiState = informasiState.filter(i => Number(i.id) !== Number(infoId));
             expandedInfoCommentIds.delete(infoId);
             if (Number(activeInfoChatId) === Number(infoId)) activeInfoChatId = null;
+            if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+            if (typeof deleteInformasiPostFromSupabase === 'function') {
+                deleteInformasiPostFromSupabase(infoId);
+            }
+            if (itemPhotos.length && typeof deleteMediaBatchFromGas === 'function') {
+                deleteMediaBatchFromGas(itemPhotos).catch(() => { });
+            }
             closeInformasiModal();
             renderInformasiSection();
             showToast('Informasi berhasil dihapus.', 'success');
@@ -4853,28 +6718,179 @@ function deleteInformasiFromModal() {
  * 9D. MASTER DATA & SINKRONISASI TERPUSAT KE SELURUH TABEL & FILTER
  * ===================================================================== */
 const ROSTER_SYSTEM_ACTION_META = {
-    SHIFT_1: { label: 'SHIFT 1 / Siang (Putih)', badgeCls: 'bg-white text-gray-800 border border-gray-300' },
-    SHIFT_2: { label: 'SHIFT 2 / Malam (Hijau)', badgeCls: 'bg-emerald-200 text-emerald-950' },
-    LIBUR: { label: 'LIBUR / OFF (Merah)', badgeCls: 'bg-red-200 text-red-900' },
-    CUTI: { label: 'CUTI / CCUTI (Biru)', badgeCls: 'bg-blue-200 text-blue-900' },
-    INDUKSI: { label: 'INDUKSI / INDK (Orange)', badgeCls: 'bg-orange-200 text-orange-900' },
-    MCU: { label: 'MCU (Ungu)', badgeCls: 'bg-purple-200 text-purple-900' },
-    TRAINING: { label: 'TRAINING / TR (Kuning)', badgeCls: 'bg-yellow-200 text-yellow-900' },
-    SAKIT: { label: 'SAKIT', badgeCls: 'bg-amber-100 text-amber-800' },
-    IZIN: { label: 'IZIN', badgeCls: 'bg-amber-100 text-amber-800' }
+    SHIFT_1: { label: 'SHIFT 1 / Siang (Putih)', badgeCls: 'bg-white text-gray-900 border border-gray-300 font-bold' },
+    SHIFT_2: { label: 'SHIFT 2 / Malam (Hijau Pekat)', badgeCls: 'bg-[#006740] text-white font-bold' },
+    LIBUR: { label: 'LIBUR / OFF (Merah Pekat)', badgeCls: 'bg-[#FF0000] text-white font-bold' },
+    CUTI: { label: 'CUTI / CCUTI (Biru Pekat)', badgeCls: 'bg-[#00B0F0] text-gray-950 font-bold' },
+    INDUKSI: { label: 'INDUKSI / INDK (Kuning-Oranye)', badgeCls: 'bg-[#FFC000] text-gray-950 font-bold' },
+    MCU: { label: 'MCU (Ungu Pekat)', badgeCls: 'bg-[#7030A0] text-white font-bold' },
+    TRAINING: { label: 'TRAINING / TR (Kuning Pekat)', badgeCls: 'bg-[#FFFF00] text-gray-950 font-bold' },
+    SAKIT: { label: 'SAKIT (Oranye Pekat)', badgeCls: 'bg-[#ED7D31] text-white font-bold' },
+    IZIN: { label: 'IZIN (Oranye Pekat)', badgeCls: 'bg-[#ED7D31] text-white font-bold' }
 };
 
 /**
  * Resolusi kode roster berbasis:
  * 1) Cocok persis di Master Kode Roster
  * 2) Cocok kode awalan terpanjang di Master Kode Roster (mis. D520 -> D, N520 -> N, INDK1 -> INDK)
- * 3) Fallback awalan bawaan (OFF, CCUTI/CUTI, INDK, MCU, TR, D, N)
+ * 3) Fallback awalan bawaan (OFF/OOFF, CCUTI/CUTI, INDK, MCU, TR, D, N)
  */
+function resolveRosterCodeExactRule(rawCode) {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean) return null;
+    return masterKodeRosterState.find(item => String(item.kode || '').trim().toUpperCase() === clean) || null;
+}
+
+const ROSTER_CODE_AUTO_UNIT_MAP = {
+    // Oil Storage & Washpad bays (kode 2 huruf setelah D/N)
+    W1: 'W1', W2: 'W2', HL: 'HL', PU: 'PU', HU: 'HU',
+    PT: 'PT', PR: 'PR', PS: 'PS', SP: 'SP', TA: 'TA',
+    HS: 'HS', WB: 'WB', TF: 'TF',
+    // Telehandler
+    H01: 'THDH01', S07: 'THDS07', S08: 'THDS08', S09: 'THDS09', S10: 'THDS10', S11: 'THDS11',
+    // Forklift
+    L07: 'FL07', L09: 'FL09', L10: 'FL10', L12: 'FL12',
+    // Crane & Lowboy
+    '001': 'MC7001', '7001': 'MC7001', '501': 'GR501', '801': 'LB5801',
+    '503': 'CT52503', '505': 'CT52505', '508': 'CT52508',
+    // Driver Elf (Tyre, Fabrikasi, Track, Wheel, Support, Hauling)
+    T05: 'TT05', T14: 'TT14', T18: 'TT18', T19: 'TT19', T20: 'TT20', T21: 'TT21', T22: 'TT22', T23: 'TT23',
+    F13: 'TF13', F17: 'TF17', F18: 'TF18', F23: 'TF23', F24: 'TF24', F25: 'TF25', F26: 'TF26',
+    S03: 'TS03', H02: 'TH02',
+    // Lube Truck & Water Truck (3 digit akhir)
+    '515': 'LT2515', '510': 'LT2510', '525': 'LT2525', '541': 'LT2541',
+    '514': 'LT2514', '518': 'LT2518', '506': 'LT52506',
+    '622': 'LT2622', '535': 'LT2535', '530': 'LT2530',
+    '605': 'LT52605', '536': 'LT2536', '507': 'LT52507', '540': 'LT2540', '539': 'LT2539',
+    '604': 'LT52604', '612': 'LT2612', '615': 'LT2615', '621': 'LT2621',
+    '640': 'WT2640', '534': 'WT52534', '645': 'WT2645', '520': 'WT2520',
+    '623': 'WT2623', '636': 'WT2636', '620': 'WT2620', '638': 'WT2638', '644': 'WT2644', '654': 'WT52654'
+};
+
+/**
+ * Menginferensi unit settingan khusus dari pola kode roster (mis. D622 -> LT2622, DPU -> PU,
+ * DH01 -> THDH01, DS09 -> THDS09, DL07 -> FL07, D501 -> GR501, D7001 -> MC7001, DT05 -> TT05)
+ * apabila kolom unitTarget pada Master Data Kode Roster belum diisi manual.
+ */
+function inferUnitTargetFromRosterCode(rawCode, jabatan = '') {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean || clean.length < 3) return '';
+    // Abaikan kode reguler & status non-unit
+    if (/^(DWS|NWS|OFF|OOFF|CUTI|CCUTI|INDK|INDUKSI|MCU|TR|S1|S2|HR)$/.test(clean)) return '';
+    if (clean[0] !== 'D' && clean[0] !== 'N') return '';
+
+    const suffix = clean.slice(1);
+    const role = String(jabatan || '').trim().toLowerCase();
+    const isLiftingRole = /crane|rigger|lowboy|helper/.test(role);
+    const isDriverRole = /driver/.test(role);
+
+    // Disambiguasi kode yang dipakai lebih dari satu departemen
+    if (isDriverRole && suffix === 'S07') return 'TS07';
+    if (isLiftingRole && suffix === '514') return 'CT2514';
+    if (isLiftingRole && suffix === '515') return 'CT2515';
+
+    if (Object.prototype.hasOwnProperty.call(ROSTER_CODE_AUTO_UNIT_MAP, suffix)) {
+        return ROSTER_CODE_AUTO_UNIT_MAP[suffix];
+    }
+
+    // Fallback: cocokkan suffix 3-4 digit dengan Master Komisioning Unit
+    if (/^\d{3,4}$/.test(suffix) && typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) {
+        const candidates = komisioningState.filter(u =>
+            String(u.no_unit || '').trim().toUpperCase().endsWith(suffix)
+        );
+        if (candidates.length === 1) return String(candidates[0].no_unit).trim().toUpperCase();
+        if (candidates.length > 1) {
+            const pref = isLiftingRole ? /^(CT|MC|GR|LB)/ : (role.includes('wash') ? /^WT/ : (role.includes('oil') ? /^LT/ : /^(LT|WT)/));
+            const best = candidates.find(u => pref.test(String(u.no_unit || '').trim().toUpperCase())) || candidates[0];
+            if (best) return String(best.no_unit).trim().toUpperCase();
+        }
+    }
+    return '';
+}
+
+function extractUnitTargetFromKeterangan(keterangan, rawCode = '') {
+    const ket = String(keterangan || '').trim();
+    if (ket) {
+        const bracketMatch = ket.match(/\[Unit:\s*([^\]]+)\]/i);
+        if (bracketMatch && bracketMatch[1]) {
+            return bracketMatch[1].trim().toUpperCase();
+        }
+        const inlineMatch = ket.match(/\bUnit:\s*([A-Z0-9]+(?:\s*\/\s*[A-Z0-9]+)*)/i);
+        if (inlineMatch && inlineMatch[1]) {
+            return inlineMatch[1].replace(/\s*\/\s*/g, ' / ').trim().toUpperCase();
+        }
+    }
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean) return '';
+    if (/^[DN]514$/.test(clean)) return 'LT2514 / CT2514';
+    if (/^[DN]515$/.test(clean)) return 'LT2515 / CT2515';
+    if (/^[DN]S07$/.test(clean)) return 'THDS07 / TS07';
+    if (/^FL\d{2}$/.test(clean)) return clean;
+    return inferUnitTargetFromRosterCode(clean, '');
+}
+
+function pickUnitTargetByJabatan(rawTarget, jabatan = '') {
+    const raw = String(rawTarget || '').trim().toUpperCase();
+    if (!raw || raw === '-') return '';
+    const candidates = raw.split(/[/,|]+/).map(s => s.trim()).filter(Boolean);
+    if (candidates.length <= 1) return candidates[0] || '';
+
+    const role = String(jabatan || '').trim().toLowerCase();
+    if (/driver/.test(role)) {
+        const hit = candidates.find(u => /^(TS|TT|TF|TH)\d/.test(u));
+        if (hit) return hit;
+    }
+    if (/crane|rigger|lowboy|helper/.test(role)) {
+        const hit = candidates.find(u => /^(CT|MC|GR|LB)/.test(u));
+        if (hit) return hit;
+    }
+    if (/telehandler|forklift/.test(role)) {
+        const hit = candidates.find(u => /^(THD|FL)/.test(u));
+        if (hit) return hit;
+    }
+    if (/wash/.test(role)) {
+        const hit = candidates.find(u => /^WT/.test(u));
+        if (hit) return hit;
+    }
+    if (/oil|lt/.test(role)) {
+        const hit = candidates.find(u => /^LT/.test(u));
+        if (hit) return hit;
+    }
+    return candidates[0];
+}
+
+/**
+ * Mengambil Unit Settingan Khusus (unitTarget) dari Master Data > Kode Roster.
+ * 1) Prioritaskan kolom unitTarget eksplisit di Master Data (exact match kode), mendukung multi-unit (mis. "LT2515 / CT2515" atau "THDS07 / TS07") sesuai jabatan.
+ * 2) Disambiguasi otomatis untuk kode lintas departemen (D514/N514, D515/N515, DS07/NS07).
+ * 3) Jika unitTarget di Master Data masih kosong, otomatis inferensi dari pola kode (mis. D622 -> LT2622, DH01 -> THDH01).
+ */
+function resolveRosterCodeTargetUnit(rawCode, jabatan = '') {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean) return '';
+    const exact = resolveRosterCodeExactRule(clean);
+    if (exact) {
+        const rawTarget = String(exact.unitTarget || '').trim().toUpperCase();
+        if (rawTarget && rawTarget !== '-') {
+            const picked = pickUnitTargetByJabatan(rawTarget, jabatan);
+            // Tetap hormati disambiguasi lintas jabatan bila master diisi 1 unit saja untuk kode bersama (D514/D515/DS07)
+            const role = String(jabatan || '').trim().toLowerCase();
+            if (/^[DN]S07$/.test(clean) && /driver/.test(role)) return 'TS07';
+            if (/^[DN]S07$/.test(clean) && /telehandler|forklift/.test(role)) return 'THDS07';
+            if (/^[DN]514$/.test(clean) && /crane|rigger|lowboy|helper/.test(role)) return 'CT2514';
+            if (/^[DN]515$/.test(clean) && /crane|rigger|lowboy|helper/.test(role)) return 'CT2515';
+            if (picked) return picked;
+        }
+    }
+    if (/^FL\d{2}$/.test(clean)) return clean;
+    return inferUnitTargetFromRosterCode(clean, jabatan);
+}
+
 function resolveRosterCodeRule(rawCode) {
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean) return null;
 
-    const exact = masterKodeRosterState.find(item => String(item.kode || '').trim().toUpperCase() === clean);
+    const exact = resolveRosterCodeExactRule(clean);
     if (exact) return exact;
 
     const byPrefix = [...masterKodeRosterState]
@@ -4885,7 +6901,7 @@ function resolveRosterCodeRule(rawCode) {
         .sort((a, b) => String(b.kode || '').length - String(a.kode || '').length);
     if (byPrefix.length > 0) return byPrefix[0];
 
-    if (clean.startsWith('OFF')) return { kode: 'OFF', artiSistem: 'LIBUR', keterangan: 'LIBUR' };
+    if (/^O+FF/.test(clean)) return { kode: 'OFF', artiSistem: 'LIBUR', keterangan: 'LIBUR' };
     if (clean.startsWith('CCUTI') || clean.startsWith('CUTI')) return { kode: 'CCUTI', artiSistem: 'CUTI', keterangan: 'CUTI' };
     if (clean.startsWith('INDK') || clean.startsWith('INDUKSI')) return { kode: 'INDK', artiSistem: 'INDUKSI', keterangan: 'INDUKSI' };
     if (clean.startsWith('MCU')) return { kode: 'MCU', artiSistem: 'MCU', keterangan: 'MCU' };
@@ -4901,12 +6917,19 @@ function renderRosterLegend() {
     const datalist = document.getElementById('roster-kode-datalist');
     if (datalist) {
         datalist.innerHTML = masterKodeRosterState
-            .map(item => `<option value="${escapeHtml(item.kode)}">${escapeHtml(item.keterangan)}</option>`)
+            .map(item => {
+                const ut = String(item.unitTarget || '').trim().toUpperCase();
+                const desc = ut ? `Unit ${ut} — ${item.keterangan || ''}` : (item.keterangan || '');
+                return `<option value="${escapeHtml(item.kode)}">${escapeHtml(desc)}</option>`;
+            })
             .join('');
     }
     const unitDatalist = document.getElementById('roster-unit-datalist');
     if (unitDatalist) {
-        unitDatalist.innerHTML = ['<option value="-">Tanpa Unit / Standby</option>'].concat(
+        unitDatalist.innerHTML = [
+            '<option value="-">Tanpa Unit / Kosong</option>',
+            '<option value="SPARE">SPARE (MP Cadangan / Standby)</option>'
+        ].concat(
             komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe || '')}</option>`)
         ).join('');
     }
@@ -4915,9 +6938,26 @@ function renderRosterLegend() {
 function fillSelectPreserveValue(selectEl, defaultOptionHtml, itemsHtml) {
     if (!selectEl) return;
     const prevVal = selectEl.value;
+    const prevSelectedOpt = prevVal ? Array.from(selectEl.options).find(o => o.value === prevVal) : null;
+    const hadTemp = Boolean(prevSelectedOpt && prevSelectedOpt.getAttribute('data-temp-opt') === '1');
     selectEl.innerHTML = `${defaultOptionHtml}${itemsHtml}`;
-    if (prevVal && Array.from(selectEl.options).some(o => o.value === prevVal)) {
-        selectEl.value = prevVal;
+    if (!prevVal) return;
+    const opts = Array.from(selectEl.options);
+    const exact = opts.find(o => o.value === prevVal);
+    if (exact) {
+        selectEl.value = exact.value;
+    } else {
+        const ci = opts.find(o => String(o.value || '').trim().toLowerCase() === prevVal.trim().toLowerCase());
+        if (ci) {
+            selectEl.value = ci.value;
+        } else if (hadTemp) {
+            const tempOpt = document.createElement('option');
+            tempOpt.value = prevVal;
+            tempOpt.textContent = prevVal;
+            tempOpt.setAttribute('data-temp-opt', '1');
+            selectEl.appendChild(tempOpt);
+            selectEl.value = prevVal;
+        }
     }
 }
 
@@ -4925,7 +6965,14 @@ function fillSelectPreserveValue(selectEl, defaultOptionHtml, itemsHtml) {
  * Menyinkronkan seluruh dropdown filter, form modal, checkbox audiens, & legend kode roster
  * dari Master Data secara otomatis.
  */
+function nextIdFor(arr) {
+    return (Array.isArray(arr) ? arr : []).reduce((m, x) => Math.max(m, Number(x?.id) || 0), 0) + 1;
+}
+
 function syncMasterDropdownOptions() {
+    if (Array.isArray(masterJabatanState) && typeof normalizeMasterJabatanList === 'function') {
+        masterJabatanState = normalizeMasterJabatanList(masterJabatanState);
+    }
     const jabatanOpts = masterJabatanState
         .map(j => `<option value="${escapeHtml(j.nama)}">${escapeHtml(j.nama)}</option>`)
         .join('');
@@ -4998,61 +7045,119 @@ function renderMasterDataSection(activeTab = '') {
     if (!tab || tab === 'kode-spi') renderMasterKodeSpiTable();
 }
 
-function getKodeSpiForMonth(year, monthIdx) {
-    const y = Number(year);
-    const m = Number(monthIdx);
-    const exact = masterKodeSpiState.find(item => Number(item.tahun) === y && Number(item.bulan) === m);
-    if (exact) {
+function formatMasterSpiDateLabel(item) {
+    const iso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(item?.tanggal) : '';
+    if (iso) {
+        const dt = new Date(iso + 'T00:00:00');
+        if (!isNaN(dt.getTime())) {
+            const dayName = typeof DAYS_SHORT_ID !== 'undefined' ? (DAYS_SHORT_ID[dt.getDay()] || '') : '';
+            const formatted = typeof formatDateID === 'function' ? formatDateID(iso) : iso;
+            return dayName ? `${dayName}, ${formatted}` : formatted;
+        }
+        return iso;
+    }
+    const mName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[Number(item?.bulan)]) ? MONTH_NAMES_ID[Number(item.bulan)] : '';
+    return `${mName} ${Number(item?.tahun) || ''}`.trim();
+}
+
+function getKodeSpiForDate(dateOrYear, monthIdxFallback = null) {
+    let targetIso = '';
+    let y = NaN;
+    let m = NaN;
+    if (typeof dateOrYear === 'string') {
+        targetIso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(dateOrYear) : '';
+        if (targetIso) {
+            y = Number(targetIso.slice(0, 4));
+            m = Number(targetIso.slice(5, 7)) - 1;
+        }
+    } else if (dateOrYear && typeof dateOrYear === 'object') {
+        targetIso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(dateOrYear.iso || dateOrYear.tanggal || '') : '';
+        y = Number(dateOrYear.year ?? (targetIso ? targetIso.slice(0, 4) : NaN));
+        m = Number(dateOrYear.monthIdx ?? (targetIso ? Number(targetIso.slice(5, 7)) - 1 : NaN));
+    } else {
+        y = Number(dateOrYear);
+        m = Number(monthIdxFallback);
+    }
+
+    const list = Array.isArray(masterKodeSpiState) ? masterKodeSpiState : [];
+    const exactDate = targetIso
+        ? list.find(item => (typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(item?.tanggal) : '') === targetIso)
+        : null;
+    const matchItem = exactDate || ((!isNaN(y) && !isNaN(m))
+        ? list.find(item => !(typeof normalizeMasterSpiDateIso === 'function' && normalizeMasterSpiDateIso(item?.tanggal)) && Number(item?.tahun) === y && Number(item?.bulan) === m)
+        : null);
+
+    if (matchItem) {
         return {
             found: true,
-            record: exact,
-            kodePengawas: String(exact.kodePengawas || '').trim().toUpperCase() || '-',
-            kodeOperator: String(exact.kodeOperator || '').trim().toUpperCase() || '-'
+            isExactDate: Boolean(exactDate),
+            record: matchItem,
+            kodePengawas: String(matchItem.kodePengawas || '').trim().toUpperCase() || '',
+            kodeOperator: String(matchItem.kodeOperator || '').trim().toUpperCase() || ''
         };
     }
-    const sorted = [...masterKodeSpiState].sort((a, b) => (Number(b.tahun) - Number(a.tahun)) || (Number(b.bulan) - Number(a.bulan)));
-    const fallback = sorted[0] || null;
+
     return {
         found: false,
-        record: fallback,
-        kodePengawas: fallback ? String(fallback.kodePengawas || '').trim().toUpperCase() : 'GUNAKAN',
-        kodeOperator: fallback ? String(fallback.kodeOperator || '').trim().toUpperCase() : 'APD'
+        isExactDate: false,
+        record: null,
+        kodePengawas: '',
+        kodeOperator: ''
     };
+}
+
+function getKodeSpiForMonth(year, monthIdx) {
+    const dailyDateVal = document.getElementById('roster-daily-date')?.value || '';
+    const dIso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(dailyDateVal) : '';
+    if (dIso && Number(dIso.slice(0, 4)) === Number(year) && (Number(dIso.slice(5, 7)) - 1) === Number(monthIdx)) {
+        return getKodeSpiForDate(dIso);
+    }
+    return getKodeSpiForDate(year, monthIdx);
 }
 
 function renderMasterKodeSpiTable() {
     const tbody = document.getElementById('master-kode-spi-tbody');
     if (!tbody) return;
     const query = (document.getElementById('master-spi-search')?.value || '').trim().toLowerCase();
-    const now = new Date();
-    const nowY = now.getFullYear();
-    const nowM = now.getMonth();
+    const todayIso = typeof getTodayISO === 'function' ? getTodayISO() : '';
 
-    const rows = [...masterKodeSpiState]
-        .sort((a, b) => (Number(b.tahun) - Number(a.tahun)) || (Number(b.bulan) - Number(a.bulan)))
+    const sortKey = (s) => {
+        const iso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(s?.tanggal) : '';
+        if (iso) return iso;
+        const yr = String(Number(s?.tahun) || 0).padStart(4, '0');
+        const mo = String((Number(s?.bulan) || 0) + 1).padStart(2, '0');
+        return `${yr}-${mo}-00`;
+    };
+
+    const rows = [...(Array.isArray(masterKodeSpiState) ? masterKodeSpiState : [])]
+        .sort((a, b) => sortKey(b).localeCompare(sortKey(a)))
         .filter(s => {
             if (!query) return true;
-            const monthLabel = `${MONTH_NAMES_ID[s.bulan] || ''} ${s.tahun}`;
-            return `${monthLabel} ${s.kodePengawas} ${s.kodeOperator} ${s.keterangan || ''}`.toLowerCase().includes(query);
+            const dateLabel = formatMasterSpiDateLabel(s);
+            const cleanKet = typeof stripSpiDailyMetadata === 'function' ? stripSpiDailyMetadata(s.keterangan) : (s.keterangan || '');
+            return `${s.tanggal || ''} ${dateLabel} ${s.kodePengawas} ${s.kodeOperator} ${cleanKet}`.toLowerCase().includes(query);
         });
 
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="py-10 text-center text-xs text-gray-400">Belum ada data Kode SPI bulanan. Klik <strong>Tambah / Update Kode SPI</strong> untuk menambahkan.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="py-10 text-center text-xs text-gray-400">Belum ada data Kode SPI harian. Klik <strong>Tambah / Update Kode SPI</strong> untuk menambahkan.</td></tr>';
         return;
     }
 
     tbody.innerHTML = rows.map((s, idx) => {
-        const isCurrentMonth = Number(s.tahun) === nowY && Number(s.bulan) === nowM;
-        const activeBadge = isCurrentMonth
-            ? ' <span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[8.5px] font-bold">Bulan Ini</span>'
+        const cleanIso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(s.tanggal) : '';
+        const isToday = Boolean(cleanIso && todayIso && cleanIso === todayIso);
+        const activeBadge = isToday
+            ? ' <span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[8.5px] font-bold">Hari Ini</span>'
             : '';
+        const dateDisplay = formatMasterSpiDateLabel(s);
+        const cleanKet = typeof stripSpiDailyMetadata === 'function' ? stripSpiDailyMetadata(s.keterangan) : (s.keterangan || '');
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
-                        <td class="py-2.5 px-4 text-gray-800 font-semibold whitespace-nowrap">${escapeHtml(MONTH_NAMES_ID[s.bulan] || '')} ${Number(s.tahun)}${activeBadge}</td>
+                        <td class="py-2.5 px-4 text-gray-800 font-semibold whitespace-nowrap">${escapeHtml(dateDisplay)}${activeBadge}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-lg bg-teal-50 border border-teal-200 font-mono font-bold text-teal-800">${escapeHtml(s.kodePengawas)}</span></td>
                         <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 font-mono font-bold text-indigo-800">${escapeHtml(s.kodeOperator)}</span></td>
-                        <td class="py-2.5 px-4 text-gray-600">${escapeHtml(s.keterangan || '-')}</td>
+                        <td class="py-2.5 px-4 text-gray-600">${escapeHtml(cleanKet || '-')}</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
                             <button type="button" onclick="openMasterItemModal('kode-spi', ${Number(s.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
                             <button type="button" onclick="confirmDeleteMasterItem('kode-spi', ${Number(s.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
@@ -5062,32 +7167,85 @@ function renderMasterKodeSpiTable() {
     }).join('');
 }
 
+let masterManpowerPage = 1;
+let masterManpowerPageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+let masterManpowerLastSig = '';
+
+function onMasterManpowerSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('master-mp-search', () => renderMasterManpowerTable(), inputEl, 140);
+    } else {
+        renderMasterManpowerTable();
+    }
+}
+
+function onRosterSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('roster-search', () => renderRosterTable(), inputEl, 150);
+    } else {
+        renderRosterTable();
+    }
+}
+
 function renderMasterManpowerTable() {
     const tbody = document.getElementById('master-manpower-tbody');
     if (!tbody) return;
-    const query = (document.getElementById('master-mp-search')?.value || '').trim().toLowerCase();
+    const tableEl = tbody.closest('table');
+    if (tableEl) tableEl.dataset.manualPagination = 'true';
+
+    const rawQuery = (document.getElementById('master-mp-search')?.value || '').trim();
+    const query = rawQuery.toLowerCase();
     const roleFilter = document.getElementById('master-mp-role-filter')?.value || 'all';
     const companyFilter = document.getElementById('master-mp-company-filter')?.value || 'all';
 
     const rows = manpowerState.filter(mp => {
-        if (roleFilter !== 'all' && mp.jabatan !== roleFilter) return false;
-        if (companyFilter !== 'all' && mp.perusahaan !== companyFilter) return false;
+        if (roleFilter !== 'all') {
+            const matchedRole = typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(mp.jabatan, roleFilter)
+                : String(mp.jabatan || '').trim().toLowerCase() === String(roleFilter).trim().toLowerCase();
+            if (!matchedRole) return false;
+        }
+        if (companyFilter !== 'all' && String(mp.perusahaan || '').trim().toUpperCase() !== String(companyFilter).trim().toUpperCase()) return false;
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, rawQuery);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
+    window.masterManpowerFilteredIds = rows.map(mp => String(mp.id));
+
     if (!rows.length) {
+        masterManpowerPage = 1;
         tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada data manpower yang cocok dengan filter.</td></tr>';
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, 0, 1, masterManpowerPageSize, () => { });
+        }
         return;
     }
 
-    tbody.innerHTML = rows.map((mp, idx) => {
+    const pageSig = `${query}|${roleFilter}|${companyFilter}|${rows.length}`;
+    if (pageSig !== masterManpowerLastSig) {
+        masterManpowerPage = 1;
+        masterManpowerLastSig = pageSig;
+    }
+    const effSize = typeof resolveEffectivePageSize === 'function'
+        ? resolveEffectivePageSize(masterManpowerPageSize, rows.length)
+        : (masterManpowerPageSize === 'all' ? Math.max(1, rows.length) : (parseInt(masterManpowerPageSize, 10) || 50));
+    const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
+    if (masterManpowerPage > totalPages) masterManpowerPage = totalPages;
+    if (masterManpowerPage < 1) masterManpowerPage = 1;
+
+    const startIdx = (masterManpowerPage - 1) * effSize;
+    const pageRows = rows.slice(startIdx, startIdx + effSize);
+
+    tbody.innerHTML = pageRows.map((mp, idx) => {
         const outBadge = isPersonOutOfRoster(mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
         const pwdVal = getManpowerPassword(mp);
         const maskedPwd = pwdVal ? '•'.repeat(Math.min(10, Math.max(6, pwdVal.length))) : '-';
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
+                        <td class="py-2.5 px-4 text-center font-mono text-gray-500">${startIdx + idx + 1}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap">
                             <button type="button" onclick="openManpowerDetailModal(${Number(mp.id)})"
                                 title="Klik NRP untuk Edit atau Hapus data manpower"
@@ -5110,6 +7268,21 @@ function renderMasterManpowerTable() {
                     </tr>
                 `;
     }).join('');
+
+    if (tableEl && typeof renderSharedPaginationBar === 'function') {
+        renderSharedPaginationBar(tableEl, rows.length, masterManpowerPage, masterManpowerPageSize, (nextPage) => {
+            masterManpowerPage = nextPage;
+            renderMasterManpowerTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        }, (nextSize) => {
+            masterManpowerPageSize = nextSize;
+            masterManpowerPage = 1;
+            renderMasterManpowerTable();
+            if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+            if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+        });
+    }
 }
 
 function getManpowerPassword(mp) {
@@ -5146,8 +7319,11 @@ function confirmDeleteMasterManpower(mpId) {
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
             manpowerState = manpowerState.filter(m => Number(m.id) !== Number(mpId));
+            if (typeof deleteManpowerRowsFromSupabase === 'function' && mp.nrp) {
+                deleteManpowerRowsFromSupabase([mp.nrp]);
+            }
             syncAllMasterConnections(false);
-            showToast(`Manpower ${mp.nama} dihapus dari Master Data.`, 'info');
+            showToast(`Manpower ${mp.nama} dihapus dari Master Data & Supabase.`, 'info');
         }
     });
 }
@@ -5165,7 +7341,11 @@ function renderMasterJabatanTable() {
 
     tbody.innerHTML = rows.map((j, idx) => {
         const docList = getAllowedDocsForRole(j.nama).map(k => DOC_RULES[k]?.label || k).join(', ');
-        const mpCount = manpowerState.filter(m => m.jabatan === j.nama).length;
+        const mpCount = manpowerState.filter(m =>
+            typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(m.jabatan, j.nama)
+                : String(m.jabatan || '').trim().toLowerCase() === String(j.nama || '').trim().toLowerCase()
+        ).length;
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
@@ -5231,10 +7411,13 @@ function renderMasterUnitTable() {
 
     tbody.innerHTML = rows.map((u, idx) => {
         const cat = getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit);
-        const catBadge = cat === 'lt_wt'
-            ? '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>'
-            : '<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold">Lifting</span>';
-        const hmRate = Number(u.hm_rate ?? 10);
+        const catBadgeMap = {
+            lt_wt: '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>',
+            driver_elf: '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Driver Elf</span>',
+            lifting: '<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold">Lifting</span>'
+        };
+        const catBadge = catBadgeMap[cat] || catBadgeMap.lifting;
+        const hmCharge = Number(u.hm_rate ?? 0);
         const rentalRate = Number(u.rental_rate ?? 0);
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
@@ -5242,7 +7425,7 @@ function renderMasterUnitTable() {
                         <td class="py-2.5 px-4 font-mono font-bold text-gray-800 whitespace-nowrap">${escapeHtml(u.no_unit)}</td>
                         <td class="py-2.5 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap">${catBadge}</td>
-                        <td class="py-2.5 px-4 text-right font-mono font-semibold text-gray-700 whitespace-nowrap">${hmRate.toFixed(1)} Jam / Hari</td>
+                        <td class="py-2.5 px-4 text-right font-mono font-semibold text-gray-700 whitespace-nowrap">${hmCharge.toFixed(2)} Jam</td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold text-teal-700 whitespace-nowrap">${formatRupiah(rentalRate)} / Jam</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
                             <button type="button" onclick="openMasterItemModal('unit', ${Number(u.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
@@ -5253,26 +7436,56 @@ function renderMasterUnitTable() {
     }).join('');
 }
 
+function populateMasterKodeUnitDatalist() {
+    const dl = document.getElementById('master-kode-unit-datalist');
+    if (!dl) return;
+    const opts = [];
+    const seen = new Set();
+    const pushOpt = (code, label) => {
+        const clean = String(code || '').trim().toUpperCase();
+        if (!clean || clean === '-' || seen.has(clean)) return;
+        seen.add(clean);
+        opts.push(`<option value="${escapeHtml(clean)}">${escapeHtml(label ? `${clean} — ${label}` : clean)}</option>`);
+    };
+    if (Array.isArray(komisioningState)) {
+        komisioningState.forEach(u => pushOpt(u.no_unit, u.model_tipe || ''));
+    }
+    if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+        DEFAULT_OIL_STORAGE_BAYS.forEach(b => pushOpt(b.code, `Oil Storage ${b.area || ''}`));
+    }
+    if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+        DEFAULT_WASHPAD_BAYS.forEach(b => pushOpt(b.code, `Washpad ${b.area || ''}`));
+    }
+    dl.innerHTML = opts.join('');
+}
+
 function renderMasterKodeRosterTable() {
     const tbody = document.getElementById('master-kode-roster-tbody');
     if (!tbody) return;
     const query = (document.getElementById('master-kode-search')?.value || '').trim().toLowerCase();
     const rows = masterKodeRosterState.filter(k =>
-        !query || `${k.kode} ${k.artiSistem} ${k.keterangan}`.toLowerCase().includes(query)
+        !query || `${k.kode} ${k.artiSistem} ${k.unitTarget || ''} ${k.keterangan}`.toLowerCase().includes(query)
     );
 
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-10 text-center text-xs text-gray-400">Tidak ada kode roster yang cocok.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="py-10 text-center text-xs text-gray-400">Tidak ada kode roster yang cocok.</td></tr>';
         return;
     }
 
     tbody.innerHTML = rows.map((k, idx) => {
         const meta = ROSTER_SYSTEM_ACTION_META[k.artiSistem] || ROSTER_SYSTEM_ACTION_META.LIBUR;
+        const unitTarget = String(
+            k.unitTarget || (typeof extractUnitTargetFromKeterangan === 'function' ? extractUnitTargetFromKeterangan(k.keterangan, k.kode) : '') || ''
+        ).trim().toUpperCase();
+        const unitCellHtml = unitTarget && unitTarget !== '-'
+            ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-mono font-bold text-[9.5px]"><i class="fa-solid fa-star text-[8px]"></i>${escapeHtml(unitTarget)}</span>`
+            : '<span class="text-[9.5px] text-gray-400">Ikut Batangan</span>';
         return `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
                         <td class="py-2.5 px-4 font-mono font-bold text-gray-800 whitespace-nowrap">${escapeHtml(k.kode)}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[9px] font-semibold ${meta.badgeCls}">${escapeHtml(meta.label)}</span></td>
+                        <td class="py-2.5 px-4 whitespace-nowrap">${unitCellHtml}</td>
                         <td class="py-2.5 px-4 text-gray-700">${escapeHtml(k.keterangan)}</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
                             <button type="button" onclick="openMasterItemModal('kode-roster', ${Number(k.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
@@ -5283,11 +7496,50 @@ function renderMasterKodeRosterTable() {
     }).join('');
 }
 
-function openMasterItemModal(type, editId = null) {
+let pendingMasterExcelUpload = { type: '', rows: [] };
+
+function resetMasterItemExcelState() {
+    pendingMasterExcelUpload = { type: '', rows: [] };
+    const fileInput = document.getElementById('master-excel-file');
+    const nameEl = document.getElementById('master-excel-filename');
+    const sumEl = document.getElementById('master-excel-summary');
+    const prevEl = document.getElementById('master-excel-preview');
+    const btn = document.getElementById('btn-import-master-excel');
+    const modeSel = document.getElementById('master-excel-save-mode');
+    if (fileInput) fileInput.value = '';
+    if (nameEl) nameEl.textContent = 'Pilih file Excel (.xlsx, .xls, .csv)';
+    if (sumEl) { sumEl.classList.add('hidden'); sumEl.textContent = ''; }
+    if (prevEl) { prevEl.classList.add('hidden'); prevEl.innerHTML = ''; }
+    if (btn) btn.disabled = true;
+    if (modeSel) modeSel.value = 'overwrite';
+}
+
+function switchMasterItemModalMode(mode = 'manual') {
+    const isExcel = mode === 'excel';
+    const formEl = document.getElementById('form-master-item');
+    const excelEl = document.getElementById('master-item-excel-panel');
+    const btnManual = document.getElementById('btn-master-mode-manual');
+    const btnExcel = document.getElementById('btn-master-mode-excel');
+
+    if (formEl) formEl.classList.toggle('hidden', isExcel);
+    if (excelEl) {
+        excelEl.classList.toggle('hidden', !isExcel);
+        excelEl.classList.toggle('flex', isExcel);
+    }
+    if (btnManual && btnExcel) {
+        const activeCls = 'py-1.5 px-3 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all flex items-center justify-center gap-1.5';
+        const idleCls = 'py-1.5 px-3 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all flex items-center justify-center gap-1.5';
+        btnManual.className = isExcel ? idleCls : activeCls;
+        btnExcel.className = isExcel ? activeCls : idleCls;
+    }
+}
+
+function openMasterItemModal(type, editId = null, initialMode = 'manual') {
     const modal = document.getElementById('modal-master-item');
     const form = document.getElementById('form-master-item');
     if (!modal || !form) return;
     form.reset();
+    resetMasterItemExcelState();
 
     document.getElementById('master-item-type').value = type;
     document.getElementById('master-item-edit-id').value = editId ? String(editId) : '';
@@ -5296,15 +7548,30 @@ function openMasterItemModal(type, editId = null) {
         document.getElementById(`master-fields-${panelType}`)?.classList.toggle('hidden', panelType !== type);
     });
 
+    const supportsExcel = (type === 'kode-roster' || type === 'kode-spi') && !editId;
+    const switcher = document.getElementById('master-mode-switcher');
+    if (switcher) switcher.classList.toggle('hidden', !supportsExcel);
+
+    const tplDesc = document.getElementById('master-excel-template-desc');
+    if (tplDesc) {
+        if (type === 'kode-roster') {
+            tplDesc.textContent = 'Kolom: KODE ROSTER, PEMBACAAN SISTEM (SHIFT_1 / SHIFT_2 / LIBUR / CUTI / INDUKSI / MCU / TRAINING), UNIT SETTINGAN KHUSUS (opsional), KETERANGAN.';
+        } else if (type === 'kode-spi') {
+            tplDesc.textContent = 'Kolom: TANGGAL (YYYY-MM-DD atau DD/MM/YYYY), KODE PENGAWAS, KODE OPERATOR, KETERANGAN.';
+        }
+    }
+
     const titles = {
         jabatan: editId ? 'Edit Master Jabatan' : 'Tambah Jabatan Baru',
         perusahaan: editId ? 'Edit Master Perusahaan' : 'Tambah Perusahaan Baru',
-        unit: editId ? 'Edit Unit, Type, HM Rate & Rental Rate' : 'Tambah Unit & Tarif Baru',
-        'kode-roster': editId ? 'Edit Kode Roster' : 'Tambah Kode Roster Baru',
-        'kode-spi': editId ? 'Edit Kode SPI Bulanan' : 'Tambah / Update Kode SPI Bulanan'
+        unit: editId ? 'Edit Unit, Type, HM Charge & Rental Rate' : 'Tambah Unit & Tarif Baru',
+        'kode-roster': editId ? 'Edit Kode Roster' : 'Tambah / Upload Kode Roster',
+        'kode-spi': editId ? 'Edit Kode SPI Harian' : 'Tambah / Upload Kode SPI Harian'
     };
     document.getElementById('modal-master-title').textContent = titles[type] || 'Master Data';
     document.getElementById('btn-submit-master-text').textContent = editId ? 'Simpan Perubahan' : 'Simpan Data';
+
+    switchMasterItemModalMode(supportsExcel && initialMode === 'excel' ? 'excel' : 'manual');
 
     if (type === 'jabatan' && editId) {
         const item = masterJabatanState.find(j => Number(j.id) === Number(editId));
@@ -5322,37 +7589,43 @@ function openMasterItemModal(type, editId = null) {
                 document.getElementById('master-unit-no').value = item.no_unit;
                 document.getElementById('master-unit-type').value = item.model_tipe || '';
                 document.getElementById('master-unit-kategori').value = getUnitCategoryGroup(item.no_unit, item.model_tipe, item.kategori_unit);
-                document.getElementById('master-unit-hm-rate').value = String(item.hm_rate ?? 10);
+                document.getElementById('master-unit-hm-rate').value = String(item.hm_rate ?? 8);
                 document.getElementById('master-unit-rental-rate').value = String(item.rental_rate ?? 0);
             }
         } else {
-            document.getElementById('master-unit-hm-rate').value = '10';
+            document.getElementById('master-unit-hm-rate').value = '8';
             document.getElementById('master-unit-rental-rate').value = '0';
         }
-    } else if (type === 'kode-roster' && editId) {
-        const item = masterKodeRosterState.find(k => Number(k.id) === Number(editId));
-        if (item) {
-            document.getElementById('master-kode-roster-code').value = item.kode;
-            document.getElementById('master-kode-roster-action').value = item.artiSistem;
-            document.getElementById('master-kode-roster-ket').value = item.keterangan;
+    } else if (type === 'kode-roster') {
+        populateMasterKodeUnitDatalist();
+        const unitTargetInput = document.getElementById('master-kode-roster-unit-target');
+        if (editId) {
+            const item = masterKodeRosterState.find(k => Number(k.id) === Number(editId));
+            if (item) {
+                document.getElementById('master-kode-roster-code').value = item.kode;
+                document.getElementById('master-kode-roster-action').value = item.artiSistem;
+                if (unitTargetInput) unitTargetInput.value = item.unitTarget || '';
+                document.getElementById('master-kode-roster-ket').value = item.keterangan;
+            }
+        } else if (unitTargetInput) {
+            unitTargetInput.value = '';
         }
     } else if (type === 'kode-spi') {
+        const dateEl = document.getElementById('master-spi-date');
+        const todayIso = typeof getTodayISO === 'function' ? getTodayISO() : '';
         if (editId) {
             const item = masterKodeSpiState.find(s => Number(s.id) === Number(editId));
             if (item) {
-                document.getElementById('master-spi-month').value = String(item.bulan);
-                document.getElementById('master-spi-year').value = String(item.tahun);
+                const itemIso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(item.tanggal) : '';
+                if (dateEl) dateEl.value = itemIso || todayIso;
                 document.getElementById('master-spi-pengawas').value = item.kodePengawas || '';
                 document.getElementById('master-spi-operator').value = item.kodeOperator || '';
-                document.getElementById('master-spi-ket').value = item.keterangan || '';
+                document.getElementById('master-spi-ket').value = typeof stripSpiDailyMetadata === 'function' ? stripSpiDailyMetadata(item.keterangan) : (item.keterangan || '');
             }
         } else {
             const dailyDateStr = document.getElementById('roster-daily-date')?.value || '';
-            const refDate = dailyDateStr ? new Date(dailyDateStr + 'T00:00:00') : new Date();
-            const defMonth = isNaN(refDate.getTime()) ? new Date().getMonth() : refDate.getMonth();
-            const defYear = isNaN(refDate.getTime()) ? new Date().getFullYear() : refDate.getFullYear();
-            document.getElementById('master-spi-month').value = String(defMonth);
-            document.getElementById('master-spi-year').value = String(defYear);
+            const cleanDaily = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(dailyDateStr) : '';
+            if (dateEl) dateEl.value = cleanDaily || todayIso;
         }
     }
 
@@ -5372,7 +7645,6 @@ function handleMasterItemSubmit(event) {
     event.preventDefault();
     const type = document.getElementById('master-item-type').value;
     const editId = Number(document.getElementById('master-item-edit-id').value) || 0;
-    const nextIdFor = (arr) => arr.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
 
     if (type === 'jabatan') {
         const nama = document.getElementById('master-jabatan-nama').value.trim();
@@ -5380,11 +7652,15 @@ function handleMasterItemSubmit(event) {
         const dup = masterJabatanState.some(j => j.nama.toLowerCase() === nama.toLowerCase() && Number(j.id) !== editId);
         if (dup) { showToast(`Jabatan "${nama}" sudah terdaftar.`, 'error'); return; }
 
+        let oldJabatanToDelete = '';
+        let savedJabatan = null;
         if (editId) {
             const item = masterJabatanState.find(j => Number(j.id) === editId);
             if (!item) return;
             const oldName = item.nama;
+            if (oldName && oldName.toLowerCase() !== nama.toLowerCase()) oldJabatanToDelete = oldName;
             item.nama = nama;
+            savedJabatan = item;
             manpowerState.forEach(m => { if (m.jabatan === oldName) m.jabatan = nama; });
             rosterState.forEach(r => { if (r.jabatan === oldName) r.jabatan = nama; });
             informasiState.forEach(info => {
@@ -5394,8 +7670,15 @@ function handleMasterItemSubmit(event) {
             });
             showToast(`Jabatan diperbarui ke "${nama}" & tersinkron.`, 'success');
         } else {
-            masterJabatanState.push({ id: nextIdFor(masterJabatanState), nama });
+            savedJabatan = { id: nextIdFor(masterJabatanState), nama };
+            masterJabatanState.push(savedJabatan);
             showToast(`Jabatan "${nama}" ditambahkan & tersedia di semua filter.`, 'success');
+        }
+        if (oldJabatanToDelete && typeof deleteMasterJabatanFromSupabase === 'function') {
+            deleteMasterJabatanFromSupabase([oldJabatanToDelete]);
+        }
+        if (savedJabatan && typeof pushMasterJabatanToSupabase === 'function') {
+            pushMasterJabatanToSupabase([savedJabatan]);
         }
     } else if (type === 'perusahaan') {
         const kode = document.getElementById('master-perusahaan-kode').value.trim().toUpperCase();
@@ -5404,17 +7687,28 @@ function handleMasterItemSubmit(event) {
         const dup = masterPerusahaanState.some(p => p.kode.toUpperCase() === kode && Number(p.id) !== editId);
         if (dup) { showToast(`Perusahaan "${kode}" sudah terdaftar.`, 'error'); return; }
 
+        let oldPerusahaanToDelete = '';
+        let savedPerusahaan = null;
         if (editId) {
             const item = masterPerusahaanState.find(p => Number(p.id) === editId);
             if (!item) return;
             const oldKode = item.kode;
+            if (oldKode && oldKode.toUpperCase() !== kode) oldPerusahaanToDelete = oldKode;
             item.kode = kode;
             item.keterangan = keterangan;
+            savedPerusahaan = item;
             manpowerState.forEach(m => { if (m.perusahaan === oldKode) m.perusahaan = kode; });
             showToast(`Perusahaan "${kode}" diperbarui & tersinkron.`, 'success');
         } else {
-            masterPerusahaanState.push({ id: nextIdFor(masterPerusahaanState), kode, keterangan });
+            savedPerusahaan = { id: nextIdFor(masterPerusahaanState), kode, keterangan };
+            masterPerusahaanState.push(savedPerusahaan);
             showToast(`Perusahaan "${kode}" ditambahkan.`, 'success');
+        }
+        if (oldPerusahaanToDelete && typeof deleteMasterPerusahaanFromSupabase === 'function') {
+            deleteMasterPerusahaanFromSupabase([oldPerusahaanToDelete]);
+        }
+        if (savedPerusahaan && typeof pushMasterPerusahaanToSupabase === 'function') {
+            pushMasterPerusahaanToSupabase([savedPerusahaan]);
         }
     } else if (type === 'unit') {
         const noUnit = document.getElementById('master-unit-no').value.trim().toUpperCase();
@@ -5427,21 +7721,43 @@ function handleMasterItemSubmit(event) {
         const dup = komisioningState.some(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(noUnit) && Number(u.id) !== editId);
         if (dup) { showToast(`Unit "${noUnit}" sudah ada di Master Unit.`, 'error'); return; }
 
+        let oldUnitToDelete = '';
+        let savedUnit = null;
         if (editId) {
             const item = komisioningState.find(u => Number(u.id) === editId);
             if (!item) return;
             const oldKey = normalizeUnitKey(item.no_unit);
+            if (item.no_unit && normalizeUnitKey(item.no_unit) !== normalizeUnitKey(noUnit)) {
+                oldUnitToDelete = String(item.no_unit).trim().toUpperCase();
+            }
             item.no_unit = noUnit;
             item.model_tipe = modelTipe;
             item.kategori_unit = kategoriUnit;
             item.hm_rate = hmRate;
             item.rental_rate = rentalRate;
+            savedUnit = item;
             Object.values(hmUaRecordsState).forEach(rec => {
                 if (normalizeUnitKey(rec.unit) === oldKey) rec.unit = noUnit;
             });
-            showToast(`Unit ${noUnit} (HM Rate: ${hmRate} Jam, Rental: ${formatRupiah(rentalRate)}) diperbarui & tersinkron.`, 'success');
+            // Sinkronkan tarif/HM Charge yang masih kosong (0) pada Rental BIB untuk unit ini
+            if (Array.isArray(rentalBibState)) {
+                rentalBibState.forEach(r => {
+                    const rKey = normalizeUnitKey(typeof extractCleanUnitCodeForRental === 'function' ? extractCleanUnitCodeForRental(r.no_unit) : r.no_unit);
+                    if (rKey === oldKey || rKey === normalizeUnitKey(noUnit)) {
+                        let changed = false;
+                        if (rKey === oldKey && normalizeUnitKey(noUnit) !== oldKey) { r.no_unit = noUnit; changed = true; }
+                        if ((Number(r.hm_charge) || 0) <= 0 && hmRate > 0) { r.hm_charge = Number(hmRate.toFixed(2)); changed = true; }
+                        if ((Number(r.rental_rate) || 0) <= 0 && rentalRate > 0) { r.rental_rate = rentalRate; changed = true; }
+                        if (changed) {
+                            r.total = Math.round((Number(r.hm_charge) || 0) * (Number(r.rental_rate) || 0));
+                            if (typeof pushRentalBibRowToSupabase === 'function') pushRentalBibRowToSupabase(r, { skipRerender: true });
+                        }
+                    }
+                });
+            }
+            showToast(`Unit ${noUnit} (HM Charge: ${hmRate} Jam, Rental: ${formatRupiah(rentalRate)}) diperbarui & tersinkron.`, 'success');
         } else {
-            komisioningState.push({
+            savedUnit = {
                 id: nextIdFor(komisioningState),
                 no_unit: noUnit,
                 model_tipe: modelTipe,
@@ -5451,79 +7767,654 @@ function handleMasterItemSubmit(event) {
                 KOMISIONING_BIB: '',
                 KOMISIONING_TIA: '',
                 KOMISIONING_TMA: ''
-            });
+            };
+            komisioningState.push(savedUnit);
             showToast(`Unit ${noUnit} ditambahkan & otomatis terhubung ke HM & UA, Komisioning, & Rental BIB.`, 'success');
+        }
+        if (oldUnitToDelete && typeof deleteKomisioningRowsFromSupabase === 'function') {
+            deleteKomisioningRowsFromSupabase([oldUnitToDelete]);
+        }
+        if (savedUnit && typeof pushKomisioningRowsToSupabase === 'function') {
+            pushKomisioningRowsToSupabase([savedUnit]);
         }
     } else if (type === 'kode-roster') {
         const kode = document.getElementById('master-kode-roster-code').value.trim().toUpperCase();
         const artiSistem = document.getElementById('master-kode-roster-action').value || 'SHIFT_1';
-        const keterangan = document.getElementById('master-kode-roster-ket').value.trim();
+        const rawUnitTarget = String(document.getElementById('master-kode-roster-unit-target')?.value || '').trim().toUpperCase();
+        const unitTarget = (rawUnitTarget && rawUnitTarget !== '-') ? rawUnitTarget : '';
+        const keterangan = document.getElementById('master-kode-roster-ket').value.trim()
+            || (unitTarget ? `${artiSistem === 'SHIFT_2' ? 'SHIFT 2' : 'SHIFT 1'} — Settingan Khusus ${unitTarget}` : '');
         if (!kode || !keterangan) { showToast('Kode roster dan keterangan wajib diisi.', 'error'); return; }
 
         const dup = masterKodeRosterState.some(k => k.kode.toUpperCase() === kode && Number(k.id) !== editId);
         if (dup) { showToast(`Kode roster "${kode}" sudah terdaftar.`, 'error'); return; }
 
+        let oldKodeToDelete = '';
+        let savedItem = null;
         if (editId) {
             const item = masterKodeRosterState.find(k => Number(k.id) === editId);
             if (!item) return;
+            if (item.kode && item.kode.toUpperCase() !== kode) oldKodeToDelete = item.kode.toUpperCase();
             item.kode = kode;
             item.artiSistem = artiSistem;
+            item.unitTarget = unitTarget;
             item.keterangan = keterangan;
-            showToast(`Kode roster "${kode}" (${keterangan}) diperbarui & tersinkron ke Roster & Absensi.`, 'success');
+            savedItem = item;
+            showToast(`Kode roster "${kode}"${unitTarget ? ` → Unit ${unitTarget}` : ''} (${keterangan}) diperbarui & tersinkron ke Roster & Roster Daily.`, 'success');
         } else {
-            masterKodeRosterState.push({
+            savedItem = {
                 id: nextIdFor(masterKodeRosterState),
                 kode,
                 artiSistem,
+                unitTarget,
                 keterangan
-            });
-            showToast(`Kode roster "${kode}" ditambahkan ke sistem pembacaan Roster & Absensi.`, 'success');
+            };
+            masterKodeRosterState.push(savedItem);
+            showToast(`Kode roster "${kode}"${unitTarget ? ` → Unit ${unitTarget}` : ''} ditambahkan ke Master Data & Roster Daily.`, 'success');
+        }
+        if (oldKodeToDelete && typeof deleteMasterKodeRosterFromSupabase === 'function') {
+            deleteMasterKodeRosterFromSupabase([oldKodeToDelete]);
+        }
+        if (savedItem && typeof pushMasterKodeRosterToSupabase === 'function') {
+            pushMasterKodeRosterToSupabase([savedItem]);
         }
     } else if (type === 'kode-spi') {
-        const bulan = parseInt(document.getElementById('master-spi-month').value, 10);
-        const tahun = parseInt(document.getElementById('master-spi-year').value, 10) || new Date().getFullYear();
+        const rawTanggal = document.getElementById('master-spi-date')?.value || '';
+        const tanggal = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(rawTanggal) : rawTanggal.trim();
+        if (!tanggal) {
+            showToast('Tanggal Berlaku Kode SPI wajib diisi.', 'error');
+            return;
+        }
+        const tahun = Number(tanggal.slice(0, 4));
+        const bulan = Number(tanggal.slice(5, 7)) - 1;
+        const dateLabel = typeof formatDateID === 'function' ? formatDateID(tanggal) : tanggal;
         const kodePengawas = document.getElementById('master-spi-pengawas').value.trim().toUpperCase();
         const kodeOperator = document.getElementById('master-spi-operator').value.trim().toUpperCase();
-        const keterangan = document.getElementById('master-spi-ket').value.trim() || `Kode SPI Bulan ${MONTH_NAMES_ID[bulan] || ''} ${tahun}`;
+        const rawKet = document.getElementById('master-spi-ket').value.trim();
+        const keterangan = (typeof stripSpiDailyMetadata === 'function' ? stripSpiDailyMetadata(rawKet) : rawKet) || `Kode SPI Tgl ${dateLabel}`;
         if (!kodePengawas || !kodeOperator) {
             showToast('Kode SPI Pengawas dan Operator wajib diisi.', 'error');
             return;
         }
 
-        const existingSamePeriod = masterKodeSpiState.find(s => Number(s.tahun) === tahun && Number(s.bulan) === bulan && Number(s.id) !== editId);
+        const existingSameDate = masterKodeSpiState.find(s =>
+            (typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(s.tanggal) : s.tanggal) === tanggal
+            && Number(s.id) !== editId
+        );
+        let oldPeriodToDelete = null;
+        let savedSpi = null;
         if (editId) {
-            if (existingSamePeriod) {
-                showToast(`Kode SPI untuk ${MONTH_NAMES_ID[bulan]} ${tahun} sudah ada. Edit langsung baris tersebut.`, 'error');
+            if (existingSameDate) {
+                showToast(`Kode SPI untuk tanggal ${dateLabel} sudah ada. Edit langsung baris tersebut.`, 'error');
                 return;
             }
             const item = masterKodeSpiState.find(s => Number(s.id) === editId);
             if (!item) return;
+            if (Number(item.tahun) !== tahun || Number(item.bulan) !== bulan) {
+                oldPeriodToDelete = { tanggal: item.tanggal || '', tahun: Number(item.tahun), bulan: Number(item.bulan) };
+            }
+            item.id = typeof makeMasterSpiDailyId === 'function' ? makeMasterSpiDailyId(tanggal, item.id) : item.id;
+            item.tanggal = tanggal;
             item.tahun = tahun;
             item.bulan = bulan;
             item.kodePengawas = kodePengawas;
             item.kodeOperator = kodeOperator;
             item.keterangan = keterangan;
-            showToast(`Kode SPI ${MONTH_NAMES_ID[bulan]} ${tahun} (${kodePengawas} / ${kodeOperator}) diperbarui & tersinkron ke Roster Daily.`, 'success');
-        } else if (existingSamePeriod) {
-            existingSamePeriod.kodePengawas = kodePengawas;
-            existingSamePeriod.kodeOperator = kodeOperator;
-            existingSamePeriod.keterangan = keterangan;
-            showToast(`Kode SPI ${MONTH_NAMES_ID[bulan]} ${tahun} diperbarui ke ${kodePengawas} / ${kodeOperator} & tersinkron ke Roster Daily.`, 'success');
+            savedSpi = item;
+            showToast(`Kode SPI ${dateLabel} (${kodePengawas} / ${kodeOperator}) diperbarui & tersinkron ke Roster Daily.`, 'success');
+        } else if (existingSameDate) {
+            existingSameDate.tahun = tahun;
+            existingSameDate.bulan = bulan;
+            existingSameDate.kodePengawas = kodePengawas;
+            existingSameDate.kodeOperator = kodeOperator;
+            existingSameDate.keterangan = keterangan;
+            savedSpi = existingSameDate;
+            showToast(`Kode SPI ${dateLabel} diperbarui ke ${kodePengawas} / ${kodeOperator} & tersinkron ke Roster Daily.`, 'success');
         } else {
-            masterKodeSpiState.push({
-                id: nextIdFor(masterKodeSpiState),
+            savedSpi = {
+                id: typeof makeMasterSpiDailyId === 'function' ? makeMasterSpiDailyId(tanggal, nextIdFor(masterKodeSpiState)) : nextIdFor(masterKodeSpiState),
+                tanggal,
                 tahun,
                 bulan,
                 kodePengawas,
                 kodeOperator,
                 keterangan
-            });
-            showToast(`Kode SPI ${MONTH_NAMES_ID[bulan]} ${tahun} ditambahkan & tersinkron ke Roster Daily.`, 'success');
+            };
+            masterKodeSpiState.push(savedSpi);
+            showToast(`Kode SPI ${dateLabel} ditambahkan & tersinkron ke Roster Daily.`, 'success');
+        }
+        if (oldPeriodToDelete && typeof deleteMasterKodeSpiFromSupabase === 'function') {
+            deleteMasterKodeSpiFromSupabase([oldPeriodToDelete]);
+        }
+        if (savedSpi && typeof pushMasterKodeSpiToSupabase === 'function') {
+            pushMasterKodeSpiToSupabase([savedSpi]);
         }
     }
 
     closeMasterItemModal();
     syncAllMasterConnections(false);
+}
+
+function downloadMasterItemExcelTemplate() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const type = document.getElementById('master-item-type')?.value || 'kode-roster';
+    const wb = XLSX.utils.book_new();
+    if (type === 'kode-spi') {
+        const todayIso = typeof getTodayISO === 'function' ? getTodayISO() : '2026-12-01';
+        const dBase = new Date(todayIso + 'T00:00:00');
+        const fmtIso = (offsetDays) => {
+            const d = new Date(dBase.getTime() + offsetDays * 86400000);
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${dd}`;
+        };
+        const d1 = fmtIso(0), d2 = fmtIso(1), d3 = fmtIso(2);
+        const aoa = [
+            ['TANGGAL', 'KODE PENGAWAS', 'KODE OPERATOR', 'KETERANGAN'],
+            [d1, 'GUNAKAN', 'APD', `Kode SPI Tgl ${d1}`],
+            [d2, 'PATUHI', 'RAMBU', `Kode SPI Tgl ${d2}`],
+            [d3, 'UTAMAKAN', 'SAFETY', `Kode SPI Tgl ${d3}`]
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 30 }];
+        XLSX.utils.book_append_sheet(wb, ws, 'Template Kode SPI');
+        XLSX.writeFile(wb, `Template_Master_Kode_SPI_${todayIso}.xlsx`);
+        showToast('Template Excel Master Kode SPI Harian berhasil diunduh.', 'success');
+        return;
+    }
+
+    const aoa = [
+        ['KODE ROSTER', 'PEMBACAAN SISTEM', 'UNIT SETTINGAN KHUSUS', 'KETERANGAN'],
+        ['DWS', 'SHIFT_1', '', 'SHIFT 1 (Reguler ikut Unit Batangan)'],
+        ['NWS', 'SHIFT_2', '', 'SHIFT 2 (Reguler ikut Unit Batangan)'],
+        ['DS08', 'SHIFT_1', 'WT2645', 'SHIFT 1 — Settingan Khusus WT2645'],
+        ['NS08', 'SHIFT_2', 'WT2645', 'SHIFT 2 — Settingan Khusus WT2645'],
+        ['OOFF', 'LIBUR', '', 'LIBUR / OFF'],
+        ['CCUTI', 'CUTI', '', 'CUTI']
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 15 }, { wch: 18 }, { wch: 24 }, { wch: 36 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Template Kode Roster');
+    XLSX.writeFile(wb, 'Template_Master_Kode_Roster.xlsx');
+    showToast('Template Excel Master Kode Roster berhasil diunduh.', 'success');
+}
+
+function downloadMasterKodeRosterExcel() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const aoa = [['NO', 'KODE ROSTER', 'PEMBACAAN SISTEM', 'UNIT SETTINGAN KHUSUS', 'KETERANGAN']];
+    masterKodeRosterState.forEach((k, idx) => {
+        aoa.push([idx + 1, k.kode || '', k.artiSistem || 'SHIFT_1', k.unitTarget || '', k.keterangan || '']);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 5 }, { wch: 15 }, { wch: 18 }, { wch: 24 }, { wch: 36 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Master Kode Roster');
+    XLSX.writeFile(wb, `Master_Kode_Roster_${getTodayISO()}.xlsx`);
+    showToast(`Berhasil mengekspor ${masterKodeRosterState.length} Kode Roster ke Excel.`, 'success');
+}
+
+function downloadMasterKodeSpiExcel() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const sortKey = (s) => {
+        const iso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(s?.tanggal) : '';
+        if (iso) return iso;
+        return `${String(Number(s?.tahun) || 0).padStart(4, '0')}-${String((Number(s?.bulan) || 0) + 1).padStart(2, '0')}-00`;
+    };
+    const sorted = [...masterKodeSpiState].sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
+    const aoa = [['NO', 'TANGGAL', 'KODE PENGAWAS', 'KODE OPERATOR', 'KETERANGAN']];
+    sorted.forEach((s, idx) => {
+        const dateVal = (typeof normalizeMasterSpiDateIso === 'function' && normalizeMasterSpiDateIso(s.tanggal)) || formatMasterSpiDateLabel(s);
+        const cleanKet = typeof stripSpiDailyMetadata === 'function' ? stripSpiDailyMetadata(s.keterangan) : (s.keterangan || '');
+        aoa.push([idx + 1, dateVal, s.kodePengawas || '', s.kodeOperator || '', cleanKet]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 5 }, { wch: 16 }, { wch: 18 }, { wch: 18 }, { wch: 32 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Master Kode SPI');
+    XLSX.writeFile(wb, `Master_Kode_SPI_${getTodayISO()}.xlsx`);
+    showToast(`Berhasil mengekspor ${sorted.length} Kode SPI ke Excel.`, 'success');
+}
+
+function parseMasterKodeRosterAction(rawAction, kodeFallback = '') {
+    const s = String(rawAction || '').trim().toUpperCase();
+    if (s) {
+        if (/SHIFT[\s_\-]?2|\bS2\b|MALAM|\bNWS\b|^N$/.test(s)) return 'SHIFT_2';
+        if (/SHIFT[\s_\-]?1|\bS1\b|SIANG|\bDWS\b|^D$/.test(s)) return 'SHIFT_1';
+        if (/LIBUR|\bO+FF\b/.test(s)) return 'LIBUR';
+        if (/CUTI|CCUTI/.test(s)) return 'CUTI';
+        if (/INDUKSI|INDK/.test(s)) return 'INDUKSI';
+        if (/MCU|MEDICAL/.test(s)) return 'MCU';
+        if (/TRAINING|\bTR\b/.test(s)) return 'TRAINING';
+        if (/SAKIT/.test(s)) return 'SAKIT';
+        if (/IZIN|IJIN/.test(s)) return 'IZIN';
+    }
+    const k = String(kodeFallback || '').trim().toUpperCase();
+    if (/^O+FF/.test(k)) return 'LIBUR';
+    if (/CUTI/.test(k)) return 'CUTI';
+    if (/^INDK|INDUKSI/.test(k)) return 'INDUKSI';
+    if (/^MCU/.test(k)) return 'MCU';
+    if (/^TR/.test(k)) return 'TRAINING';
+    if (/^N/.test(k) || k === 'S2') return 'SHIFT_2';
+    return 'SHIFT_1';
+}
+
+function parseMasterSpiMonthYear(rawMonth, rawYear) {
+    let monthIdx = -1;
+    let year = parseInt(String(rawYear || '').replace(/[^0-9]/g, ''), 10);
+    if (isNaN(year) || year < 2020 || year > 2099) year = NaN;
+
+    if (rawMonth instanceof Date && !isNaN(rawMonth.getTime())) {
+        monthIdx = rawMonth.getMonth();
+        if (isNaN(year)) year = rawMonth.getFullYear();
+        return { monthIdx, year: isNaN(year) ? new Date().getFullYear() : year };
+    }
+    if (typeof rawMonth === 'number' && rawMonth > 25000 && rawMonth < 80000) {
+        const dt = new Date(Math.round((Math.floor(rawMonth) - 25569) * 86400 * 1000));
+        if (!isNaN(dt.getTime())) {
+            monthIdx = dt.getUTCMonth();
+            if (isNaN(year)) year = dt.getUTCFullYear();
+            return { monthIdx, year: isNaN(year) ? new Date().getFullYear() : year };
+        }
+    }
+
+    const s = String(rawMonth ?? '').trim();
+    if (!s) return { monthIdx: -1, year: isNaN(year) ? new Date().getFullYear() : year };
+
+    // Format YYYY-MM atau MM/YYYY
+    const ymMatch = s.match(/^(\d{4})[\-\/](\d{1,2})$/);
+    if (ymMatch) {
+        const y = parseInt(ymMatch[1], 10);
+        const m = parseInt(ymMatch[2], 10);
+        if (m >= 1 && m <= 12) return { monthIdx: m - 1, year: isNaN(year) ? y : year };
+    }
+    const myMatch = s.match(/^(\d{1,2})[\-\/](\d{4})$/);
+    if (myMatch) {
+        const m = parseInt(myMatch[1], 10);
+        const y = parseInt(myMatch[2], 10);
+        if (m >= 1 && m <= 12) return { monthIdx: m - 1, year: isNaN(year) ? y : year };
+    }
+
+    // Angka bulan 1..12
+    if (/^\d{1,2}$/.test(s)) {
+        const m = parseInt(s, 10);
+        if (m >= 1 && m <= 12) return { monthIdx: m - 1, year: isNaN(year) ? new Date().getFullYear() : year };
+    }
+
+    // Nama bulan (ID / EN), opsional diikuti tahun mis. "November 2026"
+    const yearInMonth = s.match(/\b(20\d{2})\b/);
+    if (yearInMonth && isNaN(year)) year = parseInt(yearInMonth[1], 10);
+
+    const low = s.toLowerCase();
+    const monthTokens = [
+        ['januari', 'january', 'jan'],
+        ['februari', 'february', 'feb'],
+        ['maret', 'march', 'mar'],
+        ['april', 'apr'],
+        ['mei', 'may'],
+        ['juni', 'june', 'jun'],
+        ['juli', 'july', 'jul'],
+        ['agustus', 'august', 'agu', 'agt', 'aug'],
+        ['september', 'sept', 'sep'],
+        ['oktober', 'october', 'okt', 'oct'],
+        ['november', 'nopember', 'nov', 'nop'],
+        ['desember', 'december', 'des', 'dec']
+    ];
+    for (let i = 0; i < monthTokens.length; i++) {
+        if (monthTokens[i].some(tok => new RegExp(`\\b${tok}\\b`, 'i').test(low))) {
+            monthIdx = i;
+            break;
+        }
+    }
+    return { monthIdx, year: isNaN(year) ? new Date().getFullYear() : year };
+}
+
+function parseMasterSpiDateInput(rawDateVal) {
+    if (rawDateVal instanceof Date && !isNaN(rawDateVal.getTime())) {
+        const y = rawDateVal.getFullYear();
+        const m = String(rawDateVal.getMonth() + 1).padStart(2, '0');
+        const d = String(rawDateVal.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+    if (typeof rawDateVal === 'number' && rawDateVal > 25000 && rawDateVal < 80000) {
+        const dt = new Date(Math.round((Math.floor(rawDateVal) - 25569) * 86400 * 1000));
+        if (!isNaN(dt.getTime())) {
+            return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+        }
+    }
+    const s = String(rawDateVal ?? '').trim();
+    if (!s) return '';
+    const isoDirect = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(s) : '';
+    if (isoDirect) return isoDirect;
+
+    const dmy = s.match(/^(\d{1,2})[\-\/\.](\d{1,2})[\-\/\.](\d{4})$/);
+    if (dmy) {
+        const dd = parseInt(dmy[1], 10);
+        const mm = parseInt(dmy[2], 10);
+        const yyyy = parseInt(dmy[3], 10);
+        if (yyyy >= 2020 && yyyy <= 2099 && mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+            return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        }
+    }
+    const dMonY = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+    if (dMonY) {
+        const dd = parseInt(dMonY[1], 10);
+        const parsedMY = parseMasterSpiMonthYear(dMonY[2], dMonY[3]);
+        if (parsedMY.monthIdx >= 0 && dd >= 1 && dd <= 31) {
+            return `${parsedMY.year}-${String(parsedMY.monthIdx + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        }
+    }
+    return '';
+}
+
+function handleMasterItemExcelFileChange(event) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const type = document.getElementById('master-item-type')?.value || 'kode-roster';
+    const nameEl = document.getElementById('master-excel-filename');
+    const sumEl = document.getElementById('master-excel-summary');
+    const prevEl = document.getElementById('master-excel-preview');
+    const btn = document.getElementById('btn-import-master-excel');
+    if (nameEl) nameEl.textContent = file.name;
+
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        try {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+            const normHdr = (v) => String(v || '').replace(/\r?\n/g, ' ').replace(/[^a-zA-Z0-9]+/g, ' ').trim().toLowerCase();
+
+            const parsed = [];
+            if (type === 'kode-roster') {
+                let hdrIdx = aoa.findIndex(r => Array.isArray(r) && r.some(c => ['kode roster', 'kode', 'code'].includes(normHdr(c))));
+                if (hdrIdx < 0) hdrIdx = 0;
+                const hdr = (aoa[hdrIdx] || []).map(normHdr);
+                const findCol = (aliases) => hdr.findIndex(h => aliases.includes(h));
+
+                let kodeCol = findCol(['kode roster', 'kode', 'code', 'kode shift']);
+                let actionCol = findCol(['pembacaan sistem', 'arti sistem', 'arti', 'sistem', 'shift', 'status', 'kategori', 'tipe']);
+                let unitCol = findCol(['unit settingan khusus', 'unit target', 'target unit', 'unit khusus', 'settingan khusus', 'unit', 'no unit', 'no lambung']);
+                let ketCol = findCol(['keterangan', 'keterangan kode', 'ket', 'deskripsi', 'catatan', 'remarks']);
+
+                // Fallback jika file tanpa header resmi (kolom 0=Kode, 1=Pembacaan, 2=Unit, 3=Keterangan)
+                if (kodeCol < 0) {
+                    kodeCol = 0;
+                    actionCol = hdr.length >= 2 ? 1 : -1;
+                    unitCol = hdr.length >= 4 ? 2 : -1;
+                    ketCol = hdr.length >= 4 ? 3 : (hdr.length === 3 ? 2 : -1);
+                }
+
+                for (let r = hdrIdx + 1; r < aoa.length; r++) {
+                    const row = aoa[r];
+                    if (!Array.isArray(row)) continue;
+                    const kode = String(row[kodeCol] ?? '').trim().toUpperCase();
+                    if (!kode || kode === '-' || /^(NO|KODE|KODE ROSTER)$/i.test(kode)) continue;
+                    const rawAct = actionCol >= 0 ? row[actionCol] : '';
+                    const artiSistem = parseMasterKodeRosterAction(rawAct, kode);
+                    const rawUnit = unitCol >= 0 ? String(row[unitCol] ?? '').trim().toUpperCase() : '';
+                    const unitTarget = (rawUnit && rawUnit !== '-' && rawUnit !== 'IKUT BATANGAN') ? rawUnit : '';
+                    const rawKet = ketCol >= 0 ? String(row[ketCol] ?? '').trim() : '';
+                    const defaultKet = unitTarget
+                        ? `${artiSistem === 'SHIFT_2' ? 'SHIFT 2' : 'SHIFT 1'} — Settingan Khusus ${unitTarget}`
+                        : (ROSTER_SYSTEM_ACTION_META[artiSistem]?.label || artiSistem);
+                    parsed.push({ kode, artiSistem, unitTarget, keterangan: rawKet || defaultKet });
+                }
+            } else if (type === 'kode-spi') {
+                let hdrIdx = aoa.findIndex(r => Array.isArray(r) && r.some(c => ['tanggal', 'tgl', 'date', 'bulan', 'month', 'bulan tahun', 'periode', 'kode pengawas', 'kode spi pengawas', 'pengawas'].includes(normHdr(c))));
+                if (hdrIdx < 0) hdrIdx = 0;
+                const hdr = (aoa[hdrIdx] || []).map(normHdr);
+                const findCol = (aliases) => hdr.findIndex(h => aliases.includes(h));
+
+                const tglCol = findCol(['tanggal', 'tgl', 'date', 'tanggal berlaku']);
+                const bulanCol = findCol(['bulan', 'month', 'bulan tahun', 'periode', 'bulan berlaku']);
+                const tahunCol = findCol(['tahun', 'year']);
+                const pengawasCol = findCol(['kode pengawas', 'kode spi pengawas', 'spi pengawas', 'pengawas', 'gl']);
+                const operatorCol = findCol(['kode operator', 'kode spi operator', 'spi operator', 'operator', 'opt']);
+                const ketCol = findCol(['keterangan', 'ket', 'deskripsi', 'catatan']);
+
+                for (let r = hdrIdx + 1; r < aoa.length; r++) {
+                    const row = aoa[r];
+                    if (!Array.isArray(row)) continue;
+                    const rawTgl = tglCol >= 0 ? row[tglCol] : row[0];
+                    const tanggalIso = parseMasterSpiDateInput(rawTgl);
+                    const rawBulan = bulanCol >= 0 ? row[bulanCol] : (tglCol < 0 ? row[0] : '');
+                    const rawTahun = tahunCol >= 0 ? row[tahunCol] : '';
+                    const parsedMY = tanggalIso
+                        ? { monthIdx: Number(tanggalIso.slice(5, 7)) - 1, year: Number(tanggalIso.slice(0, 4)) }
+                        : parseMasterSpiMonthYear(rawBulan, rawTahun);
+                    const defaultPIdx = tglCol >= 0 ? 1 : 2;
+                    const defaultOIdx = tglCol >= 0 ? 2 : 3;
+                    const kodePengawas = String((pengawasCol >= 0 ? row[pengawasCol] : row[defaultPIdx]) ?? '').trim().toUpperCase();
+                    const kodeOperator = String((operatorCol >= 0 ? row[operatorCol] : row[defaultOIdx]) ?? '').trim().toUpperCase();
+                    if ((!tanggalIso && parsedMY.monthIdx < 0) || (!kodePengawas && !kodeOperator)) continue;
+                    const rawKet = ketCol >= 0 ? String(row[ketCol] ?? '').trim() : '';
+                    const fallbackKet = tanggalIso
+                        ? `Kode SPI Tgl ${tanggalIso}`
+                        : `Kode SPI Bulan ${MONTH_NAMES_ID[parsedMY.monthIdx] || ''} ${parsedMY.year}`;
+                    parsed.push({
+                        tanggal: tanggalIso,
+                        bulan: parsedMY.monthIdx,
+                        tahun: parsedMY.year,
+                        kodePengawas: kodePengawas || '-',
+                        kodeOperator: kodeOperator || '-',
+                        keterangan: rawKet || fallbackKet
+                    });
+                }
+            }
+
+            pendingMasterExcelUpload = { type, rows: parsed };
+
+            if (parsed.length > 0) {
+                if (sumEl) {
+                    sumEl.textContent = `${parsed.length} baris siap diimport`;
+                    sumEl.classList.remove('hidden');
+                }
+                if (prevEl) {
+                    const sample = parsed.slice(0, 5);
+                    if (type === 'kode-roster') {
+                        prevEl.innerHTML = `
+                            <table class="w-full text-left text-[10px]">
+                                <thead class="bg-gray-50 border-b border-gray-200 text-gray-600">
+                                    <tr><th class="py-1.5 px-2.5">Kode</th><th class="py-1.5 px-2.5">Sistem</th><th class="py-1.5 px-2.5">Unit Khusus</th><th class="py-1.5 px-2.5">Keterangan</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    ${sample.map(x => `<tr><td class="py-1.5 px-2.5 font-mono font-bold">${escapeHtml(x.kode)}</td><td class="py-1.5 px-2.5">${escapeHtml(x.artiSistem)}</td><td class="py-1.5 px-2.5 font-mono text-indigo-700">${escapeHtml(x.unitTarget || '-')}</td><td class="py-1.5 px-2.5 truncate max-w-[140px]">${escapeHtml(x.keterangan)}</td></tr>`).join('')}
+                                </tbody>
+                            </table>
+                            ${parsed.length > 5 ? `<p class="px-2.5 py-1 bg-gray-50 text-[9.5px] text-gray-500 border-t border-gray-100">+ ${parsed.length - 5} baris lainnya...</p>` : ''}
+                        `;
+                    } else {
+                        prevEl.innerHTML = `
+                            <table class="w-full text-left text-[10px]">
+                                <thead class="bg-gray-50 border-b border-gray-200 text-gray-600">
+                                    <tr><th class="py-1.5 px-2.5">Tanggal</th><th class="py-1.5 px-2.5">Pengawas</th><th class="py-1.5 px-2.5">Operator</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    ${sample.map(x => `<tr><td class="py-1.5 px-2.5 font-semibold">${escapeHtml(formatMasterSpiDateLabel(x))}</td><td class="py-1.5 px-2.5 font-mono font-bold text-teal-700">${escapeHtml(x.kodePengawas)}</td><td class="py-1.5 px-2.5 font-mono font-bold text-indigo-700">${escapeHtml(x.kodeOperator)}</td></tr>`).join('')}
+                                </tbody>
+                            </table>
+                            ${parsed.length > 5 ? `<p class="px-2.5 py-1 bg-gray-50 text-[9.5px] text-gray-500 border-t border-gray-100">+ ${parsed.length - 5} baris lainnya...</p>` : ''}
+                        `;
+                    }
+                    prevEl.classList.remove('hidden');
+                }
+                if (btn) btn.disabled = false;
+            } else {
+                if (sumEl) {
+                    sumEl.textContent = '0 baris valid ditemukan — periksa format header Excel';
+                    sumEl.classList.remove('hidden');
+                }
+                if (prevEl) { prevEl.classList.add('hidden'); prevEl.innerHTML = ''; }
+                if (btn) btn.disabled = true;
+            }
+        } catch (err) {
+            console.error('Gagal membaca Excel Master Data:', err);
+            showToast('File Excel tidak dapat dibaca. Pastikan format .xlsx/.xls/.csv valid.', 'error');
+            resetMasterItemExcelState();
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+async function handleMasterItemExcelImport() {
+    const { type, rows } = pendingMasterExcelUpload || {};
+    if (!type || !Array.isArray(rows) || !rows.length) return;
+    const saveMode = document.getElementById('master-excel-save-mode')?.value || 'overwrite';
+
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+
+        if (type === 'kode-roster') {
+            const removedKodes = [];
+            if (saveMode === 'replace_all') {
+                const nextSet = new Set(rows.map(x => x.kode.toUpperCase()));
+                masterKodeRosterState.forEach(old => {
+                    if (old.kode && !nextSet.has(old.kode.toUpperCase())) removedKodes.push(old.kode.toUpperCase());
+                });
+                let nid = 1;
+                const dedup = new Map();
+                rows.forEach(item => dedup.set(item.kode.toUpperCase(), item));
+                masterKodeRosterState = Array.from(dedup.values()).map(item => ({
+                    id: nid++,
+                    kode: item.kode,
+                    artiSistem: item.artiSistem,
+                    unitTarget: item.unitTarget || '',
+                    keterangan: item.keterangan
+                }));
+                added = masterKodeRosterState.length;
+            } else {
+                rows.forEach(item => {
+                    const existing = masterKodeRosterState.find(k => String(k.kode || '').trim().toUpperCase() === item.kode);
+                    if (existing) {
+                        if (saveMode === 'append') {
+                            skipped++;
+                        } else {
+                            existing.artiSistem = item.artiSistem;
+                            existing.unitTarget = item.unitTarget || '';
+                            existing.keterangan = item.keterangan;
+                            updated++;
+                        }
+                    } else {
+                        masterKodeRosterState.push({
+                            id: nextIdFor(masterKodeRosterState),
+                            kode: item.kode,
+                            artiSistem: item.artiSistem,
+                            unitTarget: item.unitTarget || '',
+                            keterangan: item.keterangan
+                        });
+                        added++;
+                    }
+                });
+            }
+
+            if (removedKodes.length && typeof deleteMasterKodeRosterFromSupabase === 'function') {
+                await deleteMasterKodeRosterFromSupabase(removedKodes).catch(() => { });
+            }
+            if (typeof pushMasterKodeRosterToSupabase === 'function') {
+                const ok = await pushMasterKodeRosterToSupabase(masterKodeRosterState);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data Master Kode Roster gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+            showToast(formatUploadResultToast('Master Kode Roster', { added, updated, skipped }, saveMode), 'success');
+        } else if (type === 'kode-spi') {
+            const spiItemKey = (s) => {
+                const iso = typeof normalizeMasterSpiDateIso === 'function' ? normalizeMasterSpiDateIso(s?.tanggal) : '';
+                return iso || `${Number(s?.tahun)}-${Number(s?.bulan)}`;
+            };
+            const removedPeriods = [];
+            if (saveMode === 'replace_all') {
+                const nextSet = new Set(rows.map(x => spiItemKey(x)));
+                masterKodeSpiState.forEach(old => {
+                    const pk = spiItemKey(old);
+                    if (!nextSet.has(pk)) removedPeriods.push({ tanggal: old.tanggal || '', tahun: Number(old.tahun), bulan: Number(old.bulan) });
+                });
+                const dedup = new Map();
+                rows.forEach(item => dedup.set(spiItemKey(item), item));
+                let nid = 1;
+                masterKodeSpiState = Array.from(dedup.values()).map(item => ({
+                    id: typeof makeMasterSpiDailyId === 'function' ? makeMasterSpiDailyId(item.tanggal, nid++) : nid++,
+                    tanggal: item.tanggal || '',
+                    tahun: item.tahun,
+                    bulan: item.bulan,
+                    kodePengawas: item.kodePengawas,
+                    kodeOperator: item.kodeOperator,
+                    keterangan: item.keterangan
+                }));
+                added = masterKodeSpiState.length;
+            } else {
+                rows.forEach(item => {
+                    const itemKey = spiItemKey(item);
+                    const existing = masterKodeSpiState.find(s => spiItemKey(s) === itemKey);
+                    if (existing) {
+                        if (saveMode === 'append') {
+                            skipped++;
+                        } else {
+                            existing.tanggal = item.tanggal || existing.tanggal || '';
+                            existing.tahun = item.tahun;
+                            existing.bulan = item.bulan;
+                            existing.kodePengawas = item.kodePengawas;
+                            existing.kodeOperator = item.kodeOperator;
+                            existing.keterangan = item.keterangan;
+                            updated++;
+                        }
+                    } else {
+                        masterKodeSpiState.push({
+                            id: typeof makeMasterSpiDailyId === 'function' ? makeMasterSpiDailyId(item.tanggal, nextIdFor(masterKodeSpiState)) : nextIdFor(masterKodeSpiState),
+                            tanggal: item.tanggal || '',
+                            tahun: item.tahun,
+                            bulan: item.bulan,
+                            kodePengawas: item.kodePengawas,
+                            kodeOperator: item.kodeOperator,
+                            keterangan: item.keterangan
+                        });
+                        added++;
+                    }
+                });
+            }
+
+            if (removedPeriods.length && typeof deleteMasterKodeSpiFromSupabase === 'function') {
+                await deleteMasterKodeSpiFromSupabase(removedPeriods).catch(() => { });
+            }
+            if (typeof pushMasterKodeSpiToSupabase === 'function') {
+                const ok = await pushMasterKodeSpiToSupabase(masterKodeSpiState);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data Master Kode SPI gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+            showToast(formatUploadResultToast('Master Kode SPI', { added, updated, skipped }, saveMode), 'success');
+        }
+
+        if (typeof finishUploadProgressVisual === 'function') {
+            await finishUploadProgressVisual('Master Data berhasil tersimpan!');
+        }
+        resetMasterItemExcelState();
+        closeMasterItemModal();
+        syncAllMasterConnections(false);
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-import-master-excel', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
 }
 
 function confirmDeleteMasterItem(type, id) {
@@ -5534,7 +8425,7 @@ function confirmDeleteMasterItem(type, id) {
         'kode-roster': () => masterKodeRosterState.find(k => Number(k.id) === Number(id))?.kode,
         'kode-spi': () => {
             const s = masterKodeSpiState.find(x => Number(x.id) === Number(id));
-            return s ? `Kode SPI ${MONTH_NAMES_ID[s.bulan] || ''} ${s.tahun} (${s.kodePengawas}/${s.kodeOperator})` : null;
+            return s ? `Kode SPI ${formatMasterSpiDateLabel(s)} (${s.kodePengawas}/${s.kodeOperator})` : null;
         }
     };
     const targetLabel = labelMap[type]?.() || `#${id}`;
@@ -5543,11 +8434,35 @@ function confirmDeleteMasterItem(type, id) {
         message: `Apakah Anda yakin ingin menghapus <strong>${escapeHtml(targetLabel)}</strong> dari Master Data? Perubahan akan tersinkron ke tabel & filter terkait.`,
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
-            if (type === 'jabatan') masterJabatanState = masterJabatanState.filter(j => Number(j.id) !== Number(id));
-            if (type === 'perusahaan') masterPerusahaanState = masterPerusahaanState.filter(p => Number(p.id) !== Number(id));
-            if (type === 'unit') komisioningState = komisioningState.filter(u => Number(u.id) !== Number(id));
-            if (type === 'kode-roster') masterKodeRosterState = masterKodeRosterState.filter(k => Number(k.id) !== Number(id));
-            if (type === 'kode-spi') masterKodeSpiState = masterKodeSpiState.filter(s => Number(s.id) !== Number(id));
+            if (type === 'jabatan') {
+                const delNama = masterJabatanState.find(j => Number(j.id) === Number(id))?.nama;
+                masterJabatanState = masterJabatanState.filter(j => Number(j.id) !== Number(id));
+                if (delNama && typeof deleteMasterJabatanFromSupabase === 'function') deleteMasterJabatanFromSupabase([delNama]);
+            }
+            if (type === 'perusahaan') {
+                const delKode = masterPerusahaanState.find(p => Number(p.id) === Number(id))?.kode;
+                masterPerusahaanState = masterPerusahaanState.filter(p => Number(p.id) !== Number(id));
+                if (delKode && typeof deleteMasterPerusahaanFromSupabase === 'function') deleteMasterPerusahaanFromSupabase([delKode]);
+            }
+            if (type === 'unit') {
+                const delUnit = komisioningState.find(u => Number(u.id) === Number(id))?.no_unit;
+                komisioningState = komisioningState.filter(u => Number(u.id) !== Number(id));
+                if (delUnit && typeof deleteKomisioningRowsFromSupabase === 'function') deleteKomisioningRowsFromSupabase([delUnit]);
+            }
+            if (type === 'kode-roster') {
+                const delKode = masterKodeRosterState.find(k => Number(k.id) === Number(id))?.kode;
+                masterKodeRosterState = masterKodeRosterState.filter(k => Number(k.id) !== Number(id));
+                if (delKode && typeof deleteMasterKodeRosterFromSupabase === 'function') {
+                    deleteMasterKodeRosterFromSupabase([delKode]);
+                }
+            }
+            if (type === 'kode-spi') {
+                const delSpi = masterKodeSpiState.find(s => Number(s.id) === Number(id));
+                masterKodeSpiState = masterKodeSpiState.filter(s => Number(s.id) !== Number(id));
+                if (delSpi && typeof deleteMasterKodeSpiFromSupabase === 'function') {
+                    deleteMasterKodeSpiFromSupabase([delSpi]);
+                }
+            }
             syncAllMasterConnections(false);
             showToast(`Item Master Data "${targetLabel}" dihapus.`, 'info');
         }
@@ -5589,11 +8504,14 @@ document.addEventListener('DOMContentLoaded', () => {
     toggleHmUaUploadTargetFields();
     initCharts();
 
-    // Muat Master Data + manpower, komisioning, HM & UA, rental, big crane, roster, dan Pusat Informasi
+    // Muat cache lokal instan (0 query); sinkronisasi Supabase & Realtime dijalankan setelah sesi login aktif
+    if (typeof hydrateStateFromLocalCache === 'function') {
+        hydrateStateFromLocalCache();
+    }
     syncMasterDropdownOptions();
     renderRosterLegend();
     setActiveUserProfile(activeUserProfileKey, false);
-    fetchManpowerData(false);
+    renderManpowerTable();
     renderKomisioningTable();
     renderRentalBibTable();
     renderBigCraneTimeframeTable();
@@ -5603,7 +8521,8 @@ document.addEventListener('DOMContentLoaded', () => {
     renderRosterTable();
     if (typeof initRosterSubViews === 'function') initRosterSubViews();
     renderMasterDataSection();
+    renderInformasiSection();
 
-    // Tutup semua dropdown sidebar saat pertama kali masuk halaman Dashboard utama
+    // Tutup semua dropdown sidebar saat pertama kali masuk halaman Beranda utama
     SIDEBAR_DROPDOWN_KEYS.forEach(key => setSidebarDropdown(key, false));
 });

@@ -13,7 +13,7 @@ const OPS_LTWT_COLUMNS = [
     { key: 'noId', label: 'No ID', aliases: ['no id', 'noid', 'id', 'id job', 'job id'] },
     { key: 'timestamp', label: 'Timestamp', aliases: ['timestamp', 'time stamp', 'waktu input', 'created at'] },
     { key: 'jenisJob', label: 'Jenis Job', aliases: ['jenis job', 'jenisjob', 'job', 'kategori job', 'tipe job', 'pekerjaan'] },
-    { key: 'plan', label: 'Plan', aliases: ['plan', 'rencana', 'plan job', 'tgl plan'] },
+    { key: 'plan', label: 'Plan', aliases: ['plan', 'rencana', 'plan job', 'tgl plan', 'plan/unplan', 'plan / unplan', 'schedule', 'kategori', 'jenis plan'] },
     { key: 'waktu', label: 'Waktu', aliases: ['waktu', 'jam', 'jam plan', 'time'] },
     { key: 'shift', label: 'Shift', aliases: ['shift', 'shif'] },
     { key: 'typeUnit', label: 'Type Unit', aliases: ['type unit', 'tipe unit', 'type', 'model unit'] },
@@ -26,8 +26,8 @@ const OPS_LTWT_COLUMNS = [
     { key: 'start', label: 'Start', aliases: ['start', 'jam start', 'mulai', 'start time'] },
     { key: 'end', label: 'End', aliases: ['end', 'jam end', 'selesai', 'finish', 'end time'] },
     { key: 'durasi', label: 'Durasi', aliases: ['durasi', 'duration', 'lama'] },
-    { key: 'status', label: 'Status', aliases: ['status', 'status job', 'keterangan status'] },
-    { key: 'temuanKendala', label: 'Temuan/Kendala', aliases: ['temuan/kendala', 'temuan / kendala', 'temuan', 'kendala', 'catatan', 'remarks'] },
+    { key: 'status', label: 'Status', aliases: ['status', 'status job', 'keterangan status', 'status ach', 'pencapaian', 'ach'] },
+    { key: 'temuanKendala', label: 'Temuan/Kendala', aliases: ['temuan/kendala', 'temuan / kendala', 'temuan', 'kendala', 'catatan', 'remarks', 'pica', 'problem', 'keterangan', 'alasan', 'issue'] },
     { key: 'armada', label: 'Armada', aliases: ['armada', 'unit armada', 'lt/wt', 'unit se'] },
     { key: 'opt', label: 'OPT', aliases: ['opt', 'operator', 'driver'] },
     { key: 'mp1', label: 'MP 1', aliases: ['mp 1', 'mp1', 'manpower 1', 'helper 1', 'oilman 1', 'washingman 1'] },
@@ -65,205 +65,9 @@ const OPS_LIFTING_COLUMNS = [
     { key: 'kendalaLapangan', label: 'Kendala Lapangan', aliases: ['kendala lapangan', 'kendala', 'temuan', 'catatan', 'remarks'] }
 ];
 
-const OPS_LTWT_SEED = [
-    {
-        id: 'seed-lt-1',
-        noId: 'LT-20261124-001',
-        timestamp: '24/11/2026 06:45:12',
-        jenisJob: 'Lube Service Schedule',
-        plan: 'Schedule',
-        waktu: '07:00',
-        shift: 'Shift 1',
-        typeUnit: 'HD785-7',
-        noUnit: 'DT-402',
-        cluster: 'PIT Utara',
-        lokasi: 'Workshop Bay 2',
-        hmStart: '14511.0',
-        hmEnd: '14513.5',
-        tglAction: '2026-11-24',
-        start: '07:10',
-        end: '08:40',
-        durasi: '01:30',
-        status: 'Done',
-        temuanKendala: '-',
-        armada: 'LT-SE-01',
-        opt: 'Slamet Riyadi',
-        mp1: 'Agus Setiawan',
-        mp2: '-',
-        sourceSheet: 'Lube Schedule'
-    },
-    {
-        id: 'seed-lt-2',
-        noId: 'LT-20261124-002',
-        timestamp: '24/11/2026 09:12:04',
-        jenisJob: 'Lube Unschedule',
-        plan: 'Unschedule',
-        waktu: '09:30',
-        shift: 'Shift 1',
-        typeUnit: 'PC2000-8',
-        noUnit: 'EX-205',
-        cluster: 'PIT Selatan',
-        lokasi: 'Front Loading B3',
-        hmStart: '14514.0',
-        hmEnd: '14515.2',
-        tglAction: '2026-11-24',
-        start: '09:35',
-        end: '10:35',
-        durasi: '01:00',
-        status: 'Done',
-        temuanKendala: 'Top up oli hidrolik 45L, hose aman',
-        armada: 'LT-SE-01',
-        opt: 'Slamet Riyadi',
-        mp1: 'Agus Setiawan',
-        mp2: '-',
-        sourceSheet: 'Lube Unschedule'
-    },
-    {
-        id: 'seed-wt-3',
-        noId: 'WT-20261124-003',
-        timestamp: '24/11/2026 10:20:30',
-        jenisJob: 'Washing Unit',
-        plan: 'Schedule',
-        waktu: '10:30',
-        shift: 'Shift 1',
-        typeUnit: 'D375A-6',
-        noUnit: 'DZ-112',
-        cluster: 'Workshop SE',
-        lokasi: 'Washing Bay 1',
-        hmStart: '22978.6',
-        hmEnd: '22980.1',
-        tglAction: '2026-11-24',
-        start: '10:40',
-        end: '11:55',
-        durasi: '01:15',
-        status: 'Done',
-        temuanKendala: '-',
-        armada: 'WT2645',
-        opt: 'Surya Saputra',
-        mp1: 'Rizky Pratama',
-        mp2: '-',
-        sourceSheet: 'Water Truck'
-    },
-    {
-        id: 'seed-wt-4',
-        noId: 'WT-20261124-004',
-        timestamp: '24/11/2026 19:05:18',
-        jenisJob: 'Washing Opportunity',
-        plan: 'Unschedule',
-        waktu: '19:30',
-        shift: 'Shift 2',
-        typeUnit: 'HD465-7',
-        noUnit: 'DT-318',
-        cluster: 'PIT Tengah',
-        lokasi: 'Washing Bay 2',
-        hmStart: '22981.0',
-        hmEnd: '22982.4',
-        tglAction: '2026-11-24',
-        start: '19:40',
-        end: '20:50',
-        durasi: '01:10',
-        status: 'Delay',
-        temuanKendala: 'Antre unit masuk washing bay 15 menit',
-        armada: 'WT2645',
-        opt: 'Surya Saputra',
-        mp1: 'Rizky Pratama',
-        mp2: '-',
-        sourceSheet: 'Water Truck'
-    }
-];
+const OPS_LTWT_SEED = [];
 
-const OPS_LIFTING_SEED = [
-    {
-        id: 'seed-lift-1',
-        noWo: 'WO-LFT-2026-1101',
-        timestamp: '24/11/2026 07:15:00',
-        kategori: 'Big Crane',
-        nrpPemohon: '21088012',
-        namaPemohon: 'Heri Kurniawan',
-        perusahaan: 'PPA',
-        departemen: 'Plant',
-        section: 'Heavy Equipment',
-        noWa: '081251009911',
-        tglPelaksanaan: '2026-11-24',
-        jamPelaksanaan: '08:00',
-        shift: 'Shift 1',
-        durasiRequest: '02:30',
-        lokasiAsal: 'Workshop Bay 3',
-        lokasiTujuan: 'Component Yard',
-        deskripsi: 'Lifting & instalasi Engine HD785-7',
-        status: 'Done',
-        gl: 'Budi Santoso',
-        unit: 'CR-80A',
-        operator: 'Ahmad Fauzi',
-        rigger1: 'Hendra Wijaya',
-        rigger2: '-',
-        jamStartAktual: '08:10',
-        jamEndAktual: '10:25',
-        durasiAktual: '02:15',
-        finalInspeksi: 'OK / Aman',
-        kendalaLapangan: '-'
-    },
-    {
-        id: 'seed-lift-2',
-        noWo: 'WO-LFT-2026-1102',
-        timestamp: '24/11/2026 11:02:45',
-        kategori: 'Mobile Crane',
-        nrpPemohon: '21077419',
-        namaPemohon: 'Rudi Hartono',
-        perusahaan: 'BIB',
-        departemen: 'Coal Processing',
-        section: 'Crusher Plant',
-        noWa: '081348112233',
-        tglPelaksanaan: '2026-11-24',
-        jamPelaksanaan: '13:00',
-        shift: 'Shift 1',
-        durasiRequest: '03:00',
-        lokasiAsal: 'Gudang Crusher',
-        lokasiTujuan: 'Conveyor Line 2',
-        deskripsi: 'Pengangkatan Motor & Gearbox Conveyor',
-        status: 'On Progress',
-        gl: 'Rahmat Hidayat',
-        unit: 'CR-50B',
-        operator: 'Ahmad Fauzi',
-        rigger1: 'Hendra Wijaya',
-        rigger2: 'Agus Setiawan',
-        jamStartAktual: '13:15',
-        jamEndAktual: '-',
-        durasiAktual: '-',
-        finalInspeksi: 'Menunggu Selesai',
-        kendalaLapangan: 'Menunggu isolasi LOTOTO area panel'
-    },
-    {
-        id: 'seed-lift-3',
-        noWo: 'WO-LFT-2026-1103',
-        timestamp: '24/11/2026 18:40:10',
-        kategori: 'Telehandler',
-        nrpPemohon: '21066305',
-        namaPemohon: 'Fajar Nugroho',
-        perusahaan: 'PPA',
-        departemen: 'Logistic',
-        section: 'Warehouse BIB',
-        noWa: '085249008877',
-        tglPelaksanaan: '2026-11-24',
-        jamPelaksanaan: '19:30',
-        shift: 'Shift 2',
-        durasiRequest: '01:30',
-        lokasiAsal: 'Yard Warehouse',
-        lokasiTujuan: 'Workshop SE',
-        deskripsi: 'Loading & unloading palet sparepart filter & sling',
-        status: 'Done',
-        gl: 'Dedi Kurniawan',
-        unit: 'TH-02',
-        operator: 'Eko Prasetyo',
-        rigger1: 'Hendra Wijaya',
-        rigger2: '-',
-        jamStartAktual: '19:35',
-        jamEndAktual: '20:50',
-        durasiAktual: '01:15',
-        finalInspeksi: 'OK / Aman',
-        kendalaLapangan: '-'
-    }
-];
+const OPS_LIFTING_SEED = [];
 
 let opsLtWtState = [];
 let opsLiftingState = [];
@@ -273,27 +77,44 @@ let pendingOpsLiftingUpload = [];
 let opsLtWtSortState = { key: null, dir: 'none' };
 let opsLiftingSortState = { key: null, dir: 'none' };
 let opsLtWtPage = 1;
+let opsLtWtPageSize = 50;
 let opsLtWtLastSig = '';
 let opsLiftingPage = 1;
+let opsLiftingPageSize = 50;
 let opsLiftingLastSig = '';
 let opsStateInitialized = false;
 
 function initOperasionalSeState() {
     if (opsStateInitialized) return;
     opsStateInitialized = true;
-    try {
-        const rawLt = localStorage.getItem(OPS_LTWT_STORAGE_KEY);
-        const parsedLt = rawLt ? JSON.parse(rawLt) : null;
-        opsLtWtState = Array.isArray(parsedLt) && parsedLt.length ? parsedLt : OPS_LTWT_SEED.map(r => ({ ...r }));
-    } catch (_) {
-        opsLtWtState = OPS_LTWT_SEED.map(r => ({ ...r }));
+    // Jangan timpa state di memori jika Supabase sudah lebih dulu memuat data
+    if (!Array.isArray(opsLtWtState) || opsLtWtState.length === 0) {
+        try {
+            const rawLt = localStorage.getItem(OPS_LTWT_STORAGE_KEY);
+            const parsedLt = rawLt ? JSON.parse(rawLt) : null;
+            opsLtWtState = Array.isArray(parsedLt)
+                ? parsedLt.filter(r => !String(r?.id || '').startsWith('seed-'))
+                : [];
+            if (Array.isArray(parsedLt) && opsLtWtState.length !== parsedLt.length) {
+                localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState));
+            }
+        } catch (_) {
+            opsLtWtState = [];
+        }
     }
-    try {
-        const rawLift = localStorage.getItem(OPS_LIFTING_STORAGE_KEY);
-        const parsedLift = rawLift ? JSON.parse(rawLift) : null;
-        opsLiftingState = Array.isArray(parsedLift) && parsedLift.length ? parsedLift : OPS_LIFTING_SEED.map(r => ({ ...r }));
-    } catch (_) {
-        opsLiftingState = OPS_LIFTING_SEED.map(r => ({ ...r }));
+    if (!Array.isArray(opsLiftingState) || opsLiftingState.length === 0) {
+        try {
+            const rawLift = localStorage.getItem(OPS_LIFTING_STORAGE_KEY);
+            const parsedLift = rawLift ? JSON.parse(rawLift) : null;
+            opsLiftingState = Array.isArray(parsedLift)
+                ? parsedLift.filter(r => !String(r?.id || '').startsWith('seed-'))
+                : [];
+            if (Array.isArray(parsedLift) && opsLiftingState.length !== parsedLift.length) {
+                localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState));
+            }
+        } catch (_) {
+            opsLiftingState = [];
+        }
     }
     window.opsLtWtState = opsLtWtState;
     window.opsLiftingState = opsLiftingState;
@@ -307,6 +128,7 @@ function persistOpsLtWtState() {
 function persistOpsLiftingState() {
     window.opsLiftingState = opsLiftingState;
     try { localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState)); } catch (_) { }
+    if (typeof renderRentalBibTable === 'function') renderRentalBibTable();
 }
 
 function normalizeOpsHeaderKey(str) {
@@ -452,6 +274,89 @@ function syncDynamicFilterSelect(selectId, values, defaultLabel) {
     sel.value = uniq.includes(prev) ? prev : 'all';
 }
 
+const _opsWeeksByYearCache = {};
+const _opsIsoToWeekMetaCache = {};
+
+function parseOpsRowDateIsoSafe(raw) {
+    if (typeof kpiParseDateIso === 'function') return kpiParseDateIso(raw);
+    const s = String(raw || '').trim();
+    if (!s || s === '-') return '';
+    const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (iso) {
+        return `${iso[1]}-${String(Number(iso[2])).padStart(2, '0')}-${String(Number(iso[3])).padStart(2, '0')}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (dmy) {
+        let p1 = Number(dmy[1]), p2 = Number(dmy[2]), y = Number(dmy[3]);
+        if (y < 100) y += 2000;
+        let d = p1, m = p2;
+        if (p2 > 12 && p1 <= 12) { m = p1; d = p2; }
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+            return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        }
+    }
+    return '';
+}
+
+function getOpsLtWtRowDateIso(r) {
+    if (!r) return '';
+    if (typeof kpiGetLtWtRowDateIso === 'function') return kpiGetLtWtRowDateIso(r);
+    return parseOpsRowDateIsoSafe(r.plan) || parseOpsRowDateIsoSafe(r.tglAction) || parseOpsRowDateIsoSafe(r.timestamp);
+}
+
+function getOpsLiftingRowDateIso(r) {
+    if (!r) return '';
+    if (typeof kpiGetLiftingRowDateIso === 'function') return kpiGetLiftingRowDateIso(r);
+    return parseOpsRowDateIsoSafe(r.tglPelaksanaan) || parseOpsRowDateIsoSafe(r.timestamp);
+}
+
+function getOpsWeekMetaByDateIso(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+    if (Object.prototype.hasOwnProperty.call(_opsIsoToWeekMetaCache, iso)) {
+        return _opsIsoToWeekMetaCache[iso];
+    }
+    const [y, m, d] = iso.split('-').map(Number);
+    if (!_opsWeeksByYearCache[y]) {
+        _opsWeeksByYearCache[y] = (typeof getWeeksInYearSunSat === 'function') ? getWeeksInYearSunSat(y) : [];
+    }
+    const weeks = _opsWeeksByYearCache[y];
+    const dt = new Date(y, m - 1, d);
+    const found = weeks.find(w => dt >= w.startDate && dt <= w.endDate) || null;
+    _opsIsoToWeekMetaCache[iso] = found;
+    return found;
+}
+
+function syncOpsWeekFilterSelect(selectId, rows, dateGetter) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const prev = sel.value || 'all';
+    const weekMap = new Map();
+    const yearSet = new Set();
+
+    (rows || []).forEach(r => {
+        const iso = dateGetter(r);
+        const meta = getOpsWeekMetaByDateIso(iso);
+        if (!meta) return;
+        yearSet.add(meta.year);
+        const entry = weekMap.get(meta.key);
+        if (entry) entry.count++;
+        else weekMap.set(meta.key, { meta, count: 1 });
+    });
+
+    const multiYear = yearSet.size > 1;
+    const sorted = Array.from(weekMap.values()).sort((a, b) =>
+        (b.meta.year - a.meta.year) || (b.meta.weekNum - a.meta.weekNum)
+    );
+
+    const optsHtml = sorted.map(({ meta, count }) => {
+        const rangeText = multiYear ? `${meta.shortRange} ${meta.year}` : meta.shortRange;
+        return `<option value="${escapeHtml(meta.key)}">${escapeHtml(meta.label)} (${escapeHtml(rangeText)}) • ${count.toLocaleString('id-ID')}</option>`;
+    }).join('');
+
+    sel.innerHTML = `<option value="all">Semua Week (Tgl)</option>${optsHtml}`;
+    sel.value = sorted.some(x => x.meta.key === prev) ? prev : 'all';
+}
+
 /* =====================================================================
  * A. SUB MENU 1: LUBETRUCK / WATERTRUCK (MULTI-SHEET MERGE)
  * ===================================================================== */
@@ -486,16 +391,22 @@ function renderOpsLtWtTable() {
     const countEl = document.getElementById('ops-ltwt-count');
     if (!tbody) return;
 
+    syncOpsWeekFilterSelect('ops-ltwt-filter-week', opsLtWtState, getOpsLtWtRowDateIso);
     syncDynamicFilterSelect('ops-ltwt-filter-job', opsLtWtState.map(r => r.jenisJob), 'Semua Jenis Job');
     syncDynamicFilterSelect('ops-ltwt-filter-shift', opsLtWtState.map(r => r.shift), 'Semua Shift');
     syncDynamicFilterSelect('ops-ltwt-filter-status', opsLtWtState.map(r => r.status), 'Semua Status');
 
     const query = (document.getElementById('ops-ltwt-search')?.value || '').trim().toLowerCase();
+    const weekFilter = document.getElementById('ops-ltwt-filter-week')?.value || 'all';
     const jobFilter = document.getElementById('ops-ltwt-filter-job')?.value || 'all';
     const shiftFilter = document.getElementById('ops-ltwt-filter-shift')?.value || 'all';
     const statusFilter = document.getElementById('ops-ltwt-filter-status')?.value || 'all';
 
     let rows = opsLtWtState.filter(r => {
+        if (weekFilter !== 'all') {
+            const wMeta = getOpsWeekMetaByDateIso(getOpsLtWtRowDateIso(r));
+            if (!wMeta || wMeta.key !== weekFilter) return false;
+        }
         if (jobFilter !== 'all' && String(r.jenisJob || '').trim() !== jobFilter) return false;
         if (shiftFilter !== 'all' && String(r.shift || '').trim() !== shiftFilter) return false;
         if (statusFilter !== 'all' && String(r.status || '').trim() !== statusFilter) return false;
@@ -542,17 +453,18 @@ function renderOpsLtWtTable() {
         return;
     }
 
-    const sig = `${query}|${jobFilter}|${shiftFilter}|${statusFilter}|${opsLtWtSortState.key}|${opsLtWtSortState.dir}|${rows.length}`;
+    const effSize = resolveEffectivePageSize(opsLtWtPageSize, rows.length);
+    const sig = `${query}|${weekFilter}|${jobFilter}|${shiftFilter}|${statusFilter}|${opsLtWtSortState.key}|${opsLtWtSortState.dir}|${rows.length}`;
     if (sig !== opsLtWtLastSig) {
         opsLtWtPage = 1;
         opsLtWtLastSig = sig;
     }
-    const totalPages = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
     if (opsLtWtPage > totalPages) opsLtWtPage = totalPages;
     if (opsLtWtPage < 1) opsLtWtPage = 1;
 
-    const startIdx = (opsLtWtPage - 1) * TABLE_PAGE_SIZE;
-    const pageRows = rows.length > TABLE_PAGE_SIZE ? rows.slice(startIdx, startIdx + TABLE_PAGE_SIZE) : rows;
+    const startIdx = (opsLtWtPage - 1) * effSize;
+    const pageRows = rows.length > effSize ? rows.slice(startIdx, startIdx + effSize) : rows;
 
     tbody.innerHTML = pageRows.map((r, idx) => {
         const globalNo = startIdx + idx + 1;
@@ -590,11 +502,17 @@ function renderOpsLtWtTable() {
     }).join('');
 
     if (tableEl) {
-        renderSharedPaginationBar(tableEl, rows.length, opsLtWtPage, TABLE_PAGE_SIZE, (nextPage) => {
+        renderSharedPaginationBar(tableEl, rows.length, opsLtWtPage, opsLtWtPageSize, (nextPage) => {
             opsLtWtPage = nextPage;
             renderOpsLtWtTable();
             scrollTableContainerTop(tableEl);
+        }, (nextSize) => {
+            opsLtWtPageSize = nextSize;
+            opsLtWtPage = 1;
+            renderOpsLtWtTable();
+            scrollTableContainerTop(tableEl);
         });
+        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
     }
 }
 
@@ -639,6 +557,13 @@ function parseOpsLtWtWorkbook(workbook) {
         const { headerRowIdx, colMap, score } = detectHeaderRowAndMap(aoa, OPS_LTWT_COLUMNS);
         if (headerRowIdx < 0 || score < 3) return;
 
+        // Deteksi opsional 3 kolom SOP Opportunity (Ada Operator, Unit Turun, Unit Swing) jika ada di file Excel
+        const headerRow = Array.isArray(aoa[headerRowIdx]) ? aoa[headerRowIdx] : [];
+        const findOptCol = (aliases) => headerRow.findIndex(c => aliases.includes(normalizeOpsHeaderKey(c)));
+        const adaOpCol = findOptCol(['ada operator', 'ada opt', 'operator ada', 'opt ada']);
+        const unitTurunCol = findOptCol(['unit turun', 'turun']);
+        const unitSwingCol = findOptCol(['unit swing', 'swing']);
+
         let sheetCount = 0;
         for (let r = headerRowIdx + 1; r < aoa.length; r++) {
             const row = aoa[r];
@@ -653,12 +578,29 @@ function parseOpsLtWtWorkbook(workbook) {
             const tglAction = formatOpsExcelDateCell(getRaw('tglAction'), false);
 
             // Lewati baris kosong total atau baris subtotal/footer tanpa data utama
-            if (!noId && !noUnit && !armada && !jenisJobRaw && !tglAction) {
+            if (!noId && !noUnit && !armada && !jenisJobRaw && !tglAction && !status) {
                 continue;
             }
-            if (!noId && !noUnit && !armada) {
+            if (!noId && !noUnit && !armada && !status) {
                 skippedRows++;
                 continue;
+            }
+
+            const rawPlan = getRaw('plan');
+            const planFormatted = (rawPlan instanceof Date || (typeof rawPlan === 'number' && rawPlan > 25000 && rawPlan < 80000))
+                ? formatOpsExcelDateCell(rawPlan, false)
+                : formatOpsTextCell(rawPlan);
+
+            let temuanKendala = formatOpsTextCell(getRaw('temuanKendala'));
+            const adaOperatorVal = adaOpCol >= 0 ? formatOpsTextCell(row[adaOpCol]) : '';
+            const unitTurunVal = unitTurunCol >= 0 ? formatOpsTextCell(row[unitTurunCol]) : '';
+            const unitSwingVal = unitSwingCol >= 0 ? formatOpsTextCell(row[unitSwingCol]) : '';
+            const sopParts = [];
+            if (adaOperatorVal && !/ada\s*(operator|opt)/i.test(temuanKendala)) sopParts.push(`Ada Operator: ${adaOperatorVal}`);
+            if (unitTurunVal && !/unit\s*turun/i.test(temuanKendala)) sopParts.push(`Unit Turun: ${unitTurunVal}`);
+            if (unitSwingVal && !/unit\s*swing/i.test(temuanKendala)) sopParts.push(`Unit Swing: ${unitSwingVal}`);
+            if (sopParts.length) {
+                temuanKendala = temuanKendala ? `${temuanKendala} | ${sopParts.join(', ')}` : sopParts.join(', ');
             }
 
             merged.push({
@@ -666,7 +608,7 @@ function parseOpsLtWtWorkbook(workbook) {
                 noId: noId || '-',
                 timestamp: formatOpsExcelDateCell(getRaw('timestamp'), true),
                 jenisJob: jenisJobRaw || sheetName,
-                plan: formatOpsTextCell(getRaw('plan')),
+                plan: planFormatted,
                 waktu: formatOpsExcelTimeCell(getRaw('waktu')),
                 shift: formatOpsTextCell(getRaw('shift')),
                 typeUnit: formatOpsTextCell(getRaw('typeUnit')),
@@ -680,7 +622,10 @@ function parseOpsLtWtWorkbook(workbook) {
                 end: formatOpsExcelTimeCell(getRaw('end')),
                 durasi: formatOpsExcelTimeCell(getRaw('durasi')),
                 status,
-                temuanKendala: formatOpsTextCell(getRaw('temuanKendala')),
+                temuanKendala,
+                adaOperator: adaOperatorVal,
+                unitTurun: unitTurunVal,
+                unitSwing: unitSwingVal,
                 armada,
                 opt: formatOpsTextCell(getRaw('opt')),
                 mp1: formatOpsTextCell(getRaw('mp1')),
@@ -764,50 +709,82 @@ function getOpsLtWtDedupKey(r) {
     return `row::${String(r.timestamp || '').trim().toLowerCase()}|${String(r.jenisJob || '').trim().toLowerCase()}|${String(r.noUnit || '').trim().toLowerCase()}|${String(r.tglAction || '').trim()}|${String(r.start || '').trim()}`;
 }
 
-function applyPendingOpsLtWtUpload() {
+async function applyPendingOpsLtWtUpload() {
     initOperasionalSeState();
     if (!pendingOpsLtWtUpload.length) return;
     const saveMode = document.getElementById('ops-ltwt-upload-save-mode')?.value || 'overwrite';
 
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const affectedRows = [];
 
-    if (saveMode === 'replace_all') {
-        opsLtWtState = pendingOpsLtWtUpload.map((r, i) => ({ ...r, id: `ltwt-${Date.now()}-${i}` }));
-        added = opsLtWtState.length;
-    } else {
-        const indexMap = new Map();
-        opsLtWtState.forEach((item, idx) => indexMap.set(getOpsLtWtDedupKey(item), idx));
+        if (saveMode === 'replace_all') {
+            opsLtWtState = pendingOpsLtWtUpload.map((r, i) => ({
+                ...r,
+                id: `ltwt-${Date.now()}-${i}`,
+                dedupKey: getOpsLtWtDedupKey(r)
+            }));
+            added = opsLtWtState.length;
+            affectedRows.push(...opsLtWtState);
+        } else {
+            const indexMap = new Map();
+            opsLtWtState.forEach((item, idx) => indexMap.set(getOpsLtWtDedupKey(item), idx));
 
-        pendingOpsLtWtUpload.forEach((item, i) => {
-            const key = getOpsLtWtDedupKey(item);
-            if (indexMap.has(key)) {
-                if (saveMode === 'append') {
-                    skipped++;
+            pendingOpsLtWtUpload.forEach((item, i) => {
+                const key = getOpsLtWtDedupKey(item);
+                if (indexMap.has(key)) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                    } else {
+                        const targetIdx = indexMap.get(key);
+                        const merged = { ...item, id: opsLtWtState[targetIdx].id, dedupKey: key };
+                        opsLtWtState[targetIdx] = merged;
+                        affectedRows.push(merged);
+                        updated++;
+                    }
                 } else {
-                    const targetIdx = indexMap.get(key);
-                    opsLtWtState[targetIdx] = { ...item, id: opsLtWtState[targetIdx].id };
-                    updated++;
+                    const created = { ...item, id: `ltwt-${Date.now()}-${i}`, dedupKey: key };
+                    opsLtWtState.push(created);
+                    indexMap.set(key, opsLtWtState.length - 1);
+                    affectedRows.push(created);
+                    added++;
                 }
-            } else {
-                opsLtWtState.push({ ...item, id: `ltwt-${Date.now()}-${i}` });
-                indexMap.set(key, opsLtWtState.length - 1);
-                added++;
+            });
+        }
+
+        const sheetCount = pendingOpsLtWtSheets.length || 1;
+        persistOpsLtWtState();
+
+        if (typeof pushOpsLtWtRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
+            const ok = await pushOpsLtWtRowsToSupabase(
+                saveMode === 'replace_all' ? opsLtWtState : affectedRows,
+                { replaceAll: saveMode === 'replace_all' }
+            );
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data LT/WT gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
-        });
-    }
+        }
 
-    const sheetCount = pendingOpsLtWtSheets.length || 1;
-    persistOpsLtWtState();
-    resetOpsLtWtUploadState();
-    closeOpsLtWtUploadModal();
-    renderOpsLtWtTable();
+        resetOpsLtWtUploadState();
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data LT/WT tersimpan!');
+        closeOpsLtWtUploadModal();
+        renderOpsLtWtTable();
+        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
 
-    if (saveMode === 'replace_all') {
-        showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
+        if (saveMode === 'replace_all') {
+            showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
+        } else {
+            showToast(formatUploadResultToast(`LT/WT (${sheetCount} sheet digabung)`, { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        }
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-ops-ltwt-upload', task, 'Menyimpan ke Supabase...');
     } else {
-        showToast(formatUploadResultToast(`LT/WT (${sheetCount} sheet digabung)`, { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        await task();
     }
 }
 
@@ -869,16 +846,22 @@ function renderOpsLiftingTable() {
     const countEl = document.getElementById('ops-lifting-count');
     if (!tbody) return;
 
+    syncOpsWeekFilterSelect('ops-lifting-filter-week', opsLiftingState, getOpsLiftingRowDateIso);
     syncDynamicFilterSelect('ops-lifting-filter-kategori', opsLiftingState.map(r => r.kategori), 'Semua Kategori');
     syncDynamicFilterSelect('ops-lifting-filter-shift', opsLiftingState.map(r => r.shift), 'Semua Shift');
     syncDynamicFilterSelect('ops-lifting-filter-status', opsLiftingState.map(r => r.status), 'Semua Status');
 
     const query = (document.getElementById('ops-lifting-search')?.value || '').trim().toLowerCase();
+    const weekFilter = document.getElementById('ops-lifting-filter-week')?.value || 'all';
     const katFilter = document.getElementById('ops-lifting-filter-kategori')?.value || 'all';
     const shiftFilter = document.getElementById('ops-lifting-filter-shift')?.value || 'all';
     const statusFilter = document.getElementById('ops-lifting-filter-status')?.value || 'all';
 
     let rows = opsLiftingState.filter(r => {
+        if (weekFilter !== 'all') {
+            const wMeta = getOpsWeekMetaByDateIso(getOpsLiftingRowDateIso(r));
+            if (!wMeta || wMeta.key !== weekFilter) return false;
+        }
         if (katFilter !== 'all' && String(r.kategori || '').trim() !== katFilter) return false;
         if (shiftFilter !== 'all' && String(r.shift || '').trim() !== shiftFilter) return false;
         if (statusFilter !== 'all' && String(r.status || '').trim() !== statusFilter) return false;
@@ -916,17 +899,18 @@ function renderOpsLiftingTable() {
         return;
     }
 
-    const sig = `${query}|${katFilter}|${shiftFilter}|${statusFilter}|${opsLiftingSortState.key}|${opsLiftingSortState.dir}|${rows.length}`;
+    const effSize = resolveEffectivePageSize(opsLiftingPageSize, rows.length);
+    const sig = `${query}|${weekFilter}|${katFilter}|${shiftFilter}|${statusFilter}|${opsLiftingSortState.key}|${opsLiftingSortState.dir}|${rows.length}`;
     if (sig !== opsLiftingLastSig) {
         opsLiftingPage = 1;
         opsLiftingLastSig = sig;
     }
-    const totalPages = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
     if (opsLiftingPage > totalPages) opsLiftingPage = totalPages;
     if (opsLiftingPage < 1) opsLiftingPage = 1;
 
-    const startIdx = (opsLiftingPage - 1) * TABLE_PAGE_SIZE;
-    const pageRows = rows.length > TABLE_PAGE_SIZE ? rows.slice(startIdx, startIdx + TABLE_PAGE_SIZE) : rows;
+    const startIdx = (opsLiftingPage - 1) * effSize;
+    const pageRows = rows.length > effSize ? rows.slice(startIdx, startIdx + effSize) : rows;
 
     tbody.innerHTML = pageRows.map((r, idx) => {
         const globalNo = startIdx + idx + 1;
@@ -969,11 +953,17 @@ function renderOpsLiftingTable() {
     }).join('');
 
     if (tableEl) {
-        renderSharedPaginationBar(tableEl, rows.length, opsLiftingPage, TABLE_PAGE_SIZE, (nextPage) => {
+        renderSharedPaginationBar(tableEl, rows.length, opsLiftingPage, opsLiftingPageSize, (nextPage) => {
             opsLiftingPage = nextPage;
             renderOpsLiftingTable();
             scrollTableContainerTop(tableEl);
+        }, (nextSize) => {
+            opsLiftingPageSize = nextSize;
+            opsLiftingPage = 1;
+            renderOpsLiftingTable();
+            scrollTableContainerTop(tableEl);
         });
+        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
     }
 }
 
@@ -1125,49 +1115,81 @@ function getOpsLiftingDedupKey(r) {
     return `row::${String(r.timestamp || '').trim().toLowerCase()}|${String(r.namaPemohon || '').trim().toLowerCase()}|${String(r.tglPelaksanaan || '').trim()}|${String(r.unit || '').trim().toLowerCase()}`;
 }
 
-function applyPendingOpsLiftingUpload() {
+async function applyPendingOpsLiftingUpload() {
     initOperasionalSeState();
     if (!pendingOpsLiftingUpload.length) return;
     const saveMode = document.getElementById('ops-lifting-upload-save-mode')?.value || 'overwrite';
 
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const affectedRows = [];
 
-    if (saveMode === 'replace_all') {
-        opsLiftingState = pendingOpsLiftingUpload.map((r, i) => ({ ...r, id: `lift-${Date.now()}-${i}` }));
-        added = opsLiftingState.length;
-    } else {
-        const indexMap = new Map();
-        opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
+        if (saveMode === 'replace_all') {
+            opsLiftingState = pendingOpsLiftingUpload.map((r, i) => ({
+                ...r,
+                id: `lift-${Date.now()}-${i}`,
+                dedupKey: getOpsLiftingDedupKey(r)
+            }));
+            added = opsLiftingState.length;
+            affectedRows.push(...opsLiftingState);
+        } else {
+            const indexMap = new Map();
+            opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
 
-        pendingOpsLiftingUpload.forEach((item, i) => {
-            const key = getOpsLiftingDedupKey(item);
-            if (indexMap.has(key)) {
-                if (saveMode === 'append') {
-                    skipped++;
+            pendingOpsLiftingUpload.forEach((item, i) => {
+                const key = getOpsLiftingDedupKey(item);
+                if (indexMap.has(key)) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                    } else {
+                        const targetIdx = indexMap.get(key);
+                        const merged = { ...item, id: opsLiftingState[targetIdx].id, dedupKey: key };
+                        opsLiftingState[targetIdx] = merged;
+                        affectedRows.push(merged);
+                        updated++;
+                    }
                 } else {
-                    const targetIdx = indexMap.get(key);
-                    opsLiftingState[targetIdx] = { ...item, id: opsLiftingState[targetIdx].id };
-                    updated++;
+                    const created = { ...item, id: `lift-${Date.now()}-${i}`, dedupKey: key };
+                    opsLiftingState.push(created);
+                    indexMap.set(key, opsLiftingState.length - 1);
+                    affectedRows.push(created);
+                    added++;
                 }
-            } else {
-                opsLiftingState.push({ ...item, id: `lift-${Date.now()}-${i}` });
-                indexMap.set(key, opsLiftingState.length - 1);
-                added++;
+            });
+        }
+
+        persistOpsLiftingState();
+
+        if (typeof pushOpsLiftingRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
+            const ok = await pushOpsLiftingRowsToSupabase(
+                saveMode === 'replace_all' ? opsLiftingState : affectedRows,
+                { replaceAll: saveMode === 'replace_all' }
+            );
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
-        });
-    }
+        }
 
-    persistOpsLiftingState();
-    resetOpsLiftingUploadState();
-    closeOpsLiftingUploadModal();
-    renderOpsLiftingTable();
+        resetOpsLiftingUploadState();
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Lifting tersimpan!');
+        closeOpsLiftingUploadModal();
+        renderOpsLiftingTable();
+        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
 
-    if (saveMode === 'replace_all') {
-        showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
+        if (saveMode === 'replace_all') {
+            showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
+        } else {
+            showToast(formatUploadResultToast('Data Lifting', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        }
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-ops-lifting-upload', task, 'Menyimpan ke Supabase...');
     } else {
-        showToast(formatUploadResultToast('Data Lifting', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        await task();
     }
 }
 
@@ -1226,25 +1248,73 @@ let universalPaginationInitialized = false;
 
 function isRosterExcludedTable(tableEl) {
     if (!tableEl) return true;
-    return Boolean(tableEl.closest('#section-roster') || tableEl.id === 'table-roster');
+    if (tableEl.id === 'table-roster') return false;
+    return Boolean(tableEl.closest('#section-roster'));
 }
 
 function scrollTableContainerTop(tableEl) {
     const wrap = tableEl?.closest('.overflow-auto, .overflow-x-auto');
     if (wrap) wrap.scrollTop = 0;
+    const card = wrap?.parentElement;
+    if (card && typeof card.getBoundingClientRect === 'function') {
+        const rect = card.getBoundingClientRect();
+        if (rect.top < 56) {
+            window.scrollBy({ top: rect.top - 64, behavior: 'smooth' });
+        }
+    }
 }
 
-function getOrCreatePaginationHost(tableEl) {
+function syncStickyTableFooterVisibility(footerWrap) {
+    if (!footerWrap) return;
+    const hasVisible = Array.from(footerWrap.children).some(ch => !ch.classList.contains('hidden'));
+    footerWrap.classList.toggle('is-empty', !hasVisible);
+}
+
+function getOrCreateStickyTableFooter(tableEl) {
     if (!tableEl || isRosterExcludedTable(tableEl)) return null;
     const scrollWrap = tableEl.closest('.overflow-auto, .overflow-x-auto') || tableEl.parentElement;
     if (!scrollWrap || !scrollWrap.parentElement) return null;
 
-    if (scrollWrap.nextElementSibling && scrollWrap.nextElementSibling.classList.contains('table-pagination-bar')) {
+    const card = scrollWrap.parentElement;
+    card.classList.add('has-sticky-table-footer');
+
+    if (scrollWrap.nextElementSibling && scrollWrap.nextElementSibling.classList.contains('table-sticky-footer')) {
         return scrollWrap.nextElementSibling;
     }
-    const bar = document.createElement('div');
-    bar.className = 'table-pagination-bar hidden px-4 py-2 bg-[#FAF8F4] border-t border-gray-200 flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 shrink-0';
-    scrollWrap.insertAdjacentElement('afterend', bar);
+
+    const footerWrap = document.createElement('div');
+    footerWrap.className = 'table-sticky-footer';
+
+    // Gabungkan strip legenda/footer statis yang sudah ada tepat setelah scrollWrap ke dalam footer freeze yang sama
+    const trailingSiblings = [];
+    let sib = scrollWrap.nextElementSibling;
+    while (sib) {
+        const nextSib = sib.nextElementSibling;
+        if (sib.tagName === 'DIV' && !sib.classList.contains('table-sticky-footer')) {
+            trailingSiblings.push(sib);
+        }
+        sib = nextSib;
+    }
+
+    scrollWrap.insertAdjacentElement('afterend', footerWrap);
+    trailingSiblings.forEach(el => {
+        el.classList.add('table-footer-legend');
+        footerWrap.appendChild(el);
+    });
+    syncStickyTableFooterVisibility(footerWrap);
+    return footerWrap;
+}
+
+function getOrCreatePaginationHost(tableEl) {
+    const footerWrap = getOrCreateStickyTableFooter(tableEl);
+    if (!footerWrap) return null;
+
+    let bar = footerWrap.querySelector(':scope > .table-pagination-bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'table-pagination-bar hidden px-4 py-2 bg-[#FAF8F4] border-t border-gray-200 flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 shrink-0';
+        footerWrap.insertBefore(bar, footerWrap.firstChild);
+    }
     return bar;
 }
 
@@ -1262,21 +1332,42 @@ function buildCompactPageList(currentPage, totalPages) {
     return pages;
 }
 
-function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, onPageChange) {
+function resolveEffectivePageSize(rawPageSize, totalItems) {
+    if (rawPageSize === 'all') return Math.max(1, totalItems);
+    const num = parseInt(rawPageSize, 10);
+    if (isNaN(num) || num <= 0) return TABLE_PAGE_SIZE;
+    return num;
+}
+
+function buildDynamicPageSizeOptions(totalItems) {
+    const steps = [50, 100, 200, 500];
+    const opts = [];
+    steps.forEach((n) => {
+        if (n === TABLE_PAGE_SIZE || totalItems > n) {
+            opts.push({ value: String(n), label: `Tampilkan ${n}` });
+        }
+    });
+    opts.push({ value: 'all', label: `Tampilkan Semua (${totalItems.toLocaleString('id-ID')})` });
+    return opts;
+}
+
+function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, onPageChange, onPageSizeChange) {
     const host = getOrCreatePaginationHost(tableEl);
     if (!host) return;
 
-    if (totalItems <= pageSize) {
+    if (totalItems <= TABLE_PAGE_SIZE) {
         host.classList.add('hidden');
         host.classList.remove('flex');
         host.innerHTML = '';
+        syncStickyTableFooterVisibility(host.parentElement);
         return;
     }
 
-    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const effPageSize = resolveEffectivePageSize(pageSize, totalItems);
+    const totalPages = Math.max(1, Math.ceil(totalItems / effPageSize));
     const safePage = Math.min(Math.max(1, currentPage), totalPages);
-    const startNum = (safePage - 1) * pageSize + 1;
-    const endNum = Math.min(totalItems, safePage * pageSize);
+    const startNum = (safePage - 1) * effPageSize + 1;
+    const endNum = Math.min(totalItems, safePage * effPageSize);
     const pageList = buildCompactPageList(safePage, totalPages);
 
     const navBtnBase = 'px-2 py-1 rounded-lg border border-gray-200 bg-white text-[10.5px] font-semibold text-gray-700 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-gray-200 disabled:hover:text-gray-700 transition-colors';
@@ -1292,23 +1383,32 @@ function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, o
         return `<button type="button" data-page-target="${p}" class="${cls}">${p}</button>`;
     }).join('');
 
-    const jumpSelectHtml = totalPages > 5
-        ? `<select data-page-jump="1" aria-label="Pilih halaman" class="ml-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-[10.5px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">${Array.from({ length: totalPages }, (_, i) => `<option value="${i + 1}"${i + 1 === safePage ? ' selected' : ''}>Hal. ${i + 1}/${totalPages}</option>`).join('')}</select>`
+    const sizeOpts = buildDynamicPageSizeOptions(totalItems);
+    const rawSizeStr = pageSize === 'all' ? 'all' : String(effPageSize);
+    const selectedSizeVal = sizeOpts.some(o => o.value === rawSizeStr) ? rawSizeStr : 'all';
+
+    const pageSizeSelectHtml = typeof onPageSizeChange === 'function'
+        ? `<select data-page-size-select="1" aria-label="Jumlah baris ditampilkan" class="${totalPages > 1 ? 'ml-1 ' : ''}rounded-lg border border-gray-200 bg-white px-2 py-1 text-[10.5px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">${sizeOpts.map(o => `<option value="${o.value}"${o.value === selectedSizeVal ? ' selected' : ''}>${o.label}</option>`).join('')}</select>`
+        : '';
+
+    const navControlsHtml = totalPages > 1
+        ? `<button type="button" data-page-target="1" ${safePage <= 1 ? 'disabled' : ''} title="Halaman Pertama" class="${navBtnBase}"><i class="fa-solid fa-angles-left text-[9px]"></i></button>
+           <button type="button" data-page-target="${safePage - 1}" ${safePage <= 1 ? 'disabled' : ''} class="${navBtnBase}">Prev</button>
+           ${pageButtonsHtml}
+           <button type="button" data-page-target="${safePage + 1}" ${safePage >= totalPages ? 'disabled' : ''} class="${navBtnBase}">Next</button>
+           <button type="button" data-page-target="${totalPages}" ${safePage >= totalPages ? 'disabled' : ''} title="Halaman Terakhir" class="${navBtnBase}"><i class="fa-solid fa-angles-right text-[9px]"></i></button>`
         : '';
 
     host.classList.remove('hidden');
     host.classList.add('flex');
+    syncStickyTableFooterVisibility(host.parentElement);
     host.innerHTML = `
         <div class="text-[10.5px] text-gray-600">
             Menampilkan <strong class="text-gray-800 font-mono">${startNum.toLocaleString('id-ID')}–${endNum.toLocaleString('id-ID')}</strong> dari <strong class="text-gray-800 font-mono">${totalItems.toLocaleString('id-ID')}</strong> baris
         </div>
         <div class="flex flex-wrap items-center gap-1">
-            <button type="button" data-page-target="1" ${safePage <= 1 ? 'disabled' : ''} title="Halaman Pertama" class="${navBtnBase}"><i class="fa-solid fa-angles-left text-[9px]"></i></button>
-            <button type="button" data-page-target="${safePage - 1}" ${safePage <= 1 ? 'disabled' : ''} class="${navBtnBase}">Prev</button>
-            ${pageButtonsHtml}
-            <button type="button" data-page-target="${safePage + 1}" ${safePage >= totalPages ? 'disabled' : ''} class="${navBtnBase}">Next</button>
-            <button type="button" data-page-target="${totalPages}" ${safePage >= totalPages ? 'disabled' : ''} title="Halaman Terakhir" class="${navBtnBase}"><i class="fa-solid fa-angles-right text-[9px]"></i></button>
-            ${jumpSelectHtml}
+            ${navControlsHtml}
+            ${pageSizeSelectHtml}
         </div>
     `;
 
@@ -1321,12 +1421,12 @@ function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, o
         });
     });
 
-    const jumpSel = host.querySelector('select[data-page-jump]');
-    if (jumpSel) {
-        jumpSel.addEventListener('change', () => {
-            const target = parseInt(jumpSel.value, 10);
-            if (!isNaN(target) && target >= 1 && target <= totalPages && target !== safePage) {
-                onPageChange(target);
+    const sizeSel = host.querySelector('select[data-page-size-select]');
+    if (sizeSel && typeof onPageSizeChange === 'function') {
+        sizeSel.addEventListener('change', () => {
+            const nextVal = sizeSel.value === 'all' ? 'all' : parseInt(sizeSel.value, 10);
+            if (nextVal === 'all' || (!isNaN(nextVal) && nextVal > 0)) {
+                onPageSizeChange(nextVal);
             }
         });
     }
@@ -1369,7 +1469,7 @@ function applyUniversalPaginationToTbody(tbody, resetIfCountChanged = false) {
 
     let state = universalTablePageState.get(tbody);
     if (!state) {
-        state = { page: 1, lastCount: totalItems };
+        state = { page: 1, pageSize: TABLE_PAGE_SIZE, lastCount: totalItems };
         universalTablePageState.set(tbody, state);
     }
     if (resetIfCountChanged && state.lastCount !== totalItems) {
@@ -1377,25 +1477,32 @@ function applyUniversalPaginationToTbody(tbody, resetIfCountChanged = false) {
         state.lastCount = totalItems;
     }
 
-    const totalPages = Math.max(1, Math.ceil(totalItems / TABLE_PAGE_SIZE));
-    if (state.page > totalPages) state.page = totalPages;
-    if (state.page < 1) state.page = 1;
-
     if (totalItems <= TABLE_PAGE_SIZE) {
         groups.forEach(chunk => chunk.forEach(tr => tr.classList.remove('hidden')));
-        renderSharedPaginationBar(tableEl, totalItems, 1, TABLE_PAGE_SIZE, () => { });
+        renderSharedPaginationBar(tableEl, totalItems, 1, state.pageSize, () => { });
         return;
     }
 
-    const startIdx = (state.page - 1) * TABLE_PAGE_SIZE;
-    const endIdx = startIdx + TABLE_PAGE_SIZE;
+    const effPageSize = resolveEffectivePageSize(state.pageSize, totalItems);
+    const totalPages = Math.max(1, Math.ceil(totalItems / effPageSize));
+    if (state.page > totalPages) state.page = totalPages;
+    if (state.page < 1) state.page = 1;
+
+    const startIdx = (state.page - 1) * effPageSize;
+    const endIdx = startIdx + effPageSize;
     groups.forEach((chunk, idx) => {
         const show = idx >= startIdx && idx < endIdx;
         chunk.forEach(tr => tr.classList.toggle('hidden', !show));
     });
 
-    renderSharedPaginationBar(tableEl, totalItems, state.page, TABLE_PAGE_SIZE, (nextPage) => {
+    renderSharedPaginationBar(tableEl, totalItems, state.page, state.pageSize, (nextPage) => {
         state.page = nextPage;
+        applyUniversalPaginationToTbody(tbody, false);
+        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+        scrollTableContainerTop(tableEl);
+    }, (nextSize) => {
+        state.pageSize = nextSize;
+        state.page = 1;
         applyUniversalPaginationToTbody(tbody, false);
         if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
         scrollTableContainerTop(tableEl);
@@ -1403,11 +1510,27 @@ function applyUniversalPaginationToTbody(tbody, resetIfCountChanged = false) {
     if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
 }
 
+function onOpsLtWtSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('ops-ltwt-search', () => renderOpsLtWtTable(), inputEl, 150);
+    } else {
+        renderOpsLtWtTable();
+    }
+}
+
+function onOpsLiftingSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('ops-lifting-search', () => renderOpsLiftingTable(), inputEl, 150);
+    } else {
+        renderOpsLiftingTable();
+    }
+}
+
 function initUniversalTablePagination() {
     if (universalPaginationInitialized) return;
     universalPaginationInitialized = true;
 
-    ['table-ops-ltwt', 'table-ops-lifting'].forEach(id => {
+    ['table-ops-ltwt', 'table-ops-lifting', 'table-roster', 'table-manpower', 'table-master-manpower'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.dataset.manualPagination = 'true';
     });
@@ -1425,5 +1548,235 @@ function initUniversalTablePagination() {
         applyUniversalPaginationToTbody(tbody, false);
     };
 
+    document.querySelectorAll('main table').forEach(tableEl => {
+        if (!isRosterExcludedTable(tableEl)) {
+            const fw = getOrCreateStickyTableFooter(tableEl);
+            syncStickyTableFooterVisibility(fw);
+        }
+    });
     document.querySelectorAll('table tbody').forEach(observeTbody);
+    initUniversalTableDragScroll();
+}
+
+/* =====================================================================
+ * UNIVERSAL DRAG-TO-SCROLL HORIZONTAL UNTUK SEMUA TABEL LEBAR
+ * - Klik tahan kursor lalu tarik ke kiri/kanan untuk menggeser tabel
+ * - Otomatis menghormati Mode Blok & Ctrl/Shift seleksi pada Roster SE
+ * - Tidak mengganggu klik normal (sort kolom, tombol, checkbox, edit sel)
+ * ===================================================================== */
+let universalTableDragScrollInitialized = false;
+
+function initUniversalTableDragScroll() {
+    if (universalTableDragScrollInitialized || typeof document === 'undefined') return;
+    universalTableDragScrollInitialized = true;
+
+    let dragState = null;
+    let suppressClickUntil = 0;
+    let glideRaf = null;
+    let dragRaf = null;
+    let pendingTargetScrollLeft = null;
+    let lastCheckedWrap = null;
+    let lastCheckedAt = 0;
+
+    const stopGlide = () => {
+        if (glideRaf) {
+            cancelAnimationFrame(glideRaf);
+            glideRaf = null;
+        }
+    };
+
+    const stopDragRaf = () => {
+        if (dragRaf) {
+            cancelAnimationFrame(dragRaf);
+            dragRaf = null;
+        }
+        pendingTargetScrollLeft = null;
+    };
+
+    const canWrapScrollX = (wrap) => {
+        if (!wrap || !wrap.querySelector('table')) return false;
+        return wrap.scrollWidth > wrap.clientWidth + 2;
+    };
+
+    const syncHoverCursor = (wrap) => {
+        if (!wrap) return;
+        const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
+        const blockModeOn = isRosterWrap && typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
+        wrap.classList.toggle('table-drag-scrollable', canWrapScrollX(wrap) && !blockModeOn);
+    };
+
+    // Cek kursor grab hanya saat masuk ke container tabel BARU (menghindari layout read di setiap sel td/th)
+    document.addEventListener('mouseover', (e) => {
+        if (dragState) return;
+        const wrap = e.target?.closest?.('.overflow-x-auto, .overflow-auto');
+        if (!wrap) {
+            lastCheckedWrap = null;
+            return;
+        }
+        const now = performance.now();
+        if (wrap === lastCheckedWrap && (now - lastCheckedAt) < 600) return;
+        if (wrap.querySelector('table')) {
+            lastCheckedWrap = wrap;
+            lastCheckedAt = now;
+            syncHoverCursor(wrap);
+        }
+    }, { capture: true, passive: true });
+
+    // Cegah klik tidak sengaja (sort / buka detail) sesaat setelah selesai menarik tabel
+    document.addEventListener('click', (e) => {
+        if (performance.now() < suppressClickUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+
+    document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        stopGlide();
+        stopDragRaf();
+
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+
+        const wrap = target.closest('.overflow-x-auto, .overflow-auto');
+        if (!canWrapScrollX(wrap)) return;
+
+        // Jangan bajak native scrollbar di sisi bawah / kanan container
+        const rect = wrap.getBoundingClientRect();
+        if (e.clientY >= rect.top + wrap.clientHeight || e.clientX >= rect.left + wrap.clientWidth) {
+            return;
+        }
+
+        // Hormati kontrol form interaktif (kecuali input sel roster saat Mode Blok OFF)
+        const isRosterInput = target.matches('input.roster-grid-input');
+        if (!isRosterInput && target.closest('input, textarea, select, option, [contenteditable="true"]')) {
+            return;
+        }
+
+        // Pada Roster SE: bila Mode Blok AKTIF atau Ctrl/Shift ditekan atau drag tombol nomor baris -> biarkan fitur blok sel bekerja penuh
+        const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
+        if (isRosterWrap) {
+            const blockModeOn = typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
+            if (blockModeOn || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            if (target.closest('.roster-row-select-btn')) return;
+        }
+
+        const now = performance.now();
+        dragState = {
+            wrap,
+            startX: e.clientX,
+            startY: e.clientY,
+            startScrollLeft: wrap.scrollLeft,
+            maxScrollLeft: Math.max(0, wrap.scrollWidth - wrap.clientWidth),
+            moved: false,
+            lastX: e.clientX,
+            lastTime: now,
+            velocityPxPerMs: 0
+        };
+    });
+
+    const flushDragScrollFrame = () => {
+        dragRaf = null;
+        if (!dragState || pendingTargetScrollLeft === null) return;
+        dragState.wrap.scrollLeft = pendingTargetScrollLeft;
+        pendingTargetScrollLeft = null;
+    };
+
+    document.addEventListener('mousemove', (e) => {
+        if (!dragState) return;
+        if ((e.buttons & 1) === 0) {
+            finishTableDragScroll();
+            return;
+        }
+
+        const dx = e.clientX - dragState.startX;
+        const dy = e.clientY - dragState.startY;
+
+        if (!dragState.moved) {
+            if (Math.abs(dx) < 5) return;
+            // Bila gerakan jauh lebih dominan vertikal, jangan paksa drag horizontal
+            if (Math.abs(dy) > Math.abs(dx) * 1.35) {
+                dragState = null;
+                return;
+            }
+            dragState.moved = true;
+            dragState.wrap.classList.add('is-table-drag-scrolling');
+            document.body.classList.add('table-drag-panning');
+            if (document.activeElement && document.activeElement.matches && document.activeElement.matches('input.roster-grid-input')) {
+                try { document.activeElement.blur(); } catch (_) { /* ignore */ }
+            }
+            if (window.getSelection) {
+                try { window.getSelection().removeAllRanges(); } catch (_) { /* ignore */ }
+            }
+        }
+
+        e.preventDefault();
+        const now = performance.now();
+        const dt = Math.max(1, now - dragState.lastTime);
+        const stepDx = e.clientX - dragState.lastX;
+        const instantVel = stepDx / dt; // px per ms
+        // Exponential Moving Average untuk kecepatan geser yang halus & tidak loncat
+        dragState.velocityPxPerMs = (dragState.velocityPxPerMs * 0.62) + (instantVel * 0.38);
+        dragState.lastX = e.clientX;
+        dragState.lastTime = now;
+
+        const targetScroll = Math.max(0, Math.min(dragState.maxScrollLeft, dragState.startScrollLeft - dx));
+        pendingTargetScrollLeft = targetScroll;
+        if (!dragRaf) {
+            dragRaf = requestAnimationFrame(flushDragScrollFrame);
+        }
+    });
+
+    const finishTableDragScroll = () => {
+        if (!dragState) return;
+        const { wrap, moved, velocityPxPerMs, lastTime, maxScrollLeft } = dragState;
+        if (pendingTargetScrollLeft !== null) {
+            wrap.scrollLeft = pendingTargetScrollLeft;
+        }
+        stopDragRaf();
+        dragState = null;
+
+        wrap.classList.remove('is-table-drag-scrolling');
+        document.body.classList.remove('table-drag-panning');
+
+        if (moved) {
+            suppressClickUntil = performance.now() + 140;
+            // Bila pengguna berhenti diam > 95ms sebelum melepas tombol, jangan beri momentum paksa
+            const idleMs = performance.now() - lastTime;
+            let vPxPerMs = idleMs > 95 ? 0 : Math.max(-3.2, Math.min(3.2, velocityPxPerMs || 0));
+            if (Math.abs(vPxPerMs) > 0.14) {
+                let virtualLeft = wrap.scrollLeft;
+                let prevTs = performance.now();
+                const step = (ts) => {
+                    const dt = Math.min(32, Math.max(4, ts - prevTs));
+                    prevTs = ts;
+                    virtualLeft -= vPxPerMs * dt;
+                    if (virtualLeft <= 0) {
+                        wrap.scrollLeft = 0;
+                        glideRaf = null;
+                        return;
+                    }
+                    if (virtualLeft >= maxScrollLeft) {
+                        wrap.scrollLeft = maxScrollLeft;
+                        glideRaf = null;
+                        return;
+                    }
+                    wrap.scrollLeft = virtualLeft;
+                    // Pelambatan halus berbasis delta-time (konsisten di 60Hz, 90Hz, 120Hz, 144Hz)
+                    vPxPerMs *= Math.pow(0.92, dt / 16.667);
+                    if (Math.abs(vPxPerMs) > 0.035) {
+                        glideRaf = requestAnimationFrame(step);
+                    } else {
+                        glideRaf = null;
+                    }
+                };
+                glideRaf = requestAnimationFrame(step);
+            }
+        }
+    };
+
+    window.addEventListener('mouseup', finishTableDragScroll);
+    window.addEventListener('blur', finishTableDragScroll);
+    document.addEventListener('wheel', stopGlide, { passive: true });
+    document.addEventListener('touchstart', stopGlide, { passive: true });
 }

@@ -3,12 +3,13 @@
  * PANTAU SE — GOOGLE APPS SCRIPT (code.gs)
  * Fungsi:
  *   1. Menerima upload media (foto eviden punishment, dokumen manpower,
- *      komisioning unit, lampiran informasi) dari aplikasi web PANTAU SE.
+ *      komisioning unit, foto lampiran informasi Beranda, foto papan KPI Pengawas / GL) dari aplikasi web PANTAU SE.
  *   2. Menyimpan file media ke Google Drive dengan struktur subfolder rapi:
- *      PANTAU_SE_MEDIA / <MODULE> / YYYY-MM / <nama_file>
+ *      - Umum & Foto Informasi Beranda (INFORMASI): PANTAU_SE_MEDIA / <MODULE> / YYYY-MM / <nama_file>
+ *      - Foto Pengawas (KPI_PENGAWAS_PHOTO): PANTAU_SE_MEDIA / KPI_PENGAWAS_PHOTO / <nama_file> (otomatis arsip/trash foto lama NRP sama)
  *   3. Membuat kode link unik (PSE-YYYYMMDD-XXXXXX) dan mencatat seluruh
  *      metadata + URL Google Drive ke Google Spreadsheet (sheet: MEDIA_LINKS).
- *   4. Menyediakan endpoint lookup, list, ping, dan soft-delete (Trash).
+ *   4. Menyediakan endpoint lookup, list, ping, soft-delete (Trash), dan deleteBatch.
  *
  * CARA DEPLOY:
  *   1. Buka https://script.google.com -> Proyek Baru -> tempel isi file ini.
@@ -103,7 +104,9 @@ function doGet(e) {
       const ss = getOrCreateSpreadsheet_(rootFolder);
       return jsonResponse_({
         ok: true,
+        version: '2.1',
         service: 'PANTAU SE Media Gateway (Google Drive + Spreadsheet)',
+        supportedModules: ['PUNISHMENT', 'MANPOWER_DOCS', 'KOMISIONING', 'INFORMASI', 'KPI_PENGAWAS_PHOTO', 'GENERAL'],
         timestamp: new Date().toISOString(),
         folderId: rootFolder.getId(),
         spreadsheetId: ss.getId(),
@@ -142,10 +145,10 @@ function doGet(e) {
  *      {
  *        action: "upload",
  *        token: "",
- *        module: "PUNISHMENT" | "MANPOWER_DOCS" | "KOMISIONING" | "INFORMASI",
+ *        module: "PUNISHMENT" | "MANPOWER_DOCS" | "KOMISIONING" | "INFORMASI" | "KPI_PENGAWAS_PHOTO",
  *        refId: "123",
  *        nrp: "21045101",
- *        label: "Eviden SP1 Nov 2026",
+ *        label: "Eviden SP1 Nov 2026 / Foto Pengawas",
  *        fileName: "eviden.jpg",
  *        mimeType: "image/jpeg",
  *        dataUrl: "data:image/jpeg;base64,...", // atau base64Data: "..."
@@ -154,6 +157,8 @@ function doGet(e) {
  *      }
  *   2) Hapus media (soft delete ke Trash Drive + tandai DELETED di Spreadsheet):
  *      { action: "delete", token: "", fileId: "...", mediaCode: "PSE-..." }
+ *   3) Hapus banyak media sekaligus (mis. hapus postingan Informasi Beranda multi-foto):
+ *      { action: "deleteBatch", token: "", items: [{ fileId: "...", mediaCode: "PSE-..." }] }
  */
 function doPost(e) {
   try {
@@ -170,6 +175,9 @@ function doPost(e) {
     }
     if (action === 'delete') {
       return handleDeleteMedia_(payload);
+    }
+    if (action === 'deletebatch') {
+      return handleDeleteBatchMedia_(payload);
     }
 
     return jsonResponse_({ ok: false, error: 'Action POST tidak dikenali: ' + action });
@@ -212,14 +220,22 @@ function handleUploadMedia_(payload) {
   const mediaCode = generateMediaCode_();
   const ext = inferExtension_(payload.fileName, mimeType);
   const cleanOrig = sanitizeFileName_(payload.fileName || (moduleName.toLowerCase() + '.' + ext));
-  const finalFileName = mediaCode + '_' + (nrp ? nrp + '_' : '') + cleanOrig;
+  const finalFileName = (moduleName === 'INFORMASI')
+    ? cleanOrig
+    : (mediaCode + '_' + (nrp ? nrp + '_' : '') + cleanOrig);
 
   const rootFolder = getOrCreateRootFolder_();
   const now = new Date();
-  const ymFolderName = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Makassar', 'yyyy-MM');
   const modFolder = getOrCreateChildFolder_(rootFolder, moduleName);
-  const targetFolder = getOrCreateChildFolder_(modFolder, ymFolderName);
-  const folderPath = rootFolder.getName() + '/' + moduleName + '/' + ymFolderName;
+  const isFlatPortraitModule = (moduleName === 'KPI_PENGAWAS_PHOTO');
+  let targetFolder = modFolder;
+  let folderPath = rootFolder.getName() + '/' + moduleName;
+
+  if (!isFlatPortraitModule) {
+    const ymFolderName = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Makassar', 'yyyy-MM');
+    targetFolder = getOrCreateChildFolder_(modFolder, ymFolderName);
+    folderPath = folderPath + '/' + ymFolderName;
+  }
 
   const blob = Utilities.newBlob(bytes, mimeType, finalFileName);
   const file = targetFolder.createFile(blob);
@@ -231,10 +247,11 @@ function handleUploadMedia_(payload) {
     Logger.log('Warning setSharing: ' + shareErr);
   }
 
-  // Jika ada oldFileId saat mengganti foto, pindahkan file lama ke Trash
-  if (payload.oldFileId) {
+  // Jika ada oldFileId saat mengganti foto, pindahkan file lama ke Trash & tandai REPLACED di Spreadsheet
+  const oldFileIdClean = String(payload.oldFileId || '').trim();
+  if (oldFileIdClean) {
     try {
-      DriveApp.getFileById(String(payload.oldFileId)).setTrashed(true);
+      DriveApp.getFileById(oldFileIdClean).setTrashed(true);
     } catch (_) {}
   }
 
@@ -242,13 +259,53 @@ function handleUploadMedia_(payload) {
   const sizeBytes = file.getSize();
   const sizeKb = Number((sizeBytes / 1024).toFixed(1));
   const driveUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
-  const viewUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=w1600';
+  const viewUrl = 'https://lh3.googleusercontent.com/d/' + fileId + (isFlatPortraitModule ? '=w800' : '=w1600');
   const thumbnailUrl = 'https://drive.google.com/thumbnail?id=' + fileId + '&sz=w600';
   const downloadUrl = 'https://drive.google.com/uc?export=download&id=' + fileId;
 
   // Catat kode link & metadata ke Google Spreadsheet
   const ss = getOrCreateSpreadsheet_(rootFolder);
   const sheet = getOrCreateLinkSheet_(ss);
+
+  // Tandai baris oldFileId sebagai REPLACED agar histori di MEDIA_LINKS tetap rapi (berlaku untuk INFORMASI, PUNISHMENT, dll.)
+  if (oldFileIdClean && !isFlatPortraitModule) {
+    try {
+      const existingRows = sheet.getDataRange().getValues();
+      for (let r = existingRows.length - 1; r >= 1; r--) {
+        const rowOldId = String(existingRows[r][9] || '').trim();
+        const rowStat = String(existingRows[r][16] || '').trim().toUpperCase();
+        if (rowOldId === oldFileIdClean && rowStat === 'ACTIVE') {
+          sheet.getRange(r + 1, 17).setValue('REPLACED');
+          break;
+        }
+      }
+    } catch (repErr) {
+      Logger.log('Warning mark REPLACED oldFileId: ' + repErr);
+    }
+  }
+
+  // Khusus foto pengawas (KPI_PENGAWAS_PHOTO): tandai foto lama milik NRP yang sama sebagai REPLACED & rapikan Drive
+  if (isFlatPortraitModule && nrp) {
+    try {
+      const existingData = sheet.getDataRange().getValues();
+      const nrpNorm = nrp.toLowerCase();
+      for (let r = 1; r < existingData.length; r++) {
+        const rowMod = String(existingData[r][2] || '').trim().toUpperCase();
+        const rowNrp = String(existingData[r][4] || '').trim().toLowerCase();
+        const rowStatus = String(existingData[r][16] || '').trim().toUpperCase();
+        const rowOldFileId = String(existingData[r][9] || '').trim();
+        if (rowMod === 'KPI_PENGAWAS_PHOTO' && rowNrp === nrpNorm && rowStatus === 'ACTIVE') {
+          sheet.getRange(r + 1, 17).setValue('REPLACED');
+          if (rowOldFileId && rowOldFileId !== fileId && rowOldFileId !== String(payload.oldFileId || '')) {
+            try { DriveApp.getFileById(rowOldFileId).setTrashed(true); } catch (_) {}
+          }
+        }
+      }
+    } catch (cleanErr) {
+      Logger.log('Warning cleanup old KPI_PENGAWAS_PHOTO: ' + cleanErr);
+    }
+  }
+
   const tsText = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Makassar', 'yyyy-MM-dd HH:mm:ss');
 
   sheet.appendRow([
@@ -332,6 +389,57 @@ function handleDeleteMedia_(payload) {
     fileId: targetFileId,
     mediaCode: mediaCode,
     sheetRow: updatedRow
+  });
+}
+
+function handleDeleteBatchMedia_(payload) {
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  if (!items.length) {
+    return jsonResponse_({ ok: false, error: 'Daftar items wajib diisi.' });
+  }
+
+  const rootFolder = getOrCreateRootFolder_();
+  const ss = getOrCreateSpreadsheet_(rootFolder);
+  const sheet = getOrCreateLinkSheet_(ss);
+  const data = sheet.getDataRange().getValues();
+
+  const codeMap = {};
+  const fileIdMap = {};
+  items.forEach(function(it) {
+    const c = String(it && it.mediaCode || '').trim().toUpperCase();
+    const f = String(it && it.fileId || '').trim();
+    if (c) codeMap[c] = true;
+    if (f) fileIdMap[f] = true;
+  });
+
+  const trashedIds = {};
+  let deletedCount = 0;
+
+  for (let r = 1; r < data.length; r++) {
+    const rowCode = String(data[r][1] || '').trim().toUpperCase();
+    const rowFileId = String(data[r][9] || '').trim();
+    if ((rowCode && codeMap[rowCode]) || (rowFileId && fileIdMap[rowFileId])) {
+      sheet.getRange(r + 1, 17).setValue('DELETED');
+      if (rowFileId && !trashedIds[rowFileId]) {
+        trashedIds[rowFileId] = true;
+        try { DriveApp.getFileById(rowFileId).setTrashed(true); } catch (_) {}
+      }
+      deletedCount++;
+    }
+  }
+
+  Object.keys(fileIdMap).forEach(function(fid) {
+    if (!trashedIds[fid]) {
+      trashedIds[fid] = true;
+      try { DriveApp.getFileById(fid).setTrashed(true); } catch (_) {}
+    }
+  });
+
+  return jsonResponse_({
+    ok: true,
+    deleted: true,
+    deletedCount: deletedCount,
+    trashedFileIds: Object.keys(trashedIds)
   });
 }
 

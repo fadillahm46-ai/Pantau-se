@@ -2,8 +2,7 @@
  * 3. FETCH DATA MANPOWER, SORTIR 3-KLIK, & RENDER TABEL MANPOWER
  * ===================================================================== */
 /**
- * Memuat data Manpower dari state / Supabase (dengan fallback ke data awal mock)
- * lalu menyinkronkan seluruh tabel terkait.
+ * Memuat data Manpower dari Supabase lalu menyinkronkan seluruh tabel terkait.
  */
 async function fetchManpowerData(showFeedback = false) {
     if (typeof syncAllFromSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
@@ -16,13 +15,13 @@ async function fetchManpowerData(showFeedback = false) {
     }
 
     try {
-        const isSupabaseConfigured =
+        const hasSupabaseCfg =
             APP_CONFIG.SUPABASE_URL &&
             !APP_CONFIG.SUPABASE_URL.includes('your-project-id') &&
             APP_CONFIG.SUPABASE_ANON_KEY &&
             !APP_CONFIG.SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY');
 
-        if (isSupabaseConfigured) {
+        if (hasSupabaseCfg) {
             const res = await fetch(`${APP_CONFIG.SUPABASE_URL}/rest/v1/manpower?select=*&order=id.asc`, {
                 headers: {
                     apikey: APP_CONFIG.SUPABASE_ANON_KEY,
@@ -31,35 +30,24 @@ async function fetchManpowerData(showFeedback = false) {
             });
             if (res.ok) {
                 const rows = await res.json();
-                if (Array.isArray(rows) && rows.length > 0) {
+                if (Array.isArray(rows)) {
                     manpowerState = rows;
                 }
             }
         }
 
-        if (!Array.isArray(manpowerState) || manpowerState.length === 0) {
-            manpowerState = INITIAL_MANPOWER_MOCK.map(item => ({
-                ...item,
-                docs: { ...(item.docs || {}) }
-            }));
-        }
-
+        if (!Array.isArray(manpowerState)) manpowerState = [];
         renderManpowerTable();
 
         if (showFeedback) {
-            showToast('Data manpower & performa berhasil disinkronisasi.', 'success');
+            showToast(hasSupabaseCfg ? 'Data manpower & performa berhasil disinkronisasi.' : 'Konfigurasi Supabase belum diisi — menampilkan data sesi saat ini.', 'info');
         }
     } catch (err) {
         console.error('Gagal mengambil data manpower:', err);
-        if (!Array.isArray(manpowerState) || manpowerState.length === 0) {
-            manpowerState = INITIAL_MANPOWER_MOCK.map(item => ({
-                ...item,
-                docs: { ...(item.docs || {}) }
-            }));
-        }
+        if (!Array.isArray(manpowerState)) manpowerState = [];
         renderManpowerTable();
         if (showFeedback) {
-            showToast('Sinkronisasi menggunakan data lokal.', 'info');
+            showToast('Gagal mengambil data dari Supabase.', 'error');
         }
     } finally {
         if (syncIcon) {
@@ -84,6 +72,58 @@ function renderDocCellHtml(docKey, dateStr, isRequired = true) {
             `;
 }
 
+let manpowerTablePage = 1;
+let manpowerTablePageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+let manpowerTableLastSig = '';
+
+function onManpowerSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('manpower-search', () => renderManpowerTable(true), inputEl, 140);
+    } else {
+        renderManpowerTable(true);
+    }
+}
+
+function onAtrMonitoringSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('atr-monitoring-search', () => renderPerformaManpower('atr-monitoring'), inputEl, 140);
+    } else {
+        renderPerformaManpower('atr-monitoring');
+    }
+}
+
+function onAtrWeeklySearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('atr-weekly-search', () => renderAtrWeeklyTable(), inputEl, 140);
+    } else {
+        renderAtrWeeklyTable();
+    }
+}
+
+function onAtrMonthlySearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('atr-monthly-search', () => renderAtrMonthlyTable(), inputEl, 140);
+    } else {
+        renderAtrMonthlyTable();
+    }
+}
+
+function onAbsensiMonitoringSearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('absensi-monitoring-search', () => renderPerformaManpower('absensi-monitoring'), inputEl, 140);
+    } else {
+        renderPerformaManpower('absensi-monitoring');
+    }
+}
+
+function onAbsensiMonthlySearchInput(inputEl) {
+    if (typeof scheduleDebouncedSearch === 'function') {
+        scheduleDebouncedSearch('absensi-monthly-search', () => renderAbsensiMonthlyTable(), inputEl, 140);
+    } else {
+        renderAbsensiMonthlyTable();
+    }
+}
+
 function toggleManpowerSort(column) {
     if (manpowerSortState.column !== column) {
         manpowerSortState = { column, direction: 'desc' };
@@ -93,7 +133,7 @@ function toggleManpowerSort(column) {
         manpowerSortState = { column: null, direction: 'none' };
     }
     updateManpowerSortIndicators();
-    renderManpowerTable();
+    renderManpowerTable(true);
 }
 
 function updateManpowerSortIndicators() {
@@ -110,13 +150,192 @@ function updateManpowerSortIndicators() {
     });
 }
 
-function renderManpowerTable() {
+let activeManpowerReconcileTab = 'unregistered';
+
+function updateManpowerSyncBadges() {
+    const data = typeof getManpowerRosterReconcileData === 'function'
+        ? getManpowerRosterReconcileData()
+        : { unregistered: [], outList: [] };
+    const unregCount = data.unregistered.length;
+    const outCount = data.outList.length;
+
+    const unregEl = document.getElementById('mp-badge-unregistered-count');
+    const outEl = document.getElementById('mp-badge-out-count');
+    if (unregEl) unregEl.textContent = String(unregCount);
+    if (outEl) outEl.textContent = String(outCount);
+
+    const tabUnregEl = document.getElementById('mp-rec-tab-unreg-count');
+    const tabOutEl = document.getElementById('mp-rec-tab-out-count');
+    if (tabUnregEl) tabUnregEl.textContent = String(unregCount);
+    if (tabOutEl) tabOutEl.textContent = String(outCount);
+
+    const modal = document.getElementById('modal-manpower-reconcile');
+    if (modal && !modal.classList.contains('hidden')) {
+        renderManpowerReconcileModalList();
+    }
+}
+
+function openManpowerReconcileModal(initialTab = 'unregistered') {
+    const modal = document.getElementById('modal-manpower-reconcile');
+    if (!modal) return;
+    const searchEl = document.getElementById('mp-reconcile-search');
+    if (searchEl) searchEl.value = '';
+    switchManpowerReconcileTab(initialTab === 'out' ? 'out' : 'unregistered');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeManpowerReconcileModal() {
+    const modal = document.getElementById('modal-manpower-reconcile');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+function switchManpowerReconcileTab(tab) {
+    activeManpowerReconcileTab = tab === 'out' ? 'out' : 'unregistered';
+    const btnUnreg = document.getElementById('btn-mp-rec-tab-unregistered');
+    const btnOut = document.getElementById('btn-mp-rec-tab-out');
+    const filterOutBtn = document.getElementById('btn-mp-rec-filter-out');
+
+    const activeUnregCls = 'py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-amber-700 shadow-sm transition-all flex items-center justify-center gap-1.5';
+    const activeOutCls = 'py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-red-700 shadow-sm transition-all flex items-center justify-center gap-1.5';
+    const inactiveCls = 'py-1.5 px-3 rounded-lg text-xs font-semibold text-gray-600 hover:text-gray-900 transition-all flex items-center justify-center gap-1.5';
+
+    if (btnUnreg) btnUnreg.className = activeManpowerReconcileTab === 'unregistered' ? activeUnregCls : inactiveCls;
+    if (btnOut) btnOut.className = activeManpowerReconcileTab === 'out' ? activeOutCls : inactiveCls;
+    if (filterOutBtn) filterOutBtn.classList.toggle('hidden', activeManpowerReconcileTab !== 'out');
+
+    renderManpowerReconcileModalList();
+}
+
+function renderManpowerReconcileModalList() {
+    const listEl = document.getElementById('mp-reconcile-list');
+    if (!listEl) return;
+
+    const data = typeof getManpowerRosterReconcileData === 'function'
+        ? getManpowerRosterReconcileData()
+        : { unregistered: [], outList: [] };
+
+    const tabUnregEl = document.getElementById('mp-rec-tab-unreg-count');
+    const tabOutEl = document.getElementById('mp-rec-tab-out-count');
+    if (tabUnregEl) tabUnregEl.textContent = String(data.unregistered.length);
+    if (tabOutEl) tabOutEl.textContent = String(data.outList.length);
+
+    const subEl = document.getElementById('mp-reconcile-subtitle');
+    if (subEl) {
+        const mpTotal = Array.isArray(manpowerState) ? manpowerState.length : 0;
+        const rbTotal = Array.isArray(rosterState) ? rosterState.length : 0;
+        subEl.textContent = `Data Manpower: ${mpTotal} karyawan • Roster: ${rbTotal} karyawan`;
+    }
+
+    const q = (document.getElementById('mp-reconcile-search')?.value || '').trim().toLowerCase();
+    const isUnreg = activeManpowerReconcileTab === 'unregistered';
+    const sourceRows = isUnreg ? data.unregistered : data.outList;
+    const filtered = sourceRows.filter(item => {
+        if (!q) return true;
+        return `${item.nrp || ''} ${item.nama || ''} ${item.jabatan || ''} ${item.unit || ''} ${item.perusahaan || ''}`.toLowerCase().includes(q);
+    });
+
+    if (filtered.length === 0) {
+        const emptyMsg = sourceRows.length === 0
+            ? (isUnreg
+                ? 'Semua karyawan di Roster sudah terdaftar di Data Manpower.'
+                : 'Tidak ada karyawan berstatus Sudah Out di Data Manpower.')
+            : 'Tidak ada data yang cocok dengan pencarian.';
+        listEl.innerHTML = `<div class="py-10 text-center text-xs text-gray-400">${escapeHtml(emptyMsg)}</div>`;
+        return;
+    }
+
+    if (isUnreg) {
+        listEl.innerHTML = filtered.map((r, idx) => {
+            const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+            const nrpSafe = escapeHtml(String(r.nrp || '-').trim());
+            const nrpJs = String(r.nrp || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const unitTxt = r.unit && r.unit !== '-' ? ` • Unit ${escapeHtml(r.unit)}` : '';
+            return `
+                <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/70 hover:bg-amber-50 transition-colors">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-6 h-6 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-gray-800 truncate">${escapeHtml(cleanNama)}</p>
+                            <p class="text-[10px] text-gray-500 truncate">
+                                <span class="font-mono font-semibold text-teal-700">${nrpSafe}</span> • ${escapeHtml(r.jabatan || '-')}${unitTxt}
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="prefillManpowerFromRoster('${nrpJs}')"
+                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-semibold shrink-0 transition-colors">
+                        <i class="fa-solid fa-plus text-[9px]"></i>
+                        <span>Daftarkan</span>
+                    </button>
+                </div>
+            `;
+        }).join('');
+    } else {
+        listEl.innerHTML = filtered.map((mp, idx) => {
+            return `
+                <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-red-50/45 border border-red-200/70 hover:bg-red-50 transition-colors">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <span class="w-6 h-6 rounded-lg bg-red-100 text-red-700 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-gray-800 truncate">${escapeHtml(mp.nama)} <span class="text-red-600 font-semibold">(out)</span></p>
+                            <p class="text-[10px] text-gray-500 truncate">
+                                <span class="font-mono font-semibold text-teal-700">${escapeHtml(mp.nrp || '-')}</span> • ${escapeHtml(mp.jabatan || '-')} • ${escapeHtml(mp.perusahaan || '-')}
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="closeManpowerReconcileModal(); openManpowerDetailModal(${Number(mp.id)})"
+                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-[10px] font-semibold shrink-0 transition-colors">
+                        <i class="fa-solid fa-eye text-[9px]"></i>
+                        <span>Detail</span>
+                    </button>
+                </div>
+            `;
+        }).join('');
+    }
+}
+
+function prefillManpowerFromRoster(nrp) {
+    const cleanNrp = String(nrp || '').trim().toLowerCase();
+    const row = Array.isArray(rosterState)
+        ? rosterState.find(r => String(r.nrp || '').trim().toLowerCase() === cleanNrp)
+        : null;
+    closeManpowerReconcileModal();
+    openManpowerModal();
+    if (!row) return;
+    const nrpEl = document.getElementById('mp-nrp');
+    const namaEl = document.getElementById('mp-nama');
+    if (nrpEl) nrpEl.value = String(row.nrp || '').trim();
+    if (namaEl) namaEl.value = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '').trim();
+    if (row.jabatan) setManpowerSelectValueSmart('mp-jabatan', row.jabatan);
+    if (typeof updateDocumentFieldsByRole === 'function') updateDocumentFieldsByRole();
+}
+
+function filterManpowerTableToOut() {
+    closeManpowerReconcileModal();
+    const searchEl = document.getElementById('manpower-search');
+    if (searchEl) {
+        searchEl.value = 'out';
+        onManpowerSearchInput(searchEl);
+        searchEl.focus();
+    }
+}
+
+function renderManpowerTable(skipDependentViews = false) {
+    updateManpowerSyncBadges();
     const tbody = document.getElementById('manpower-table-body');
     if (!tbody) return;
+    const tableEl = tbody.closest('table');
+    if (tableEl) tableEl.dataset.manualPagination = 'true';
 
-    const query = (document.getElementById('manpower-search')?.value || '').trim().toLowerCase();
+    const rawQuery = (document.getElementById('manpower-search')?.value || '').trim();
+    const query = rawQuery.toLowerCase();
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, rawQuery);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.kontak} ${mp.email}`.toLowerCase().includes(query);
     });
 
@@ -137,10 +356,31 @@ function renderManpowerTable() {
         });
     }
 
+    window.manpowerFilteredIds = rows.map(mp => String(mp.id));
+
     if (rows.length === 0) {
+        manpowerTablePage = 1;
         tbody.innerHTML = '<tr><td colspan="10" class="py-10 text-center text-xs text-gray-400">Data manpower tidak ditemukan.</td></tr>';
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, 0, 1, manpowerTablePageSize, () => { });
+        }
     } else {
-        tbody.innerHTML = rows.map(mp => {
+        const pageSig = `${query}|${manpowerSortState.column || ''}|${manpowerSortState.direction || ''}|${rows.length}`;
+        if (pageSig !== manpowerTableLastSig) {
+            manpowerTablePage = 1;
+            manpowerTableLastSig = pageSig;
+        }
+        const effSize = typeof resolveEffectivePageSize === 'function'
+            ? resolveEffectivePageSize(manpowerTablePageSize, rows.length)
+            : (manpowerTablePageSize === 'all' ? Math.max(1, rows.length) : (parseInt(manpowerTablePageSize, 10) || 50));
+        const totalPages = Math.max(1, Math.ceil(rows.length / effSize));
+        if (manpowerTablePage > totalPages) manpowerTablePage = totalPages;
+        if (manpowerTablePage < 1) manpowerTablePage = 1;
+
+        const startIdx = (manpowerTablePage - 1) * effSize;
+        const pageRows = rows.slice(startIdx, startIdx + effSize);
+
+        tbody.innerHTML = pageRows.map(mp => {
             const allowedDocs = getAllowedDocsForRole(mp.jabatan);
             const outBadge = isPersonOutOfRoster(mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
             return `
@@ -163,15 +403,39 @@ function renderManpowerTable() {
                         </tr>
                     `;
         }).join('');
+
+        if (tableEl && typeof renderSharedPaginationBar === 'function') {
+            renderSharedPaginationBar(tableEl, rows.length, manpowerTablePage, manpowerTablePageSize, (nextPage) => {
+                manpowerTablePage = nextPage;
+                renderManpowerTable(true);
+                if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+                if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+            }, (nextSize) => {
+                manpowerTablePageSize = nextSize;
+                manpowerTablePage = 1;
+                renderManpowerTable(true);
+                if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(tableEl);
+                if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(tableEl);
+            });
+        }
     }
+
+    if (skipDependentViews === true) return;
 
     renderDokumenAnalisis();
     renderPerformaManpower();
     renderInputKpiPengawasTable();
     renderDashboardKpiPengawas();
+    if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
+        renderProfilSection();
+    }
 }
 
 function renderDokumenAnalisis() {
+    if (typeof renderDokumenAnalisisDashboard === 'function') {
+        renderDokumenAnalisisDashboard(true);
+        return;
+    }
     const listEl = document.getElementById('dokumen-warning-list');
     const sidebarBadge = document.getElementById('sidebar-warning-badge');
     const overviewCount = document.getElementById('overview-warning-count');
@@ -219,7 +483,13 @@ function renderDokumenAnalisis() {
     warnings.sort((a, b) => (a.ev.diffDays ?? 999) - (b.ev.diffDays ?? 999));
 
     if (sidebarBadge) sidebarBadge.textContent = String(warnings.length);
-    if (overviewCount) overviewCount.textContent = String(warnings.length);
+    if (overviewCount) {
+        if (typeof animateNumericElement === 'function') {
+            animateNumericElement(overviewCount, warnings.length, { decimals: 0, duration: 900 });
+        } else {
+            overviewCount.textContent = String(warnings.length);
+        }
+    }
 
     if (!listEl) return;
 
@@ -351,87 +621,7 @@ function getAtrColorClass(atrVal) {
  * Mengisi riwayat awal Absensi & ATR (Weekly / Monthly) sekali saja agar tabel dapat langsung dieksplorasi.
  */
 function seedInitialPerformaHistory() {
-    if (performaHistorySeeded || manpowerState.length === 0) return;
     performaHistorySeeded = true;
-
-    const todayIso = getTodayISO();
-    const todayObj = new Date(todayIso + 'T00:00:00');
-    const year = todayObj.getFullYear();
-    const monthIdx = todayObj.getMonth();
-    const currWeek = getCurrentCalendarWeekInfo();
-    const yearWeeks = getWeeksInYearSunSat(year);
-    const recentWeeks = yearWeeks.filter(w => w.weekNum >= Math.max(1, currWeek.weekNum - 2) && w.weekNum <= currWeek.weekNum);
-
-    const sampleShiftProfiles = [
-        { code: 'DWS', shift: 'S1', cekin: '05:42:15', status: 'Sesuai', note: '' },
-        { code: 'DWS', shift: 'S1', cekin: '05:51:04', status: 'Sesuai', note: '' },
-        { code: 'DWS', shift: 'S1', cekin: '06:24:18', status: 'Telat Absensi', note: '' },
-        { code: 'NWS', shift: 'S2', cekin: '', status: 'Sakit', note: 'Surat Dokter Klinik BIB' },
-        { code: 'NWS', shift: 'S2', cekin: '17:48:32', status: 'Sesuai', note: '' },
-        { code: 'DWS', shift: 'S1', cekin: '', status: 'Izin', note: 'Izin Urusan Keluarga' },
-        { code: 'DWS', shift: 'S1', cekin: '05:38:50', status: 'Sesuai', note: '' },
-        { code: 'DWS', shift: 'S1', cekin: '', status: 'NC', note: 'Menunggu validasi grup' },
-        { code: 'DWS', shift: 'S1', cekin: '05:30:10', status: 'Sesuai', note: '' },
-        { code: 'DWS', shift: 'S1', cekin: '05:40:22', status: 'Sesuai', note: '' },
-        { code: 'OE', shift: '-', cekin: '', status: '-', note: '' }
-    ];
-
-    manpowerState.forEach((mp, idx) => {
-        // Seed absensi hari ini & beberapa hari sebelumnya dalam bulan berjalan
-        const prof = sampleShiftProfiles[idx % sampleShiftProfiles.length];
-        absensiRecordsState[`${mp.id}::${todayIso}`] = {
-            mpId: mp.id,
-            date: todayIso,
-            code: prof.code,
-            shift: prof.shift,
-            cekin: prof.cekin,
-            status: prof.status,
-            note: prof.note
-        };
-
-        [1, 2, 3].forEach(daysBack => {
-            const d = new Date(todayObj);
-            d.setDate(d.getDate() - daysBack);
-            if (d.getMonth() !== monthIdx) return;
-            const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            const isLate = (idx + daysBack) % 7 === 0;
-            const isNc = (idx + daysBack) % 11 === 0;
-            absensiRecordsState[`${mp.id}::${iso}`] = {
-                mpId: mp.id,
-                date: iso,
-                code: idx % 3 === 1 ? 'NWS' : 'DWS',
-                shift: idx % 3 === 1 ? 'S2' : 'S1',
-                cekin: isNc ? '' : (idx % 3 === 1 ? (isLate ? '18:22:10' : '17:45:00') : (isLate ? '06:21:05' : '05:44:20')),
-                status: isNc ? 'NC' : (isLate ? 'Telat Absensi' : 'Sesuai'),
-                note: ''
-            };
-        });
-
-        // Seed ATR Weekly (3 minggu terakhir)
-        recentWeeks.forEach((wk, wIdx) => {
-            const key = `${mp.id}::${wk.key}`;
-            if (!atrWeeklyState[key]) {
-                const base = Number(mp.atr ?? 99.0);
-                const val = Number(Math.max(91.0, Math.min(100, base - (wIdx === 0 ? 0.5 : 0) + ((idx + wIdx) % 3 === 0 ? 0.4 : -0.3))).toFixed(1));
-                const nc = val < 98.5 ? 1 : 0;
-                const s = val < 96 ? 1 : 0;
-                atrWeeklyState[key] = { atr: val, nc, s, i: 0, a: 0, periode: wk.fullLabel };
-            }
-        });
-
-        // Seed ATR Monthly (Jan..bulan berjalan)
-        for (let m = 0; m <= monthIdx; m++) {
-            const key = `${mp.id}::${year}-${m}`;
-            if (!atrMonthlyState[key]) {
-                const base = Number(mp.atr ?? 99.0);
-                const drift = ((idx * 3 + m * 5) % 7) - 3;
-                const val = Number(Math.max(92.0, Math.min(100, base + drift * 0.45)).toFixed(1));
-                const nc = val < 98.5 ? 1 : 0;
-                const s = val < 96.5 ? 1 : 0;
-                atrMonthlyState[key] = { atr: val, nc, s, i: 0, a: 0 };
-            }
-        }
-    });
 }
 
 let activeAtrSubView = 'monitoring';
@@ -549,6 +739,17 @@ function switchAbsensiSubView(view) {
         }
         if (btn) btn.className = v === view ? activeBtn : inactiveBtn;
     });
+
+    // Sembunyikan tombol Upload Absensi saat berada di tab Absensi Monthly
+    const uploadBtn = document.getElementById('btn-absensi-open-upload');
+    if (uploadBtn) {
+        const showUpload = view === 'monitoring';
+        uploadBtn.classList.toggle('hidden', !showUpload);
+        uploadBtn.classList.toggle('inline-flex', showUpload);
+    }
+    if (typeof syncMobileActionGroupVisibility === 'function') {
+        syncMobileActionGroupVisibility();
+    }
 
     if (view === 'monitoring') renderPerformaManpower();
     if (view === 'monthly') renderAbsensiMonthlyTable();
@@ -709,110 +910,122 @@ function commitBapakAsuhEdit(mpId) {
 /**
  * Merender Monitoring ATR (Weekly / Monthly dari atrWeeklyState & atrMonthlyState) dan Monitoring Absensi Harian.
  */
-function renderPerformaManpower() {
+function renderPerformaManpower(targetScope = 'all') {
     seedInitialPerformaHistory();
+    const shouldRenderAtr = targetScope === 'all' || targetScope === 'atr-monitoring';
+    const shouldRenderAbsensi = targetScope === 'all' || targetScope === 'absensi-monitoring';
     const weekSel = document.getElementById('atr-monitoring-week');
     if (weekSel && weekSel.options.length === 0) populateAtrMonitoringPeriodOptions();
     const currWeek = getCurrentCalendarWeekInfo();
 
     // --- 1. RENDER MONITORING ATR ---
-    const atrTbody = document.getElementById('performa-atr-tbody');
-    const atrCountEl = document.getElementById('atr-sync-count');
-    const atrQuery = (document.getElementById('atr-monitoring-search')?.value || '').trim().toLowerCase();
-    const atrRoleFilter = document.getElementById('atr-role-filter')?.value || 'all';
-    const atrMode = document.getElementById('atr-monitoring-mode')?.value || 'weekly';
-    const selectedWeekKey = weekSel?.value || currWeek.key;
-    const selectedMonthIdx = parseInt(document.getElementById('atr-monitoring-month')?.value ?? String(new Date().getMonth()), 10);
-    const selectedYear = parseInt(document.getElementById('atr-monitoring-year')?.value ?? String(new Date().getFullYear()), 10);
-    const weekMeta = getWeeksInYearSunSat(selectedYear).find(w => w.key === selectedWeekKey) || currWeek;
-    const periodLabelDefault = atrMode === 'monthly'
-        ? `${MONTH_NAMES_ID[selectedMonthIdx]} ${selectedYear}`
-        : weekMeta.fullLabel;
+    if (shouldRenderAtr) {
+        const atrTbody = document.getElementById('performa-atr-tbody');
+        const atrCountEl = document.getElementById('atr-sync-count');
+        const atrQuery = (document.getElementById('atr-monitoring-search')?.value || '').trim().toLowerCase();
+        const atrRoleFilter = document.getElementById('atr-role-filter')?.value || 'all';
+        const atrMode = document.getElementById('atr-monitoring-mode')?.value || 'weekly';
+        const selectedWeekKey = weekSel?.value || currWeek.key;
+        const selectedMonthIdx = parseInt(document.getElementById('atr-monitoring-month')?.value ?? String(new Date().getMonth()), 10);
+        const selectedYear = parseInt(document.getElementById('atr-monitoring-year')?.value ?? String(new Date().getFullYear()), 10);
+        const weekMeta = getWeeksInYearSunSat(selectedYear).find(w => w.key === selectedWeekKey) || currWeek;
+        const periodLabelDefault = atrMode === 'monthly'
+            ? `${MONTH_NAMES_ID[selectedMonthIdx]} ${selectedYear}`
+            : weekMeta.fullLabel;
 
-    if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
+        if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
 
-    let atrRows = manpowerState.map(mp => {
-        const rec = atrMode === 'monthly'
-            ? atrMonthlyState[`${mp.id}::${selectedYear}-${selectedMonthIdx}`]
-            : atrWeeklyState[`${mp.id}::${selectedWeekKey}`];
-        const hasAtr = rec && rec.atr !== null && rec.atr !== undefined && !isNaN(Number(rec.atr));
-        const atrVal = hasAtr ? Number(rec.atr) : null;
-        let monthPunishInfo = null;
-        if (atrMode === 'monthly' && typeof evaluateEmployeeAtrPunishmentTimeline === 'function') {
-            monthPunishInfo = evaluateEmployeeAtrPunishmentTimeline(mp.id, selectedYear).months[selectedMonthIdx] || null;
-        }
-        let rek = hasAtr ? (atrVal >= 98.5 ? 'Layak Skill Up' : 'Pembinaan ATR') : '-';
-        if (monthPunishInfo) {
-            if (monthPunishInfo.status === 'PENDING') rek = `Belum ${monthPunishInfo.requiredCode}`;
-            else if (monthPunishInfo.status === 'GIVEN' && monthPunishInfo.givenAtrRecord) rek = `${monthPunishInfo.givenAtrRecord.tingkat} Diberikan`;
-            else if (monthPunishInfo.status === 'PEMUTIHAN') rek = `Pemutihan ${monthPunishInfo.expiredCode}`;
-        }
-        const periodeText = (rec && rec.periode) ? rec.periode : periodLabelDefault;
-        return {
-            mp,
-            nrp: mp.nrp,
-            nama: mp.nama,
-            jabatan: mp.jabatan || '-',
-            perusahaan: mp.perusahaan || '-',
-            atr: atrVal,
-            nc: rec?.nc || 0,
-            s: rec?.s || 0,
-            i: rec?.i || 0,
-            a: rec?.a || 0,
-            periode: periodeText,
-            rekomendasi: rek,
-            monthPunishInfo,
-            bapak_asuh: String(mp.bapak_asuh || '').trim()
-        };
-    }).filter(r => {
-        if (atrRoleFilter !== 'all' && r.jabatan !== atrRoleFilter) return false;
-        if (atrQuery) {
-            const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
-            if (!hay.includes(atrQuery)) return false;
-        }
-        return true;
-    });
-
-    if (atrCountEl) atrCountEl.textContent = `Total Manpower: ${atrRows.length}`;
-
-    if (atrSortState.column && atrSortState.direction !== 'none') {
-        const col = atrSortState.column;
-        const dir = atrSortState.direction === 'asc' ? 1 : -1;
-        atrRows.sort((a, b) => {
-            if (col === 'atr') return ((a.atr ?? -1) - (b.atr ?? -1)) * dir;
-            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+        let atrRows = manpowerState.map(mp => {
+            const rec = atrMode === 'monthly'
+                ? atrMonthlyState[`${mp.id}::${selectedYear}-${selectedMonthIdx}`]
+                : atrWeeklyState[`${mp.id}::${selectedWeekKey}`];
+            const hasAtr = rec && rec.atr !== null && rec.atr !== undefined && !isNaN(Number(rec.atr));
+            const atrVal = hasAtr ? Number(rec.atr) : null;
+            let monthPunishInfo = null;
+            if (atrMode === 'monthly' && typeof evaluateEmployeeAtrPunishmentTimeline === 'function') {
+                monthPunishInfo = evaluateEmployeeAtrPunishmentTimeline(mp.id, selectedYear).months[selectedMonthIdx] || null;
+            }
+            let rek = hasAtr ? (atrVal >= 98.5 ? 'Layak Skill Up' : 'Pembinaan ATR') : '-';
+            if (monthPunishInfo) {
+                if (monthPunishInfo.status === 'PENDING') rek = `Belum ${monthPunishInfo.requiredCode}`;
+                else if (monthPunishInfo.status === 'GIVEN' && monthPunishInfo.givenAtrRecord) rek = `${monthPunishInfo.givenAtrRecord.tingkat} Diberikan`;
+                else if (monthPunishInfo.status === 'PEMUTIHAN') rek = `Pemutihan ${monthPunishInfo.expiredCode}`;
+            }
+            const periodeText = (rec && rec.periode) ? rec.periode : periodLabelDefault;
+            return {
+                mp,
+                nrp: mp.nrp,
+                nama: mp.nama,
+                jabatan: mp.jabatan || '-',
+                perusahaan: mp.perusahaan || '-',
+                atr: atrVal,
+                nc: rec?.nc || 0,
+                s: rec?.s || 0,
+                i: rec?.i || 0,
+                a: rec?.a || 0,
+                periode: periodeText,
+                rekomendasi: rek,
+                monthPunishInfo,
+                bapak_asuh: String(mp.bapak_asuh || '').trim()
+            };
+        }).filter(r => {
+            if (atrRoleFilter !== 'all') {
+                const matchedRole = typeof matchesMasterJabatan === 'function'
+                    ? matchesMasterJabatan(r.jabatan, atrRoleFilter)
+                    : String(r.jabatan || '').trim().toLowerCase() === String(atrRoleFilter).trim().toLowerCase();
+                if (!matchedRole) return false;
+            }
+            if (atrQuery) {
+                if (typeof matchesManpowerSearchQuery === 'function') {
+                    if (!matchesManpowerSearchQuery(r.mp, atrQuery, `${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`)) return false;
+                } else {
+                    const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
+                    if (!hay.includes(atrQuery)) return false;
+                }
+            }
+            return true;
         });
-    }
 
-    if (atrTbody) {
-        if (atrRows.length === 0) {
-            atrTbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR yang cocok.</td></tr>';
-        } else {
-            atrTbody.innerHTML = atrRows.map(r => {
-                const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
-                const atrOnClick = atrMode === 'monthly' && typeof openAtrMonthlyCellDetail === 'function'
-                    ? `openAtrMonthlyCellDetail(${Number(r.mp.id)}, ${selectedYear}, ${selectedMonthIdx})`
-                    : `openAtrDetailModal(${Number(r.mp.id)}, '${escapeJsString(r.periode)}', ${r.atr}, ${r.nc}, ${r.s}, ${r.i}, ${r.a})`;
-                const pendingIconHtml = (r.monthPunishInfo && r.monthPunishInfo.status === 'PENDING')
-                    ? `<i class="fa-solid fa-circle-exclamation text-red-600 ml-1" title="Belum diberi ${escapeHtml(r.monthPunishInfo.requiredCode)}"></i>`
-                    : '';
-                const atrHtml = r.atr !== null
-                    ? `<button
+        if (atrCountEl) atrCountEl.textContent = `Total Manpower: ${atrRows.length}`;
+
+        if (atrSortState.column && atrSortState.direction !== 'none') {
+            const col = atrSortState.column;
+            const dir = atrSortState.direction === 'asc' ? 1 : -1;
+            atrRows.sort((a, b) => {
+                if (col === 'atr') return ((a.atr ?? -1) - (b.atr ?? -1)) * dir;
+                return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+            });
+        }
+
+        if (atrTbody) {
+            if (atrRows.length === 0) {
+                atrTbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR yang cocok.</td></tr>';
+            } else {
+                atrTbody.innerHTML = atrRows.map(r => {
+                    const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
+                    const atrOnClick = atrMode === 'monthly' && typeof openAtrMonthlyCellDetail === 'function'
+                        ? `openAtrMonthlyCellDetail(${Number(r.mp.id)}, ${selectedYear}, ${selectedMonthIdx})`
+                        : `openAtrDetailModal(${Number(r.mp.id)}, '${escapeJsString(r.periode)}', ${r.atr}, ${r.nc}, ${r.s}, ${r.i}, ${r.a})`;
+                    const pendingIconHtml = (r.monthPunishInfo && r.monthPunishInfo.status === 'PENDING')
+                        ? `<i class="fa-solid fa-circle-exclamation text-red-600 ml-1" title="Belum diberi ${escapeHtml(r.monthPunishInfo.requiredCode)}"></i>`
+                        : '';
+                    const atrHtml = r.atr !== null
+                        ? `<button
                                     type="button"
                                     onclick="${atrOnClick}"
                                     class="font-mono font-semibold ${getAtrColorClass(r.atr)} hover:underline cursor-pointer inline-flex items-center"
                                     title="Klik untuk melihat detail alasan (NC / S / I / A)"
                                 >${r.atr.toFixed(1)}%${pendingIconHtml}</button>`
-                    : '<span class="font-mono text-gray-400">-</span>';
-                let rekBadgeHtml = '<span class="text-gray-400">-</span>';
-                if (r.monthPunishInfo && r.monthPunishInfo.status === 'PENDING') {
-                    rekBadgeHtml = `<button type="button" onclick="openAtrMonthlyCellDetail(${Number(r.mp.id)}, ${selectedYear}, ${selectedMonthIdx})" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-bold hover:bg-red-200 transition-colors cursor-pointer"><i class="fa-solid fa-circle-exclamation text-[9px]"></i><span>${escapeHtml(r.rekomendasi)}</span></button>`;
-                } else if (r.monthPunishInfo && r.monthPunishInfo.status === 'GIVEN') {
-                    rekBadgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check text-[9px]"></i><span>${escapeHtml(r.rekomendasi)}</span></span>`;
-                } else if (r.atr !== null) {
-                    rekBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full ${r.atr >= 98.5 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${escapeHtml(r.rekomendasi)}</span>`;
-                }
-                return `
+                        : '<span class="font-mono text-gray-400">-</span>';
+                    let rekBadgeHtml = '<span class="text-gray-400">-</span>';
+                    if (r.monthPunishInfo && r.monthPunishInfo.status === 'PENDING') {
+                        rekBadgeHtml = `<button type="button" onclick="openAtrMonthlyCellDetail(${Number(r.mp.id)}, ${selectedYear}, ${selectedMonthIdx})" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-bold hover:bg-red-200 transition-colors cursor-pointer"><i class="fa-solid fa-circle-exclamation text-[9px]"></i><span>${escapeHtml(r.rekomendasi)}</span></button>`;
+                    } else if (r.monthPunishInfo && r.monthPunishInfo.status === 'GIVEN') {
+                        rekBadgeHtml = `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold"><i class="fa-solid fa-circle-check text-[9px]"></i><span>${escapeHtml(r.rekomendasi)}</span></span>`;
+                    } else if (r.atr !== null) {
+                        rekBadgeHtml = `<span class="px-2.5 py-0.5 rounded-full ${r.atr >= 98.5 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${escapeHtml(r.rekomendasi)}</span>`;
+                    }
+                    return `
                             <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                                 <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(r.nrp)}</td>
                                 <td class="py-3 px-4 text-gray-800 whitespace-nowrap">${escapeHtml(r.nama)}${outBadge}</td>
@@ -824,78 +1037,84 @@ function renderPerformaManpower() {
                                 <td id="atr-bapak-asuh-cell-${Number(r.mp.id)}" class="py-3 px-4 whitespace-nowrap">${renderBapakAsuhDisplayHtml(r.mp.id, r.bapak_asuh)}</td>
                             </tr>
                         `;
-            }).join('');
+                }).join('');
+            }
         }
     }
 
     // --- 2. RENDER MONITORING ABSENSI HARIAN ---
-    const dateInput = document.getElementById('absensi-monitoring-date');
-    if (dateInput && !dateInput.value) {
-        dateInput.value = getTodayISO();
-    }
-    const activeDateIso = dateInput?.value || getTodayISO();
-    const activeDateText = formatDateID(activeDateIso);
-    const dateLabelEl = document.getElementById('absensi-today-date');
-    if (dateLabelEl) dateLabelEl.textContent = activeDateText;
-
-    const absQuery = (document.getElementById('absensi-monitoring-search')?.value || '').trim().toLowerCase();
-    const shiftFilter = document.getElementById('absensi-shift-filter')?.value || 'all';
-
-    let absRows = manpowerState.map(mp => {
-        const rec = absensiRecordsState[`${mp.id}::${activeDateIso}`] || {
-            mpId: mp.id,
-            date: activeDateIso,
-            code: '-',
-            shift: '-',
-            cekin: '',
-            status: '-',
-            note: ''
-        };
-        return {
-            mp,
-            nrp: mp.nrp,
-            nama: mp.nama,
-            jabatan: mp.jabatan || '-',
-            perusahaan: mp.perusahaan || '-',
-            tanggal: activeDateIso,
-            tanggalText: activeDateText,
-            shift: rec.shift || '-',
-            cekin: rec.cekin || '-',
-            absensi_status: rec.status || '-',
-            note: rec.note || ''
-        };
-    }).filter(r => {
-        if (shiftFilter !== 'all' && r.shift !== shiftFilter) return false;
-        if (absQuery) {
-            const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.cekin} ${r.absensi_status} ${r.note}`.toLowerCase();
-            if (!hay.includes(absQuery)) return false;
+    if (shouldRenderAbsensi) {
+        const dateInput = document.getElementById('absensi-monitoring-date');
+        if (dateInput && !dateInput.value) {
+            dateInput.value = getTodayISO();
         }
-        return true;
-    });
+        const activeDateIso = dateInput?.value || getTodayISO();
+        const activeDateText = formatDateID(activeDateIso);
+        const dateLabelEl = document.getElementById('absensi-today-date');
+        if (dateLabelEl) dateLabelEl.textContent = activeDateText;
 
-    const totalMpEl = document.getElementById('absensi-count-total');
-    if (totalMpEl) totalMpEl.textContent = `Total MP: ${absRows.length}`;
+        const absQuery = (document.getElementById('absensi-monitoring-search')?.value || '').trim().toLowerCase();
+        const shiftFilter = document.getElementById('absensi-shift-filter')?.value || 'all';
 
-    if (absensiSortState.column && absensiSortState.direction !== 'none') {
-        const col = absensiSortState.column;
-        const dir = absensiSortState.direction === 'asc' ? 1 : -1;
-        absRows.sort((a, b) => String(a[col] || '').toLowerCase().localeCompare(String(b[col] || '').toLowerCase(), 'id') * dir);
-    }
+        let absRows = manpowerState.map(mp => {
+            const rec = absensiRecordsState[`${mp.id}::${activeDateIso}`] || {
+                mpId: mp.id,
+                date: activeDateIso,
+                code: '-',
+                shift: '-',
+                cekin: '',
+                status: '-',
+                note: ''
+            };
+            return {
+                mp,
+                nrp: mp.nrp,
+                nama: mp.nama,
+                jabatan: mp.jabatan || '-',
+                perusahaan: mp.perusahaan || '-',
+                tanggal: activeDateIso,
+                tanggalText: activeDateText,
+                shift: rec.shift || '-',
+                cekin: rec.cekin || '-',
+                absensi_status: rec.status || '-',
+                note: rec.note || ''
+            };
+        }).filter(r => {
+            if (shiftFilter !== 'all' && r.shift !== shiftFilter) return false;
+            if (absQuery) {
+                if (typeof matchesManpowerSearchQuery === 'function') {
+                    if (!matchesManpowerSearchQuery(r.mp, absQuery, `${r.cekin} ${r.absensi_status} ${r.note}`)) return false;
+                } else {
+                    const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.cekin} ${r.absensi_status} ${r.note}`.toLowerCase();
+                    if (!hay.includes(absQuery)) return false;
+                }
+            }
+            return true;
+        });
 
-    const absTbody = document.getElementById('performa-absensi-tbody');
-    if (absTbody) {
-        if (absRows.length === 0) {
-            absTbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada data absensi yang cocok.</td></tr>';
-        } else {
-            absTbody.innerHTML = absRows.map(r => {
-                const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
-                const stBadgeCls = getAbsensiStatusBadgeClass(r.absensi_status);
-                const cekinColor = r.absensi_status === 'Sesuai'
-                    ? 'text-emerald-600'
-                    : (r.absensi_status === 'Telat Absensi' ? 'text-red-600' : 'text-gray-500');
-                const shiftHint = r.shift === 'S1' ? ' (S1)' : (r.shift === 'S2' ? ' (S2)' : '');
+        const totalMpEl = document.getElementById('absensi-count-total');
+        if (totalMpEl) totalMpEl.textContent = `Total MP: ${absRows.length}`;
 
-                return `
+        if (absensiSortState.column && absensiSortState.direction !== 'none') {
+            const col = absensiSortState.column;
+            const dir = absensiSortState.direction === 'asc' ? 1 : -1;
+            absRows.sort((a, b) => String(a[col] || '').toLowerCase().localeCompare(String(b[col] || '').toLowerCase(), 'id') * dir);
+        }
+
+        const absTbody = document.getElementById('performa-absensi-tbody');
+        if (absTbody) {
+            if (absRows.length === 0) {
+                absTbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada data absensi yang cocok.</td></tr>';
+            } else {
+                absTbody.innerHTML = absRows.map(r => {
+                    const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
+                    const stBadgeCls = getAbsensiStatusBadgeClass(r.absensi_status);
+                    const cekinColor = r.absensi_status === 'Sesuai'
+                        ? 'text-emerald-600'
+                        : (r.absensi_status === 'Telat Absensi' ? 'text-red-600' : 'text-gray-500');
+                    const shiftHint = r.shift === 'S1' ? ' (S1)' : (r.shift === 'S2' ? ' (S2)' : '');
+
+                    return `
                             <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                                 <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(r.nrp)}</td>
                                 <td class="py-3 px-4 text-gray-800 whitespace-nowrap">${escapeHtml(r.nama)}${outBadge}</td>
@@ -914,9 +1133,12 @@ function renderPerformaManpower() {
                                 </td>
                             </tr>
                         `;
-            }).join('');
+                }).join('');
+            }
         }
     }
+
+    if (targetScope !== 'all') return;
 
     // Sinkronkan sub-tab weekly & monthly bila sedang terbuka
     renderAtrWeeklyTable();
@@ -989,6 +1211,9 @@ function renderAtrWeeklyTable() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
@@ -1070,6 +1295,9 @@ function renderAtrMonthlyTable() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     }).map(mp => {
         let sum = 0;
@@ -1390,10 +1618,19 @@ function downloadAtrMonitoringExcel() {
             bapak_asuh: String(mp.bapak_asuh || '').trim() || '-'
         };
     }).filter(r => {
-        if (atrRoleFilter !== 'all' && r.jabatan !== atrRoleFilter) return false;
+        if (atrRoleFilter !== 'all') {
+            const matchedRole = typeof matchesMasterJabatan === 'function'
+                ? matchesMasterJabatan(r.jabatan, atrRoleFilter)
+                : String(r.jabatan || '').trim().toLowerCase() === String(atrRoleFilter).trim().toLowerCase();
+            if (!matchedRole) return false;
+        }
         if (atrQuery) {
-            const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
-            if (!hay.includes(atrQuery)) return false;
+            if (typeof matchesManpowerSearchQuery === 'function') {
+                if (!matchesManpowerSearchQuery(r.mp, atrQuery, `${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`)) return false;
+            } else {
+                const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.periode} ${r.rekomendasi} ${r.bapak_asuh}`.toLowerCase();
+                if (!hay.includes(atrQuery)) return false;
+            }
         }
         return true;
     });
@@ -1462,6 +1699,9 @@ function downloadAtrWeeklyExcel() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
@@ -1526,6 +1766,9 @@ function downloadAtrMonthlyExcel() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     }).map(mp => {
         let sum = 0;
@@ -1808,7 +2051,7 @@ function resetAtrUploadState() {
     renderAtrUploadPreview();
 }
 
-function applyPendingAtrUpload() {
+async function applyPendingAtrUpload() {
     if (!pendingAtrUpload.length) return;
     seedInitialPerformaHistory();
     const mode = document.getElementById('atr-upload-mode')?.value || 'weekly';
@@ -1818,47 +2061,94 @@ function applyPendingAtrUpload() {
     const weekKey = document.getElementById('atr-upload-week')?.value || '';
     const weekMeta = getWeeksInYearSunSat(year).find(w => w.key === weekKey);
 
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const rowsToSync = [];
+        const updatedMps = [];
 
-    pendingAtrUpload.forEach(item => {
-        if (mode === 'weekly' && weekKey) {
-            const key = `${item.mpId}::${weekKey}`;
-            const hasExisting = Boolean(atrWeeklyState[key]);
-            if (saveMode === 'append' && hasExisting) { skipped++; return; }
-            if (hasExisting) updated++; else added++;
-            atrWeeklyState[key] = {
-                atr: item.atr,
-                nc: item.nc,
-                s: item.s,
-                i: item.i,
-                a: item.a,
-                periode: weekMeta?.fullLabel || weekKey
-            };
-        } else {
-            const key = `${item.mpId}::${year}-${monthIdx}`;
-            const hasExisting = Boolean(atrMonthlyState[key]);
-            if (saveMode === 'append' && hasExisting) { skipped++; return; }
-            if (hasExisting) updated++; else added++;
-            atrMonthlyState[key] = {
-                atr: item.atr,
-                nc: item.nc,
-                s: item.s,
-                i: item.i,
-                a: item.a
-            };
+        pendingAtrUpload.forEach(item => {
+            const mp = manpowerState.find(m => Number(m.id) === Number(item.mpId));
+            if (mode === 'weekly' && weekKey) {
+                const key = `${item.mpId}::${weekKey}`;
+                const hasExisting = Boolean(atrWeeklyState[key]);
+                if (saveMode === 'append' && hasExisting) { skipped++; return; }
+                if (hasExisting) updated++; else added++;
+                const rec = {
+                    atr: item.atr,
+                    nc: item.nc,
+                    s: item.s,
+                    i: item.i,
+                    a: item.a,
+                    periode: weekMeta?.fullLabel || weekKey
+                };
+                atrWeeklyState[key] = rec;
+                rowsToSync.push({
+                    recordKey: key,
+                    mpId: item.mpId,
+                    nrp: item.nrp || mp?.nrp || '',
+                    weekKey,
+                    ...rec
+                });
+            } else {
+                const key = `${item.mpId}::${year}-${monthIdx}`;
+                const hasExisting = Boolean(atrMonthlyState[key]);
+                if (saveMode === 'append' && hasExisting) { skipped++; return; }
+                if (hasExisting) updated++; else added++;
+                const rec = {
+                    atr: item.atr,
+                    nc: item.nc,
+                    s: item.s,
+                    i: item.i,
+                    a: item.a
+                };
+                atrMonthlyState[key] = rec;
+                rowsToSync.push({
+                    recordKey: key,
+                    mpId: item.mpId,
+                    nrp: item.nrp || mp?.nrp || '',
+                    year,
+                    monthIdx,
+                    ...rec
+                });
+            }
+
+            if (mp) {
+                mp.atr = item.atr;
+                updatedMps.push(mp);
+            }
+        });
+
+        if (rowsToSync.length > 0) {
+            let ok = true;
+            if (mode === 'weekly' && weekKey && typeof pushAtrWeeklyToSupabase === 'function') {
+                ok = await pushAtrWeeklyToSupabase(rowsToSync);
+            } else if (typeof pushAtrMonthlyToSupabase === 'function') {
+                ok = await pushAtrMonthlyToSupabase(rowsToSync);
+            }
+            if (updatedMps.length > 0 && typeof pushManpowerRowsToSupabase === 'function') {
+                await pushManpowerRowsToSupabase(updatedMps).catch(() => { });
+            }
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert(`Peringatan: Data ${mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly'} gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.`);
+            }
         }
 
-        const mp = manpowerState.find(m => Number(m.id) === Number(item.mpId));
-        if (mp) mp.atr = item.atr;
-    });
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data ATR tersimpan!');
+        resetAtrUploadState();
+        closeAtrUploadModal();
+        renderPerformaManpower();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
+        showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
 
-    resetAtrUploadState();
-    closeAtrUploadModal();
-    renderPerformaManpower();
-    switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
-    showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-atr-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
 }
 
 function toggleAbsensiMonthlySort(column) {
@@ -1900,6 +2190,9 @@ function renderAbsensiMonthlyTable() {
 
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
     });
 
@@ -1950,27 +2243,143 @@ function renderAbsensiMonthlyTable() {
     }).join('');
 }
 
+function parseExcelTimeToHHMMSS(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return '';
+
+    if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+        const hh = String(rawVal.getHours()).padStart(2, '0');
+        const mm = String(rawVal.getMinutes()).padStart(2, '0');
+        const ss = String(rawVal.getSeconds()).padStart(2, '0');
+        return `${hh}:${mm}:${ss}`;
+    }
+
+    if (typeof rawVal === 'number' && !isNaN(rawVal)) {
+        if (rawVal <= 0) return '';
+        const frac = rawVal >= 1 ? (rawVal % 1) : rawVal;
+        if (rawVal >= 1 && frac < 1e-6) return '';
+        let totalSec = Math.round(frac * 86400);
+        if (totalSec >= 86400) totalSec = totalSec % 86400;
+        const hh = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+        const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+        const ss = String(totalSec % 60).padStart(2, '0');
+        return `${hh}:${mm}:${ss}`;
+    }
+
+    const str = String(rawVal).trim();
+    if (!str || /^[-–—]+$/.test(str) || /^(null|undefined|n\/a|na|none|0)$/i.test(str)) return '';
+
+    // Tangkap format jam (dengan/tanpa tanggal di depan & opsional AM/PM): 05:45:12, 5:45, 05.45.12, 2026-11-28 05:45:12
+    const timeMatch = str.match(/(?:^|[\sT])(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s*(AM|PM)?(?:\s|$)/i);
+    if (timeMatch) {
+        let hh = parseInt(timeMatch[1], 10);
+        const mm = parseInt(timeMatch[2], 10);
+        const ss = timeMatch[3] !== undefined ? parseInt(timeMatch[3], 10) : 0;
+        const mer = (timeMatch[4] || '').toUpperCase();
+        if (mer === 'PM' && hh < 12) hh += 12;
+        if (mer === 'AM' && hh === 12) hh = 0;
+        if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+            return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+        }
+    }
+
+    // Fallback bila angka disimpan sebagai string desimal Excel (mis. "0.2451388")
+    if (/^0?\.\d+$/.test(str)) {
+        return parseExcelTimeToHHMMSS(parseFloat(str));
+    }
+
+    return '';
+}
+
+function normalizeAbsensiExcelDate(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return '';
+    if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+        return `${rawVal.getFullYear()}-${String(rawVal.getMonth() + 1).padStart(2, '0')}-${String(rawVal.getDate()).padStart(2, '0')}`;
+    }
+    if (typeof rawVal === 'number' && !isNaN(rawVal) && rawVal > 20000) {
+        const utcDays = Math.floor(rawVal - 25569);
+        const d = new Date(utcDays * 86400 * 1000);
+        if (!isNaN(d.getTime())) {
+            return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+        }
+    }
+
+    const str = String(rawVal).trim();
+    if (!str || /^[-–—]+$/.test(str)) return '';
+
+    // 1. YYYY-MM-DD atau YYYY/MM/DD (opsional diikuti jam)
+    const ymd = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[\sT].*)?$/);
+    if (ymd) {
+        return `${ymd[1]}-${ymd[2].padStart(2, '0')}-${ymd[3].padStart(2, '0')}`;
+    }
+
+    // 2. DD/MM/YYYY, DD-MM-YYYY, atau MM/DD/YYYY (auto-deteksi jika angka tengah > 12)
+    const dmy = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})(?:[\sT].*)?$/);
+    if (dmy) {
+        let p1 = parseInt(dmy[1], 10);
+        let p2 = parseInt(dmy[2], 10);
+        let yr = parseInt(dmy[3], 10);
+        if (yr < 100) yr += 2000;
+        let dd = p1;
+        let mm = p2;
+        if (p2 > 12 && p1 <= 12) {
+            mm = p1;
+            dd = p2;
+        }
+        if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+            return `${yr}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        }
+    }
+
+    // 3. DD MMM YYYY (ID / EN, mis. "28 Nov 2026" atau "28-Nov-26")
+    const monMap = {
+        jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, may: 5, jun: 6,
+        jul: 7, agu: 8, agt: 8, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, des: 12, dec: 12
+    };
+    const dMonY = str.match(/^(\d{1,2})[\s\-\/]([A-Za-z]{3,9})[\s\-\/](\d{2,4})/);
+    if (dMonY) {
+        const dd = parseInt(dMonY[1], 10);
+        const mm = monMap[dMonY[2].slice(0, 3).toLowerCase()];
+        let yr = parseInt(dMonY[3], 10);
+        if (yr < 100) yr += 2000;
+        if (mm && dd >= 1 && dd <= 31) {
+            return `${yr}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        }
+    }
+
+    if (typeof normalizeExcelDate === 'function') {
+        return normalizeExcelDate(rawVal);
+    }
+    return '';
+}
+
 function evaluateAbsensiRule(codeStr, cekinStr) {
     const code = String(codeStr || '').trim().toUpperCase();
-    const rule = resolveRosterCodeRule(code);
-    const arti = rule?.artiSistem || '';
+    const cleanCekin = parseExcelTimeToHHMMSS(cekinStr);
 
-    if (arti === 'LIBUR' || code.startsWith('OFF')) return { shift: 'OFF', status: 'OFF' };
-    if (arti === 'CUTI' || code.startsWith('CCUTI') || code.startsWith('CUTI')) return { shift: '-', status: 'Cuti' };
-    if (arti === 'INDUKSI' || code.startsWith('INDK')) return { shift: '-', status: 'Induksi' };
-    if (arti === 'MCU' || code.startsWith('MCU')) return { shift: '-', status: 'MCU' };
-    if (arti === 'TRAINING' || code.startsWith('TR')) return { shift: '-', status: 'Training' };
-    if (arti === 'SAKIT') return { shift: '-', status: 'Sakit' };
-    if (arti === 'IZIN') return { shift: '-', status: 'Izin' };
-
-    const shift = (arti === 'SHIFT_2' || (!arti && (code.startsWith('N') || code === 'S2' || code === '2' || code === 'NIGHT'))) ? 'S2' : 'S1';
-    if (!cekinStr) {
-        return { shift, status: 'NC' };
+    // Aturan acuan shift dari kolom Code:
+    // - Awalan D -> Shift 1 (S1, batas cekin <= 06:15)
+    // - Awalan N -> Shift 2 (S2, batas cekin <= 18:15)
+    // - Selain itu -> dikasih strip (-)
+    let shift = '-';
+    if (code.startsWith('D')) {
+        shift = 'S1';
+    } else if (code.startsWith('N')) {
+        shift = 'S2';
+    } else {
+        return { shift: '-', cekin: '', status: '-' };
     }
-    const parts = cekinStr.split(':').map(x => parseInt(x, 10));
+
+    if (!cleanCekin) {
+        return { shift, cekin: '', status: 'NC' };
+    }
+    const parts = cleanCekin.split(':').map(x => parseInt(x, 10));
     const totalMinutes = (parts[0] || 0) * 60 + (parts[1] || 0);
     const limitMinutes = shift === 'S1' ? (6 * 60 + 15) : (18 * 60 + 15);
-    return { shift, status: totalMinutes > limitMinutes ? 'Telat Absensi' : 'Sesuai' };
+    return {
+        shift,
+        cekin: cleanCekin,
+        status: totalMinutes > limitMinutes ? 'Telat Absensi' : 'Sesuai'
+    };
 }
 
 function downloadSampleRawAbsensiExcel() {
@@ -1978,13 +2387,19 @@ function downloadSampleRawAbsensiExcel() {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
     }
-    const headers = [['NRP', 'Name', 'Position', 'Date', 'In', 'Code']];
+    const headers = [[
+        'NRP', 'Name', 'Position', 'Date', 'In', 'Out', 'Job',
+        'Dept', 'Company', 'Code', 'Device', 'Owner', 'Device Count', 'Device ID'
+    ]];
     const ws = XLSX.utils.aoa_to_sheet(headers);
-    ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 12 }, { wch: 10 }];
+    ws['!cols'] = [
+        { wch: 12 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 16 },
+        { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 14 }, { wch: 13 }, { wch: 14 }
+    ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Template Absensi');
     XLSX.writeFile(wb, 'Template_Upload_Absensi_PANTAU_SE.xlsx');
-    showToast('Template kosong Absensi (judul kolom saja) berhasil diunduh.', 'success');
+    showToast('Template kosong Absensi (14 kolom standar) berhasil diunduh.', 'success');
 }
 
 function handleAbsensiRawFileUpload(event) {
@@ -2002,60 +2417,144 @@ function handleAbsensiRawFileUpload(event) {
     reader.onload = function (e) {
         try {
             const data = new Uint8Array(e.target.result);
-            const workbook = XLSX.read(data, { type: 'array' });
+            const workbook = XLSX.read(data, { type: 'array', cellDates: false });
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+            const matrix = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '', raw: true });
 
-            const matchedList = [];
-            let ignoredCount = 0;
-            const todayIso = getTodayISO();
+            if (!Array.isArray(matrix) || matrix.length < 2) {
+                pendingAbsensiUpload = [];
+                renderAbsensiUploadPreview();
+                showToast('File Absensi kosong atau tidak memiliki baris data.', 'error');
+                return;
+            }
 
-            jsonRows.forEach(row => {
-                const rawNrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '').trim();
-                const rawName = String(findRowValueByAliases(row, ['Name', 'Nama']) || '').trim();
-                const rawDate = findRowValueByAliases(row, ['Date', 'Tanggal', 'Tgl']);
-                const rawIn = findRowValueByAliases(row, ['In', 'Cekin', 'Check In']);
-                const rawCode = String(findRowValueByAliases(row, ['Code', 'Shift', 'Kode']) || '').trim().toUpperCase();
-
-                const mp = manpowerState.find(m =>
-                    (rawNrp && String(m.nrp).trim().toLowerCase() === rawNrp.toLowerCase()) ||
-                    (rawName && String(m.nama).trim().toLowerCase() === rawName.toLowerCase())
-                );
-
-                if (mp) {
-                    const dateIso = normalizeExcelDate(rawDate) || todayIso;
-                    const cekin = parseExcelTimeToHHMMSS(rawIn);
-                    const ev = evaluateAbsensiRule(rawCode, cekin);
-                    matchedList.push({
-                        mpId: mp.id,
-                        nrp: mp.nrp,
-                        nama: mp.nama,
-                        dateIso,
-                        code: rawCode || '-',
-                        shift: ev.shift,
-                        cekin,
-                        status: ev.status
-                    });
-                } else {
-                    ignoredCount++;
+            const normHeader = (h) => String(h || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            const findColIdx = (hdrs, aliases) => {
+                for (const alias of aliases) {
+                    const idx = hdrs.findIndex(h => h === alias);
+                    if (idx !== -1) return idx;
                 }
+                return -1;
+            };
+
+            // Cari baris header (cek 10 baris pertama) yang memuat NRP dan minimal Date / In / Code
+            let headerRowIdx = 0;
+            let nrpIdx = -1;
+            let dateIdx = -1;
+            let inIdx = -1;
+            let codeIdx = -1;
+
+            const maxScan = Math.min(matrix.length, 10);
+            for (let r = 0; r < maxScan; r++) {
+                const hdrs = (matrix[r] || []).map(normHeader);
+                const cNrp = findColIdx(hdrs, ['nrp', 'nik', 'no nrp', 'id karyawan']);
+                const cDate = findColIdx(hdrs, ['date', 'tanggal', 'tgl', 'work date', 'att date']);
+                const cIn = findColIdx(hdrs, ['in', 'cekin', 'check in', 'checkin', 'jam masuk', 'time in', 'clock in']);
+                const cCode = findColIdx(hdrs, ['code', 'kode', 'shift', 'shift code', 'roster code']);
+                if (cNrp !== -1 && (cDate !== -1 || cIn !== -1 || cCode !== -1)) {
+                    headerRowIdx = r;
+                    nrpIdx = cNrp;
+                    dateIdx = cDate;
+                    inIdx = cIn;
+                    codeIdx = cCode;
+                    break;
+                }
+            }
+
+            if (nrpIdx === -1) {
+                pendingAbsensiUpload = [];
+                renderAbsensiUploadPreview();
+                showToast('Kolom "NRP" tidak ditemukan. Pastikan header sesuai format (NRP, Date, In, Code).', 'error');
+                return;
+            }
+
+            // Indeks cepat manpower berdasarkan NRP
+            const normalizeNrp = (val) => String(val ?? '').trim().replace(/\.0+$/, '').toLowerCase();
+            const stripLeadingZeros = (s) => (/^\d+$/.test(s) ? s.replace(/^0+/, '') : s);
+            const mpByNrp = new Map();
+            const mpByNumericNrp = new Map();
+            (manpowerState || []).forEach(m => {
+                const key = normalizeNrp(m.nrp);
+                if (!key) return;
+                mpByNrp.set(key, m);
+                const stripped = stripLeadingZeros(key);
+                if (stripped && !mpByNumericNrp.has(stripped)) mpByNumericNrp.set(stripped, m);
             });
 
-            pendingAbsensiUpload = matchedList;
+            const todayIso = getTodayISO();
+            const matchedByKey = new Map();
+            let totalDataRows = 0;
+            let ignoredCount = 0;
+
+            for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+                const cols = matrix[r];
+                if (!Array.isArray(cols) || cols.every(v => String(v ?? '').trim() === '')) continue;
+                totalDataRows++;
+
+                const rawNrp = normalizeNrp(cols[nrpIdx]);
+                const rawDate = dateIdx !== -1 ? cols[dateIdx] : '';
+                const rawIn = inIdx !== -1 ? cols[inIdx] : '';
+                const rawCode = codeIdx !== -1 ? String(cols[codeIdx] ?? '').trim().toUpperCase() : '';
+
+                const mp = rawNrp
+                    ? (mpByNrp.get(rawNrp) || mpByNumericNrp.get(stripLeadingZeros(rawNrp)) || null)
+                    : null;
+
+                if (!mp) {
+                    ignoredCount++;
+                    continue;
+                }
+
+                const dateIso = normalizeAbsensiExcelDate(rawDate) || todayIso;
+                const cekinRaw = parseExcelTimeToHHMMSS(rawIn);
+                const ev = evaluateAbsensiRule(rawCode, cekinRaw);
+
+                const itemKey = `${mp.id}::${dateIso}`;
+                const nextItem = {
+                    mpId: mp.id,
+                    nrp: mp.nrp,
+                    nama: mp.nama,
+                    dateIso,
+                    code: (ev.shift === 'S1' || ev.shift === 'S2') ? (rawCode || '-') : '-',
+                    shift: ev.shift,
+                    cekin: ev.cekin,
+                    status: ev.status
+                };
+
+                // Jika 1 NRP + tanggal muncul >1 baris dalam file, prioritaskan shift valid (S1/S2) & cekin paling awal
+                const prev = matchedByKey.get(itemKey);
+                if (!prev) {
+                    matchedByKey.set(itemKey, nextItem);
+                } else {
+                    const prevHasShift = prev.shift === 'S1' || prev.shift === 'S2';
+                    const nextHasShift = nextItem.shift === 'S1' || nextItem.shift === 'S2';
+                    if (!prevHasShift && nextHasShift) {
+                        matchedByKey.set(itemKey, nextItem);
+                    } else if (prevHasShift && nextHasShift) {
+                        if (!prev.cekin && nextItem.cekin) {
+                            matchedByKey.set(itemKey, nextItem);
+                        } else if (prev.cekin && nextItem.cekin && nextItem.cekin < prev.cekin) {
+                            matchedByKey.set(itemKey, nextItem);
+                        }
+                    }
+                }
+            }
+
+            pendingAbsensiUpload = Array.from(matchedByKey.values());
 
             const statsWrap = document.getElementById('absensi-upload-stats');
             if (statsWrap) { statsWrap.classList.remove('hidden'); statsWrap.classList.add('grid'); }
             const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
-            setTxt('absensi-stat-total', jsonRows.length);
+            setTxt('absensi-stat-total', totalDataRows);
             setTxt('absensi-stat-matched', pendingAbsensiUpload.length);
             setTxt('absensi-stat-ignored', ignoredCount);
 
             renderAbsensiUploadPreview();
 
             if (pendingAbsensiUpload.length > 0) {
-                showToast(`${pendingAbsensiUpload.length} baris absensi cocok dari ${jsonRows.length} baris mentah.`, 'info');
+                showToast(`${pendingAbsensiUpload.length} data absensi cocok dari ${totalDataRows} baris file.`, 'info');
             } else {
-                showToast('Tidak ada NRP/Nama pada file yang cocok dengan Data Manpower.', 'error');
+                showToast('Tidak ada NRP pada file yang cocok dengan Data Manpower.', 'error');
             }
         } catch (err) {
             console.error('Gagal membaca file mentah Absensi:', err);
@@ -2083,7 +2582,7 @@ function renderAbsensiUploadPreview() {
                     <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
                     <td class="py-3 px-4 text-gray-800 whitespace-nowrap">${escapeHtml(item.nama)}</td>
                     <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
-                    <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${escapeHtml(item.code)} ${item.shift !== '-' ? `(${item.shift === 'S1' ? 'Shift 1' : 'Shift 2'})` : '(-)'}</td>
+                    <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${item.shift === 'S1' ? `${escapeHtml(item.code)} (Shift 1)` : (item.shift === 'S2' ? `${escapeHtml(item.code)} (Shift 2)` : '-')}</td>
                     <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.cekin || '-')}</td>
                     <td class="py-3 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full ${getAbsensiStatusBadgeClass(item.status)}">${escapeHtml(item.status)}</span></td>
                 </tr>
@@ -2101,48 +2600,69 @@ function resetAbsensiUploadState() {
     renderAbsensiUploadPreview();
 }
 
-function applyPendingAbsensiUpload() {
+async function applyPendingAbsensiUpload() {
     if (!pendingAbsensiUpload.length) return;
     const saveMode = document.getElementById('absensi-upload-save-mode')?.value || 'overwrite';
-    let latestDate = '';
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
 
-    pendingAbsensiUpload.forEach(item => {
-        const key = `${item.mpId}::${item.dateIso}`;
-        const existing = absensiRecordsState[key];
-        const hasExisting = Boolean(existing && existing.status && existing.status !== '-');
+    const task = async () => {
+        let latestDate = '';
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const rowsToSync = [];
 
-        if (saveMode === 'append' && hasExisting) {
-            skipped++;
-            return;
+        pendingAbsensiUpload.forEach(item => {
+            const key = `${item.mpId}::${item.dateIso}`;
+            const existing = absensiRecordsState[key];
+            const hasExisting = Boolean(existing && existing.status && existing.status !== '-');
+
+            if (saveMode === 'append' && hasExisting) {
+                skipped++;
+                return;
+            }
+            if (hasExisting) updated++;
+            else added++;
+
+            const rec = {
+                mpId: item.mpId,
+                nrp: item.nrp,
+                date: item.dateIso,
+                code: item.code,
+                shift: item.shift,
+                cekin: item.cekin,
+                status: item.status,
+                note: existing?.note || ''
+            };
+            absensiRecordsState[key] = rec;
+            rowsToSync.push({ recordKey: key, ...rec });
+            if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
+        });
+
+        if (latestDate) {
+            const dateInput = document.getElementById('absensi-monitoring-date');
+            if (dateInput) dateInput.value = latestDate;
         }
-        if (hasExisting) updated++;
-        else added++;
 
-        absensiRecordsState[key] = {
-            mpId: item.mpId,
-            date: item.dateIso,
-            code: item.code,
-            shift: item.shift,
-            cekin: item.cekin,
-            status: item.status,
-            note: existing?.note || ''
-        };
-        if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
-    });
+        if (rowsToSync.length > 0 && typeof pushAbsensiRecordsToSupabase === 'function') {
+            const ok = await pushAbsensiRecordsToSupabase(rowsToSync);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Absensi gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
 
-    if (latestDate) {
-        const dateInput = document.getElementById('absensi-monitoring-date');
-        if (dateInput) dateInput.value = latestDate;
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Absensi tersimpan!');
+        resetAbsensiUploadState();
+        closeAbsensiUploadModal();
+        renderPerformaManpower();
+        switchAbsensiSubView('monitoring');
+        showToast(formatUploadResultToast('Data Absensi', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-absensi-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
     }
-
-    resetAbsensiUploadState();
-    closeAbsensiUploadModal();
-    renderPerformaManpower();
-    switchAbsensiSubView('monitoring');
-    showToast(formatUploadResultToast('Data Absensi', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
 }
 
 /* ----- MODAL VALIDASI / EDIT ABSENSI ----- */
@@ -2181,15 +2701,23 @@ function handleEditAbsensiSubmit(event) {
     const note = (document.getElementById('edit-absensi-note')?.value || '').trim();
 
     if (!mpId || !dateIso) return;
-    absensiRecordsState[`${mpId}::${dateIso}`] = {
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    const key = `${mpId}::${dateIso}`;
+    const rec = {
         mpId: Number(mpId),
+        nrp: mp?.nrp || '',
         date: dateIso,
         code: shift === 'S1' ? 'DWS' : (shift === 'S2' ? 'NWS' : '-'),
         shift,
-        cekin,
+        cekin: (shift === 'S1' || shift === 'S2') ? (parseExcelTimeToHHMMSS(cekin) || cekin) : '',
         status,
         note
     };
+    absensiRecordsState[key] = rec;
+
+    if (typeof pushAbsensiRecordsToSupabase === 'function') {
+        pushAbsensiRecordsToSupabase([{ recordKey: key, ...rec }]).catch(() => { });
+    }
 
     closeEditAbsensiModal();
     renderPerformaManpower();
@@ -2199,27 +2727,48 @@ function handleEditAbsensiSubmit(event) {
 /* =====================================================================
  * 4B. INPUT KPI PENGAWAS & DASHBOARD KPI PENGAWAS (GL OTOMATIS & WEEK KALENDER)
  * ===================================================================== */
-function getGroupLeaderManpowerList() {
-    return manpowerState.filter(mp => {
+function getGroupLeaderManpowerList(includeHidden = false) {
+    const base = manpowerState.filter(mp => {
         const role = String(mp.jabatan || '').trim().toLowerCase();
-        return role === 'group leader' || role.includes('group leader');
+        return role === 'section' || role.includes('section head') || role === 'group leader' || role.includes('group leader') || role.includes('pengawas') || role === 'gl';
     });
+    const boardMap = typeof getKpiPengawasBoardMap === 'function' ? getKpiPengawasBoardMap() : {};
+    const filtered = includeHidden ? base : base.filter(mp => {
+        const k = String(mp.nrp || mp.id || '').trim().toLowerCase();
+        const cfg = boardMap[k];
+        return !(cfg && cfg.is_visible === false);
+    });
+    filtered.sort((a, b) => {
+        const ka = String(a.nrp || a.id || '').trim().toLowerCase();
+        const kb = String(b.nrp || b.id || '').trim().toLowerCase();
+        const oa = boardMap[ka]?.display_order;
+        const ob = boardMap[kb]?.display_order;
+        const hasOa = Number.isFinite(Number(oa));
+        const hasOb = Number.isFinite(Number(ob));
+        if (hasOa && hasOb && Number(oa) !== Number(ob)) return Number(oa) - Number(ob);
+        if (hasOa && !hasOb) return -1;
+        if (!hasOa && hasOb) return 1;
+        const aSec = String(a.jabatan || '').toLowerCase().includes('section') ? 0 : 1;
+        const bSec = String(b.jabatan || '').toLowerCase().includes('section') ? 0 : 1;
+        if (aSec !== bSec) return aSec - bSec;
+        return String(a.nama || '').localeCompare(String(b.nama || ''), 'id');
+    });
+    return filtered;
 }
 
 function getOrInitKpiRecord(mp, weekObj) {
     const key = `${mp.id}::${weekObj.key}`;
     if (!kpiPengawasStore[key]) {
-        const seedOffset = (Number(mp.id) % 5);
         const currWeek = getCurrentCalendarWeekInfo();
         const isPastClosed = weekObj.weekNum < currWeek.weekNum;
         kpiPengawasStore[key] = {
-            sap: isPastClosed ? Number((98.0 - seedOffset * 1.1).toFixed(1)) : null,
-            closing_rate: Number((95.0 - seedOffset * 1.2).toFixed(1)),
-            sqi: Number((4.8 - seedOffset * 0.1).toFixed(1)),
-            atr_individu: Number((mp.atr ?? (99.0 - seedOffset * 0.6)).toFixed(1)),
-            atr_anak_asuh: Number((95.2 - seedOffset * 0.5).toFixed(1)),
+            sap: null,
+            closing_rate: null,
+            sqi: null,
+            atr_individu: null,
+            atr_anak_asuh: null,
             status: isPastClosed ? 'Closed' : 'MTD Daily',
-            updatedAt: formatDateID(getTodayISO())
+            updatedAt: '-'
         };
     }
     return kpiPengawasStore[key];
@@ -2383,6 +2932,13 @@ function commitKpiCellEdit(mpId, weekKey, field, cellUid) {
     if (!inputEl || inputEl.dataset.cancelled === '1') return;
     updateKpiField(mpId, weekKey, field, inputEl.value);
     restoreKpiCellDisplay(mpId, weekKey, field, cellUid);
+
+    const weeks = getAvailableCalendarWeeks();
+    const weekObj = weeks.find(w => w.key === weekKey) || getCurrentCalendarWeekInfo();
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    if (mp && typeof pushKpiPengawasRecordToSupabase === 'function') {
+        pushKpiPengawasRecordToSupabase(mp, weekKey, getOrInitKpiRecord(mp, weekObj));
+    }
 }
 
 function toggleCloseKpiWeek(mpId, weekKey) {
@@ -2394,6 +2950,10 @@ function toggleCloseKpiWeek(mpId, weekKey) {
     const rec = getOrInitKpiRecord(mp, weekObj);
     rec.status = rec.status === 'Closed' ? 'MTD Daily' : 'Closed';
     rec.updatedAt = formatDateID(getTodayISO());
+
+    if (typeof pushKpiPengawasRecordToSupabase === 'function') {
+        pushKpiPengawasRecordToSupabase(mp, weekKey, rec);
+    }
 
     renderInputKpiPengawasTable();
     renderDashboardKpiPengawas();
@@ -2410,7 +2970,15 @@ function renderInputKpiPengawasTable() {
     const weekObj = getAvailableCalendarWeeks().find(w => w.key === selectedWeekKey) || getCurrentCalendarWeekInfo();
     const query = (document.getElementById('input-kpi-search')?.value || '').trim().toLowerCase();
 
-    let rows = getGroupLeaderManpowerList().map(mp => ({
+    const allGlList = getGroupLeaderManpowerList(true);
+    const visibleGlList = getGroupLeaderManpowerList(false);
+    const hiddenGlCount = Math.max(0, allGlList.length - visibleGlList.length);
+    const restoreBtn = document.getElementById('btn-restore-kpi-pengawas');
+    const restoreLbl = document.getElementById('btn-restore-kpi-pengawas-label');
+    if (restoreBtn) restoreBtn.classList.toggle('hidden', hiddenGlCount <= 0);
+    if (restoreLbl && hiddenGlCount > 0) restoreLbl.textContent = `Pulihkan (${hiddenGlCount})`;
+
+    let rows = visibleGlList.map(mp => ({
         mp,
         rec: getOrInitKpiRecord(mp, weekObj)
     })).filter(({ mp }) => {
@@ -2430,7 +2998,10 @@ function renderInputKpiPengawasTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Belum ada personil berjabatan Group Leader di Data Manpower.</td></tr>';
+        const emptyMsg = hiddenGlCount > 0 && !query
+            ? `Semua pengawas (${hiddenGlCount}) sedang dihapus dari papan KPI. Klik tombol Pulihkan (${hiddenGlCount}) untuk menampilkan kembali.`
+            : 'Belum ada personil berjabatan Group Leader / Section Head di Data Manpower.';
+        tbody.innerHTML = `<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">${emptyMsg}</td></tr>`;
         return;
     }
 
@@ -2445,7 +3016,7 @@ function renderInputKpiPengawasTable() {
             : `<button type="button" onclick="toggleCloseKpiWeek(${Number(mp.id)}, '${weekObj.key}')" class="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white border border-teal-200 text-[9px] font-semibold transition-colors">Closing</button>`;
 
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                    <tr data-kpi-mp-id="${Number(mp.id)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-3 whitespace-nowrap">
                             <p class="text-gray-800 font-medium">${escapeHtml(mp.nama)}${outBadge}</p>
                             <p class="text-[9px] text-gray-400 mt-0.5">${escapeHtml(mp.nrp)} • ${escapeHtml(mp.jabatan)} • ${escapeHtml(mp.perusahaan)}</p>
@@ -2505,6 +3076,10 @@ function renderDashboardKpiPengawas() {
         setTxt('kpi-pengawas-avg-atr-anak', '0%');
     }
 
+    if (typeof renderKpiGlVisualBoard === 'function') {
+        renderKpiGlVisualBoard(rows, weekObj);
+    }
+
     if (!tbody) return;
 
     if (dashKpiSortState.column && dashKpiSortState.direction !== 'none') {
@@ -2533,7 +3108,7 @@ function renderDashboardKpiPengawas() {
             : 'bg-amber-100 text-amber-700';
 
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                    <tr data-kpi-mp-id="${Number(mp.id)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(mp.nrp)}</td>
                         <td class="py-3 px-4 text-gray-800 whitespace-nowrap">${escapeHtml(mp.nama)}${outBadge}</td>
                         <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${escapeHtml(mp.jabatan)} • ${escapeHtml(mp.perusahaan)}</td>
@@ -2586,6 +3161,18 @@ function openManpowerModal() {
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     setVal('mp-edit-id', '');
     setVal('mp-password', '');
+    ['mp-jabatan', 'mp-perusahaan', 'mp-domisili'].forEach(selId => {
+        document.getElementById(selId)?.querySelectorAll('option[data-temp-opt="1"]').forEach(o => o.remove());
+    });
+    const showAllCb = document.getElementById('mp-docs-show-all');
+    if (showAllCb) showAllCb.checked = false;
+    const tiaJenisEl = document.getElementById('mp-tia-jenis');
+    if (tiaJenisEl) {
+        tiaJenisEl.value = 'TIA';
+        tiaJenisEl.dataset.lastRole = '';
+        tiaJenisEl.dataset.userPicked = '0';
+        tiaJenisEl.dataset.hadActiveTia = '0';
+    }
     const pwdInput = document.getElementById('mp-password');
     const pwdIcon = document.getElementById('mp-password-toggle-icon');
     if (pwdInput) pwdInput.type = 'password';
@@ -2670,16 +3257,19 @@ function formatWaHref(kontak) {
     return `https://wa.me/${digits}`;
 }
 
-function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true) {
+function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true, badgeText = '') {
     const hasDate = Boolean(String(dateStr || '').trim());
     const mediaObj = mp.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
-    const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj.dataUrl));
+    const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
+    const badgeHtml = badgeText
+        ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold tracking-wide uppercase">${escapeHtml(badgeText)}</span>`
+        : '';
 
     if (!hasDate) {
         return `
             <div class="py-2.5 flex items-center justify-between gap-3">
-                <span class="text-[12.5px] font-medium text-slate-600">${escapeHtml(label)}</span>
-                <div class="flex items-center gap-2 shrink-0">
+                <span class="text-[12.5px] font-medium text-slate-600 inline-flex items-center gap-1.5">${escapeHtml(label)}${badgeHtml}</span>
+                <div class="flex items-center gap-1.5 shrink-0">
                     <span class="text-[12px] italic text-slate-400">Belum Ada</span>
                     ${hasPhoto ? `
                         <button type="button" onclick="openManpowerDocPreview(${Number(mp.id)}, '${escapeHtml(docKey)}', '${escapeHtml(label)}')"
@@ -2696,8 +3286,10 @@ function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true) 
     if (!showStatus) {
         return `
             <div class="py-2.5 flex items-center justify-between gap-3">
-                <span class="text-[12.5px] font-medium text-slate-600">${escapeHtml(label)}</span>
-                <span class="text-[13px] font-bold text-slate-800">${escapeHtml(formatDateID(dateStr))}</span>
+                <span class="text-[12.5px] font-medium text-slate-600 inline-flex items-center gap-1.5">${escapeHtml(label)}${badgeHtml}</span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[13px] font-bold text-slate-800">${escapeHtml(formatDateID(dateStr))}</span>
+                </div>
             </div>
         `;
     }
@@ -2705,9 +3297,9 @@ function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true) 
     const st = formatManpowerDetailStatus(docKey, dateStr);
     return `
         <div class="py-2.5 flex items-center justify-between gap-3">
-            <span class="text-[12.5px] font-medium text-slate-600">${escapeHtml(label)}</span>
-            <div class="flex items-center gap-2.5 shrink-0">
-                <div class="text-right leading-tight">
+            <span class="text-[12.5px] font-medium text-slate-600 inline-flex items-center gap-1.5">${escapeHtml(label)}${badgeHtml}</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <div class="text-right leading-tight mr-1">
                     <p class="text-[13px] font-bold text-slate-900">${escapeHtml(formatDateID(dateStr))}</p>
                     ${st ? `<p class="text-[9.5px] font-extrabold tracking-wide uppercase mt-0.5 ${st.cls}">${escapeHtml(st.text)}</p>` : ''}
                 </div>
@@ -2731,7 +3323,8 @@ function renderManpowerDetailPanel(mp) {
     const roleMetaEl = document.getElementById('mp-profile-role-meta');
     const waWrap = document.getElementById('mp-profile-wa-wrap');
 
-    if (nameEl) nameEl.textContent = mp.nama || '-';
+    const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : (mp.nama || '');
+    if (nameEl) nameEl.textContent = cleanNama || '-';
     if (nrpEl) nrpEl.textContent = `NRP: ${mp.nrp || '-'}`;
     const metaParts = [mp.jabatan || '-', mp.perusahaan || '-', mp.domisili || ''].filter(Boolean);
     if (roleMetaEl) roleMetaEl.textContent = metaParts.join(' • ');
@@ -2746,33 +3339,46 @@ function renderManpowerDetailPanel(mp) {
             : `<span class="text-[10.5px] text-teal-100/65 italic">Kontak belum diisi</span>`;
     }
 
-    const reqDocs = typeof getRequiredDocsForRole === 'function' ? getRequiredDocsForRole(mp.jabatan) : ALL_DOC_KEYS;
+    const reqDocs = typeof getAllowedDocsForRole === 'function' ? getAllowedDocsForRole(mp.jabatan) : ['PERMIT_BIB', 'MCU'];
     const docs = mp.docs || {};
 
-    // 1. MINE PERMIT & LISENSI
-    const permitRows = [
-        buildMpDetailDocRowHtml(mp, 'Mine Permit BIB', 'PERMIT_BIB', docs.PERMIT_BIB, true),
-        buildMpDetailDocRowHtml(mp, 'Mine Permit TIA', 'PERMIT_TIA', docs.PERMIT_TIA, true)
-    ];
-    if (reqDocs.includes('SIMPOL') || docs.SIMPOL) {
+    // 1. MINE PERMIT & LISENSI (sesuai jabatan)
+    const permitRows = [];
+    if (reqDocs.includes('PERMIT_BIB')) {
+        permitRows.push(buildMpDetailDocRowHtml(mp, 'Mine Permit BIB', 'PERMIT_BIB', docs.PERMIT_BIB, true));
+    }
+    if (reqDocs.includes('PERMIT_TIA')) {
+        const linkedRosterRow = Array.isArray(rosterState)
+            ? rosterState.find(r => String(r.nrp || '').trim() === String(mp.nrp || '').trim())
+            : null;
+        const effectiveTiaRole = (typeof isDriverElfRole === 'function' && isDriverElfRole(linkedRosterRow?.jabatan || ''))
+            ? linkedRosterRow.jabatan
+            : (mp.jabatan || '');
+        const tiaTypeBadge = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(mp, effectiveTiaRole) : '';
+        const showTiaJenisBadge = Boolean(tiaTypeBadge && ((typeof supportsTiaTypeSelection === 'function' && supportsTiaTypeSelection(effectiveTiaRole)) || tiaTypeBadge === 'TIA ELF'));
+        permitRows.push(buildMpDetailDocRowHtml(mp, 'Mine Permit TIA', 'PERMIT_TIA', docs.PERMIT_TIA, true, showTiaJenisBadge ? tiaTypeBadge : ''));
+    }
+    if (reqDocs.includes('SIMPOL')) {
         permitRows.push(buildMpDetailDocRowHtml(mp, 'SIMPOL', 'SIMPOL', docs.SIMPOL, true));
     }
-    if (reqDocs.includes('SIO') || docs.SIO) {
+    if (reqDocs.includes('SIO')) {
         permitRows.push(buildMpDetailDocRowHtml(mp, 'SIO', 'SIO', docs.SIO, true));
     }
 
     // 2. KESEHATAN (MCU — Masa berlaku 9 bulan dari Awal MCU)
     const effectiveMcu = typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(mp) : (mp.mcu_ulang || docs.MCU || '');
-    const mcuRows = [
-        buildMpDetailDocRowHtml(mp, 'Awal MCU', 'MCU_AWAL', mp.mcu_awal, false),
-        buildMpDetailDocRowHtml(mp, 'MCU Ulang (9 Bln)', 'MCU', effectiveMcu, true)
-    ];
+    const mcuRows = [];
+    if (reqDocs.includes('MCU')) {
+        mcuRows.push(buildMpDetailDocRowHtml(mp, 'Awal MCU', 'MCU_AWAL', mp.mcu_awal, false));
+        mcuRows.push(buildMpDetailDocRowHtml(mp, 'MCU Ulang (9 Bln)', 'MCU', effectiveMcu, true));
+    }
 
-    // 3. K3 & KESELAMATAN
-    const k3Rows = [
-        buildMpDetailDocRowHtml(mp, 'Danger Tag / LOTOTO', 'LOTOTO', docs.LOTOTO, true)
-    ];
-    if (reqDocs.includes('KETINGGIAN') || docs.KETINGGIAN) {
+    // 3. K3 & KESELAMATAN (hanya tampil bila jabatan membutuhkan LOTOTO / Sertifikat Ketinggian)
+    const k3Rows = [];
+    if (reqDocs.includes('LOTOTO')) {
+        k3Rows.push(buildMpDetailDocRowHtml(mp, 'Danger Tag / LOTOTO', 'LOTOTO', docs.LOTOTO, true));
+    }
+    if (reqDocs.includes('KETINGGIAN')) {
         k3Rows.push(buildMpDetailDocRowHtml(mp, 'Sertifikat Ketinggian', 'KETINGGIAN', docs.KETINGGIAN, true));
     }
 
@@ -2780,21 +3386,18 @@ function renderManpowerDetailPanel(mp) {
     let previewCardHtml = '';
     if (activeManpowerDetailDocKey) {
         const docKey = activeManpowerDetailDocKey;
-        const docMetaMap = {
-            PERMIT_BIB: 'Mine Permit BIB',
-            PERMIT_TIA: 'Mine Permit TIA',
-            SIMPOL: 'SIMPOL',
-            SIO: 'SIO',
-            MCU: 'MCU Ulang (9 Bln)',
-            LOTOTO: 'Danger Tag / LOTOTO',
-            KETINGGIAN: 'Sertifikat Ketinggian'
-        };
-        const docLabel = docMetaMap[docKey] || docKey;
+        const docLabel = getManpowerDocLabel(docKey);
         const docDate = docKey === 'MCU' ? effectiveMcu : (docs[docKey] || '');
         const st = formatManpowerDetailStatus(docKey, docDate);
         const mediaObj = mp.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
-        const imgSrc = mediaObj?.viewUrl || mediaObj?.dataUrl || '';
+        const imgSrc = mediaObj?.viewUrl || mediaObj?.driveUrl || mediaObj?._localPreviewUrl || '';
         const driveUrl = mediaObj?.driveUrl || '';
+        const fileName = mediaObj?.fileName || '';
+        const isPdfMedia = Boolean(imgSrc && (
+            /pdf/i.test(String(mediaObj?.mimeType || ''))
+            || /\.pdf$/i.test(fileName)
+            || /^data:application\/pdf/i.test(imgSrc)
+        ));
 
         previewCardHtml = `
             <div id="mp-doc-preview-box" class="bg-white rounded-2xl border border-teal-200 shadow-sm p-3.5 space-y-2.5">
@@ -2809,22 +3412,43 @@ function renderManpowerDetailPanel(mp) {
                         <i class="fa-solid fa-xmark text-xs"></i>
                     </button>
                 </div>
-                ${imgSrc ? `
+                ${imgSrc ? (isPdfMedia ? `
+                    <div class="py-4 px-3.5 rounded-xl border border-gray-200 bg-gray-50 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-file-pdf text-base"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(fileName || `${docLabel}.pdf`)}</p>
+                                <p class="text-[10px] text-gray-500">Dokumen PDF tersimpan</p>
+                            </div>
+                        </div>
+                        <a href="${escapeHtml(driveUrl || imgSrc)}" target="_blank" rel="noopener noreferrer"
+                           class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-teal-300 text-[10.5px] font-semibold text-teal-700 shrink-0">
+                            Buka PDF
+                        </a>
+                    </div>
+                ` : `
                     <div class="rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
                         <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docLabel)}" class="w-full max-h-52 object-contain bg-white">
                     </div>
-                ` : `
+                `) : `
                     <div class="py-5 px-3 rounded-xl border border-dashed border-gray-200 bg-gray-50 text-center">
                         <i class="fa-regular fa-image text-xl text-gray-300 mb-1"></i>
                         <p class="text-[11px] text-gray-400">Foto dokumen ${escapeHtml(docLabel)} belum diunggah.</p>
                     </div>
                 `}
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer transition-colors">
-                        <i class="fa-solid fa-cloud-arrow-up"></i>
-                        <span>${imgSrc ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen'}</span>
-                        <input type="file" accept="image/*" class="hidden" onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
-                    </label>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" id="btn-mp-doc-upload"
+                            onclick="triggerManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer transition-colors">
+                            <i class="fa-solid fa-cloud-arrow-up"></i>
+                            <span>${imgSrc ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen'}</span>
+                        </button>
+                        <input id="mp-doc-desktop-input" type="file" accept="image/*,application/pdf,.pdf" class="hidden"
+                            onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
+                    </div>
                     ${driveUrl ? `
                         <a href="${escapeHtml(driveUrl)}" target="_blank" rel="noopener noreferrer"
                            class="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:underline">
@@ -2837,9 +3461,7 @@ function renderManpowerDetailPanel(mp) {
         `;
     }
 
-    panel.innerHTML = `
-        ${previewCardHtml}
-
+    const permitCardHtml = permitRows.length ? `
         <!-- Kartu 1: MINE PERMIT & LISENSI -->
         <div class="bg-white rounded-2xl border border-[#E5DFD5] shadow-xs px-4 py-3.5">
             <div class="flex items-center gap-2 mb-1.5">
@@ -2850,7 +3472,9 @@ function renderManpowerDetailPanel(mp) {
                 ${permitRows.join('')}
             </div>
         </div>
+    ` : '';
 
+    const mcuCardHtml = mcuRows.length ? `
         <!-- Kartu 2: KESEHATAN (MCU) -->
         <div class="bg-white rounded-2xl border border-[#E5DFD5] shadow-xs px-4 py-3.5">
             <div class="flex items-center gap-2 mb-1.5">
@@ -2861,7 +3485,9 @@ function renderManpowerDetailPanel(mp) {
                 ${mcuRows.join('')}
             </div>
         </div>
+    ` : '';
 
+    const k3CardHtml = k3Rows.length ? `
         <!-- Kartu 3: K3 & KESELAMATAN -->
         <div class="bg-white rounded-2xl border border-[#E5DFD5] shadow-xs px-4 py-3.5">
             <div class="flex items-center gap-2 mb-1.5">
@@ -2872,7 +3498,77 @@ function renderManpowerDetailPanel(mp) {
                 ${k3Rows.join('')}
             </div>
         </div>
+    ` : '';
+
+    panel.innerHTML = `
+        ${previewCardHtml}
+        ${permitCardHtml}
+        ${mcuCardHtml}
+        ${k3CardHtml}
     `;
+}
+
+const MANPOWER_DOC_PREVIEW_LABELS = {
+    PERMIT_BIB: 'Mine Permit BIB',
+    PERMIT_TIA: 'Mine Permit TIA',
+    SIMPOL: 'SIMPOL',
+    SIO: 'SIO',
+    MCU: 'MCU Ulang (9 Bln)',
+    LOTOTO: 'Danger Tag / LOTOTO',
+    KETINGGIAN: 'Sertifikat Ketinggian'
+};
+
+function getManpowerDocLabel(docKey) {
+    return MANPOWER_DOC_PREVIEW_LABELS[docKey] || String(docKey || '');
+}
+
+function isMobileUploadDevice() {
+    const narrowScreen = typeof window !== 'undefined' && window.innerWidth < 1024;
+    const touchMobileUa = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    return narrowScreen || touchMobileUa || coarsePointer;
+}
+
+function openManpowerDocSourceSheet(mpId, docKey) {
+    const sheet = document.getElementById('modal-mp-doc-source');
+    if (!sheet) return false;
+    const labelEl = document.getElementById('mp-doc-source-label');
+    if (labelEl) labelEl.textContent = getManpowerDocLabel(docKey);
+
+    const bindInput = (id) => {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        inp.value = '';
+        inp.onchange = (ev) => {
+            closeManpowerDocSourceSheet();
+            handleManpowerDocPhotoUpload(ev, mpId, docKey);
+        };
+    };
+    bindInput('mp-doc-mobile-camera-input');
+    bindInput('mp-doc-mobile-doc-input');
+
+    sheet.classList.remove('hidden');
+    sheet.classList.add('flex');
+    return true;
+}
+
+function closeManpowerDocSourceSheet() {
+    const sheet = document.getElementById('modal-mp-doc-source');
+    if (!sheet) return;
+    sheet.classList.add('hidden');
+    sheet.classList.remove('flex');
+}
+
+function triggerManpowerDocPhotoUpload(event, mpId, docKey) {
+    if (event) event.preventDefault();
+    if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
+        return;
+    }
+    const desktopInput = document.getElementById('mp-doc-desktop-input');
+    if (desktopInput) {
+        desktopInput.value = '';
+        desktopInput.click();
+    }
 }
 
 function openManpowerDocPreview(mpId, docKey) {
@@ -2894,6 +3590,13 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     const file = event.target?.files?.[0];
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!file || !mp) return;
+    const isImage = /^image\//i.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
+    const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+    if (!isImage && !isPdf) {
+        showToast('Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.', 'error');
+        event.target.value = '';
+        return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (ev) => {
@@ -2901,38 +3604,138 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
         if (!dataUrl) return;
         if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
 
-        let mediaEntry = { dataUrl, viewUrl: dataUrl, fileName: file.name };
-        if (typeof isGasConfigured === 'function' && isGasConfigured() && typeof uploadMediaToGas === 'function') {
-            try {
-                showToast(`Mengunggah foto ${docKey} ke Google Drive...`, 'info');
-                const gasRes = await uploadMediaToGas({
-                    dataUrl,
-                    fileName: `${docKey}_${mp.nrp}_${file.name}`,
-                    module: 'MANPOWER_DOCS',
-                    refId: `${mp.nrp}_${docKey}`,
-                    nrp: mp.nrp,
-                    label: `${docKey} - ${mp.nama}`
-                });
-                if (gasRes && gasRes.ok) {
-                    mediaEntry = {
-                        mediaCode: gasRes.mediaCode || '',
-                        fileId: gasRes.fileId || '',
-                        viewUrl: gasRes.viewUrl || dataUrl,
-                        driveUrl: gasRes.driveUrl || '',
-                        fileName: gasRes.fileName || file.name
-                    };
-                }
-            } catch (_) {
-                showToast('Upload Google Drive gagal — foto disimpan di perangkat lokal.', 'info');
-            }
+        const prevEntry = mp.media_links[docKey] || {};
+        const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
+        const mimeType = file.type || (isPdf ? 'application/pdf' : '');
+
+        if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
+            mp.media_links[docKey] = {
+                _localPreviewUrl: dataUrl,
+                fileName: file.name,
+                mimeType
+            };
+            activeManpowerDetailDocKey = docKey;
+            renderManpowerDetailPanel(mp);
+            showToast('GAS Drive belum aktif — dokumen hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
+            return;
         }
 
-        mp.media_links[docKey] = mediaEntry;
-        activeManpowerDetailDocKey = docKey;
-        renderManpowerDetailPanel(mp);
-        showToast(`Foto dokumen ${docKey} untuk ${mp.nama} berhasil disimpan.`, 'success');
+        try {
+            showToast(`Mengunggah dokumen ${docKey} ke Google Drive...`, 'info');
+            const gasRes = await uploadMediaToGas({
+                dataUrl,
+                mimeType,
+                fileName: `${docKey}_${mp.nrp}_${file.name}`,
+                module: 'MANPOWER_DOCS',
+                refId: `${mp.nrp}_${docKey}`,
+                nrp: mp.nrp,
+                label: `${docKey} - ${mp.nama}`,
+                oldFileId: prevEntry.fileId || ''
+            });
+            const safeView = cleanUrl(gasRes?.viewUrl || gasRes?.driveUrl || '');
+            const safeDrive = cleanUrl(gasRes?.driveUrl || '');
+            if (!gasRes || !gasRes.ok || (!safeView && !safeDrive)) {
+                throw new Error(gasRes?.error || 'Link Google Drive tidak diterima dari GAS.');
+            }
+
+            // Simpan HANYA link Google Drive & kode Spreadsheet (ZERO base64/foto di Supabase)
+            mp.media_links[docKey] = {
+                mediaCode: String(gasRes.mediaCode || ''),
+                fileId: String(gasRes.fileId || ''),
+                viewUrl: isPdf ? (safeDrive || safeView) : (safeView || safeDrive),
+                driveUrl: safeDrive || safeView,
+                fileName: String(gasRes.fileName || file.name),
+                mimeType
+            };
+
+            if (typeof patchManpowerMediaLinksToSupabase === 'function') {
+                await patchManpowerMediaLinksToSupabase(mp.nrp, mp.media_links);
+            } else if (typeof pushManpowerRowsToSupabase === 'function') {
+                await pushManpowerRowsToSupabase([mp]);
+            }
+
+            activeManpowerDetailDocKey = docKey;
+            renderManpowerDetailPanel(mp);
+            showToast(`Dokumen ${docKey} tersimpan di Google Drive${gasRes.mediaCode ? ` (${gasRes.mediaCode})` : ''} & link tersinkron.`, 'success');
+        } catch (err) {
+            console.warn('Upload foto dokumen manpower ke GAS Drive gagal:', err);
+            // Preview sementara di perangkat lokal; _localPreviewUrl otomatis dibuang sebelum kirim ke Supabase
+            mp.media_links[docKey] = {
+                ...prevEntry,
+                _localPreviewUrl: dataUrl,
+                fileName: file.name,
+                mimeType
+            };
+            activeManpowerDetailDocKey = docKey;
+            renderManpowerDetailPanel(mp);
+            showToast('Upload ke Google Drive gagal — foto hanya tampil sementara di perangkat ini & TIDAK dikirim ke Supabase.', 'error');
+        }
     };
     reader.readAsDataURL(file);
+}
+
+function setManpowerSelectValueSmart(elId, rawVal) {
+    const sel = document.getElementById(elId);
+    if (!sel) return;
+    sel.querySelectorAll('option[data-temp-opt="1"]').forEach(o => o.remove());
+    const clean = String(rawVal ?? '').trim();
+    if (!clean) {
+        sel.value = '';
+        return;
+    }
+    const normalizedClean = (elId === 'mp-jabatan' && typeof normalizeMasterJabatanName === 'function')
+        ? normalizeMasterJabatanName(clean)
+        : clean;
+    const opts = Array.from(sel.options);
+    const exact = opts.find(o => o.value === normalizedClean || o.value === clean);
+    if (exact) {
+        sel.value = exact.value;
+        return;
+    }
+    const lower = normalizedClean.toLowerCase();
+    const ci = opts.find(o => String(o.value || '').trim().toLowerCase() === lower);
+    if (ci) {
+        sel.value = ci.value;
+        return;
+    }
+    const opt = document.createElement('option');
+    opt.value = normalizedClean;
+    opt.textContent = normalizedClean;
+    opt.setAttribute('data-temp-opt', '1');
+    sel.appendChild(opt);
+    sel.value = clean;
+}
+
+function editManpowerDocExpiry(docKey) {
+    const docInputMap = {
+        PERMIT_BIB: 'mp-exp-permit-bib',
+        PERMIT_TIA: 'mp-exp-permit-tia',
+        MCU_AWAL: 'mp-mcu-awal',
+        MCU: 'mp-mcu-ulang',
+        LOTOTO: 'mp-exp-lototo',
+        SIMPOL: 'mp-exp-simpol',
+        SIO: 'mp-exp-sio',
+        KETINGGIAN: 'mp-exp-ketinggian'
+    };
+    const inputId = docInputMap[docKey] || 'mp-exp-permit-bib';
+    const targetInput = document.getElementById(inputId);
+    const fieldWrap = targetInput?.closest('[data-doc-field]');
+    if (fieldWrap && fieldWrap.classList.contains('hidden')) {
+        const showAllCb = document.getElementById('mp-docs-show-all');
+        if (showAllCb) showAllCb.checked = true;
+    }
+
+    switchManpowerDetailTab('edit');
+
+    requestAnimationFrame(() => {
+        const docsSec = document.getElementById('mp-docs-section');
+        if (docsSec) docsSec.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (targetInput) {
+            targetInput.focus({ preventScroll: true });
+            targetInput.classList.add('ring-2', 'ring-teal-500');
+            setTimeout(() => targetInput.classList.remove('ring-2', 'ring-teal-500'), 1400);
+        }
+    });
 }
 
 function switchManpowerDetailTab(tab) {
@@ -2952,6 +3755,7 @@ function switchManpowerDetailTab(tab) {
         if (formEl) { formEl.classList.remove('hidden'); formEl.classList.add('flex'); }
         if (btnDetail) btnDetail.className = inactiveCls;
         if (btnEdit) btnEdit.className = activeCls;
+        if (typeof updateDocumentFieldsByRole === 'function') updateDocumentFieldsByRole();
     } else {
         if (formEl) { formEl.classList.add('hidden'); formEl.classList.remove('flex'); }
         if (detailPanel) { detailPanel.classList.remove('hidden'); detailPanel.classList.add('flex'); }
@@ -2969,13 +3773,16 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     activeManpowerDetailId = Number(mp.id);
     activeManpowerDetailDocKey = null;
 
+    const showAllCb = document.getElementById('mp-docs-show-all');
+    if (showAllCb) showAllCb.checked = false;
+
     const setVal = (elId, v) => { const el = document.getElementById(elId); if (el) el.value = v || ''; };
     setVal('mp-edit-id', String(mp.id));
     setVal('mp-nrp', mp.nrp);
-    setVal('mp-nama', mp.nama);
-    setVal('mp-jabatan', mp.jabatan);
-    setVal('mp-perusahaan', mp.perusahaan || 'PPA');
-    setVal('mp-domisili', mp.domisili || 'Mess');
+    setVal('mp-nama', typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama);
+    setManpowerSelectValueSmart('mp-jabatan', mp.jabatan);
+    setManpowerSelectValueSmart('mp-perusahaan', mp.perusahaan || 'PPA');
+    setManpowerSelectValueSmart('mp-domisili', mp.domisili || 'Mess');
     setVal('mp-kontak', mp.kontak);
     setVal('mp-email', mp.email);
     setVal('mp-password', (mp.password || '').trim() || mp.nrp || '');
@@ -2985,6 +3792,24 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     if (pwdIcon) pwdIcon.className = 'fa-regular fa-eye text-xs';
     setVal('mp-exp-permit-bib', mp.docs?.PERMIT_BIB);
     setVal('mp-exp-permit-tia', mp.docs?.PERMIT_TIA);
+    const tiaJenisEl = document.getElementById('mp-tia-jenis');
+    if (tiaJenisEl) {
+        const explicitTiaJenis = typeof normalizeTiaJenisValue === 'function'
+            ? normalizeTiaJenisValue(mp.docs?.PERMIT_TIA_JENIS || mp.docs?.tia_jenis || '')
+            : '';
+        const linkedRosterRow = Array.isArray(rosterState)
+            ? rosterState.find(r => String(r.nrp || '').trim() === String(mp.nrp || '').trim())
+            : null;
+        const matchedRosterRole = (typeof isDriverElfRole === 'function' && isDriverElfRole(linkedRosterRow?.jabatan || ''))
+            ? linkedRosterRow.jabatan
+            : '';
+        const effectiveInitialRole = matchedRosterRole || mp.jabatan || '';
+        const resolvedTiaJenis = explicitTiaJenis || (typeof getDefaultTiaJenisForRole === 'function' ? getDefaultTiaJenisForRole(effectiveInitialRole) : 'TIA');
+        tiaJenisEl.value = resolvedTiaJenis;
+        tiaJenisEl.dataset.lastRole = effectiveInitialRole;
+        tiaJenisEl.dataset.userPicked = (explicitTiaJenis || Boolean(matchedRosterRole)) ? '1' : '0';
+        tiaJenisEl.dataset.hadActiveTia = (typeof isActivePermitTiaDate === 'function' && isActivePermitTiaDate(mp.docs?.PERMIT_TIA)) ? '1' : '0';
+    }
     setVal('mp-mcu-awal', mp.mcu_awal);
     setVal('mp-mcu-ulang', typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(mp) : (mp.mcu_ulang || mp.docs?.MCU));
     setVal('mp-exp-lototo', mp.docs?.LOTOTO);
@@ -3015,8 +3840,29 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
 }
 
 function closeManpowerModal() {
+    closeManpowerDocSourceSheet();
     const modal = document.getElementById('modal-manpower');
     if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+}
+
+function refreshOpenManpowerDetailModal() {
+    const modal = document.getElementById('modal-manpower');
+    if (!modal || modal.classList.contains('hidden')) return;
+    const panel = document.getElementById('manpower-detail-panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    if (!activeManpowerDetailId && activeManpowerDetailId !== 0) return;
+
+    const nrpInModal = String(document.getElementById('mp-nrp')?.value || '').trim();
+    const mp = (Array.isArray(manpowerState) ? manpowerState : []).find(m =>
+        Number(m.id) === Number(activeManpowerDetailId)
+        || (nrpInModal && String(m.nrp || '').trim() === nrpInModal)
+    );
+    if (!mp) {
+        closeManpowerModal();
+        return;
+    }
+    activeManpowerDetailId = Number(mp.id);
+    renderManpowerDetailPanel(mp);
 }
 
 function autoFillMcuUlangFromAwal() {
@@ -3035,13 +3881,21 @@ function handleManpowerSubmit(event) {
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('mp-edit-id');
     const nrp = getVal('mp-nrp');
-    const nama = getVal('mp-nama');
+    const rawNama = getVal('mp-nama');
+    const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
     const jabatan = getVal('mp-jabatan');
 
     if (!nrp || !nama || !jabatan) {
         showToast('NRP, Nama Lengkap, dan Jabatan wajib diisi.', 'error');
         return;
     }
+
+    const permitTiaExp = getVal('mp-exp-permit-tia');
+    const supportsTiaSelect = typeof supportsTiaTypeSelection === 'function' && supportsTiaTypeSelection(jabatan);
+    const selectedTiaJenis = typeof normalizeTiaJenisValue === 'function'
+        ? (normalizeTiaJenisValue(getVal('mp-tia-jenis')) || getDefaultTiaJenisForRole(jabatan))
+        : (getVal('mp-tia-jenis') || 'TIA');
+    const resolvedTiaJenis = (!permitTiaExp || !supportsTiaSelect) ? '' : selectedTiaJenis;
 
     const mcuAwal = getVal('mp-mcu-awal');
     const mcuUlangVal = getVal('mp-mcu-ulang') || (mcuAwal && typeof calculateMcuExpiryFromAwal === 'function' ? calculateMcuExpiryFromAwal(mcuAwal, 9) : '');
@@ -3059,7 +3913,8 @@ function handleManpowerSubmit(event) {
         mcu_ulang: mcuUlangVal,
         docs: {
             PERMIT_BIB: getVal('mp-exp-permit-bib'),
-            PERMIT_TIA: getVal('mp-exp-permit-tia'),
+            PERMIT_TIA: permitTiaExp,
+            PERMIT_TIA_JENIS: resolvedTiaJenis,
             MCU: mcuUlangVal,
             LOTOTO: getVal('mp-exp-lototo'),
             SIMPOL: getVal('mp-exp-simpol'),
@@ -3071,13 +3926,17 @@ function handleManpowerSubmit(event) {
     if (editId) {
         const idx = manpowerState.findIndex(m => Number(m.id) === Number(editId));
         if (idx !== -1) {
-            manpowerState[idx] = { ...manpowerState[idx], ...payload };
+            manpowerState[idx] = {
+                ...manpowerState[idx],
+                ...payload,
+                docs: { ...(manpowerState[idx].docs || {}), ...payload.docs }
+            };
             if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([manpowerState[idx]]);
         }
         closeManpowerModal();
         if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
         else renderManpowerTable();
-        showToast(`Data manpower ${nama} (${nrp}) berhasil diperbarui.`, 'success');
+        showToast(`Data & exp dokumen ${nama} (${nrp}) berhasil diperbarui.`, 'success');
     } else {
         const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
         const created = { id: nextId, atr: 100.0, ...payload };
@@ -3101,6 +3960,9 @@ function deleteManpowerFromModal() {
         confirmText: 'Ya, Hapus Data',
         onConfirm: () => {
             manpowerState = manpowerState.filter(m => Number(m.id) !== Number(editId));
+            if (typeof deleteManpowerRowsFromSupabase === 'function' && mp.nrp) {
+                deleteManpowerRowsFromSupabase([mp.nrp]);
+            }
             closeManpowerModal();
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             else renderManpowerTable();
@@ -3136,9 +3998,13 @@ function downloadManpowerExcel() {
         return;
     }
 
-    const query = (document.getElementById('manpower-search')?.value || '').trim().toLowerCase();
+    const rawQuery = (document.getElementById('manpower-search')?.value || '').trim();
+    const query = rawQuery.toLowerCase();
     let rows = manpowerState.filter(mp => {
         if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, rawQuery);
+        }
         return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili} ${mp.kontak} ${mp.email}`.toLowerCase().includes(query);
     });
 
@@ -3237,7 +4103,8 @@ function handleManpowerExcelFileChange(event) {
 
             pendingExcelManpower = rows.map(row => {
                 const nrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '').trim();
-                const nama = String(findRowValueByAliases(row, ['Nama Lengkap', 'Nama', 'Name']) || '').trim();
+                const rawNama = String(findRowValueByAliases(row, ['Nama Lengkap', 'Nama', 'Name']) || '').trim();
+                const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
                 const jabatan = String(findRowValueByAliases(row, ['Jabatan / Role', 'Jabatan', 'Role', 'Position']) || '').trim();
                 if (!nrp || !nama) return null;
                 const mcuAwal = normalizeExcelDate(findRowValueByAliases(row, ['Awal MCU', 'MCU Awal']));
@@ -3283,37 +4150,101 @@ function handleManpowerExcelFileChange(event) {
     reader.readAsArrayBuffer(file);
 }
 
-function handleManpowerExcelImport() {
+async function handleManpowerExcelImport() {
     if (!pendingExcelManpower.length) return;
     const saveMode = document.getElementById('mp-excel-save-mode')?.value || 'overwrite';
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
 
-    pendingExcelManpower.forEach(item => {
-        const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
-        if (existingIdx !== -1) {
-            if (saveMode === 'append') {
-                skipped++;
-                return;
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        let removedNrps = [];
+        const rowsToImport = [...pendingExcelManpower];
+        pendingExcelManpower = [];
+
+        if (saveMode === 'replace_all') {
+            const prevMap = new Map();
+            const prevNrps = [];
+            manpowerState.forEach(m => {
+                const cleanNrp = String(m.nrp || '').trim();
+                if (!cleanNrp) return;
+                prevMap.set(cleanNrp.toLowerCase(), m);
+                prevNrps.push(cleanNrp);
+            });
+
+            const dedupNew = new Map();
+            rowsToImport.forEach(item => {
+                const k = String(item.nrp || '').trim().toLowerCase();
+                if (k) dedupNew.set(k, item);
+            });
+
+            let nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+            const replacedList = [];
+            dedupNew.forEach((item, key) => {
+                const prev = prevMap.get(key);
+                if (prev) {
+                    replacedList.push({ ...prev, ...item });
+                    updated++;
+                } else {
+                    replacedList.push({ id: nextId++, atr: 100.0, ...item });
+                    added++;
+                }
+            });
+
+            removedNrps = prevNrps.filter(n => !dedupNew.has(n.toLowerCase()));
+            manpowerState = replacedList;
+
+            if (removedNrps.length && typeof deleteManpowerRowsFromSupabase === 'function') {
+                if (typeof reportUploadProgress === 'function') {
+                    reportUploadProgress(15, `Menghapus ${removedNrps.length} NRP lama di Supabase...`);
+                }
+                await deleteManpowerRowsFromSupabase(removedNrps).catch(() => { });
             }
-            manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
-            updated++;
+            if (typeof pushManpowerRowsToSupabase === 'function' && manpowerState.length) {
+                const ok = await pushManpowerRowsToSupabase(manpowerState);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
         } else {
-            const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
-            manpowerState.push({ id: nextId, atr: 100.0, ...item });
-            added++;
-        }
-    });
+            rowsToImport.forEach(item => {
+                const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
+                if (existingIdx !== -1) {
+                    if (saveMode === 'append') {
+                        skipped++;
+                        return;
+                    }
+                    manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
+                    updated++;
+                } else {
+                    const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+                    manpowerState.push({ id: nextId, atr: 100.0, ...item });
+                    added++;
+                }
+            });
 
-    const importedNrps = new Set(pendingExcelManpower.map(i => String(i.nrp || '').trim().toLowerCase()));
-    pendingExcelManpower = [];
-    if (typeof pushManpowerRowsToSupabase === 'function') {
-        const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
-        if (affected.length) pushManpowerRowsToSupabase(affected);
+            const importedNrps = new Set(rowsToImport.map(i => String(i.nrp || '').trim().toLowerCase()));
+            if (typeof pushManpowerRowsToSupabase === 'function') {
+                const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
+                if (affected.length) {
+                    const ok = await pushManpowerRowsToSupabase(affected);
+                    if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                        alert('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                    }
+                }
+            }
+        }
+
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Manpower tersimpan!');
+        closeManpowerModal();
+        if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+        else renderManpowerTable();
+        showToast(formatUploadResultToast('Data Manpower', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-import-excel', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
     }
-    closeManpowerModal();
-    if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
-    else renderManpowerTable();
-    showToast(formatUploadResultToast('Data Manpower', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
 }

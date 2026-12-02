@@ -48,200 +48,28 @@ let hmUaHistorySeeded = false;
 let bigCraneChartInstance = null;
 let bookingLineChartInstance = null;
 let activeLineChartMode = 'kpi';
-let currentSection = 'dashboard';
-let currentSubSection = 'kpi-se';
+let currentSection = 'informasi';
+let currentSubSection = '';
 let pendingConfirmDeleteAction = null;
 
 /* =====================================================================
- * STATE PUSAT INFORMASI & MODE AKSES PENGGUNA (ALA TELEGRAM CHANNEL)
+ * STATE PUSAT INFORMASI & PROFIL AKUN AKTIF
  * ===================================================================== */
 const USER_ACCESS_PROFILES = {
-    admin: { key: 'admin', type: 'admin', avatar: 'AD', nama: 'Admin SE', jabatan: 'Admin', roleLabel: 'Admin Support Equipment' },
-    gl: { key: 'gl', type: 'gl', avatar: 'GL', nama: 'Budi Santoso', nrp: '21010012', jabatan: 'Group Leader', roleLabel: 'Group Leader SE' },
-    section: { key: 'section', type: 'section', avatar: 'SH', nama: 'Section Head SE', nrp: '21000001', jabatan: 'Section', roleLabel: 'Section Support Equipment' },
-    crane: { key: 'crane', type: 'karyawan', avatar: 'AF', nama: 'Ahmad Fauzi', nrp: '21045101', jabatan: 'Operator Crane', roleLabel: 'Operator Crane' },
-    rigger: { key: 'rigger', type: 'karyawan', avatar: 'HW', nama: 'Hendra Wijaya', nrp: '21045103', jabatan: 'Rigger', roleLabel: 'Rigger' },
-    oilman: { key: 'oilman', type: 'karyawan', avatar: 'AS', nama: 'Agus Setiawan', nrp: '21045104', jabatan: 'Oilman', roleLabel: 'Oilman' }
+    admin: { key: 'admin', type: 'admin', avatar: 'AD', nama: 'Admin SE', jabatan: 'Admin', roleLabel: 'Admin Support Equipment' }
 };
 let activeUserProfileKey = 'admin';
 const infoCommentCooldowns = {};      // { [`${infoId}::${profileKey}`]: lastTimestampMs }
-const expandedInfoCommentIds = new Set([1]);
+const expandedInfoCommentIds = new Set();
 let activeInfoChatId = null;
 let infoCooldownTickerId = null;
 
-let informasiState = [
-    {
-        id: 1,
-        kategori: 'SAFETY ALERT',
-        judul: 'Wajib P2H & Checklist Lifting Gear Sebelum Operasi Big Crane',
-        deskripsi: 'Seluruh Operator Crane dan Rigger diwajibkan melakukan inspeksi sling, shackle, serta kalibrasi LMI sebelum memulai aktivitas lifting di area Workshop SE dan BIB.',
-        audiensAll: false,
-        audiens: ['Operator Crane', 'Rigger', 'Group Leader'],
-        links: [
-            { label: 'Form P2H Lifting Gear (SOP-SE-01)', url: 'https://drive.google.com' }
-        ],
-        chatEnabled: true,
-        chatCooldownValue: 15,
-        chatCooldownUnit: 'minutes',
-        createdBy: 'Admin SE',
-        createdAtLabel: 'Hari ini, 08:30 WITA',
-        editedBy: '',
-        likes: ['crane', 'gl', 'rigger'],
-        reactions: { '👍': ['crane', 'gl'], '✅': ['admin', 'rigger'] },
-        shares: 2,
-        comments: [
-            {
-                id: 101,
-                authorKey: 'crane',
-                authorName: 'Ahmad Fauzi',
-                authorRole: 'Operator Crane',
-                authorType: 'karyawan',
-                text: 'Siap, pengecekan shackle dan LMI CR-80A pagi ini sudah selesai dan aman beroperasi.',
-                timeLabel: '08:42 WITA'
-            },
-            {
-                id: 102,
-                authorKey: 'gl',
-                authorName: 'Budi Santoso',
-                authorRole: 'Group Leader',
-                authorType: 'gl',
-                text: 'Pastikan foto checklist P2H juga dikirim ke grup shift sebelum lifting dimulai.',
-                timeLabel: '08:50 WITA'
-            },
-            {
-                id: 103,
-                authorKey: 'admin',
-                authorName: 'Admin SE',
-                authorRole: 'Admin',
-                authorType: 'admin',
-                text: 'Terima kasih tim, laporan P2H hari ini sudah masuk dan terpantau aman.',
-                timeLabel: '08:55 WITA'
-            }
-        ]
-    },
-    {
-        id: 2,
-        kategori: 'OPERASIONAL',
-        judul: 'Penyesuaian Jadwal Washing Unit LT & WT Area PIT Utara',
-        deskripsi: 'Washing bay #2 akan mengalami pemeliharaan pompa tekanan tinggi pada Jumat pukul 13:00 - 15:00 WITA. Unit dialihkan sementara ke Washing bay #1.',
-        audiensAll: true,
-        audiens: [],
-        links: [],
-        chatEnabled: true,
-        chatCooldownValue: 5,
-        chatCooldownUnit: 'minutes',
-        createdBy: 'Admin SE',
-        createdAtLabel: 'Kemarin, 15:10 WITA',
-        editedBy: '',
-        likes: ['rigger'],
-        reactions: { '👍': ['rigger'] },
-        shares: 1,
-        comments: [
-            {
-                id: 201,
-                authorKey: 'rigger',
-                authorName: 'Hendra Wijaya',
-                authorRole: 'Rigger',
-                authorType: 'karyawan',
-                text: 'Baik, terima kasih infonya untuk koordinasi antrean bay #1.',
-                timeLabel: 'Kemarin, 15:25 WITA'
-            }
-        ]
-    },
-    {
-        id: 3,
-        kategori: 'ADMINISTRASI',
-        judul: 'Batas Akhir Upload Pembaruan MCU & Permit Bulan November',
-        deskripsi: 'Admin dan Group Leader dimohon segera mengunggah foto dokumen perpanjangan melalui menu Data Manpower agar tersinkronisasi dengan Google Drive SE.',
-        audiensAll: false,
-        audiens: ['Admin', 'Group Leader', 'Section'],
-        links: [
-            { label: 'Folder Arsip Dokumen Legalitas SE', url: 'https://drive.google.com' }
-        ],
-        chatEnabled: true,
-        chatCooldownValue: 1,
-        chatCooldownUnit: 'hours',
-        createdBy: 'Admin SE',
-        createdAtLabel: '16 Nov 2026',
-        editedBy: '',
-        likes: ['gl'],
-        reactions: {},
-        shares: 0,
-        comments: []
-    }
-];
+let informasiState = [];
 
 /* =====================================================================
- * DATA AWAL (MANPOWER, ROSTER SE, KOMISIONING UNIT, & KPI PENGAWAS)
+ * DATA AWAL PRODUKSI (DIISI DARI SUPABASE / INPUT PENGGUNA)
  * ===================================================================== */
-const INITIAL_MANPOWER_MOCK = [
-    {
-        id: 1, nrp: '21045101', nama: 'Ahmad Fauzi', jabatan: 'Operator Crane',
-        perusahaan: 'BJM', domisili: 'Mess', kontak: '0812-5401-2211', email: 'ahmad.fauzi@pantause.id',
-        mcu_awal: '2026-01-12', mcu_ulang: '2026-10-12', atr: 98.5,
-        docs: { PERMIT_BIB: '2027-08-15', PERMIT_TIA: '2027-05-20', MCU: '2026-10-12', LOTOTO: '', SIMPOL: '2028-09-10', SIO: '2027-06-15', KETINGGIAN: '' }
-    },
-    {
-        id: 2, nrp: '21045102', nama: 'Slamet Riyadi', jabatan: 'Operator LT & WT',
-        perusahaan: 'BJM', domisili: 'Km 25', kontak: '0813-4882-1904', email: 'slamet.riyadi@pantause.id',
-        mcu_awal: '2026-04-28', mcu_ulang: '2027-01-28', atr: 96.2,
-        docs: { PERMIT_BIB: '2027-03-18', PERMIT_TIA: '2026-12-03', MCU: '2027-01-28', LOTOTO: '', SIMPOL: '2028-01-30', SIO: '', KETINGGIAN: '' }
-    },
-    {
-        id: 3, nrp: '21045103', nama: 'Hendra Wijaya', jabatan: 'Rigger',
-        perusahaan: 'PPA', domisili: 'Angsana', kontak: '0852-9103-4472', email: 'hendra.wijaya@pantause.id',
-        mcu_awal: '2025-12-12', mcu_ulang: '2026-09-12', atr: 95.4,
-        docs: { PERMIT_BIB: '2027-06-09', PERMIT_TIA: '2027-05-14', MCU: '2026-09-12', LOTOTO: '2027-07-04', SIMPOL: '', SIO: '2027-05-19', KETINGGIAN: '2026-11-10' }
-    },
-    {
-        id: 4, nrp: '21045104', nama: 'Agus Setiawan', jabatan: 'Oilman',
-        perusahaan: 'BJM', domisili: 'Martani', kontak: '0821-7730-6518', email: 'agus.setiawan@pantause.id',
-        mcu_awal: '2026-02-20', mcu_ulang: '2026-11-20', atr: 94.0,
-        docs: { PERMIT_BIB: '2027-09-01', PERMIT_TIA: '2027-02-25', MCU: '2026-11-20', LOTOTO: '2026-12-18', SIMPOL: '', SIO: '', KETINGGIAN: '' }
-    },
-    {
-        id: 5, nrp: '21045105', nama: 'Eko Prasetyo', jabatan: 'Operator Telehandler',
-        perusahaan: 'SRJ', domisili: 'Mess', kontak: '0812-3319-8045', email: 'eko.prasetyo@pantause.id',
-        mcu_awal: '2026-05-03', mcu_ulang: '2027-02-03', atr: 97.1,
-        docs: { PERMIT_BIB: '2026-12-28', PERMIT_TIA: '2027-07-11', MCU: '2027-02-03', LOTOTO: '', SIMPOL: '2028-06-14', SIO: '2026-12-08', KETINGGIAN: '' }
-    },
-    {
-        id: 6, nrp: '21045106', nama: 'Rizky Pratama', jabatan: 'Washingman',
-        perusahaan: 'SRJ', domisili: 'Angsana', kontak: '0853-6210-9931', email: 'rizky.pratama@pantause.id',
-        mcu_awal: '2026-03-10', mcu_ulang: '2026-12-10', atr: 91.8,
-        docs: { PERMIT_BIB: '2027-04-17', PERMIT_TIA: '', MCU: '2026-12-10', LOTOTO: '2026-10-28', SIMPOL: '', SIO: '', KETINGGIAN: '' }
-    },
-    {
-        id: 7, nrp: '21045107', nama: 'Surya Saputra', jabatan: 'Driver Truck',
-        perusahaan: 'PPA', domisili: 'Km 25', kontak: '0811-5092-7140', email: 'surya.saputra@pantause.id',
-        mcu_awal: '2026-06-19', mcu_ulang: '2027-03-19', atr: 96.8,
-        docs: { PERMIT_BIB: '2027-10-05', PERMIT_TIA: '2027-08-22', MCU: '2027-03-19', LOTOTO: '', SIMPOL: '2027-01-25', SIO: '', KETINGGIAN: '' }
-    },
-    {
-        id: 8, nrp: '21045108', nama: 'Fadil', jabatan: 'Oilman',
-        perusahaan: 'BJM', domisili: 'Mess', kontak: '0812-8840-3109', email: 'fadil@pantause.id',
-        mcu_awal: '2026-04-10', mcu_ulang: '2027-01-10', atr: 89.5,
-        docs: { PERMIT_BIB: '2027-03-11', PERMIT_TIA: '2027-01-19', MCU: '2027-01-10', LOTOTO: '2027-06-01', SIMPOL: '', SIO: '', KETINGGIAN: '' }
-    },
-    {
-        id: 9, nrp: '21010012', nama: 'Budi Santoso', jabatan: 'Group Leader',
-        perusahaan: 'PPA', domisili: 'Mess', kontak: '0811-5001-1012', email: 'budi.santoso@pantause.id',
-        mcu_awal: '2026-07-01', mcu_ulang: '2027-04-01', atr: 100.0,
-        docs: { PERMIT_BIB: '2027-09-12', PERMIT_TIA: '2027-08-20', MCU: '2027-04-01', LOTOTO: '', SIMPOL: '', SIO: '2027-11-15', KETINGGIAN: '' }
-    },
-    {
-        id: 10, nrp: '21010024', nama: 'Rahmat Hidayat', jabatan: 'Group Leader',
-        perusahaan: 'PPA', domisili: 'Angsana', kontak: '0812-5002-1024', email: 'rahmat.hidayat@pantause.id',
-        mcu_awal: '2026-06-15', mcu_ulang: '2027-03-15', atr: 97.5,
-        docs: { PERMIT_BIB: '2027-08-08', PERMIT_TIA: '2027-06-30', MCU: '2027-03-15', LOTOTO: '', SIMPOL: '', SIO: '2027-10-01', KETINGGIAN: '' }
-    },
-    {
-        id: 11, nrp: '21010038', nama: 'Dedi Kurniawan', jabatan: 'Group Leader',
-        perusahaan: 'BJM', domisili: 'Km 25', kontak: '0813-5003-1038', email: 'dedi.kurniawan@pantause.id',
-        mcu_awal: '2026-05-20', mcu_ulang: '2027-02-20', atr: 97.7,
-        docs: { PERMIT_BIB: '2027-07-22', PERMIT_TIA: '2027-05-18', MCU: '2027-02-20', LOTOTO: '', SIMPOL: '', SIO: '', KETINGGIAN: '' }
-    }
-];
+const INITIAL_MANPOWER_MOCK = [];
 
 // Daftar pilihan Hari OFF (Siklus 14 hari: 6 hari DWS Siang + 7 hari NWS Malam + 1 hari OFF = 13 hari kerja, 1 hari OFF)
 // Fase 1 = minggu ke-1 (awal bulan), Fase 2 = minggu ke-2 (pertengahan)
@@ -275,7 +103,7 @@ function formatRosterOffDayLabel(offDayStr) {
 }
 
 function parseRosterOffDay(rawStr) {
-    const clean = String(rawStr || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const clean = String(rawStr || '').trim().toLowerCase().replace(/['’`]/g, '').replace(/\s+/g, ' ');
     if (!clean || clean === '-') return null;
     const dayAliases = [
         { dow: 1, name: 'Senin', keys: ['senin', 'sen', 'mon', 'monday'] },
@@ -346,7 +174,7 @@ function detectOffDayFromSchedule(year, monthIdx, monthSched, daysInMonth) {
     const dayNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
     for (let d = 1; d <= daysInMonth; d++) {
         const code = String(monthSched[d] || '').trim().toUpperCase();
-        if (code === 'OFF' || code.startsWith('OFF')) {
+        if (/^O+FF/.test(code)) {
             const dow = new Date(year, monthIdx, d).getDay();
             const firstOfMonthDow = new Date(year, monthIdx, 1).getDay();
             const firstDowDay = 1 + ((dow - firstOfMonthDow + 7) % 7);
@@ -362,37 +190,226 @@ function buildInitialMonthlyRosterSchedule(offDayStr, overrides = {}) {
     return { '2026-10': generateMonthlyRosterFromOffDay(2026, 10, offDayStr, overrides) };
 }
 
-// Roster aktif bulanan (Fadil 21045108 tidak ada di roster sehingga otomatis bertanda (out) merah di Data Manpower)
-let rosterState = [
-    { id: 1, nrp: '21045101', nama: 'Ahmad Fauzi', jabatan: 'Operator Crane', unit: 'CR-80A', offDay: 'Senin 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Senin 1', { 14: 'MCU', 22: 'TR' }) },
-    { id: 2, nrp: '21045102', nama: 'Slamet Riyadi', jabatan: 'Operator LT & WT', unit: 'LT-SE-01', offDay: 'Selasa 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Selasa 1', { 18: 'CCUTI', 19: 'CCUTI', 20: 'CCUTI' }) },
-    { id: 3, nrp: '21045103', nama: 'Hendra Wijaya', jabatan: 'Rigger & Helper Lowboy', unit: 'CR-80A', offDay: 'Senin 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Senin 1', { 10: 'INDK' }) },
-    { id: 4, nrp: '21045104', nama: 'Agus Setiawan', jabatan: 'Oilman', unit: 'LT-SE-01', offDay: 'Selasa 2', scheduleByMonth: buildInitialMonthlyRosterSchedule('Selasa 2', { 15: 'TR' }) },
-    { id: 5, nrp: '21045105', nama: 'Eko Prasetyo', jabatan: 'Operator Telehandler', unit: 'TH-02', offDay: 'Rabu 2', scheduleByMonth: buildInitialMonthlyRosterSchedule('Rabu 2', { 12: 'MCU' }) },
-    { id: 6, nrp: '21045106', nama: 'Rizky Pratama', jabatan: 'Washingman', unit: 'WT2645', offDay: 'Kamis 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Kamis 1', { 25: 'INDK' }) },
-    { id: 7, nrp: '21045107', nama: 'Surya Saputra', jabatan: 'Driver Truck', unit: 'WT2645', offDay: 'Kamis 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Kamis 1') },
-    { id: 8, nrp: '21010012', nama: 'Budi Santoso', jabatan: 'Group Leader', unit: '-', offDay: 'Jumat 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Jumat 1') },
-    { id: 9, nrp: '21010024', nama: 'Rahmat Hidayat', jabatan: 'Group Leader', unit: '-', offDay: 'Sabtu 1', scheduleByMonth: buildInitialMonthlyRosterSchedule('Sabtu 1', { 21: 'TR' }) },
-    { id: 10, nrp: '21010038', nama: 'Dedi Kurniawan', jabatan: 'Group Leader', unit: '-', offDay: 'Minggu 2', scheduleByMonth: buildInitialMonthlyRosterSchedule('Minggu 2', { 16: 'CCUTI', 17: 'CCUTI' }) }
-];
+// Roster aktif bulanan (kosong saat awal produksi — diisi dari Supabase / input & upload Excel)
+let rosterState = [];
 
-function isPersonOutOfRoster(mp) {
-    if (!mp || !Array.isArray(rosterState) || rosterState.length === 0) return false;
-    const nrp = String(mp.nrp || '').trim().toLowerCase();
-    const nama = String(mp.nama || '').trim().toLowerCase();
-    return !rosterState.some(r =>
-        (nrp && String(r.nrp || '').trim().toLowerCase() === nrp) ||
-        (nama && String(r.nama || '').trim().toLowerCase() === nama)
-    );
+function getRosterRowMonthKeys(row) {
+    const sbm = row && typeof row.scheduleByMonth === 'object' && row.scheduleByMonth !== null
+        ? row.scheduleByMonth
+        : null;
+    if (!sbm) return [];
+    return Object.keys(sbm).filter(k => /^\d{4}-\d{1,2}$/.test(k) && sbm[k] && typeof sbm[k] === 'object');
 }
 
-let komisioningState = [
-    { id: 1, no_unit: 'CR-80A', model_tipe: 'Tadano GR-800EX (80T)', kategori_unit: 'lifting', hm_rate: 10.0, rental_rate: 1500000, KOMISIONING_BIB: '2027-04-15', KOMISIONING_TIA: '2026-12-12', KOMISIONING_TMA: '' },
-    { id: 2, no_unit: 'CR-50B', model_tipe: 'Kobelco RK500 (50T)', kategori_unit: 'lifting', hm_rate: 10.0, rental_rate: 1200000, KOMISIONING_BIB: '2026-11-28', KOMISIONING_TIA: '2027-03-10', KOMISIONING_TMA: '2027-02-20' },
-    { id: 3, no_unit: 'LT-SE-01', model_tipe: 'Lube Truck Hino FM 260', kategori_unit: 'lt_wt', hm_rate: 10.0, rental_rate: 650000, KOMISIONING_BIB: '2027-05-01', KOMISIONING_TIA: '2027-01-25', KOMISIONING_TMA: '' },
-    { id: 4, no_unit: 'WT2645', model_tipe: 'Water Truck Volvo FMX 20KL', kategori_unit: 'lt_wt', hm_rate: 10.0, rental_rate: 600000, KOMISIONING_BIB: '2026-11-12', KOMISIONING_TIA: '2026-12-18', KOMISIONING_TMA: '' },
-    { id: 5, no_unit: 'TH-02', model_tipe: 'Telehandler JCB 540', kategori_unit: 'lifting', hm_rate: 10.0, rental_rate: 750000, KOMISIONING_BIB: '2027-06-18', KOMISIONING_TIA: '', KOMISIONING_TMA: '2026-12-01' }
-];
+function isRosterRowInMonth(row, ymKey) {
+    if (!row || !ymKey) return false;
+    const keys = getRosterRowMonthKeys(row);
+    // Fallback untuk baris legacy yang sama sekali belum punya key bulan agar tetap terlihat & bisa dikelola/dihapus
+    if (keys.length === 0) return true;
+    return Object.prototype.hasOwnProperty.call(row.scheduleByMonth, ymKey) &&
+        row.scheduleByMonth[ymKey] &&
+        typeof row.scheduleByMonth[ymKey] === 'object';
+}
+
+function getLatestRosterMonthForRow(row) {
+    const keys = getRosterRowMonthKeys(row);
+    if (!keys.length) return null;
+    keys.sort((a, b) => {
+        const [ya, ma] = a.split('-').map(Number);
+        const [yb, mb] = b.split('-').map(Number);
+        return (yb - ya) || (mb - ma);
+    });
+    const [year, monthIdx] = keys[0].split('-').map(Number);
+    return { year, monthIdx, ymKey: keys[0] };
+}
+
+function deleteRosterRowsForMonth(rowIds, ymKey) {
+    const idSet = new Set(Array.from(rowIds || []).map(v => Number(v)));
+    if (!idSet.size || !ymKey) {
+        return { deletedCount: 0, keptInOtherMonthsCount: 0, permanentlyRemovedCount: 0, updatedRows: [], removedNrps: [] };
+    }
+
+    const updatedRows = [];
+    const removedNrps = [];
+    const nextRoster = [];
+    let deletedCount = 0;
+    let keptInOtherMonthsCount = 0;
+    let permanentlyRemovedCount = 0;
+
+    rosterState.forEach(r => {
+        if (!idSet.has(Number(r.id))) {
+            nextRoster.push(r);
+            return;
+        }
+        const hadMonth = isRosterRowInMonth(r, ymKey);
+        if (r.scheduleByMonth && Object.prototype.hasOwnProperty.call(r.scheduleByMonth, ymKey)) {
+            delete r.scheduleByMonth[ymKey];
+        }
+        if (r.unitByMonth && Object.prototype.hasOwnProperty.call(r.unitByMonth, ymKey)) {
+            delete r.unitByMonth[ymKey];
+        }
+        if (hadMonth) deletedCount++;
+
+        const remainingKeys = getRosterRowMonthKeys(r);
+        if (remainingKeys.length > 0) {
+            // Masih punya roster di bulan lain (mis. Desember) -> tetap simpan, hanya update schedule_by_month di Supabase
+            nextRoster.push(r);
+            updatedRows.push(r);
+            keptInOtherMonthsCount++;
+        } else {
+            // Sudah tidak punya roster di bulan mana pun -> hapus baris personil dari rosterState & Supabase
+            const cleanNrp = String(r.nrp || '').trim();
+            if (cleanNrp && cleanNrp !== '-') removedNrps.push(cleanNrp);
+            permanentlyRemovedCount++;
+        }
+    });
+
+    rosterState = nextRoster;
+
+    if (updatedRows.length > 0 && typeof pushRosterRowsToSupabase === 'function') {
+        pushRosterRowsToSupabase(updatedRows).catch(() => { });
+    }
+    if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {
+        deleteRosterRowsFromSupabase(removedNrps).catch(() => { });
+    }
+    if (typeof schedulePersistLocalCache === 'function') {
+        schedulePersistLocalCache();
+    }
+
+    return { deletedCount, keptInOtherMonthsCount, permanentlyRemovedCount, updatedRows, removedNrps };
+}
+
+let _rosterOutLookupCache = { ref: null, len: -1, builtAt: 0, nrpSet: null, nameSet: null };
+
+function invalidateRosterOutLookupCache() {
+    _rosterOutLookupCache.ref = null;
+    _rosterOutLookupCache.len = -1;
+    _rosterOutLookupCache.builtAt = 0;
+}
+
+function getRosterOutLookupSets() {
+    if (!Array.isArray(rosterState) || rosterState.length === 0) return null;
+    const now = Date.now();
+    if (
+        _rosterOutLookupCache.ref === rosterState &&
+        _rosterOutLookupCache.len === rosterState.length &&
+        _rosterOutLookupCache.nrpSet &&
+        (now - _rosterOutLookupCache.builtAt) < 250
+    ) {
+        return _rosterOutLookupCache;
+    }
+    const nrpSet = new Set();
+    const nameSet = new Set();
+    for (let i = 0; i < rosterState.length; i++) {
+        const r = rosterState[i];
+        if (!r) continue;
+        const rNrp = String(r.nrp || '').trim().toLowerCase();
+        const rNama = String(r.nama || '').trim().toLowerCase();
+        if (rNrp) nrpSet.add(rNrp);
+        if (rNama) nameSet.add(rNama);
+    }
+    _rosterOutLookupCache = { ref: rosterState, len: rosterState.length, builtAt: now, nrpSet, nameSet };
+    return _rosterOutLookupCache;
+}
+
+function isPersonOutOfRoster(mp) {
+    if (!mp) return false;
+    const sets = getRosterOutLookupSets();
+    if (!sets) return false;
+    const nrp = String(mp.nrp || '').trim().toLowerCase();
+    const nama = String(mp.nama || '').trim().toLowerCase();
+    if (nrp && sets.nrpSet.has(nrp)) return false;
+    if (nama && sets.nameSet.has(nama)) return false;
+    return true;
+}
+
+function getManpowerRosterReconcileData() {
+    const mpList = Array.isArray(manpowerState) ? manpowerState : [];
+    const rbList = Array.isArray(rosterState) ? rosterState : [];
+    if (rbList.length === 0) {
+        return { unregistered: [], outList: [] };
+    }
+
+    const mpNrpSet = new Set();
+    const mpNameSet = new Set();
+    for (let i = 0; i < mpList.length; i++) {
+        const m = mpList[i];
+        if (!m) continue;
+        const nrp = String(m.nrp || '').trim().toLowerCase();
+        const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m.nama) : String(m.nama || '');
+        const nama = rawNama.trim().toLowerCase();
+        if (nrp) mpNrpSet.add(nrp);
+        if (nama) mpNameSet.add(nama);
+    }
+
+    const outList = mpList.filter(mp => isPersonOutOfRoster(mp));
+
+    const seenUnreg = new Set();
+    const unregistered = [];
+    for (let i = 0; i < rbList.length; i++) {
+        const r = rbList[i];
+        if (!r) continue;
+        const nrp = String(r.nrp || '').trim().toLowerCase();
+        const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
+        const nama = rawNama.trim().toLowerCase();
+        if (nrp && mpNrpSet.has(nrp)) continue;
+        if (nama && mpNameSet.has(nama)) continue;
+        const dedupeKey = nrp || nama || String(r.id || i);
+        if (seenUnreg.has(dedupeKey)) continue;
+        seenUnreg.add(dedupeKey);
+        unregistered.push(r);
+    }
+
+    return { unregistered, outList };
+}
+
+function matchesManpowerSearchQuery(mp, rawQuery, extraText = '') {
+    const cleanQuery = String(rawQuery || '').trim().toLowerCase();
+    if (!cleanQuery) return true;
+    if (!mp) return false;
+
+    const tokens = cleanQuery.split(/\s+/).filter(Boolean);
+    const hasOutToken = tokens.some(t => /^\(?out\)?$/.test(t));
+    if (hasOutToken) {
+        if (!isPersonOutOfRoster(mp)) return false;
+        const restTokens = tokens.filter(t => !/^\(?out\)?$/.test(t));
+        if (restTokens.length === 0) return true;
+        const hay = `${mp.nrp || ''} ${mp.nama || ''} ${mp.jabatan || ''} ${mp.perusahaan || ''} ${mp.domisili || ''} ${mp.kontak || ''} ${mp.email || ''} ${extraText || ''}`.toLowerCase();
+        return restTokens.every(t => hay.includes(t));
+    }
+
+    const hay = `${mp.nrp || ''} ${mp.nama || ''} ${mp.jabatan || ''} ${mp.perusahaan || ''} ${mp.domisili || ''} ${mp.kontak || ''} ${mp.email || ''} ${extraText || ''}`.toLowerCase();
+    if (hay.includes(cleanQuery)) return true;
+    if (tokens.length > 1) {
+        return tokens.every(t => hay.includes(t));
+    }
+    return false;
+}
+
+function scheduleDebouncedSearch(key, callback, inputOrDelay, delayMs = 140) {
+    if (typeof window === 'undefined') {
+        if (typeof callback === 'function') callback();
+        return;
+    }
+    if (!window._pantauSearchDebounceTimers) window._pantauSearchDebounceTimers = {};
+    const timers = window._pantauSearchDebounceTimers;
+    if (timers[key]) {
+        clearTimeout(timers[key]);
+        delete timers[key];
+    }
+    let wait = typeof inputOrDelay === 'number' ? inputOrDelay : delayMs;
+    if (inputOrDelay && typeof inputOrDelay === 'object' && 'value' in inputOrDelay) {
+        if (!String(inputOrDelay.value || '').trim()) {
+            wait = 16;
+        }
+    }
+    timers[key] = setTimeout(() => {
+        delete timers[key];
+        if (typeof callback === 'function') callback();
+    }, wait);
+}
+
+let komisioningState = [];
 
 let masterJabatanState = [
     { id: 1, nama: 'Section' },
@@ -403,11 +420,74 @@ let masterJabatanState = [
     { id: 6, nama: 'Operator Forklift' },
     { id: 7, nama: 'Operator Exca & Dozer' },
     { id: 8, nama: 'Operator LT & WT' },
-    { id: 9, nama: 'Driver Truck' },
+    { id: 9, nama: 'Driver Elf' },
     { id: 10, nama: 'Rigger & Helper Lowboy' },
     { id: 11, nama: 'Oilman' },
     { id: 12, nama: 'Washingman' }
 ];
+
+function normalizeMasterJabatanName(rawNama) {
+    const clean = String(rawNama || '').trim();
+    if (!clean) return '';
+    if (clean.toLowerCase().replace(/[\s_-]+/g, ' ') === 'driver truck') return 'Driver Elf';
+    return clean;
+}
+
+function normalizeMasterJabatanList(rows) {
+    if (!Array.isArray(rows)) return [];
+    const byKey = new Map();
+    rows.forEach((item, idx) => {
+        const rawName = String(typeof item === 'object' ? item?.nama : item || '').trim();
+        const nama = normalizeMasterJabatanName(rawName);
+        if (!nama) return;
+        const key = nama.toLowerCase();
+        const idNum = (typeof item === 'object' && item?.id != null && !isNaN(Number(item.id)))
+            ? Number(item.id)
+            : (idx + 1);
+        const isExact = rawName.toLowerCase() === key;
+        const prev = byKey.get(key);
+        if (!prev || (!prev.isExact && isExact)) {
+            byKey.set(key, { item: { id: idNum, nama }, isExact });
+        }
+    });
+    return Array.from(byKey.values()).map(v => v.item);
+}
+
+function normalizeJabatanCanonicalKey(rawJabatan) {
+    const clean = String(rawJabatan || '').trim().toLowerCase()
+        .replace(/[&/+,._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (!clean) return '';
+    if (/\bsection\b|\bsec\s*head\b/.test(clean)) return 'section';
+    if (/\bgroup\s*leader\b|\bgl\b/.test(clean)) return 'group_leader';
+    if (/\badmin/.test(clean)) return 'admin';
+    if (/\bcrane\b/.test(clean)) return 'operator_crane';
+    if (/\btelehandler\b/.test(clean)) return 'operator_telehandler';
+    if (/\bforklift\b/.test(clean)) return 'operator_forklift';
+    if (/\bexca|\bexcavator|\bdozer|\bpc\s*\d|\bdz\s*\d|\bd\d{2,3}\b/.test(clean)) return 'operator_exca_dozer';
+    if (/\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
+    if ((/\bdriver\b|\btruck\b|\belf\b/.test(clean)) && !/\bcrane\b/.test(clean)) return 'driver_elf';
+    if (/\brigger\b|\blowboy\b|\bhelper\b/.test(clean)) return 'rigger_helper_lowboy';
+    if (/\boil\s*man\b|\boilman\b/.test(clean)) return 'oilman';
+    if (/\bwash\s*man\b|\bwashing\s*man\b|\bwashman\b|\bwashingman\b/.test(clean)) return 'washingman';
+    return clean;
+}
+
+function matchesMasterJabatan(actualJabatan, filterJabatan) {
+    const fRaw = String(filterJabatan || '').trim();
+    if (!fRaw || fRaw.toLowerCase() === 'all') return true;
+    const aRaw = String(actualJabatan || '').trim();
+    if (!aRaw) return false;
+    const aNorm = aRaw.toLowerCase().replace(/[&/+,._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const fNorm = fRaw.toLowerCase().replace(/[&/+,._-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (aNorm === fNorm) return true;
+    const aCat = normalizeJabatanCanonicalKey(aRaw);
+    const fCat = normalizeJabatanCanonicalKey(fRaw);
+    if (aCat && fCat && aCat === fCat) return true;
+    if (fNorm.length >= 4 && aNorm.includes(fNorm)) return true;
+    return false;
+}
 
 let masterPerusahaanState = [
     { id: 1, kode: 'PPA', keterangan: 'PT Putra Perkasa Abadi' },
@@ -428,83 +508,82 @@ let masterKodeRosterState = [
     { id: 10, kode: 'TR', artiSistem: 'TRAINING', keterangan: 'TRAINING' }
 ];
 
-// Master Kode SPI Bulanan (otomatis terhubung ke Roster Daily dan bisa diperbarui tiap bulan)
-let masterKodeSpiState = [
-    { id: 1, tahun: 2026, bulan: 10, kodePengawas: 'GUNAKAN', kodeOperator: 'APD', keterangan: 'Kode SPI Bulan November 2026' },
-    { id: 2, tahun: 2026, bulan: 11, kodePengawas: 'UTAMAKAN', kodeOperator: 'SAFETY', keterangan: 'Kode SPI Bulan Desember 2026' }
-];
+// Master Kode SPI Harian per Tanggal (diisi di Master Data → Kode SPI atau disinkronkan dari Supabase)
+let masterKodeSpiState = [];
 
-let rentalBibState = [
-    {
-        id: 1, tanggal: '2026-11-20', no_unit: 'CR-80A', shift: 'Shift 1',
-        hm_awal: 8902.0, hm_akhir: 8910.5, total_hm: 8.5, hm_charge: 8.5,
-        rental_rate: 1500000, total: 12750000,
-        job: 'Lifting Engine & Transmisi HD785', operator: 'Ahmad Fauzi', pic_dept: 'Plant Heavy Equipment'
-    },
-    {
-        id: 2, tanggal: '2026-11-21', no_unit: 'CR-50B', shift: 'Shift 1',
-        hm_awal: 7120.5, hm_akhir: 7126.5, total_hm: 6.0, hm_charge: 8.0,
-        rental_rate: 1200000, total: 9600000,
-        job: 'Install Conveyor Roller & Motor Crusher', operator: 'Hendra Wijaya', pic_dept: 'Coal Processing'
-    },
-    {
-        id: 3, tanggal: '2026-11-22', no_unit: 'TH-02', shift: 'Shift 2',
-        hm_awal: 6405.0, hm_akhir: 6410.0, total_hm: 5.0, hm_charge: 5.0,
-        rental_rate: 750000, total: 3750000,
-        job: 'Material Handling Sparepart Warehouse', operator: 'Eko Prasetyo', pic_dept: 'Logistic & Supply'
-    },
-    {
-        id: 4, tanggal: '2026-10-18', no_unit: 'CR-80A', shift: 'Shift 1',
-        hm_awal: 8810.0, hm_akhir: 8819.0, total_hm: 9.0, hm_charge: 9.0,
-        rental_rate: 1500000, total: 13500000,
-        job: 'Relokasi Pompa Dewatering PIT Utara', operator: 'Ahmad Fauzi', pic_dept: 'Mine Operation'
-    },
-    {
-        id: 5, tanggal: '2026-10-25', no_unit: 'CR-50B', shift: 'Shift 2',
-        hm_awal: 7045.0, hm_akhir: 7052.5, total_hm: 7.5, hm_charge: 8.0,
-        rental_rate: 1200000, total: 9600000,
-        job: 'Maintenance Structure Hopper Jetty', operator: 'Hendra Wijaya', pic_dept: 'Port & Hauling'
-    }
-];
+function normalizeMasterSpiDateIso(rawDate) {
+    const clean = String(rawDate || '').trim();
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const y = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    const d = parseInt(m[3], 10);
+    if (y < 2020 || y > 2099 || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    return `${m[1]}-${m[2]}-${m[3]}`;
+}
 
-let bigCraneTimeframeState = [
-    {
-        id: 1,
-        no_unit: 'MC7001',
-        user: 'Plant Heavy Equipment',
-        pekerjaan: 'Lifting Engine & Transmisi HD785',
-        lokasi: 'Workshop Bay 3 BIB',
-        status: 'Schedule',
-        month: 10,
-        year: 2026,
-        planning: { 3: 'P', 4: 'P', 5: 'P', 12: 'P', 13: 'P', 20: 'P', 21: 'P' },
-        aktual: { 3: 'A', 4: 'A', 5: 'R', 6: 'A', 12: 'A', 13: 'C', 20: 'A' }
-    },
-    {
-        id: 2,
-        no_unit: 'GR501',
-        user: 'Coal Processing',
-        pekerjaan: 'Install Conveyor Roller & Motor Crusher',
-        lokasi: 'Crusher Plant BIB',
-        status: 'Open',
-        month: 10,
-        year: 2026,
-        planning: { 7: 'P', 8: 'P', 15: 'P', 16: 'P', 24: 'P', 25: 'P' },
-        aktual: { 7: 'A', 8: 'A', 15: 'R', 16: 'A' }
-    },
-    {
-        id: 3,
-        no_unit: 'MC7001',
-        user: 'Mine Operation',
-        pekerjaan: 'Relokasi Pompa Dewatering',
-        lokasi: 'PIT Utara BIB',
-        status: 'Done',
-        month: 9,
-        year: 2026,
-        planning: { 10: 'P', 11: 'P', 18: 'P' },
-        aktual: { 10: 'A', 11: 'A', 18: 'C' }
-    }
-];
+function makeMasterSpiDailyId(tanggalIso, fallbackId = 0) {
+    const cleanIso = normalizeMasterSpiDateIso(tanggalIso);
+    if (cleanIso) return Number(cleanIso.replace(/-/g, ''));
+    return Number(fallbackId) || Date.now();
+}
+
+function stripSpiDailyMetadata(rawKet) {
+    return String(rawKet || '')
+        .replace(/\s*\[SPI_DAILY:\{[\s\S]*\}\]\s*$/i, '')
+        .trim();
+}
+
+function unpackSupabaseMasterKodeSpiRows(cloudRows = []) {
+    const out = [];
+    const seenDates = new Set();
+    (Array.isArray(cloudRows) ? cloudRows : []).forEach((r) => {
+        if (!r) return;
+        const rawKet = String(r.keterangan || '');
+        const dailyMatch = rawKet.match(/\[SPI_DAILY:(\{[\s\S]*\})\]\s*$/i);
+        if (dailyMatch) {
+            try {
+                const dailyMap = JSON.parse(dailyMatch[1]);
+                if (dailyMap && typeof dailyMap === 'object' && !Array.isArray(dailyMap)) {
+                    Object.keys(dailyMap).sort().forEach((isoKey) => {
+                        const cleanIso = normalizeMasterSpiDateIso(isoKey);
+                        const entry = dailyMap[isoKey];
+                        if (!cleanIso || !entry || seenDates.has(cleanIso)) return;
+                        seenDates.add(cleanIso);
+                        const dtObj = new Date(cleanIso + 'T00:00:00');
+                        out.push({
+                            id: makeMasterSpiDailyId(cleanIso),
+                            tanggal: cleanIso,
+                            tahun: dtObj.getFullYear(),
+                            bulan: dtObj.getMonth(),
+                            kodePengawas: String(entry.p ?? entry.kodePengawas ?? '').trim().toUpperCase(),
+                            kodeOperator: String(entry.o ?? entry.kodeOperator ?? '').trim().toUpperCase(),
+                            keterangan: stripSpiDailyMetadata(entry.k ?? entry.keterangan ?? '')
+                        });
+                    });
+                    return;
+                }
+            } catch (_) { /* fallback ke baris bulanan standar */ }
+        }
+        const directIso = normalizeMasterSpiDateIso(r.tanggal || '');
+        const tahun = directIso ? Number(directIso.slice(0, 4)) : Number(r.tahun);
+        const bulan = directIso ? (Number(directIso.slice(5, 7)) - 1) : Number(r.bulan);
+        out.push({
+            id: directIso ? makeMasterSpiDailyId(directIso, r.id) : Number(r.id),
+            tanggal: directIso,
+            tahun,
+            bulan,
+            kodePengawas: String(r.kodePengawas ?? r.kode_pengawas ?? '').trim().toUpperCase(),
+            kodeOperator: String(r.kodeOperator ?? r.kode_operator ?? '').trim().toUpperCase(),
+            keterangan: stripSpiDailyMetadata(rawKet)
+        });
+    });
+    return out;
+}
+
+let rentalBibState = [];
+
+let bigCraneTimeframeState = [];
 
 const kpiPengawasStore = {}; // { [`${mpId}::${weekKey}`]: { sap, closing_rate, sqi, atr_individu, atr_anak_asuh, status, updatedAt } }
 
@@ -530,27 +609,95 @@ const ALL_DOC_KEYS = ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'SIMPOL', 'SI
  * Mengembalikan daftar kode dokumen wajib berdasarkan kategori jabatan/role.
  */
 function getAllowedDocsForRole(jabatan) {
-    const role = String(jabatan || '').trim().toLowerCase();
+    const role = String(jabatan || '').trim().toLowerCase()
+        .replace(/[&/+,._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
     if (!role) return [];
-    if (role.includes('admin')) {
+    // Admin & Section: cukup menampilkan Exp Permit (Permit BIB) dan MCU
+    if (/\badmin\b/.test(role) || role.includes('admin')) {
         return ['PERMIT_BIB', 'MCU'];
     }
-    if (role.includes('crane') || role.includes('telehandler') || role.includes('forklift') || role.includes('exca') || role.includes('dozer') || role.includes('lifting')) {
+    if (/\bsection\b|\bsec\s*head\b/.test(role)) {
+        return ['PERMIT_BIB', 'MCU'];
+    }
+    // Group Leader (GL): Permit BIB, Permit TIA, MCU, LOTOTO, dan SIO
+    if (/\bgroup\s*leader\b|\bgl\b|\bpengawas\b/.test(role)) {
+        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'SIO'];
+    }
+    // Operator Crane (serta Exca/Dozer/Lifting): Permit BIB, Permit TIA, SIMPOL, MCU, dan SIO
+    if (/\bcrane\b|\bexca|\bexcavator|\bdozer|\blifting\b|\b(pc|dz)\s*\d+/i.test(role)) {
         return ['PERMIT_BIB', 'PERMIT_TIA', 'SIMPOL', 'MCU', 'SIO'];
     }
-    if (role.includes('lt') || role.includes('wt') || role.includes('driver')) {
+    // Operator Telehandler & Operator Forklift: Permit BIB, SIMPOL, MCU, dan SIO (tanpa TIA)
+    if (/\btelehandler\b|\bforklift\b/.test(role)) {
+        return ['PERMIT_BIB', 'SIMPOL', 'MCU', 'SIO'];
+    }
+    // Operator LTWT & Driver Elf/Truck: Permit BIB, Permit TIA, SIMPOL, dan MCU
+    if (/\b(lt\s*wt|ltwt|lt|wt)\b|lube\s*truck|water\s*truck|\bdriver\b|\belf\b|\btruck\b/.test(role)) {
         return ['PERMIT_BIB', 'PERMIT_TIA', 'SIMPOL', 'MCU'];
     }
-    if (role.includes('rigger')) {
-        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'KETINGGIAN', 'SIO'];
+    // Rigger: Permit BIB, Permit TIA, MCU, LOTOTO, SIO, dan Sertifikat Ketinggian
+    if (/\brigger\b/.test(role)) {
+        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO', 'SIO', 'KETINGGIAN'];
     }
-    if (role.includes('oilman') || role.includes('washing')) {
+    // Oilman, Washingman, dan Helper Lowboy: Permit BIB, Permit TIA, MCU, dan LOTOTO
+    if (/\boil\s*man\b|\boilman\b|\bwash(?:ing)?\s*man\b|\bhelper\b|\blowboy\b/.test(role)) {
         return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'LOTOTO'];
     }
-    if (role.includes('group leader') || role.includes('gl') || role.includes('pengawas') || role.includes('section')) {
-        return ['PERMIT_BIB', 'PERMIT_TIA', 'MCU', 'SIO'];
-    }
     return ['PERMIT_BIB', 'MCU'];
+}
+
+const LEGACY_TIA_SUFFIX_REGEX = /\s*\(\s*TIA(?:\s+ELF)?\s*\)/gi;
+
+function stripLegacyTiaSuffix(rawNama) {
+    return String(rawNama || '')
+        .replace(LEGACY_TIA_SUFFIX_REGEX, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+}
+
+function isDriverElfRole(jabatan) {
+    return normalizeJabatanCanonicalKey(jabatan) === 'driver_elf';
+}
+
+function isOperatorLtWtRole(jabatan) {
+    return normalizeJabatanCanonicalKey(jabatan) === 'operator_lt_wt';
+}
+
+function supportsTiaTypeSelection(jabatan) {
+    return isOperatorLtWtRole(jabatan) || isDriverElfRole(jabatan);
+}
+
+function normalizeTiaJenisValue(rawVal) {
+    const clean = String(rawVal || '').trim().toUpperCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+    if (clean === 'TIA ELF') return 'TIA ELF';
+    if (clean === 'TIA') return 'TIA';
+    return '';
+}
+
+function getDefaultTiaJenisForRole(jabatan) {
+    return isDriverElfRole(jabatan) ? 'TIA ELF' : 'TIA';
+}
+
+function isActivePermitTiaDate(dateStr) {
+    if (!String(dateStr || '').trim()) return false;
+    if (typeof evaluateDocumentStatus !== 'function') return true;
+    const st = evaluateDocumentStatus('PERMIT_TIA', dateStr);
+    return Boolean(st && st.level !== 'none' && st.level !== 'mati');
+}
+
+function getManpowerTiaBadgeType(mp, fallbackJabatan = '') {
+    if (!mp || !mp.docs || !isActivePermitTiaDate(mp.docs.PERMIT_TIA)) return '';
+    const explicit = normalizeTiaJenisValue(mp.docs.PERMIT_TIA_JENIS || mp.docs.tia_jenis || '');
+    if (explicit) return explicit;
+    if (isDriverElfRole(fallbackJabatan) || isDriverElfRole(mp.jabatan)) return 'TIA ELF';
+    return 'TIA';
+}
+
+function handleMpTiaJenisUserChange(selEl) {
+    if (!selEl) return;
+    selEl.dataset.userPicked = '1';
 }
 
 /**
@@ -558,26 +705,54 @@ function getAllowedDocsForRole(jabatan) {
  */
 function updateDocumentFieldsByRole() {
     const roleVal = document.getElementById('mp-jabatan')?.value || '';
+    const isEditMode = Boolean((document.getElementById('mp-edit-id')?.value || '').trim());
+    const showAll = Boolean(document.getElementById('mp-docs-show-all')?.checked);
     const docsSection = document.getElementById('mp-docs-section');
+    const tiaJenisWrap = document.getElementById('mp-tia-jenis-wrap');
+    const tiaJenisEl = document.getElementById('mp-tia-jenis');
+    const tiaDateEl = document.getElementById('mp-exp-permit-tia');
+
+    const syncTiaTypeControl = () => {
+        if (!tiaJenisWrap || !tiaJenisEl) return;
+        const canSelectTiaType = supportsTiaTypeSelection(roleVal);
+        if (canSelectTiaType) {
+            tiaJenisWrap.classList.remove('hidden');
+            const prevRole = tiaJenisEl.dataset.lastRole || '';
+            const prevTiaDate = Boolean(String(tiaDateEl?.value || '').trim()) || tiaJenisEl.dataset.hadActiveTia === '1';
+            const keepElfOnSkillUp = isEditMode && prevTiaDate && isDriverElfRole(prevRole) && isOperatorLtWtRole(roleVal) && tiaJenisEl.value === 'TIA ELF';
+            if (keepElfOnSkillUp) {
+                tiaJenisEl.dataset.userPicked = '1';
+            } else if (tiaJenisEl.dataset.userPicked !== '1') {
+                tiaJenisEl.value = getDefaultTiaJenisForRole(roleVal);
+            }
+            tiaJenisEl.dataset.lastRole = roleVal;
+        } else {
+            tiaJenisWrap.classList.add('hidden');
+            tiaJenisEl.dataset.lastRole = roleVal;
+        }
+    };
+
     if (!docsSection) return;
 
-    if (!roleVal) {
+    if (!roleVal && !isEditMode && !showAll) {
         docsSection.classList.add('hidden');
+        syncTiaTypeControl();
         return;
     }
 
-    const allowed = getAllowedDocsForRole(roleVal);
+    const allowed = roleVal ? getAllowedDocsForRole(roleVal) : ['PERMIT_BIB', 'PERMIT_TIA', 'MCU'];
     docsSection.classList.remove('hidden');
     docsSection.querySelectorAll('[data-doc-field]').forEach(el => {
         const key = el.getAttribute('data-doc-field');
-        if (allowed.includes(key)) {
+        const hasFilledVal = Array.from(el.querySelectorAll('input')).some(inp => String(inp.value || '').trim() !== '');
+        if (showAll || allowed.includes(key) || hasFilledVal) {
             el.classList.remove('hidden');
         } else {
             el.classList.add('hidden');
         }
     });
+    syncTiaTypeControl();
 }
-
 const MCU_VALIDITY_MONTHS = 9;
 
 /**
@@ -684,14 +859,14 @@ const PAGE_META = {
     'roster:operator-forklift': { title: 'Roster SE — Operator Forklift', subtitle: 'Jadwal shift bulanan Operator Forklift' },
     'roster:operator-lt-wt': { title: 'Roster SE — Operator LT & WT', subtitle: 'Jadwal shift bulanan Operator Lube Truck & Water Truck' },
     'roster:operator-exca-dozer': { title: 'Roster SE — Operator Exca & Dozer', subtitle: 'Jadwal shift bulanan Operator Excavator & Dozer' },
-    'roster:driver-truck': { title: 'Roster SE — Driver Truck', subtitle: 'Jadwal shift bulanan Driver Truck' },
+    'roster:driver-elf': { title: 'Roster SE — Driver Elf', subtitle: 'Jadwal shift bulanan Driver Elf' },
     'roster:rigger-lowboy': { title: 'Roster SE — Rigger & Helper Lowboy', subtitle: 'Jadwal shift bulanan Rigger & Helper Lowboy' },
     'roster:oilman': { title: 'Roster SE — Oilman', subtitle: 'Jadwal shift bulanan Oilman' },
     'roster:washingman': { title: 'Roster SE — Washingman', subtitle: 'Jadwal shift bulanan Washingman' },
     'master:manpower': { title: 'Master Data — Nama Manpower', subtitle: 'Atur master personil terhubung ke seluruh tabel, filter, & dropdown aplikasi' },
     'master:jabatan': { title: 'Master Data — Jabatan', subtitle: 'Atur daftar jabatan/role yang terhubung ke filter & pemetaan dokumen wajib' },
     'master:perusahaan': { title: 'Master Data — Perusahaan', subtitle: 'Atur daftar perusahaan mitra/kontraktor terhubung ke data manpower' },
-    'master:unit': { title: 'Master Data — Unit, HM Rate & Rental Rate', subtitle: 'Atur nama unit, type unit, target HM rate, & harga rental per unit' },
+    'master:unit': { title: 'Master Data — Unit, HM Charge & Rental Rate', subtitle: 'Atur nama unit, type unit, standar HM charge, & harga rental per unit' },
     'master:kode-roster': { title: 'Master Data — Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
     'master:kode-spi': { title: 'Master Data — Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
     'searching': { title: 'Searching', subtitle: 'Cari menu, sub-menu, dan data karyawan lintas seluruh modul' },
@@ -700,6 +875,97 @@ const PAGE_META = {
 
 const SIDEBAR_DROPDOWN_KEYS = ['dashboard', 'performa', 'utilitas', 'operasional', 'roster'];
 let activeRosterViewMode = 'roster-all'; // 'roster-all' | 'roster-personal' | 'roster-daily'
+
+/* =====================================================================
+ * 1B. NATIVE MOBILE BACK-GESTURE & BROWSER HISTORY STACK (SPA)
+ *     - Beranda (depth 0) = Halaman Utama -> swipe back langsung tutup app
+ *     - Setiap perpindahan menu/sub-menu/chat di-push agar swipe back
+ *       kembali berurutan ke menu terakhir hingga Beranda.
+ * ===================================================================== */
+let _pantauHistoryInitialized = false;
+let _pantauHistoryPushSupported = false;
+let _pantauHistoryDepth = 0;
+let _pantauHandlingPopState = false;
+let _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+
+function initPantauSpaHistory() {
+    if (_pantauHistoryInitialized || typeof window === 'undefined') return;
+    _pantauHistoryInitialized = true;
+
+    const rootState = { pantauNav: true, depth: 0, section: 'informasi', subSection: '', chatId: null };
+    try {
+        window.history.replaceState(rootState, '');
+        _pantauHistoryPushSupported = true;
+    } catch (_) {
+        _pantauHistoryPushSupported = false;
+    }
+    _pantauHistoryDepth = 0;
+    _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+
+    window.addEventListener('popstate', (event) => {
+        // Tutup drawer/modal ringan yang mungkin sedang terbuka saat back gesture
+        if (typeof closeMobileSubmenuDrawer === 'function') closeMobileSubmenuDrawer();
+        if (typeof closeMobileFilterDrawer === 'function') closeMobileFilterDrawer(true);
+        if (typeof closePantauThemeModal === 'function') closePantauThemeModal();
+
+        const st = event.state;
+        const targetSec = (st && st.pantauNav && st.section) ? st.section : 'informasi';
+        const targetChat = (st && st.pantauNav && st.chatId !== null && st.chatId !== undefined) ? Number(st.chatId) : null;
+        const targetSub = targetChat !== null
+            ? String(targetChat)
+            : ((st && st.pantauNav && st.subSection) ? st.subSection : null);
+        const nextDepth = (st && st.pantauNav && Number.isFinite(Number(st.depth))) ? Math.max(0, Number(st.depth)) : 0;
+
+        _pantauHistoryDepth = nextDepth;
+        if (_pantauNavFallbackStack.length > nextDepth + 1) {
+            _pantauNavFallbackStack.length = nextDepth + 1;
+        }
+
+        // Jika UI sudah persis berada di halaman target (mis. hasil rewind history.go(-N)), lewati render ulang
+        const curChat = (currentSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
+        const sameSec = currentSection === targetSec;
+        const sameSub = targetSec === 'informasi'
+            ? (curChat === targetChat)
+            : (currentSubSection === (targetSub || currentSubSection));
+        if (sameSec && sameSub) return;
+
+        _pantauHandlingPopState = true;
+        try {
+            navigateTo(targetSec, targetSub, { fromPopState: true });
+        } finally {
+            _pantauHandlingPopState = false;
+        }
+    });
+}
+
+function handleMobileAppBack() {
+    if (_pantauHistoryPushSupported && _pantauHistoryDepth > 0) {
+        try {
+            window.history.back();
+            return;
+        } catch (_) { /* fallback ke stack memori */ }
+    }
+    if (_pantauNavFallbackStack.length > 1) {
+        _pantauNavFallbackStack.pop();
+        const prev = _pantauNavFallbackStack[_pantauNavFallbackStack.length - 1];
+        _pantauHistoryDepth = Math.max(0, _pantauNavFallbackStack.length - 1);
+        if (prev) {
+            navigateTo(prev.section || 'informasi', prev.chatId !== null ? String(prev.chatId) : (prev.subSection || null), { fromPopState: true });
+            return;
+        }
+    }
+    const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
+    const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+    if (window.innerWidth < 1024 && role !== 'karyawan' && overflowSections.includes(currentSection)) {
+        navigateTo('profil', null, { skipHistory: true });
+        return;
+    }
+    navigateTo('informasi', null, { skipHistory: true });
+}
+
+if (typeof window !== 'undefined') {
+    initPantauSpaHistory();
+}
 
 function setSidebarDropdown(menuKey, isOpen) {
     if (menuKey === 'dashboard' && typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() === 'karyawan') {
@@ -712,8 +978,8 @@ function setSidebarDropdown(menuKey, isOpen) {
         else submenu.classList.add('hidden');
     }
     if (chevron) {
-        if (isOpen) chevron.classList.add('rotate-180');
-        else chevron.classList.remove('rotate-180');
+        if (isOpen) chevron.classList.add('rotate-90');
+        else chevron.classList.remove('rotate-90');
     }
 }
 
@@ -726,7 +992,9 @@ function toggleSidebarDropdown(menuKey) {
     });
 }
 
-function navigateTo(section, subSection = null) {
+function navigateTo(section, subSection = null, opts = {}) {
+    initPantauSpaHistory();
+
     if (typeof resolveAllowedNavigationTarget === 'function') {
         const resolved = resolveAllowedNavigationTarget(section, subSection);
         if (resolved.redirected && resolved.reason && typeof showToast === 'function') {
@@ -735,10 +1003,45 @@ function navigateTo(section, subSection = null) {
         section = resolved.section;
         subSection = resolved.subSection || null;
     }
+    if (section === 'roster' && typeof normalizeRosterSubMenuKey === 'function' && subSection && !['roster-all', 'roster-personal', 'roster-daily'].includes(subSection)) {
+        subSection = normalizeRosterSubMenuKey(subSection);
+    }
+
+    const prevSection = currentSection;
+    const prevSubSection = currentSubSection;
+    const prevChatId = (prevSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
+
+    const defaultSubs = { dashboard: 'kpi-se', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-all', master: 'manpower' };
+    const nextChatId = (section === 'informasi' && subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
+    const nextSubSection = section === 'informasi'
+        ? (nextChatId !== null ? String(nextChatId) : '')
+        : (subSection || defaultSubs[section] || '');
+
+    // Kelola stack Browser History agar geser-kembali HP (Android/iOS) mundur ke menu terakhir -> Beranda -> tutup app
+    if (!opts.fromPopState && !_pantauHandlingPopState && !opts.skipHistory) {
+        const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
+        if (isChanged) {
+            const isGoingToRootHome = (section === 'informasi' && nextChatId === null);
+            if (isGoingToRootHome) {
+                const rewindSteps = _pantauHistoryDepth;
+                _pantauHistoryDepth = 0;
+                _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+                if (_pantauHistoryPushSupported && rewindSteps > 0) {
+                    try { window.history.go(-rewindSteps); } catch (_) { /* ignore */ }
+                }
+            } else {
+                _pantauHistoryDepth += 1;
+                const nextState = { pantauNav: true, depth: _pantauHistoryDepth, section, subSection: nextSubSection, chatId: nextChatId };
+                _pantauNavFallbackStack.push({ section, subSection: nextSubSection, chatId: nextChatId });
+                if (_pantauHistoryPushSupported) {
+                    try { window.history.pushState(nextState, ''); } catch (_) { _pantauHistoryPushSupported = false; }
+                }
+            }
+        }
+    }
 
     currentSection = section;
-    const defaultSubs = { dashboard: 'kpi-se', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-all', master: 'manpower' };
-    currentSubSection = subSection || defaultSubs[section] || '';
+    currentSubSection = nextSubSection;
 
     // 1. Tampilkan section aktif
     document.querySelectorAll('.spa-section').forEach(sec => {
@@ -770,6 +1073,7 @@ function navigateTo(section, subSection = null) {
                 sub.classList.remove('flex');
             }
         });
+        if (currentSubSection === 'kpi-se' && typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
         if (currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
         if (currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
     } else if (section === 'performa') {
@@ -810,12 +1114,24 @@ function navigateTo(section, subSection = null) {
         });
         if (typeof renderOperasionalSeSection === 'function') renderOperasionalSeSection(currentSubSection);
     } else if (section === 'roster') {
+        const teamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
         const isViewSwitch = ['roster-all', 'roster-personal', 'roster-daily'].includes(currentSubSection);
         if (isViewSwitch) {
             activeRosterViewMode = currentSubSection;
+            if (currentSubSection === 'roster-all' && teamInfo?.isManpower) {
+                if (!Array.isArray(teamInfo.allowedRosterSubTabs) || !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+                    activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+                }
+            }
         } else {
             activeRosterViewMode = 'roster-all';
-            activeRosterSubMenu = currentSubSection || 'all';
+            activeRosterSubMenu = currentSubSection || (teamInfo?.isManpower ? teamInfo.defaultRosterSubTab : 'all');
+        }
+
+        if (teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs)) {
+            if (!teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+                activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+            }
         }
 
         ['roster-all', 'roster-personal', 'roster-daily'].forEach(mode => {
@@ -826,16 +1142,24 @@ function navigateTo(section, subSection = null) {
             }
         });
 
-        document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
-            const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
-            btn.className = isAct
-                ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
-                : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
-        });
+        if (typeof syncRosterCategoryBarForUser === 'function') {
+            syncRosterCategoryBarForUser();
+        } else {
+            document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
+                const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
+                btn.className = isAct
+                    ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
+                    : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
+            });
+        }
 
         if (activeRosterViewMode === 'roster-personal') {
+            if (teamInfo?.isManpower && typeof resetRosterPersonalDefaultToSelf === 'function') {
+                resetRosterPersonalDefaultToSelf();
+            }
             if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
         } else if (activeRosterViewMode === 'roster-daily') {
+            if (typeof syncRosterDailyFormatsForUser === 'function') syncRosterDailyFormatsForUser(false);
             if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
         } else {
             renderRosterTable();
@@ -909,48 +1233,477 @@ function navigateTo(section, subSection = null) {
             : meta.title;
     }
     if (subEl) subEl.textContent = meta.subtitle;
+
+    // 7. Mode Hemat Egress: lazy-sync data grup section hanya saat dibuka
+    if (typeof ensureSectionSyncedFromSupabase === 'function') {
+        ensureSectionSyncedFromSupabase(section, currentSubSection);
+    }
 }
 /* =====================================================================
  * 2. CHART.JS (BIG CRANE DONUT & BOOKING/KPI LINE) & FILTER DASHBOARD
  * ===================================================================== */
 const CHART_DATASETS = {
     kpi: {
-        labels: ['W41', 'W42', 'W43', 'W44', 'W45', 'W46', 'W47', 'W48'],
-        actual: [90.2, 91.5, 92.1, 89.8, 93.4, 92.6, 94.1, 94.8],
-        target: [88, 88, 88, 88, 88, 88, 88, 88],
+        labels: [],
+        actual: [],
+        target: [],
         actualLabel: 'Aktual KPI SE (%)',
         targetLabel: 'Target Minimum (%)'
     },
     booking: {
-        labels: ['W41', 'W42', 'W43', 'W44', 'W45', 'W46', 'W47', 'W48'],
-        actual: [31, 34, 36, 30, 38, 35, 40, 37],
-        target: [32, 32, 34, 34, 35, 35, 36, 36],
+        labels: [],
+        actual: [],
+        target: [],
         actualLabel: 'Realisasi Job Lifting',
         targetLabel: 'Plan Job Lifting'
     }
 };
 
-function computeKpiSeWeekMetrics(weekNum) {
-    const w = Number(weekNum) || 1;
-    const lt = Number((92.2 + ((w * 7) % 11) * 0.42).toFixed(1));
-    const wt = Number((88.4 + ((w * 5 + 2) % 9) * 0.55).toFixed(1));
-    const wash = Number((84.5 + ((w * 9 + 1) % 10) * 0.58).toFixed(1));
-    const ua = Number((90.6 + ((w * 3 + 4) % 8) * 0.48).toFixed(1));
-    const avgKpi = Number(((lt + wt + wash + ua) / 4).toFixed(1));
-    const jobs = 30 + ((w * 5 + 3) % 13);
-    const op = 64 + ((w * 3) % 13);
-    const mt = 7 + ((w * 2) % 7);
-    const sb = Math.max(5, 100 - op - mt);
-    return { lt, wt, wash, ua, avgKpi, jobs, donut: [op, sb, mt] };
+function parseLooseDateIsoForKpi(rawStr) {
+    const s = String(rawStr || '').trim();
+    if (!s) return null;
+    const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmy) return new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+    return null;
+}
+
+function isDateWithinWeekObj(dateObj, weekObj) {
+    if (!dateObj || isNaN(dateObj.getTime()) || !weekObj?.startDate || !weekObj?.endDate) return false;
+    const t = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()).getTime();
+    const s = new Date(weekObj.startDate.getFullYear(), weekObj.startDate.getMonth(), weekObj.startDate.getDate()).getTime();
+    const e = new Date(weekObj.endDate.getFullYear(), weekObj.endDate.getMonth(), weekObj.endDate.getDate()).getTime();
+    return t >= s && t <= e;
+}
+
+function computeKpiSeWeekMetrics(weekObjOrNum) {
+    const allWeeks = typeof getAvailableCalendarWeeks === 'function' ? getAvailableCalendarWeeks() : [];
+    const weekObj = (weekObjOrNum && typeof weekObjOrNum === 'object')
+        ? weekObjOrNum
+        : (allWeeks.find(w => w.weekNum === Number(weekObjOrNum)) || null);
+
+    if (typeof initOperasionalSeState === 'function') initOperasionalSeState();
+    const ltWtList = (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState))
+        ? opsLtWtState
+        : ((typeof window !== 'undefined' && Array.isArray(window.opsLtWtState)) ? window.opsLtWtState : []);
+    const liftList = (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState))
+        ? opsLiftingState
+        : ((typeof window !== 'undefined' && Array.isArray(window.opsLiftingState)) ? window.opsLiftingState : []);
+
+    const weekLtWt = weekObj
+        ? ltWtList.filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tglAction) || parseLooseDateIsoForKpi(r.plan) || parseLooseDateIsoForKpi(r.timestamp), weekObj))
+        : [];
+    const weekLift = weekObj
+        ? liftList.filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tglPelaksanaan) || parseLooseDateIsoForKpi(r.timestamp), weekObj))
+        : [];
+
+    const isDone = (st) => {
+        const s = String(st || '').trim().toLowerCase();
+        if (!s || s.includes('non_ach') || s.includes('non ach') || s.includes('not ach')) return false;
+        return s === 'ach' || s === 'achieved' || s === 'achieve' || s === 'done' || s === 'close' || s === 'closed' || s === 'selesai' || s === 'complete' || s === 'completed';
+    };
+    const calcPct = (arr) => arr.length ? Number(((arr.filter(r => isDone(r.status)).length / arr.length) * 100).toFixed(1)) : 0;
+
+    const ltRows = weekLtWt.filter(r => {
+        const j = String(r.jenisJob || '').toLowerCase();
+        const a = String(r.armada || '').toLowerCase();
+        return j.includes('lube') || j.includes('grease') || a.startsWith('lt');
+    });
+    const washRows = weekLtWt.filter(r => String(r.jenisJob || '').toLowerCase().includes('wash'));
+    const wtRows = weekLtWt.filter(r => {
+        const j = String(r.jenisJob || '').toLowerCase();
+        const a = String(r.armada || '').toLowerCase();
+        return (j.includes('water') || a.startsWith('wt')) && !j.includes('wash');
+    });
+
+    const lt = calcPct(ltRows);
+    const wt = calcPct(wtRows);
+    const wash = calcPct(washRows);
+
+    // Hitung UA Unit Lifting aktual dari uaWeeklyUploadState atau hmUaRecordsState
+    const liftingUnits = (Array.isArray(komisioningState) ? komisioningState : []).filter(u => u.kategori_unit === 'lifting');
+    let ua = 0;
+    if (weekObj && liftingUnits.length) {
+        const uaVals = [];
+        liftingUnits.forEach(u => {
+            const uKey = normalizeUnitKey(u.no_unit);
+            const rate = Number(u.hm_rate) > 0 ? Number(u.hm_rate) : 10;
+            const wkRec = uaWeeklyUploadState[`${uKey}::${weekObj.key}`];
+            if (wkRec && Number(wkRec.total) > 0) {
+                const denom = Math.max(1, Number(wkRec.count || 1)) * rate;
+                uaVals.push(Math.min(100, (Number(wkRec.total) / denom) * 100));
+            } else {
+                let sumDiff = 0;
+                let shiftCnt = 0;
+                Object.values(hmUaRecordsState).forEach(rec => {
+                    if (normalizeUnitKey(rec.unit) !== uKey) return;
+                    if (!isDateWithinWeekObj(parseLooseDateIsoForKpi(rec.date), weekObj)) return;
+                    sumDiff += Number(rec.hm_diff || 0);
+                    shiftCnt++;
+                });
+                if (shiftCnt > 0) {
+                    uaVals.push(Math.min(100, (sumDiff / (shiftCnt * rate)) * 100));
+                }
+            }
+        });
+        if (uaVals.length) {
+            ua = Number((uaVals.reduce((a, b) => a + b, 0) / uaVals.length).toFixed(1));
+        }
+    }
+
+    const activeMetrics = [lt, wt, wash, ua].filter(v => v > 0);
+    const avgKpi = activeMetrics.length
+        ? Number((activeMetrics.reduce((a, b) => a + b, 0) / activeMetrics.length).toFixed(1))
+        : 0;
+
+    const planJobs = weekLift.length;
+    const doneJobs = weekLift.filter(r => isDone(r.status)).length;
+    const totalOpsJobs = weekLtWt.length + weekLift.length;
+
+    const weekRentals = weekObj
+        ? (Array.isArray(rentalBibState) ? rentalBibState : []).filter(r => isDateWithinWeekObj(parseLooseDateIsoForKpi(r.tanggal), weekObj))
+        : [];
+    const bibRequests = weekRentals.length + weekLift.length;
+
+    // Donut Big Crane dari data aktual bigCraneTimeframeState pada bulan/tahun week terpilih
+    let opCount = 0;
+    let sbCount = 0;
+    let mtCount = 0;
+    if (weekObj && Array.isArray(bigCraneTimeframeState)) {
+        const targetYear = weekObj.year;
+        const targetMonths = Array.isArray(weekObj.months) ? weekObj.months : [weekObj.startDate.getMonth()];
+        bigCraneTimeframeState.forEach(item => {
+            if (Number(item.year) !== Number(targetYear) || !targetMonths.includes(Number(item.month))) return;
+            Object.values(item.aktual || {}).forEach(code => {
+                const c = String(code || '').toUpperCase();
+                if (c === 'A') opCount++;
+                else if (c === 'R') sbCount++;
+                else if (c === 'C') mtCount++;
+            });
+            Object.values(item.planning || {}).forEach(code => {
+                const c = String(code || '').toUpperCase();
+                if (c === 'P') sbCount++;
+            });
+        });
+    }
+
+    const todayIso = getTodayISO();
+    const operatingUnitsToday = new Set();
+    Object.values(hmUaRecordsState).forEach(rec => {
+        if (rec.date === todayIso) operatingUnitsToday.add(normalizeUnitKey(rec.unit));
+    });
+    const standbyUnits = Math.max(0, (Array.isArray(komisioningState) ? komisioningState.length : 0) - operatingUnitsToday.size);
+
+    return {
+        lt, wt, wash, ua, avgKpi,
+        jobs: totalOpsJobs,
+        liftPlan: planJobs,
+        liftDone: doneJobs,
+        bibRequests,
+        standbyUnits,
+        donut: [opCount, sbCount, mtCount]
+    };
+}
+
+/* =====================================================================
+ * MOBILE GLOSSY THEME-COLOR, SPLASH INTRO, STAGGER & COUNT-UP ENGINE
+ * ===================================================================== */
+let _pantauSplashActive = false;
+let _pantauSplashPlayed = false;
+
+function syncMobileThemeColor(mode = 'app') {
+    const themeColorMap = {
+        'warm-linen': '#F2EEE7',
+        'emerald-glass': '#F3F9F7',
+        'porcelain-obsidian': '#F4F4F5',
+        'cloud-ice': '#E8EEF7'
+    };
+    let activeTheme = document.documentElement.getAttribute('data-pantau-theme') || '';
+    if (!themeColorMap[activeTheme]) {
+        try {
+            activeTheme = localStorage.getItem('pantau_se_theme_v1') || 'porcelain-obsidian';
+        } catch (_) {
+            activeTheme = 'porcelain-obsidian';
+        }
+    }
+    const color = (typeof getActivePantauThemeMeta === 'function' && getActivePantauThemeMeta()?.themeColor)
+        || themeColorMap[activeTheme]
+        || '#F4F4F5';
+
+    document.documentElement.style.backgroundColor = color;
+
+    let meta = document.getElementById('pantau-theme-color-meta') || document.querySelector('meta[name="theme-color"]');
+    if (!meta && document.head) {
+        meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        meta.id = 'pantau-theme-color-meta';
+        document.head.appendChild(meta);
+    }
+    if (meta && meta.getAttribute('content') !== color) {
+        meta.setAttribute('content', color);
+    }
+    const msMeta = document.querySelector('meta[name="msapplication-navbutton-color"]');
+    if (msMeta && msMeta.getAttribute('content') !== color) {
+        msMeta.setAttribute('content', color);
+    }
+}
+
+function animateNumericElement(el, targetValue, options = {}) {
+    if (!el) return;
+    const {
+        decimals = 0,
+        suffix = '',
+        prefix = '',
+        duration = 960,
+        forceFromOne = false
+    } = options;
+
+    const target = Number(targetValue);
+    if (!Number.isFinite(target)) return;
+
+    const prevTarget = el.dataset.pantauNumTarget !== undefined ? Number(el.dataset.pantauNumTarget) : null;
+    el.dataset.pantauNumTarget = String(target);
+    el.dataset.pantauNumDecimals = String(decimals);
+    el.dataset.pantauNumSuffix = suffix;
+    el.dataset.pantauNumPrefix = prefix;
+
+    const formatVal = (v) => `${prefix}${decimals > 0 ? v.toFixed(decimals) : Math.round(v)}${suffix}`;
+
+    if (el._pantauAnimRaf) {
+        cancelAnimationFrame(el._pantauAnimRaf);
+        el._pantauAnimRaf = null;
+    }
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (target <= 0 || reducedMotion || _pantauSplashActive) {
+        el.textContent = formatVal(target);
+        return;
+    }
+
+    // Jika nilainya tidak berubah & tidak dipaksa replay, langsung tampilkan agar tidak berkedip
+    if (!forceFromOne && prevTarget !== null && Math.abs(prevTarget - target) < 0.001) {
+        el.textContent = formatVal(target);
+        return;
+    }
+
+    // Mulai menghitung dari 1 menuju angka asli (atau dari 0.1 bila angka asli < 1)
+    const startVal = target >= 1 ? 1 : 0.1;
+    if (Math.abs(target - startVal) < 0.001) {
+        el.textContent = formatVal(target);
+        return;
+    }
+
+    const startTime = performance.now();
+    const tick = (now) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / duration);
+        const eased = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+        const current = startVal + (target - startVal) * eased;
+        el.textContent = formatVal(progress >= 1 ? target : current);
+        if (progress < 1) {
+            el._pantauAnimRaf = requestAnimationFrame(tick);
+        } else {
+            el._pantauAnimRaf = null;
+        }
+    };
+    el.textContent = formatVal(startVal);
+    el._pantauAnimRaf = requestAnimationFrame(tick);
+}
+
+function replayDashboardCountUp() {
+    const pctIds = ['kpi-lt-val', 'kpi-wt-val', 'kpi-wash-val', 'kpi-ua-val'];
+    pctIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const raw = el.dataset.pantauNumTarget !== undefined
+            ? Number(el.dataset.pantauNumTarget)
+            : parseFloat(String(el.textContent || '0').replace(/[^0-9.\-]/g, ''));
+        if (Number.isFinite(raw) && raw > 0) {
+            setTimeout(() => {
+                animateNumericElement(el, raw, { decimals: 1, suffix: '%', duration: 980, forceFromOne: true });
+            }, 90 + idx * 70);
+        }
+    });
+
+    const intIds = ['overview-job-count', 'overview-bib-count', 'overview-standby-count', 'overview-warning-count'];
+    intIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const raw = el.dataset.pantauNumTarget !== undefined
+            ? Number(el.dataset.pantauNumTarget)
+            : parseInt(String(el.textContent || '0').replace(/[^0-9\-]/g, ''), 10);
+        if (Number.isFinite(raw) && raw > 0) {
+            setTimeout(() => {
+                animateNumericElement(el, raw, { decimals: 0, duration: 920, forceFromOne: true });
+            }, 340 + idx * 75);
+        }
+    });
+}
+
+function triggerDashboardEntranceAnimation() {
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+
+    const cleanupTargets = [];
+    const applyStagger = (nodes, cls, baseDelay, stepDelay) => {
+        nodes.forEach((node, idx) => {
+            if (!node) return;
+            node.classList.remove('pantau-stagger-card', 'pantau-stagger-nav');
+            void node.offsetWidth;
+            node.style.setProperty('--pantau-delay', `${baseDelay + idx * stepDelay}ms`);
+            node.classList.add(cls);
+            cleanupTargets.push(node);
+        });
+    };
+
+    // 1. Stagger item menu (Sidebar Desktop atau Bottom Nav Mobile)
+    const isMobile = window.innerWidth < 1024;
+    if (isMobile) {
+        const dockBtns = Array.from(document.querySelectorAll('#mobile-bottom-nav .mob-nav-btn'));
+        applyStagger(dockBtns, 'pantau-stagger-nav', 40, 55);
+    } else {
+        const sidebarItems = Array.from(document.querySelectorAll('#desktop-sidebar .nav-sidebar-item')).filter(
+            (el) => !el.classList.contains('hidden') && el.offsetParent !== null
+        );
+        applyStagger(sidebarItems, 'pantau-stagger-nav', 30, 48);
+    }
+
+    // 2. Stagger kartu & grafik pada section yang sedang tampil (prioritas Dashboard KPI SE)
+    const kpiSub = document.getElementById('sub-kpi-se');
+    const isKpiSeVisible = kpiSub && !kpiSub.classList.contains('hidden') && !document.getElementById('section-dashboard')?.classList.contains('hidden');
+
+    if (isKpiSeVisible) {
+        const filterBar = kpiSub.children[0];
+        const activePanel = kpiSub.querySelector('.kpi-se-tab-panel:not(.hidden)');
+        const panelCards = activePanel
+            ? Array.from(activePanel.querySelectorAll('.rounded-xl, .rounded-2xl')).filter(el => el.offsetParent !== null).slice(0, 10)
+            : [];
+        const orderedCards = [filterBar, ...panelCards].filter(Boolean);
+
+        applyStagger(orderedCards, 'pantau-stagger-card', 45, 58);
+        if (typeof renderAllKpiSeSubDashboards === 'function') {
+            setTimeout(() => renderAllKpiSeSubDashboards(), 120);
+        }
+    } else {
+        const activeSection = document.querySelector('.spa-section:not(.hidden)');
+        if (activeSection) {
+            const directCards = Array.from(activeSection.querySelectorAll(':scope > div:not(.hidden), :scope > div:not(.hidden) > div:not(.hidden)'))
+                .filter((el) => el.offsetParent !== null)
+                .slice(0, 10);
+            applyStagger(directCards, 'pantau-stagger-card', 55, 68);
+        }
+    }
+
+    // Bersihkan class animasi setelah selesai agar hover & sticky bekerja penuh tanpa side effect
+    setTimeout(() => {
+        cleanupTargets.forEach((node) => {
+            node.classList.remove('pantau-stagger-card', 'pantau-stagger-nav');
+            node.style.removeProperty('--pantau-delay');
+        });
+    }, 1650);
+}
+
+function playPantauSplashIntro(opts = {}) {
+    const force = Boolean(opts.force);
+    const splash = document.getElementById('pantau-splash-screen');
+    const logo = document.getElementById('pantau-splash-logo');
+    if (!splash || !logo) {
+        triggerDashboardEntranceAnimation();
+        return;
+    }
+    if (!force && _pantauSplashPlayed) return;
+    _pantauSplashPlayed = true;
+
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+        splash.classList.add('is-hidden');
+        _pantauSplashActive = false;
+        return;
+    }
+
+    _pantauSplashActive = true;
+    syncMobileThemeColor('app');
+
+    const isStandalonePwa = document.documentElement.classList.contains('is-pwa-standalone')
+        || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+
+    // Reset state agar animasi berjalan mulus
+    splash.classList.remove('is-hidden', 'is-fading-out', 'is-playing', 'is-exiting');
+    logo.classList.remove('is-entering', 'is-continuing', 'is-exiting');
+    void logo.offsetWidth;
+
+    // Fase 1:
+    // - Mode PWA Standalone (HP): lanjutkan langsung dari logo OS splash (scale 1 -> pulse hidup) agar terasa 1 logo utuh tanpa muncul 2x
+    // - Mode Browser biasa: Zoom In-Out dari kecil -> besar -> settle halus
+    splash.classList.add('is-playing');
+    logo.classList.add(isStandalonePwa ? 'is-continuing' : 'is-entering');
+
+    const exitDelay = isStandalonePwa ? 700 : 940;
+    const fadeDelay = isStandalonePwa ? 920 : 1160;
+    const hideDelay = isStandalonePwa ? 1380 : 1620;
+
+    // Fase 2: Keluar meluncur cepat ke kiri layar seperti ditarik + motion blur
+    setTimeout(() => {
+        splash.classList.add('is-exiting');
+        logo.classList.remove('is-entering', 'is-continuing');
+        void logo.offsetWidth;
+        logo.classList.add('is-exiting');
+    }, exitDelay);
+
+    // Fase 3: Backdrop memudar & tampilkan halaman aktif (Dashboard stagger / atau Login Screen bila belum login)
+    setTimeout(() => {
+        _pantauSplashActive = false;
+        splash.classList.add('is-fading-out');
+        const authScreen = document.getElementById('pantau-auth-screen');
+        const isAuthVisible = authScreen && !authScreen.classList.contains('hidden');
+        if (isAuthVisible) {
+            if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('auth');
+            const authHero = document.getElementById('auth-hero-image');
+            const authForm = document.getElementById('auth-form-col');
+            [authHero, authForm].forEach((node, idx) => {
+                if (!node) return;
+                node.classList.remove('pantau-stagger-card');
+                void node.offsetWidth;
+                node.style.setProperty('--pantau-delay', `${40 + idx * 110}ms`);
+                node.classList.add('pantau-stagger-card');
+                setTimeout(() => {
+                    node.classList.remove('pantau-stagger-card');
+                    node.style.removeProperty('--pantau-delay');
+                }, 900);
+            });
+            if (window.innerWidth >= 768) {
+                setTimeout(() => document.getElementById('auth-input-username')?.focus(), 320);
+            }
+        } else {
+            triggerDashboardEntranceAnimation();
+        }
+    }, fadeDelay);
+
+    // Fase 4: Sembunyikan elemen splash sepenuhnya
+    setTimeout(() => {
+        splash.classList.add('is-hidden');
+        splash.classList.remove('is-fading-out', 'is-playing', 'is-exiting');
+        logo.classList.remove('is-entering', 'is-continuing', 'is-exiting');
+    }, hideDelay);
 }
 
 function updateKpiCardTrend(valId, prevId, trendId, currVal, prevVal) {
-    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    setTxt(valId, `${currVal.toFixed(1)}%`);
-    setTxt(prevId, `${prevVal.toFixed(1)}%`);
+    const valEl = document.getElementById(valId);
+    if (valEl) {
+        animateNumericElement(valEl, Number(currVal || 0), { decimals: 1, suffix: '%', duration: 950 });
+    }
+    const prevEl = document.getElementById(prevId);
+    if (prevEl) prevEl.textContent = `${prevVal.toFixed(1)}%`;
     const diff = Number((currVal - prevVal).toFixed(1));
     const trendEl = document.getElementById(trendId);
     if (!trendEl) return;
+    if (currVal === 0 && prevVal === 0) {
+        trendEl.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500';
+        trendEl.innerHTML = '0.0%';
+        return;
+    }
     const isUp = diff >= 0;
     trendEl.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold ${isUp ? 'bg-emerald-50 text-emerald-600' : 'bg-red-50 text-red-600'}`;
     trendEl.innerHTML = `<i class="fa-solid ${isUp ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down'}"></i> ${isUp ? '+' : ''}${diff.toFixed(1)}%`;
@@ -961,17 +1714,18 @@ function syncKpiSeWeeklyDatasets(selectedWeekKey) {
     const currInfo = typeof getCurrentCalendarWeekInfo === 'function' ? getCurrentCalendarWeekInfo() : null;
     let idx = allWeeks.findIndex(w => w.key === selectedWeekKey);
     if (idx < 0) idx = allWeeks.length - 1;
-    const selectedWeek = allWeeks[idx] || currInfo || { key: '2026-W48', weekNum: 48, label: 'W48 2026', shortRange: '22 Nov – 28 Nov' };
+    const selectedWeek = allWeeks[idx] || currInfo || { key: '', weekNum: 1, label: 'Week 1', shortRange: '' };
 
     const windowWeeks = allWeeks.length
         ? allWeeks.slice(Math.max(0, idx - 7), idx + 1)
-        : Array.from({ length: 8 }, (_, i) => ({ weekNum: 41 + i, label: `W${41 + i} 2026` }));
+        : [];
 
     const labels = windowWeeks.map(w => `W${w.weekNum}`);
-    const kpiActual = windowWeeks.map(w => computeKpiSeWeekMetrics(w.weekNum).avgKpi);
+    const weekMetrics = windowWeeks.map(w => computeKpiSeWeekMetrics(w));
+    const kpiActual = weekMetrics.map(m => m.avgKpi);
     const kpiTarget = windowWeeks.map(() => 88);
-    const bookActual = windowWeeks.map(w => computeKpiSeWeekMetrics(w.weekNum).jobs);
-    const bookTarget = windowWeeks.map((_, i) => 33 + (i % 3));
+    const bookActual = weekMetrics.map(m => m.liftDone);
+    const bookTarget = weekMetrics.map(m => m.liftPlan);
 
     CHART_DATASETS.kpi.labels = labels;
     CHART_DATASETS.kpi.actual = kpiActual;
@@ -980,7 +1734,7 @@ function syncKpiSeWeeklyDatasets(selectedWeekKey) {
     CHART_DATASETS.booking.actual = bookActual;
     CHART_DATASETS.booking.target = bookTarget;
 
-    return { selectedWeek, currWeek: currInfo, labels, kpiActual };
+    return { selectedWeek, currWeek: currInfo, labels, kpiActual, allWeeks, idx };
 }
 
 function initCharts() {
@@ -994,9 +1748,9 @@ function initCharts() {
         bigCraneChartInstance = new Chart(donutCanvas.getContext('2d'), {
             type: 'doughnut',
             data: {
-                labels: ['Operasi (OP)', 'Standby (SB)', 'Maintenance (MT)'],
+                labels: ['Operasi (OP)', 'Standby / Plan (SB)', 'Cancel / MT'],
                 datasets: [{
-                    data: [68, 22, 10],
+                    data: [0, 0, 0],
                     backgroundColor: ['#1B7361', '#D9822B', '#C94A4A'],
                     borderWidth: 0,
                     hoverOffset: 6
@@ -1006,10 +1760,16 @@ function initCharts() {
                 responsive: true,
                 maintainAspectRatio: false,
                 cutout: '66%',
+                animation: {
+                    duration: 1050,
+                    easing: 'easeOutQuart',
+                    animateRotate: true,
+                    animateScale: true
+                },
                 plugins: {
                     legend: {
                         position: 'bottom',
-                        labels: { color: '#5A554D', usePointStyle: true, boxWidth: 8, font: { family: 'Inter', size: 10 } }
+                        labels: { color: '#3B4F4B', usePointStyle: true, boxWidth: 8, font: { family: 'Inter', size: 10 } }
                     }
                 }
             }
@@ -1029,7 +1789,7 @@ function initCharts() {
                         label: ds.actualLabel,
                         data: ds.actual,
                         borderColor: '#1B7361',
-                        backgroundColor: 'rgba(27, 115, 97, 0.14)',
+                        backgroundColor: 'rgba(27, 115, 97, 0.16)',
                         fill: true,
                         tension: 0.35,
                         borderWidth: 2.5,
@@ -1039,7 +1799,7 @@ function initCharts() {
                     {
                         label: ds.targetLabel,
                         data: ds.target,
-                        borderColor: '#9E978D',
+                        borderColor: '#7A908B',
                         borderDash: [5, 5],
                         fill: false,
                         tension: 0.1,
@@ -1051,17 +1811,21 @@ function initCharts() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: {
+                    duration: 1050,
+                    easing: 'easeOutQuart'
+                },
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: {
                         position: 'top',
                         align: 'end',
-                        labels: { color: '#5A554D', usePointStyle: true, boxWidth: 8, font: { family: 'Inter', size: 10 } }
+                        labels: { color: '#3B4F4B', usePointStyle: true, boxWidth: 8, font: { family: 'Inter', size: 10 } }
                     }
                 },
                 scales: {
-                    y: { grid: { color: '#F0ECE5' }, ticks: { color: '#5A554D', font: { family: 'Inter', size: 10 } } },
-                    x: { grid: { display: false }, ticks: { color: '#5A554D', font: { family: 'Inter', size: 10 } } }
+                    y: { beginAtZero: true, grid: { color: 'rgba(15, 76, 65, 0.08)' }, ticks: { color: '#4E5E5A', font: { family: 'Inter', size: 10 } } },
+                    x: { grid: { display: false }, ticks: { color: '#4E5E5A', font: { family: 'Inter', size: 10 } } }
                 }
             }
         });
@@ -1098,9 +1862,10 @@ function applyDashboardFilters(silent = false) {
         populateKpiWeekFilters();
     }
     const weekKey = weekSel?.value || '';
-    const { selectedWeek, currWeek, labels, kpiActual } = syncKpiSeWeeklyDatasets(weekKey);
-    const currMetrics = computeKpiSeWeekMetrics(selectedWeek.weekNum);
-    const prevMetrics = computeKpiSeWeekMetrics(Math.max(1, (selectedWeek.weekNum || 1) - 1));
+    const { selectedWeek, currWeek, labels, kpiActual, allWeeks, idx } = syncKpiSeWeeklyDatasets(weekKey);
+    const prevWeekObj = (idx > 0 && allWeeks[idx - 1]) ? allWeeks[idx - 1] : null;
+    const currMetrics = computeKpiSeWeekMetrics(selectedWeek);
+    const prevMetrics = prevWeekObj ? computeKpiSeWeekMetrics(prevWeekObj) : { lt: 0, wt: 0, wash: 0, ua: 0 };
 
     updateKpiCardTrend('kpi-lt-val', 'kpi-lt-prev', 'kpi-lt-trend', currMetrics.lt, prevMetrics.lt);
     updateKpiCardTrend('kpi-wt-val', 'kpi-wt-prev', 'kpi-wt-trend', currMetrics.wt, prevMetrics.wt);
@@ -1108,24 +1873,33 @@ function applyDashboardFilters(silent = false) {
     updateKpiCardTrend('kpi-ua-val', 'kpi-ua-prev', 'kpi-ua-trend', currMetrics.ua, prevMetrics.ua);
 
     const jobEl = document.getElementById('overview-job-count');
-    if (jobEl) jobEl.textContent = String(currMetrics.jobs);
+    if (jobEl) animateNumericElement(jobEl, Number(currMetrics.jobs || 0), { decimals: 0, duration: 920 });
+    const bibEl = document.getElementById('overview-bib-count');
+    if (bibEl) animateNumericElement(bibEl, Number(currMetrics.bibRequests || 0), { decimals: 0, duration: 920 });
+    const sbEl = document.getElementById('overview-standby-count');
+    if (sbEl) animateNumericElement(sbEl, Number(currMetrics.standbyUnits || 0), { decimals: 0, duration: 920 });
+
     const badgeEl = document.getElementById('kpi-se-live-badge');
     if (badgeEl) {
         const isCurrent = currWeek && selectedWeek.key === currWeek.key;
         badgeEl.textContent = isCurrent ? `W${selectedWeek.weekNum} • MTD` : `W${selectedWeek.weekNum}`;
     }
 
-    if (kpiActual.length) {
-        const avg = kpiActual.reduce((a, b) => a + b, 0) / kpiActual.length;
+    const nonZeroVals = kpiActual.filter(v => v > 0);
+    const avgEl = document.getElementById('kpi-insight-avg');
+    const bestEl = document.getElementById('kpi-insight-best');
+    if (nonZeroVals.length > 0) {
+        const avg = nonZeroVals.reduce((a, b) => a + b, 0) / nonZeroVals.length;
         let bestIdx = 0;
         kpiActual.forEach((v, i) => { if (v > kpiActual[bestIdx]) bestIdx = i; });
-        const avgEl = document.getElementById('kpi-insight-avg');
         if (avgEl) {
             const above = avg >= 88;
             avgEl.innerHTML = `${avg.toFixed(1)}% <span class="text-[8px] font-normal ${above ? 'text-emerald-600' : 'text-red-600'}">(${above ? 'Di atas target' : 'Di bawah target'})</span>`;
         }
-        const bestEl = document.getElementById('kpi-insight-best');
         if (bestEl) bestEl.textContent = `${labels[bestIdx]} (${kpiActual[bestIdx].toFixed(1)}%)`;
+    } else {
+        if (avgEl) avgEl.innerHTML = '0.0% <span class="text-[8px] font-normal text-gray-400">(Belum ada data)</span>';
+        if (bestEl) bestEl.textContent = '-';
     }
 
     if (bigCraneChartInstance) {
@@ -1142,12 +1916,22 @@ function applyDashboardFilters(silent = false) {
         bookingLineChartInstance.update();
     }
 
+    if (typeof renderAllKpiSeSubDashboards === 'function') {
+        renderAllKpiSeSubDashboards();
+    }
+
     if (!silent) {
         showToast(`Filter Dashboard KPI SE diterapkan (${selectedWeek.label}${selectedWeek.shortRange ? ` • ${selectedWeek.shortRange}` : ''}).`, 'info');
     }
 }
 
+function onKpiSeWeekSelectChange() {
+    window.__kpiSeWeekManualPick = true;
+    applyDashboardFilters();
+}
+
 function resetDashboardFilters() {
+    window.__kpiSeWeekManualPick = true;
     const weekSel = document.getElementById('filter-kpi-se-week');
     if (weekSel && typeof getCurrentCalendarWeekInfo === 'function') {
         const currKey = getCurrentCalendarWeekInfo().key;
@@ -1166,61 +1950,7 @@ function normalizeUnitKey(unitStr) {
 }
 
 function seedInitialHmUaData() {
-    if (hmUaHistorySeeded) return;
     hmUaHistorySeeded = true;
-
-    const todayIso = getTodayISO();
-    const todayObj = new Date(todayIso + 'T00:00:00');
-    const samples = [
-        { unit: 'CR-80A', shift: 'D', nrp: '21045101', hm_start: 8902.0, hm_stop: 8910.2, hm_aktual: 8902.0 },
-        { unit: 'CR-50B', shift: 'D', nrp: '21045103', hm_start: 7120.5, hm_stop: 7128.0, hm_aktual: 7121.0 },
-        { unit: 'LT-SE-01', shift: 'D', nrp: '21045102', hm_start: 14511.0, hm_stop: 14520.5, hm_aktual: null },
-        { unit: 'WT2645', shift: 'D', nrp: '26000282', hm_start: 22978.6, hm_stop: 22988.8, hm_aktual: null },
-        { unit: 'TH-02', shift: 'N', nrp: '21045105', hm_start: 6405.3, hm_stop: 6412.8, hm_aktual: null }
-    ];
-
-    samples.forEach(s => {
-        const diff = Number((s.hm_stop - s.hm_start).toFixed(2));
-        const key = `${normalizeUnitKey(s.unit)}::${todayIso}::${s.shift}`;
-        hmUaRecordsState[key] = {
-            unit: s.unit,
-            date: todayIso,
-            shift: s.shift,
-            nrp: s.nrp,
-            hm_start: s.hm_start,
-            hm_stop: s.hm_stop,
-            hm_diff: diff,
-            hm_aktual: s.hm_aktual
-        };
-    });
-
-    // Seed riwayat harian 20 hari terakhir untuk UA Weekly
-    samples.forEach((s, uIdx) => {
-        let runningHm = s.hm_start;
-        for (let daysBack = 1; daysBack <= 20; daysBack++) {
-            if ((daysBack + uIdx) % 7 === 0) continue; // Simulasi hari standby/off
-            const d = new Date(todayObj);
-            d.setDate(d.getDate() - daysBack);
-            const dateIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            const dailyDiff = Number((6.2 + ((daysBack * 3 + uIdx * 2) % 5) * 0.85).toFixed(2));
-            const hmStop = Number(runningHm.toFixed(2));
-            const hmStart = Number((hmStop - dailyDiff).toFixed(2));
-            runningHm = hmStart;
-
-            const key = `${normalizeUnitKey(s.unit)}::${dateIso}::${s.shift}`;
-            if (!hmUaRecordsState[key]) {
-                hmUaRecordsState[key] = {
-                    unit: s.unit,
-                    date: dateIso,
-                    shift: s.shift,
-                    nrp: s.nrp,
-                    hm_start: hmStart,
-                    hm_stop: hmStop,
-                    hm_diff: dailyDiff
-                };
-            }
-        }
-    });
 }
 
 let activeHmUaSubView = 'hm';
@@ -1489,16 +2219,37 @@ function updateHmAktualManual(recordKey, unit, dateIso, shift, rawValue, rowUid)
     if (stEl) stEl.innerHTML = info.statusHtml;
 }
 
+function normalizeMasterUnitKategori(rawCat) {
+    const clean = String(rawCat || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (!clean) return '';
+    if (clean === 'lt_wt' || clean === 'ltwt' || clean === 'lt_&_wt') return 'lt_wt';
+    if (clean === 'driver_elf' || clean === 'elf' || (clean.includes('driver') && clean.includes('elf'))) return 'driver_elf';
+    if (clean === 'lifting') return 'lifting';
+    return '';
+}
+
 function getUnitCategoryGroup(noUnit, modelTipe = '', explicitCat = '') {
-    if (explicitCat === 'lt_wt' || explicitCat === 'lifting') return explicitCat;
+    const normExplicit = normalizeMasterUnitKategori(explicitCat);
+    if (normExplicit) return normExplicit;
     const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(noUnit));
-    if (unitObj && (unitObj.kategori_unit === 'lt_wt' || unitObj.kategori_unit === 'lifting')) {
-        return unitObj.kategori_unit;
-    }
+    const normObjCat = normalizeMasterUnitKategori(unitObj?.kategori_unit);
+    if (normObjCat) return normObjCat;
     const u = String(noUnit || '').trim().toUpperCase();
     const m = String(modelTipe || '').trim().toUpperCase();
     const isLtOrWt = /^(LT|WT)([\s\-_0-9]|$)/.test(u) || m.includes('LUBE TRUCK') || m.includes('WATER TRUCK') || /\b(LT|WT)\b/.test(m);
-    return isLtOrWt ? 'lt_wt' : 'lifting';
+    if (isLtOrWt) return 'lt_wt';
+    const isDriverElf = /^(ELF)([\s\-_0-9]|$)/.test(u) || /\bELF\b|MICROBUS|MANHAUL/.test(m);
+    if (isDriverElf) return 'driver_elf';
+    return 'lifting';
+}
+
+function syncHmUaDateInputs(dateVal) {
+    const resolved = dateVal || getTodayISO();
+    const hmDateInput = document.getElementById('hmua-filter-date');
+    const uaDateInput = document.getElementById('ua-unit-filter-date');
+    if (hmDateInput && hmDateInput.value !== resolved) hmDateInput.value = resolved;
+    if (uaDateInput && uaDateInput.value !== resolved) uaDateInput.value = resolved;
+    renderHmUaTables();
 }
 
 /**
@@ -1508,10 +2259,14 @@ function renderHmUaTables() {
     seedInitialHmUaData();
 
     const dateInput = document.getElementById('hmua-filter-date');
-    if (dateInput && !dateInput.value) {
-        dateInput.value = getTodayISO();
+    const uaDateInput = document.getElementById('ua-unit-filter-date');
+    const activeDateIso = dateInput?.value || uaDateInput?.value || getTodayISO();
+    if (dateInput && dateInput.value !== activeDateIso) {
+        dateInput.value = activeDateIso;
     }
-    const activeDateIso = dateInput?.value || getTodayISO();
+    if (uaDateInput && uaDateInput.value !== activeDateIso) {
+        uaDateInput.value = activeDateIso;
+    }
     const activeDateLabel = formatDateID(activeDateIso);
 
     const countBadge = document.getElementById('hmua-unit-count');
@@ -2091,15 +2846,25 @@ function toggleHmUaUploadTargetFields() {
     const titleEl = document.getElementById('hmua-upload-preview-title');
     const modalTitleEl = document.getElementById('modal-hmua-upload-title');
     const btnTextEl = document.getElementById('btn-apply-hmua-upload-text');
+    const descEl = document.getElementById('hmua-upload-template-desc');
     const modeLabel = getHmUaModeLabel(mode);
     if (modalTitleEl) modalTitleEl.textContent = `Upload ${modeLabel}`;
     if (titleEl) titleEl.textContent = `Pratinjau Data ${modeLabel}`;
     if (btnTextEl) btnTextEl.textContent = `Update Data ${modeLabel}`;
+    if (descEl) {
+        if (mode === 'hm') {
+            descEl.textContent = 'Mengambil kolom: Tanggal, Shift, Unit, Nama Karyawan, dan HM Start dari format HM 12 kolom.';
+        } else if (mode === 'ua') {
+            descEl.textContent = 'Mengambil kolom: Tanggal, Shift, Unit, dan HM Diff dari format HM 12 kolom yang sama.';
+        } else {
+            descEl.textContent = 'Mendukung format HM 12 kolom (otomatis dijumlahkan per Unit) maupun rekap Unit + HM Diff.';
+        }
+    }
     renderHmUaUploadPreview();
 }
 
 /**
- * Mengunduh Template Excel kosong sesuai pilihan upload (HM Daily / UA Unit / UA Weekly / UA MTD).
+ * Mengunduh Template Excel kosong sesuai pilihan upload (Format 12 kolom HM/UA standar).
  */
 function downloadSampleRawHmUaExcel() {
     if (typeof XLSX === 'undefined') {
@@ -2112,24 +2877,30 @@ function downloadSampleRawHmUaExcel() {
     let sheetName;
     let fileName;
 
+    const standard12Headers = [['No', 'Tanggal', 'Shift', 'NRP', 'Nama Karyawan', 'Dept', 'Unit', 'HM Start', 'HM Stop', 'HM Diff', 'Activity', 'Parking']];
+    const standard12Cols = [
+        { wch: 6 }, { wch: 13 }, { wch: 10 }, { wch: 14 }, { wch: 24 }, { wch: 12 },
+        { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 11 }, { wch: 20 }, { wch: 16 }
+    ];
+
     if (mode === 'hm') {
-        headers = [['Tanggal', 'Shift', 'NRP', 'Operator', 'Unit', 'HM Awal SS6']];
-        cols = [{ wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 20 }, { wch: 14 }, { wch: 14 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template HM Daily';
         fileName = 'Template_Upload_HM_Daily_PANTAU_SE.xlsx';
     } else if (mode === 'ua-weekly') {
-        headers = [['Unit', 'HM Diff', 'Jumlah Shift']];
-        cols = [{ wch: 14 }, { wch: 14 }, { wch: 14 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template UA Weekly';
         fileName = 'Template_Upload_UA_Weekly_PANTAU_SE.xlsx';
     } else if (mode === 'ua-mtd') {
-        headers = [['Unit', 'Total HM MTD', 'Hari Operasi', 'Jumlah Shift']];
-        cols = [{ wch: 14 }, { wch: 16 }, { wch: 14 }, { wch: 14 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template UA MTD';
         fileName = 'Template_Upload_UA_MTD_PANTAU_SE.xlsx';
     } else {
-        headers = [['Tanggal', 'Shift', 'NRP', 'Unit', 'HM Start', 'HM Stop', 'HM Diff']];
-        cols = [{ wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
+        headers = standard12Headers;
+        cols = standard12Cols;
         sheetName = 'Template UA Unit';
         fileName = 'Template_Upload_UA_Unit_PANTAU_SE.xlsx';
     }
@@ -2139,11 +2910,54 @@ function downloadSampleRawHmUaExcel() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
     XLSX.writeFile(wb, fileName);
-    showToast(`Template kosong ${sheetName} berhasil diunduh.`, 'success');
+    showToast(`Template ${sheetName} (format 12 kolom) berhasil diunduh.`, 'success');
+}
+
+function normalizeHmUaShiftCode(rawVal) {
+    const rawShift = String(rawVal ?? 'D').trim().toUpperCase();
+    if (!rawShift) return 'D';
+    const rosterRule = typeof resolveRosterCodeRule === 'function' ? resolveRosterCodeRule(rawShift) : null;
+    if (
+        rosterRule?.artiSistem === 'SHIFT_2' ||
+        rawShift.startsWith('N') ||
+        rawShift === 'S2' ||
+        rawShift === '2' ||
+        /SHIFT\s*2|\b2\b|MALAM|NIGHT/.test(rawShift)
+    ) {
+        return 'N';
+    }
+    return 'D';
+}
+
+function parseHmUaNumericCell(val) {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number') return isNaN(val) ? null : val;
+    let s = String(val).trim().replace(/\s*(jam|hrs?|h)\s*$/i, '').replace(/\s+/g, '');
+    if (!s || s === '-') return null;
+    const hasComma = s.includes(',');
+    const hasDot = s.includes('.');
+    if (hasComma && hasDot) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+            s = s.replace(/,/g, '');
+        }
+    } else if (hasComma) {
+        const parts = s.split(',');
+        if (parts.length === 2 && parts[1].length <= 2) {
+            s = `${parts[0]}.${parts[1]}`;
+        } else {
+            s = s.replace(/,/g, '');
+        }
+    }
+    const n = parseFloat(s);
+    return isNaN(n) ? null : n;
 }
 
 /**
- * Membaca file Excel/CSV mentah HM Unit / UA Unit / UA Weekly dan menyaring unit terdaftar di Data Komisioning Unit.
+ * Membaca file Excel/CSV format 12 kolom (No, Tanggal, Shift, NRP, Nama Karyawan, Dept, Unit, HM Start, HM Stop, HM Diff, Activity, Parking):
+ * - Mode HM Daily: mengambil Tanggal, Shift, Unit, Nama Karyawan (+ NRP), dan HM Start
+ * - Mode UA Unit / UA Weekly / UA MTD: mengambil Tanggal, Shift, Unit, dan HM Diff (dijumlahkan otomatis bila multi-aktivitas)
  */
 function handleHmUaRawFileUpload(event) {
     const file = event.target?.files?.[0];
@@ -2157,71 +2971,132 @@ function handleHmUaRawFileUpload(event) {
     const fileNameEl = document.getElementById('hmua-raw-filename');
     if (fileNameEl) fileNameEl.textContent = file.name;
 
-    const parseNum = (val) => {
-        if (val === null || val === undefined || val === '') return null;
-        if (typeof val === 'number') return isNaN(val) ? null : val;
-        const cleaned = String(val).trim().replace(/,/g, '.');
-        const n = parseFloat(cleaned);
-        return isNaN(n) ? null : n;
-    };
-
     const reader = new FileReader();
     reader.onload = function (e) {
         try {
             const data = new Uint8Array(e.target.result);
             const workbook = XLSX.read(data, { type: 'array' });
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+            // Deteksi baris header otomatis (tahan terhadap baris judul di atas header)
+            const aoa = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+            let headerIdx = aoa.findIndex(r =>
+                Array.isArray(r) &&
+                r.some(c => /^(unit|no\s*unit|kode\s*unit|no\s*lambung)$/i.test(String(c || '').trim())) &&
+                r.some(c => /^(tanggal|date|tgl|shift|hm\s*start|hm\s*awal|hm\s*diff|total\s*hm)/i.test(String(c || '').trim()))
+            );
+            if (headerIdx < 0) headerIdx = 0;
+
+            const headers = (aoa[headerIdx] || []).map((c, idx) => String(c || '').trim() || `COL_${idx}`);
+            const jsonRows = [];
+            for (let rIdx = headerIdx + 1; rIdx < aoa.length; rIdx++) {
+                const rawRow = aoa[rIdx];
+                if (!Array.isArray(rawRow) || !rawRow.some(v => String(v ?? '').trim() !== '')) continue;
+                const obj = {};
+                headers.forEach((h, cIdx) => { obj[h] = rawRow[cIdx] ?? ''; });
+                jsonRows.push(obj);
+            }
 
             const matchedList = [];
             let ignoredCount = 0;
             const todayIso = getTodayISO();
 
-            jsonRows.forEach(row => {
-                const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
-                const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
+            if (mode === 'ua-weekly' || mode === 'ua-mtd') {
+                // Dukung format mentah 12 kolom (agregasi HM Diff per Unit) maupun rekap ringkas (Unit + Total HM Diff)
+                const aggByUnit = new Map();
+                jsonRows.forEach(row => {
+                    const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
+                    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
+                    if (!unitObj) { ignoredCount++; return; }
 
-                if (unitObj) {
-                    if (mode === 'ua-weekly' || mode === 'ua-mtd') {
-                        const hmStart = parseNum(findRowValueByAliases(row, ['HM Start', 'HM Awal', 'Start']));
-                        const hmStop = parseNum(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
-                        let hmDiff = parseNum(findRowValueByAliases(row, ['Total HM MTD', 'HM MTD', 'HM Diff', 'Total HM Diff', 'Total Jam', 'Diff', 'UA']));
-                        if (hmDiff === null && hmStart !== null && hmStop !== null) {
-                            hmDiff = Number((hmStop - hmStart).toFixed(2));
-                        } else if (hmDiff !== null) {
-                            hmDiff = Number(hmDiff.toFixed(2));
-                        }
-                        const shiftCountRaw = parseNum(findRowValueByAliases(row, ['Jumlah Shift', 'Total Shift', 'Shift']));
-                        const shiftCount = shiftCountRaw !== null && shiftCountRaw > 0 ? Math.round(shiftCountRaw) : 1;
-                        const daysOpsRaw = parseNum(findRowValueByAliases(row, ['Hari Operasi', 'Jumlah Hari', 'Hari']));
-                        const daysOps = daysOpsRaw !== null && daysOpsRaw > 0 ? Math.round(daysOpsRaw) : shiftCount;
+                    const hmStart = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Start', 'HM Awal', 'Start']));
+                    const hmStop = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
+                    let hmDiff = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Diff', 'Total HM MTD', 'HM MTD', 'Total HM Diff', 'Total Jam', 'Diff', 'UA']));
+                    if (hmDiff === null && hmStart !== null && hmStop !== null) {
+                        hmDiff = Number((hmStop - hmStart).toFixed(2));
+                    } else if (hmDiff !== null) {
+                        hmDiff = Number(hmDiff.toFixed(2));
+                    }
 
-                        matchedList.push({
+                    const explicitShiftCount = parseHmUaNumericCell(findRowValueByAliases(row, ['Jumlah Shift', 'Total Shift']));
+                    const explicitDaysOps = parseHmUaNumericCell(findRowValueByAliases(row, ['Hari Operasi', 'Jumlah Hari', 'Hari']));
+                    const rawDate = findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl']);
+                    const dateIso = normalizeExcelDate(rawDate) || '';
+                    const rawShiftVal = findRowValueByAliases(row, ['Shift', 'Code']);
+                    const shiftCode = normalizeHmUaShiftCode(rawShiftVal);
+
+                    const uKey = normalizeUnitKey(unitObj.no_unit);
+                    let bucket = aggByUnit.get(uKey);
+                    if (!bucket) {
+                        bucket = {
                             mode,
                             unit: unitObj.no_unit,
                             model_tipe: unitObj.model_tipe || '-',
-                            hm_diff: hmDiff ?? 0,
-                            days_ops: daysOps,
-                            shift_count: shiftCount
-                        });
-                    } else {
-                        const dateIso = normalizeExcelDate(findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl'])) || todayIso;
-                        const rawShift = String(findRowValueByAliases(row, ['Shift', 'Code']) || 'D').trim().toUpperCase();
-                        const rosterRule = resolveRosterCodeRule(rawShift);
-                        const shift = (rosterRule?.artiSistem === 'SHIFT_2' || rawShift.startsWith('N') || rawShift === 'S2' || rawShift === '2') ? 'N' : 'D';
-                        const nrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '-').trim();
-                        const operator = String(findRowValueByAliases(row, ['Operator', 'Nama Operator', 'Nama', 'Name']) || '').trim();
-                        const hmStart = parseNum(findRowValueByAliases(row, ['HM Awal SS6', 'HM Start', 'HM Awal', 'Start']));
-                        const hmStop = parseNum(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
-                        let hmDiff = parseNum(findRowValueByAliases(row, ['HM Diff', 'Diff', 'UA']));
+                            hm_diff: 0,
+                            shiftKeys: new Set(),
+                            dateSet: new Set(),
+                            explicitShifts: 0,
+                            explicitDays: 0,
+                            rowCount: 0
+                        };
+                        aggByUnit.set(uKey, bucket);
+                    }
+                    bucket.hm_diff = Number((bucket.hm_diff + (hmDiff ?? 0)).toFixed(2));
+                    bucket.rowCount++;
+                    if (dateIso) {
+                        bucket.dateSet.add(dateIso);
+                        bucket.shiftKeys.add(`${dateIso}::${shiftCode}`);
+                    } else if (rawShiftVal !== '' && rawShiftVal !== null && rawShiftVal !== undefined) {
+                        bucket.shiftKeys.add(`row-${bucket.rowCount}::${shiftCode}`);
+                    }
+                    if (explicitShiftCount !== null && explicitShiftCount > 0) bucket.explicitShifts += Math.round(explicitShiftCount);
+                    if (explicitDaysOps !== null && explicitDaysOps > 0) bucket.explicitDays += Math.round(explicitDaysOps);
+                });
 
-                        if (hmDiff === null && hmStart !== null && hmStop !== null) {
-                            hmDiff = Number((hmStop - hmStart).toFixed(2));
-                        } else if (hmDiff !== null) {
-                            hmDiff = Number(hmDiff.toFixed(2));
-                        }
+                aggByUnit.forEach(b => {
+                    const shiftCount = b.explicitShifts > 0 ? b.explicitShifts : Math.max(1, b.shiftKeys.size || b.rowCount);
+                    const daysOps = b.explicitDays > 0 ? b.explicitDays : Math.max(1, b.dateSet.size || shiftCount);
+                    matchedList.push({
+                        mode,
+                        unit: b.unit,
+                        model_tipe: b.model_tipe,
+                        hm_diff: b.hm_diff,
+                        days_ops: daysOps,
+                        shift_count: shiftCount
+                    });
+                });
+            } else {
+                // Mode HM Daily ('hm') & UA Unit Daily ('ua') — gabungkan bila ada >1 baris utk (Unit, Tanggal, Shift) yang sama
+                const mergedMap = new Map();
+                jsonRows.forEach(row => {
+                    const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
+                    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
+                    if (!unitObj) { ignoredCount++; return; }
 
-                        matchedList.push({
+                    const dateIso = normalizeExcelDate(findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl'])) || todayIso;
+                    const shift = normalizeHmUaShiftCode(findRowValueByAliases(row, ['Shift', 'Code']));
+                    let nrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '').trim();
+                    const operator = String(findRowValueByAliases(row, ['Nama Karyawan', 'Nama Operator', 'Operator', 'Karyawan', 'Nama Lengkap', 'Nama', 'Name']) || '').trim();
+
+                    // Jika NRP kosong tapi Nama Karyawan ada, coba cocokkan NRP dari Data Manpower
+                    if ((!nrp || nrp === '-') && operator && Array.isArray(manpowerState)) {
+                        const mpMatch = manpowerState.find(m => String(m.nama || '').trim().toLowerCase() === operator.toLowerCase());
+                        if (mpMatch?.nrp) nrp = String(mpMatch.nrp).trim();
+                    }
+
+                    const hmStart = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Start', 'HM Awal SS6', 'HM Awal', 'Start']));
+                    const hmStop = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
+                    let hmDiff = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Diff', 'Diff', 'Total HM Diff', 'UA']));
+                    if (hmDiff === null && hmStart !== null && hmStop !== null) {
+                        hmDiff = Number((hmStop - hmStart).toFixed(2));
+                    } else if (hmDiff !== null) {
+                        hmDiff = Number(hmDiff.toFixed(2));
+                    }
+
+                    const mergeKey = `${normalizeUnitKey(unitObj.no_unit)}::${dateIso}::${shift}`;
+                    const prev = mergedMap.get(mergeKey);
+                    if (!prev) {
+                        mergedMap.set(mergeKey, {
                             mode,
                             unit: unitObj.no_unit,
                             dateIso,
@@ -2232,11 +3107,32 @@ function handleHmUaRawFileUpload(event) {
                             hm_stop: hmStop !== null ? Number(hmStop.toFixed(2)) : null,
                             hm_diff: hmDiff
                         });
+                    } else {
+                        // Untuk multi-baris di shift yang sama:
+                        // - HM Start diambil nilai paling awal (terkecil)
+                        // - HM Stop diambil nilai paling akhir (terbesar)
+                        // - HM Diff dijumlahkan untuk UA
+                        if (prev.nrp === '-' && nrp) prev.nrp = nrp;
+                        if (!prev.operator && operator) prev.operator = operator;
+                        if (hmStart !== null) {
+                            prev.hm_start = prev.hm_start === null
+                                ? Number(hmStart.toFixed(2))
+                                : Number(Math.min(prev.hm_start, hmStart).toFixed(2));
+                        }
+                        if (hmStop !== null) {
+                            prev.hm_stop = prev.hm_stop === null
+                                ? Number(hmStop.toFixed(2))
+                                : Number(Math.max(prev.hm_stop, hmStop).toFixed(2));
+                        }
+                        if (hmDiff !== null) {
+                            prev.hm_diff = prev.hm_diff === null
+                                ? hmDiff
+                                : Number((prev.hm_diff + hmDiff).toFixed(2));
+                        }
                     }
-                } else {
-                    ignoredCount++;
-                }
-            });
+                });
+                mergedMap.forEach(item => matchedList.push(item));
+            }
 
             pendingHmUaUpload = matchedList;
 
@@ -2250,19 +3146,23 @@ function handleHmUaRawFileUpload(event) {
             renderHmUaUploadPreview();
 
             if (pendingHmUaUpload.length > 0) {
-                showToast(`${pendingHmUaUpload.length} baris unit cocok dari ${jsonRows.length} baris mentah.`, 'info');
+                showToast(`${pendingHmUaUpload.length} data unit cocok dari ${jsonRows.length} baris mentah.`, 'info');
             } else {
                 showToast('Tidak ada Unit pada file yang cocok dengan Data Komisioning Unit.', 'error');
             }
         } catch (err) {
             console.error('Gagal membaca file mentah HM & UA:', err);
             showToast('Format file HM & UA tidak dapat dibaca.', 'error');
+        } finally {
+            event.target.value = '';
         }
     };
     reader.readAsArrayBuffer(file);
 }
 
 function renderHmUaUploadPreview() {
+    const wrapEl = document.getElementById('hmua-upload-preview-wrap');
+    const metaEl = document.getElementById('hmua-upload-preview-meta');
     const thead = document.getElementById('hmua-upload-preview-thead');
     const tbody = document.getElementById('hmua-upload-preview-tbody');
     const applyBtn = document.getElementById('btn-apply-hmua-upload');
@@ -2270,43 +3170,49 @@ function renderHmUaUploadPreview() {
     delete genericTableSortState['table-hmua-upload-preview'];
 
     if (applyBtn) applyBtn.disabled = pendingHmUaUpload.length === 0;
+    if (wrapEl) wrapEl.classList.toggle('hidden', pendingHmUaUpload.length === 0);
+    if (metaEl) {
+        metaEl.textContent = pendingHmUaUpload.length > 0
+            ? `Menampilkan ${Math.min(pendingHmUaUpload.length, 25)} dari ${pendingHmUaUpload.length} data`
+            : '';
+    }
     if (!tbody) return;
 
     const buildSortTh = (label, colIdx, type) => `
-                <th onclick="toggleGenericTableSort('table-hmua-upload-preview', ${colIdx}, '${type}')" class="py-3 px-4 font-normal cursor-pointer select-none hover:bg-gray-100/80 whitespace-nowrap">
-                    <div class="flex items-center justify-between gap-2"><span>${label}</span><i data-gen-sort-icon="table-hmua-upload-preview:${colIdx}" class="fa-solid fa-sort text-gray-300 text-[9px]"></i></div>
+                <th onclick="toggleGenericTableSort('table-hmua-upload-preview', ${colIdx}, '${type}')" class="py-2 px-3 font-semibold cursor-pointer select-none hover:bg-gray-100/80 whitespace-nowrap">
+                    <div class="flex items-center justify-between gap-1.5"><span>${label}</span><i data-gen-sort-icon="table-hmua-upload-preview:${colIdx}" class="fa-solid fa-sort text-gray-300 text-[9px]"></i></div>
                 </th>
             `;
 
     if (thead) {
         if (mode === 'hm') {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('NRP', 2, 'text')}${buildSortTh('Operator', 3, 'text')}${buildSortTh('Unit', 4, 'text')}${buildSortTh('HM Awal SS6', 5, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('Unit', 2, 'text')}${buildSortTh('Nama Karyawan', 3, 'text')}${buildSortTh('HM Start', 4, 'number')}</tr>`;
         } else if (mode === 'ua-weekly') {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Week Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM Diff (Jam)', 3, 'number')}${buildSortTh('Jumlah Shift', 4, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Week Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM Diff (Jam)', 3, 'number')}${buildSortTh('Jumlah Shift', 4, 'number')}</tr>`;
         } else if (mode === 'ua-mtd') {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Bulan Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM MTD (Jam)', 3, 'number')}${buildSortTh('Hari / Shift', 4, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Bulan Target', 0, 'text')}${buildSortTh('Unit', 1, 'text')}${buildSortTh('Model / Tipe', 2, 'text')}${buildSortTh('Total HM MTD (Jam)', 3, 'number')}${buildSortTh('Hari / Shift', 4, 'number')}</tr>`;
         } else {
-            thead.innerHTML = `<tr class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('NRP', 2, 'text')}${buildSortTh('Unit', 3, 'text')}${buildSortTh('HM Start', 4, 'number')}${buildSortTh('HM Stop', 5, 'number')}${buildSortTh('HM Diff', 6, 'number')}</tr>`;
+            thead.innerHTML = `<tr class="bg-gray-50/90 border-b border-gray-200 text-[9.5px] text-gray-600 sticky top-0">${buildSortTh('Tanggal', 0, 'date')}${buildSortTh('Shift', 1, 'text')}${buildSortTh('Unit', 2, 'text')}${buildSortTh('HM Diff', 3, 'number')}</tr>`;
         }
     }
 
-    const colSpan = mode === 'hm' ? 6 : ((mode === 'ua-weekly' || mode === 'ua-mtd') ? 5 : 7);
+    const colSpan = mode === 'ua' ? 4 : 5;
     if (pendingHmUaUpload.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-10 text-center text-xs text-gray-400">Belum ada file mentah yang diunggah. Pilih file Excel/CSV untuk menyaring unit yang terdaftar di Data Komisioning Unit.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-xs text-gray-400">Belum ada file dipilih.</td></tr>`;
         return;
     }
 
+    const previewRows = pendingHmUaUpload.slice(0, 25);
     if (mode === 'hm') {
-        tbody.innerHTML = pendingHmUaUpload.map(item => `
+        tbody.innerHTML = previewRows.map(item => `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
-                        <td class="py-3 px-4 whitespace-nowrap">
-                            <span class="px-2 py-0.5 rounded-full ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
+                        <td class="py-2 px-3 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
                         </td>
-                        <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
-                        <td class="py-3 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(resolveHmOperatorName(item.nrp, item.operator))}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 font-semibold whitespace-nowrap">${item.hm_start !== null ? item.hm_start.toFixed(2) : '-'}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
+                        <td class="py-2 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(resolveHmOperatorName(item.nrp, item.operator))}</td>
+                        <td class="py-2 px-3 font-mono text-gray-800 font-semibold whitespace-nowrap">${item.hm_start !== null ? item.hm_start.toFixed(2) : '-'}</td>
                     </tr>
                 `).join('');
     } else if (mode === 'ua-weekly' || mode === 'ua-mtd') {
@@ -2318,27 +3224,24 @@ function renderHmUaUploadPreview() {
             ? `${MONTH_NAMES_ID[monthVal] || ''} ${yearVal}`
             : (wkObj ? wkObj.fullLabel : weekKey);
 
-        tbody.innerHTML = pendingHmUaUpload.map(item => `
+        tbody.innerHTML = previewRows.map(item => `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-3 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(targetLabel)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
-                        <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${escapeHtml(item.model_tipe || '-')}</td>
-                        <td class="py-3 px-4 font-mono font-semibold text-teal-700 whitespace-nowrap">${Number(item.hm_diff || 0).toFixed(2)} Jam</td>
-                        <td class="py-3 px-4 font-mono text-gray-700 whitespace-nowrap">${mode === 'ua-mtd' ? `${Number(item.days_ops || 1)} hr / ${Number(item.shift_count || 1)} shift` : `${Number(item.shift_count || 1)} shift`}</td>
+                        <td class="py-2 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(targetLabel)}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
+                        <td class="py-2 px-3 text-gray-600 whitespace-nowrap">${escapeHtml(item.model_tipe || '-')}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap">${Number(item.hm_diff || 0).toFixed(2)} Jam</td>
+                        <td class="py-2 px-3 font-mono text-gray-700 whitespace-nowrap">${mode === 'ua-mtd' ? `${Number(item.days_ops || 1)} hr / ${Number(item.shift_count || 1)} shift` : `${Number(item.shift_count || 1)} shift`}</td>
                     </tr>
                 `).join('');
     } else {
-        tbody.innerHTML = pendingHmUaUpload.map(item => `
+        tbody.innerHTML = previewRows.map(item => `
                     <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
-                        <td class="py-3 px-4 whitespace-nowrap">
-                            <span class="px-2 py-0.5 rounded-full ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
+                        <td class="py-2 px-3 text-gray-600 whitespace-nowrap">${formatDateID(item.dateIso)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold ${item.shift === 'N' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'}">${item.shift === 'N' ? 'Shift 2' : 'Shift 1'}</span>
                         </td>
-                        <td class="py-3 px-4 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(item.nrp)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
-                        <td class="py-3 px-4 font-mono text-gray-700 whitespace-nowrap">${item.hm_start !== null ? item.hm_start.toFixed(2) : '-'}</td>
-                        <td class="py-3 px-4 font-mono text-gray-700 whitespace-nowrap">${item.hm_stop !== null ? item.hm_stop.toFixed(2) : '-'}</td>
-                        <td class="py-3 px-4 font-mono font-semibold text-teal-700 whitespace-nowrap">${item.hm_diff !== null ? item.hm_diff.toFixed(2) : '-'}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(item.unit)}</td>
+                        <td class="py-2 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap">${item.hm_diff !== null ? `${item.hm_diff.toFixed(2)} Jam` : '-'}</td>
                     </tr>
                 `).join('');
     }
@@ -2365,30 +3268,137 @@ function formatUploadResultToast(label, { added = 0, updated = 0, skipped = 0 },
     return `${label} (${modeLabel}): ${parts.join(', ')}.`;
 }
 
-function applyPendingHmUaUpload() {
+async function applyPendingHmUaUpload() {
     if (!pendingHmUaUpload.length) return;
     const mode = getHmUaUploadMode();
     const saveMode = document.getElementById('hmua-upload-save-mode')?.value || 'overwrite';
-    let added = 0;
-    let updated = 0;
-    let skipped = 0;
 
-    if (mode === 'ua-weekly') {
-        const weekKey = document.getElementById('hmua-upload-week')?.value || getCurrentCalendarWeekInfo().key;
-        const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
-        const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
-        const yearNum = parseInt(yearVal, 10);
-        const wkObj = getWeeksInYearSunSat(yearNum).find(w => w.key === weekKey);
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
 
+        if (mode === 'ua-weekly') {
+            const weekKey = document.getElementById('hmua-upload-week')?.value || getCurrentCalendarWeekInfo().key;
+            const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
+            const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
+            const yearNum = parseInt(yearVal, 10);
+            const wkObj = getWeeksInYearSunSat(yearNum).find(w => w.key === weekKey);
+            const rowsToSync = [];
+
+            pendingHmUaUpload.forEach(item => {
+                const uKey = normalizeUnitKey(item.unit);
+                const aggKey = `${uKey}::${weekKey}`;
+                const hasDailyInWeek = wkObj && Object.values(hmUaRecordsState).some(rec => {
+                    if (normalizeUnitKey(rec.unit) !== uKey || !rec.date || rec.hm_diff === null || rec.hm_diff === undefined) return false;
+                    const d = new Date(rec.date + 'T00:00:00');
+                    return !isNaN(d.getTime()) && d >= wkObj.startDate && d <= wkObj.endDate;
+                });
+                const hasExisting = Boolean(uaWeeklyUploadState[aggKey]) || hasDailyInWeek;
+
+                if (saveMode === 'append' && hasExisting) {
+                    skipped++;
+                    return;
+                }
+                if (hasExisting) updated++;
+                else added++;
+
+                const rec = {
+                    total: Number(item.hm_diff || 0),
+                    count: Number(item.shift_count || 1)
+                };
+                uaWeeklyUploadState[aggKey] = rec;
+                rowsToSync.push({
+                    recordKey: aggKey,
+                    unitKey: uKey,
+                    unit: String(item.unit || uKey),
+                    weekKey,
+                    total: rec.total,
+                    count: rec.count
+                });
+            });
+
+            if (rowsToSync.length > 0 && typeof pushUaWeeklyUploadToSupabase === 'function') {
+                const ok = await pushUaWeeklyUploadToSupabase(rowsToSync);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data UA Weekly gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+
+            const wkMonthEl = document.getElementById('ua-weekly-month');
+            const wkYearEl = document.getElementById('ua-weekly-year');
+            if (wkMonthEl) wkMonthEl.value = monthVal;
+            if (wkYearEl) wkYearEl.value = yearVal;
+
+            if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data UA Weekly tersimpan!');
+            resetHmUaUploadState();
+            closeHmUaUploadModal();
+            renderUaWeeklyTable();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+            switchHmUaSubView('ua-weekly');
+            showToast(formatUploadResultToast('UA Weekly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            return;
+        }
+
+        if (mode === 'ua-mtd') {
+            const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
+            const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
+            const ymKey = `${yearVal}-${monthVal}`;
+            const rowsToSync = [];
+
+            pendingHmUaUpload.forEach(item => {
+                const uKey = normalizeUnitKey(item.unit);
+                const aggKey = `${uKey}::${ymKey}`;
+                const hasExisting = Boolean(uaMtdUploadState[aggKey]);
+                if (saveMode === 'append' && hasExisting) { skipped++; return; }
+                if (hasExisting) updated++; else added++;
+                const rec = {
+                    total: Number(item.hm_diff || 0),
+                    days: Number(item.days_ops || item.shift_count || 1),
+                    shifts: Number(item.shift_count || 1)
+                };
+                uaMtdUploadState[aggKey] = rec;
+                rowsToSync.push({
+                    recordKey: aggKey,
+                    unitKey: uKey,
+                    unit: String(item.unit || uKey),
+                    year: parseInt(yearVal, 10),
+                    monthIdx: parseInt(monthVal, 10),
+                    ...rec
+                });
+            });
+
+            if (rowsToSync.length > 0 && typeof pushUaMtdUploadToSupabase === 'function') {
+                const ok = await pushUaMtdUploadToSupabase(rowsToSync);
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                    alert('Peringatan: Data UA MTD gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                }
+            }
+
+            const mtdMonthEl = document.getElementById('ua-mtd-month');
+            const mtdYearEl = document.getElementById('ua-mtd-year');
+            if (mtdMonthEl) mtdMonthEl.value = monthVal;
+            if (mtdYearEl) mtdYearEl.value = yearVal;
+
+            if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data UA MTD tersimpan!');
+            resetHmUaUploadState();
+            closeHmUaUploadModal();
+            renderUaMtdTable();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+            switchHmUaSubView('ua-mtd');
+            showToast(formatUploadResultToast('UA MTD', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            return;
+        }
+
+        let latestDate = '';
+        const rowsToSync = [];
         pendingHmUaUpload.forEach(item => {
             const uKey = normalizeUnitKey(item.unit);
-            const aggKey = `${uKey}::${weekKey}`;
-            const hasDailyInWeek = wkObj && Object.values(hmUaRecordsState).some(rec => {
-                if (normalizeUnitKey(rec.unit) !== uKey || !rec.date || rec.hm_diff === null || rec.hm_diff === undefined) return false;
-                const d = new Date(rec.date + 'T00:00:00');
-                return !isNaN(d.getTime()) && d >= wkObj.startDate && d <= wkObj.endDate;
-            });
-            const hasExisting = Boolean(uaWeeklyUploadState[aggKey]) || hasDailyInWeek;
+            const key = `${uKey}::${item.dateIso}::${item.shift}`;
+            const existing = hmUaRecordsState[key];
+            const hasExisting = mode === 'hm'
+                ? Boolean(existing && existing.hm_start !== null && existing.hm_start !== undefined)
+                : Boolean(existing && existing.hm_diff !== null && existing.hm_diff !== undefined);
 
             if (saveMode === 'append' && hasExisting) {
                 skipped++;
@@ -2397,109 +3407,70 @@ function applyPendingHmUaUpload() {
             if (hasExisting) updated++;
             else added++;
 
-            uaWeeklyUploadState[aggKey] = {
-                total: Number(item.hm_diff || 0),
-                count: Number(item.shift_count || 1)
-            };
+            let rec;
+            if (mode === 'hm') {
+                // HM Daily: fokus mengambil unit, nama karyawan (+ NRP), shift, dan hm_start
+                const effectiveNrp = (item.nrp && item.nrp !== '-')
+                    ? item.nrp
+                    : (existing?.nrp && existing.nrp !== '-' ? existing.nrp : (item.operator || '-'));
+                rec = {
+                    unit: item.unit,
+                    date: item.dateIso,
+                    shift: item.shift,
+                    nrp: effectiveNrp,
+                    operator: item.operator || existing?.operator || '',
+                    hm_start: item.hm_start,
+                    hm_stop: existing?.hm_stop ?? null,
+                    hm_diff: existing?.hm_diff ?? null,
+                    hm_aktual: existing?.hm_aktual ?? null
+                };
+            } else {
+                // UA Unit: fokus mengambil shift, unit, dan hm_diff (pertahankan nama/hm_start dari HM Daily)
+                rec = {
+                    unit: item.unit,
+                    date: item.dateIso,
+                    shift: item.shift,
+                    nrp: existing?.nrp && existing.nrp !== '-' ? existing.nrp : (item.nrp !== '-' ? item.nrp : '-'),
+                    operator: existing?.operator || item.operator || '',
+                    hm_start: existing?.hm_start ?? null,
+                    hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
+                    hm_diff: item.hm_diff,
+                    hm_aktual: existing?.hm_aktual ?? null
+                };
+            }
+            hmUaRecordsState[key] = rec;
+            rowsToSync.push({ recordKey: key, unitKey: uKey, ...rec });
+            if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
         });
 
-        const wkMonthEl = document.getElementById('ua-weekly-month');
-        const wkYearEl = document.getElementById('ua-weekly-year');
-        if (wkMonthEl) wkMonthEl.value = monthVal;
-        if (wkYearEl) wkYearEl.value = yearVal;
+        if (rowsToSync.length > 0 && typeof pushHmUaDailyToSupabase === 'function') {
+            const ok = await pushHmUaDailyToSupabase(rowsToSync);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data HM/UA Daily gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
 
+        if (latestDate) {
+            const dateInput = document.getElementById('hmua-filter-date');
+            const uaDateInput = document.getElementById('ua-unit-filter-date');
+            if (dateInput) dateInput.value = latestDate;
+            if (uaDateInput) uaDateInput.value = latestDate;
+        }
+
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data HM/UA tersimpan!');
         resetHmUaUploadState();
         closeHmUaUploadModal();
-        renderUaWeeklyTable();
-        switchHmUaSubView('ua-weekly');
-        showToast(formatUploadResultToast('UA Weekly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
-        return;
+        renderHmUaTables();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        switchHmUaSubView(mode === 'ua' ? 'ua' : 'hm');
+        showToast(formatUploadResultToast(mode === 'ua' ? 'UA Unit' : 'HM Daily', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-apply-hmua-upload', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
     }
-
-    if (mode === 'ua-mtd') {
-        const monthVal = document.getElementById('hmua-upload-month')?.value ?? '10';
-        const yearVal = document.getElementById('hmua-upload-year')?.value ?? '2026';
-        const ymKey = `${yearVal}-${monthVal}`;
-
-        pendingHmUaUpload.forEach(item => {
-            const uKey = normalizeUnitKey(item.unit);
-            const aggKey = `${uKey}::${ymKey}`;
-            const hasExisting = Boolean(uaMtdUploadState[aggKey]);
-            if (saveMode === 'append' && hasExisting) { skipped++; return; }
-            if (hasExisting) updated++; else added++;
-            uaMtdUploadState[aggKey] = {
-                total: Number(item.hm_diff || 0),
-                days: Number(item.days_ops || item.shift_count || 1),
-                shifts: Number(item.shift_count || 1)
-            };
-        });
-
-        const mtdMonthEl = document.getElementById('ua-mtd-month');
-        const mtdYearEl = document.getElementById('ua-mtd-year');
-        if (mtdMonthEl) mtdMonthEl.value = monthVal;
-        if (mtdYearEl) mtdYearEl.value = yearVal;
-
-        resetHmUaUploadState();
-        closeHmUaUploadModal();
-        renderUaMtdTable();
-        switchHmUaSubView('ua-mtd');
-        showToast(formatUploadResultToast('UA MTD', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
-        return;
-    }
-
-    let latestDate = '';
-    pendingHmUaUpload.forEach(item => {
-        const key = `${normalizeUnitKey(item.unit)}::${item.dateIso}::${item.shift}`;
-        const existing = hmUaRecordsState[key];
-        const hasExisting = mode === 'hm'
-            ? Boolean(existing && existing.hm_start !== null && existing.hm_start !== undefined)
-            : Boolean(existing && existing.hm_diff !== null && existing.hm_diff !== undefined);
-
-        if (saveMode === 'append' && hasExisting) {
-            skipped++;
-            return;
-        }
-        if (hasExisting) updated++;
-        else added++;
-
-        if (mode === 'hm') {
-            hmUaRecordsState[key] = {
-                unit: item.unit,
-                date: item.dateIso,
-                shift: item.shift,
-                nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
-                operator: item.operator || existing?.operator || '',
-                hm_start: item.hm_start,
-                hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
-                hm_diff: existing?.hm_diff ?? item.hm_diff ?? null,
-                hm_aktual: existing?.hm_aktual ?? null
-            };
-        } else {
-            hmUaRecordsState[key] = {
-                unit: item.unit,
-                date: item.dateIso,
-                shift: item.shift,
-                nrp: item.nrp !== '-' ? item.nrp : (existing?.nrp || '-'),
-                operator: item.operator || existing?.operator || '',
-                hm_start: item.hm_start !== null ? item.hm_start : (existing?.hm_start ?? null),
-                hm_stop: item.hm_stop,
-                hm_diff: item.hm_diff,
-                hm_aktual: existing?.hm_aktual ?? null
-            };
-        }
-        if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
-    });
-
-    if (latestDate) {
-        const dateInput = document.getElementById('hmua-filter-date');
-        if (dateInput) dateInput.value = latestDate;
-    }
-
-    resetHmUaUploadState();
-    closeHmUaUploadModal();
-    renderHmUaTables();
-    switchHmUaSubView(mode === 'ua' ? 'ua' : 'hm');
-    showToast(formatUploadResultToast(mode === 'ua' ? 'UA Unit' : 'HM Daily', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
 }
 
 /* ----- RENTAL BIB (13 KOLOM, TAMBAH DATA, KLIK NO UNIT UNTUK EDIT/HAPUS) ----- */
@@ -2507,6 +3478,516 @@ function formatRupiah(amount) {
     const num = Number(amount || 0);
     if (isNaN(num)) return 'Rp 0';
     return 'Rp ' + Math.round(num).toLocaleString('id-ID');
+}
+
+const RENTAL_LIFTING_LINKS_LS_KEY = 'pantau_se_rental_lifting_links_v1';
+const RENTAL_LIFTING_DISMISSED_LS_KEY = 'pantau_se_rental_lifting_dismissed_v1';
+
+function loadRentalLiftingMapLocal(key, fallbackVal) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallbackVal;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : fallbackVal;
+    } catch (_) {
+        return fallbackVal;
+    }
+}
+
+function saveRentalLiftingMapLocal(key, val) {
+    try {
+        localStorage.setItem(key, JSON.stringify(val));
+    } catch (_) { /* ignore */ }
+}
+
+function getRentalLiftingLinks() {
+    return loadRentalLiftingMapLocal(RENTAL_LIFTING_LINKS_LS_KEY, {});
+}
+
+function setRentalLiftingLink(liftingKey, rentalId) {
+    if (!liftingKey) return;
+    const links = getRentalLiftingLinks();
+    if (rentalId === null || rentalId === undefined) delete links[liftingKey];
+    else links[liftingKey] = Number(rentalId);
+    saveRentalLiftingMapLocal(RENTAL_LIFTING_LINKS_LS_KEY, links);
+}
+
+function getRentalLiftingDismissedSet() {
+    const arr = loadRentalLiftingMapLocal(RENTAL_LIFTING_DISMISSED_LS_KEY, []);
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+}
+
+function addRentalLiftingDismissed(liftingKey) {
+    if (!liftingKey) return;
+    const s = getRentalLiftingDismissedSet();
+    s.add(String(liftingKey));
+    saveRentalLiftingMapLocal(RENTAL_LIFTING_DISMISSED_LS_KEY, Array.from(s));
+}
+
+/**
+ * Kriteria otomatis Operasional Lifting -> Rental BIB:
+ * - Job batal (CANCEL / CANCELED / BATAL) tidak masuk rental.
+ * - Perusahaan, Departemen, atau Section mengandung kata "BIB" (termasuk Borneo Indobara) -> MASUK RENTAL.
+ * - Perusahaan (atau Departemen / Section) mengandung "BOSTON" -> MASUK RENTAL.
+ * - Job internal PPA murni maupun non-BIB/non-BOSTON lainnya (UT, BTB, TRIATRA, SRJ, WSM, dll.) -> TIDAK masuk rental.
+ */
+function isLiftingRowEligibleForRentalBib(row) {
+    if (!row || typeof row !== 'object') return false;
+    const status = String(row.status || '').trim().toUpperCase();
+    if (/\b(CANCEL|CANCELED|CANCELLED|BATAL)\b/.test(status)) return false;
+
+    const per = String(row.perusahaan || '').trim();
+    const dept = String(row.departemen || '').trim();
+    const sec = String(row.section || '').trim();
+
+    const hasBib = (s) => /\bBIB\b/i.test(s) || /BORNEO\s*INDOBARA/i.test(s);
+    const hasBoston = (s) => /\bBOSTON\b/i.test(s);
+
+    return hasBib(per) || hasBib(dept) || hasBib(sec) || hasBoston(per) || hasBoston(dept) || hasBoston(sec);
+}
+
+function extractCleanUnitCodeForRental(unitStr) {
+    const raw = String(unitStr || '').trim().toUpperCase();
+    if (!raw || raw === '-') return '-';
+    const beforeParen = raw.split('(')[0].trim();
+    return beforeParen || raw;
+}
+
+function lookupRentalRateForUnit(unitStr) {
+    const clean = extractCleanUnitCodeForRental(unitStr);
+    if (!clean || clean === '-' || !Array.isArray(komisioningState)) return 0;
+    const targetKey = normalizeUnitKey(clean);
+    const found = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
+    return found ? Math.max(0, Number(found.rental_rate) || 0) : 0;
+}
+
+function lookupHmChargeForUnit(unitStr) {
+    const clean = extractCleanUnitCodeForRental(unitStr);
+    if (!clean || clean === '-' || !Array.isArray(komisioningState)) return 0;
+    const targetKey = normalizeUnitKey(clean);
+    const found = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
+    return found ? Number(Math.max(0, Number(found.hm_rate) || 0).toFixed(2)) : 0;
+}
+
+function parseClockToMinutesForRental(clockStr) {
+    const m = String(clockStr || '').trim().match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/);
+    if (!m) return null;
+    const hh = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    if (isNaN(hh) || isNaN(mm) || hh > 23 || mm > 59) return null;
+    return hh * 60 + mm;
+}
+
+function parseLiftingDurationHoursForRental(row) {
+    const parseDurText = (raw) => {
+        const s = String(raw ?? '').trim();
+        if (!s || s === '-') return 0;
+        const hmMatch = s.match(/^(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?$/);
+        if (hmMatch && s.includes(':')) {
+            const h = parseInt(hmMatch[1], 10) || 0;
+            const m = parseInt(hmMatch[2], 10) || 0;
+            const sec = parseInt(hmMatch[3] || '0', 10) || 0;
+            return h + (m / 60) + (sec / 3600);
+        }
+        const numMatch = s.replace(',', '.').match(/(\d+(?:\.\d+)?)/);
+        if (numMatch) {
+            const val = parseFloat(numMatch[1]);
+            if (isFinite(val) && val > 0) {
+                if (/menit|mnt|min\b/i.test(s) && !/jam|hr|hour/i.test(s)) return val / 60;
+                return val;
+            }
+        }
+        return 0;
+    };
+
+    let hours = parseDurText(row.durasiAktual ?? row.durasi_aktual);
+    if (hours <= 0) {
+        const stMin = parseClockToMinutesForRental(row.jamStartAktual ?? row.jam_start_aktual);
+        const enMin = parseClockToMinutesForRental(row.jamEndAktual ?? row.jam_end_aktual);
+        if (stMin !== null && enMin !== null) {
+            let diff = enMin - stMin;
+            if (diff < 0) diff += 24 * 60;
+            if (diff > 0 && diff <= 20 * 60) hours = diff / 60;
+        }
+    }
+    if (hours <= 0) {
+        hours = parseDurText(row.durasiRequest ?? row.durasi_request);
+    }
+    return Number(Math.max(0, hours).toFixed(2));
+}
+
+function normalizeLiftingShiftForRental(row) {
+    const s = String(row.shift || '').trim().toUpperCase();
+    if (s.includes('2') || s.includes('NWS') || s.includes('MALAM')) return 'Shift 2';
+    if (s.includes('1') || s.includes('DWS') || s.includes('SIANG')) return 'Shift 1';
+    const clk = parseClockToMinutesForRental(row.jamStartAktual ?? row.jam_start_aktual ?? row.jamPelaksanaan ?? row.jam_pelaksanaan);
+    if (clk !== null) {
+        return (clk >= 360 && clk < 1080) ? 'Shift 1' : 'Shift 2';
+    }
+    return 'Shift 1';
+}
+
+function formatLiftingPicDeptForRental(row) {
+    const parts = [];
+    const seen = new Set();
+    [row.perusahaan, row.departemen, row.section].forEach(val => {
+        const clean = String(val || '').trim();
+        if (!clean || clean === '-') return;
+        const key = clean.toUpperCase();
+        if (seen.has(key)) return;
+        const alreadyContained = Array.from(seen).some(prev => prev.includes(key));
+        if (alreadyContained) return;
+        seen.add(key);
+        parts.push(clean);
+    });
+    const orgStr = parts.join(' / ');
+    const pemohon = String(row.namaPemohon ?? row.nama_pemohon ?? '').trim();
+    if (pemohon && pemohon !== '-' && orgStr) return `${orgStr} (${pemohon})`;
+    return orgStr || pemohon || 'BIB';
+}
+
+function normalizeLiftingDateIsoForRental(rowOrRaw) {
+    if (rowOrRaw && typeof rowOrRaw === 'object' && !(rowOrRaw instanceof Date)) {
+        if (typeof getOpsLiftingRowDateIso === 'function') {
+            const iso = getOpsLiftingRowDateIso(rowOrRaw);
+            if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+        }
+        return normalizeLiftingDateIsoForRental(
+            rowOrRaw.tglPelaksanaan || rowOrRaw.tgl_pelaksanaan || rowOrRaw.timestamp || rowOrRaw.timestamp_raw || ''
+        );
+    }
+    if (rowOrRaw instanceof Date && !isNaN(rowOrRaw.getTime())) {
+        return `${rowOrRaw.getFullYear()}-${String(rowOrRaw.getMonth() + 1).padStart(2, '0')}-${String(rowOrRaw.getDate()).padStart(2, '0')}`;
+    }
+    const s = String(rowOrRaw || '').trim();
+    if (!s || s === '-') return '';
+    if (typeof parseOpsRowDateIsoSafe === 'function') {
+        const parsed = parseOpsRowDateIsoSafe(s);
+        if (parsed && /^\d{4}-\d{2}-\d{2}$/.test(parsed)) return parsed;
+    }
+    const isoM = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoM) return `${isoM[1]}-${String(isoM[2]).padStart(2, '0')}-${String(isoM[3]).padStart(2, '0')}`;
+    const dmyM = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmyM) return `${dmyM[3]}-${String(dmyM[2]).padStart(2, '0')}-${String(dmyM[1]).padStart(2, '0')}`;
+    const dtObj = parseLooseDateIsoForKpi(s);
+    if (dtObj instanceof Date && !isNaN(dtObj.getTime())) {
+        return `${dtObj.getFullYear()}-${String(dtObj.getMonth() + 1).padStart(2, '0')}-${String(dtObj.getDate()).padStart(2, '0')}`;
+    }
+    return '';
+}
+
+function buildLiftingRentalKey(row) {
+    const dedup = String(row.dedupKey || row.dedup_key || '').trim();
+    if (dedup) return dedup;
+    const rawId = String(row.id || '').trim();
+    if (rawId) return rawId;
+    const tgl = normalizeLiftingDateIsoForRental(row);
+    const unit = normalizeUnitKey(extractCleanUnitCodeForRental(row.unit));
+    const job = String(row.deskripsi || '').trim().toLowerCase().slice(0, 40);
+    return `${tgl}|${unit}|${job}`;
+}
+
+function buildRentalContentSignature(rec) {
+    const tgl = String(rec.tanggal || '').slice(0, 10);
+    const unit = normalizeUnitKey(extractCleanUnitCodeForRental(rec.no_unit));
+    const shift = String(rec.shift || 'Shift 1').trim().toUpperCase();
+    const job = String(rec.job || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 48);
+    return `${tgl}|${unit}|${shift}|${job}`;
+}
+
+function getMergedRentalBibRecords() {
+    if (typeof initOperasionalSeState === 'function' && (typeof opsStateInitialized === 'undefined' || !opsStateInitialized)) {
+        try { initOperasionalSeState(); } catch (_) { /* ignore */ }
+    }
+
+    const manualList = (Array.isArray(rentalBibState) ? rentalBibState : []).map(r => ({
+        ...r,
+        isAutoLifting: false
+    }));
+
+    const existingIds = new Set(manualList.map(r => Number(r.id)));
+    const existingSigs = new Set(manualList.map(buildRentalContentSignature));
+    const links = getRentalLiftingLinks();
+    const linkedLiftingKeys = new Set(
+        Object.entries(links)
+            .filter(([, rentalId]) => existingIds.has(Number(rentalId)))
+            .map(([lk]) => String(lk))
+    );
+    const dismissedSet = getRentalLiftingDismissedSet();
+
+    const liftList = (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState))
+        ? opsLiftingState
+        : (Array.isArray(window.opsLiftingState) ? window.opsLiftingState : []);
+
+    const autoRecords = [];
+    const seenAutoKeys = new Set();
+
+    liftList.forEach(row => {
+        if (!isLiftingRowEligibleForRentalBib(row)) return;
+        const liftingKey = buildLiftingRentalKey(row);
+        if (!liftingKey || seenAutoKeys.has(liftingKey)) return;
+        if (dismissedSet.has(liftingKey) || linkedLiftingKeys.has(liftingKey)) return;
+
+        const tanggal = normalizeLiftingDateIsoForRental(row);
+        if (!tanggal) return;
+
+        const cleanUnit = extractCleanUnitCodeForRental(row.unit);
+        const shift = normalizeLiftingShiftForRental(row);
+        const hmCharge = lookupHmChargeForUnit(cleanUnit);
+        const rentalRate = lookupRentalRateForUnit(cleanUnit);
+        const jobDesc = String(row.deskripsi || row.kategori || '-').trim() || '-';
+        const operator = String(row.operator || '-').trim() || '-';
+        const picDept = formatLiftingPicDeptForRental(row);
+
+        const rec = {
+            id: `lift::${liftingKey}`,
+            isAutoLifting: true,
+            liftingKey,
+            liftingRowId: row.id,
+            liftingStatus: String(row.status || '').trim(),
+            tanggal,
+            no_unit: cleanUnit,
+            shift,
+            hm_awal: 0,
+            hm_akhir: 0,
+            total_hm: 0,
+            hm_charge: hmCharge,
+            rental_rate: rentalRate,
+            total: Math.round(hmCharge * rentalRate),
+            job: jobDesc,
+            operator,
+            pic_dept: picDept
+        };
+
+        const sig = buildRentalContentSignature(rec);
+        if (existingSigs.has(sig)) return;
+
+        seenAutoKeys.add(liftingKey);
+        autoRecords.push(rec);
+    });
+
+    return [...manualList, ...autoRecords].sort((a, b) => {
+        const cmpDate = String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
+        if (cmpDate !== 0) return cmpDate;
+        return String(b.id || '').localeCompare(String(a.id || ''));
+    });
+}
+
+async function pushRentalBibRowToSupabase(rec, options = {}) {
+    if (!rec || typeof supabaseUpsert !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+    try {
+        const payload = {
+            tanggal: rec.tanggal,
+            no_unit: rec.no_unit,
+            shift: rec.shift || 'Shift 1',
+            hm_awal: Number(rec.hm_awal || 0),
+            hm_akhir: Number(rec.hm_akhir || 0),
+            total_hm: Number(rec.total_hm || 0),
+            hm_charge: Number(rec.hm_charge || 0),
+            rental_rate: Math.round(Number(rec.rental_rate || 0)),
+            total: Math.round(Number(rec.total || 0)),
+            job: rec.job || '',
+            operator: rec.operator || '',
+            pic_dept: rec.pic_dept || '',
+            updated_at: new Date().toISOString()
+        };
+        if (rec._persistedToCloud && Number(rec.id) > 0) {
+            payload.id = Number(rec.id);
+            await supabaseUpsert('rental_bib', [payload], 'id');
+        } else {
+            const saved = await supabaseUpsert('rental_bib', [payload], '', { returnData: true, returnCols: 'id' });
+            if (Array.isArray(saved) && saved[0] && Number(saved[0].id) > 0) {
+                const oldId = String(rec.id);
+                rec.id = Number(saved[0].id);
+                rec._persistedToCloud = true;
+                if (rec._linkedLiftingKey) {
+                    setRentalLiftingLink(rec._linkedLiftingKey, rec.id);
+                }
+                if (options.rowEl) {
+                    updateRentalRowDomIdReferences(options.rowEl, oldId, String(rec.id));
+                } else if (oldId !== String(rec.id) && !options.skipRerender) {
+                    renderRentalBibTable();
+                }
+            }
+        }
+    } catch (err) {
+        console.warn('Sinkronisasi rental_bib ke Supabase gagal:', err?.message || err);
+    }
+}
+
+function updateRentalRowDomIdReferences(trEl, oldIdStr, newIdStr) {
+    if (!trEl || !newIdStr) return;
+    trEl.dataset.rentalRowId = newIdStr;
+    trEl.querySelectorAll('[data-rental-edit], input[data-rental-inline]').forEach(el => {
+        el.dataset.rentalId = newIdStr;
+    });
+    const unitBtn = trEl.querySelector('button[data-rental-unit-btn="1"]');
+    if (unitBtn) {
+        unitBtn.setAttribute('onclick', `openRentalDetailModal(${Number(newIdStr)})`);
+    }
+    const rowCb = trEl.querySelector('input.bulk-row-cb');
+    if (rowCb) {
+        rowCb.dataset.bulkKey = newIdStr;
+    }
+}
+
+function startRentalInlineEdit(td) {
+    if (!td || td.querySelector('input')) return;
+    const field = td.dataset.rentalEdit;
+    const rowId = td.dataset.rentalId || td.closest('tr')?.dataset.rentalRowId || '';
+    const val = parseFloat(td.dataset.val || '0') || 0;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = '0.01';
+    input.min = '0';
+    input.placeholder = '0.00';
+    input.value = val > 0 ? val.toFixed(2) : '';
+    input.dataset.rentalInline = field;
+    input.dataset.rentalId = rowId;
+    input.dataset.prev = val.toFixed(2);
+    input.className = 'w-[84px] px-2 py-1 rounded-xl border border-gray-300 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500';
+    input.addEventListener('keydown', (e) => handleRentalInlineKeydown(e, input));
+    input.addEventListener('blur', () => finishRentalInlineEdit(input, td));
+    td.textContent = '';
+    td.appendChild(input);
+    input.focus();
+    input.select();
+}
+
+function finishRentalInlineEdit(input, td) {
+    commitRentalInlineField(input);
+    const trEl = td.closest('tr') || input.closest('tr');
+    const field = td.dataset.rentalEdit;
+    const cell = (trEl && trEl.querySelector(`[data-rental-edit="${field}"]`)) || td;
+    if (cell.querySelector('input')) cell.textContent = '';
+    const v = parseFloat(cell.dataset.val || '0') || 0;
+    cell.textContent = v > 0 ? v.toFixed(2) : '-';
+}
+function handleRentalInlineKeydown(event, inputEl) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        inputEl.blur();
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        inputEl.value = inputEl.dataset.prev ?? '';
+        inputEl.blur();
+    }
+}
+
+function commitRentalInlineField(inputEl) {
+    if (!inputEl) return;
+    const trEl = inputEl.closest('tr');
+    const rawId = String(inputEl.dataset.rentalId || trEl?.dataset.rentalRowId || '');
+    const field = String(inputEl.dataset.rentalInline || '');
+    if (!rawId || !field) return;
+
+    const rawVal = String(inputEl.value ?? '').trim().replace(',', '.');
+    const parsed = rawVal === '' ? 0 : parseFloat(rawVal);
+    if (isNaN(parsed) || parsed < 0) {
+        inputEl.value = inputEl.dataset.prev ?? '';
+        showToast('Masukkan angka HM yang valid (>= 0).', 'error');
+        return;
+    }
+    const cleanNum = Number(parsed.toFixed(2));
+    const prevNum = parseFloat(inputEl.dataset.prev || '0');
+    if (Math.abs(cleanNum - (isNaN(prevNum) ? 0 : prevNum)) < 0.0001 && rawVal !== '') {
+        inputEl.value = cleanNum > 0 ? cleanNum.toFixed(2) : '';
+        return;
+    }
+
+    let targetRec = null;
+    const isAuto = rawId.startsWith('lift::');
+    if (isAuto) {
+        const merged = getMergedRentalBibRecords().find(item => String(item.id) === rawId);
+        if (!merged) return;
+        const nextId = rentalBibState.reduce((m, item) => Math.max(m, Number(item.id) || 0), 0) + 1;
+        const lk = rawId.slice(6);
+        targetRec = {
+            id: nextId,
+            _linkedLiftingKey: lk,
+            tanggal: merged.tanggal,
+            no_unit: merged.no_unit,
+            shift: merged.shift || 'Shift 1',
+            hm_awal: Number(merged.hm_awal || 0),
+            hm_akhir: Number(merged.hm_akhir || 0),
+            total_hm: Number(merged.total_hm || 0),
+            hm_charge: Number(merged.hm_charge || 0),
+            rental_rate: Math.round(Number(merged.rental_rate || lookupRentalRateForUnit(merged.no_unit) || 0)),
+            total: Number(merged.total || 0),
+            job: merged.job || '-',
+            operator: merged.operator || '-',
+            pic_dept: merged.pic_dept || '-'
+        };
+        rentalBibState.push(targetRec);
+        setRentalLiftingLink(lk, nextId);
+        updateRentalRowDomIdReferences(trEl, rawId, String(nextId));
+    } else {
+        targetRec = rentalBibState.find(item => Number(item.id) === Number(rawId));
+        if (!targetRec) return;
+    }
+
+    if (field === 'hm_awal') {
+        targetRec.hm_awal = cleanNum;
+    } else if (field === 'hm_akhir') {
+        targetRec.hm_akhir = cleanNum;
+    } else if (field === 'hm_charge') {
+        targetRec.hm_charge = cleanNum;
+    }
+
+    if (field === 'hm_awal' || field === 'hm_akhir') {
+        if (targetRec.hm_akhir > 0 && targetRec.hm_akhir < targetRec.hm_awal) {
+            showToast('HM Akhir lebih kecil dari HM Awal (Total HM dihitung 0.00).', 'warning');
+        }
+        targetRec.total_hm = Number(Math.max(0, targetRec.hm_akhir - targetRec.hm_awal).toFixed(2));
+        // HM Charge otomatis mengambil dari Master Data Unit bila masih kosong (tidak menimpa HM Charge Master/manual turun)
+        if ((Number(targetRec.hm_charge) || 0) <= 0) {
+            const masterHmCharge = lookupHmChargeForUnit(targetRec.no_unit);
+            targetRec.hm_charge = masterHmCharge > 0 ? masterHmCharge : targetRec.total_hm;
+        }
+    }
+
+    if (!targetRec.rental_rate) {
+        const masterRate = lookupRentalRateForUnit(targetRec.no_unit);
+        if (masterRate > 0) targetRec.rental_rate = Math.round(masterRate);
+    }
+    targetRec.total = Math.round(Number(targetRec.hm_charge || 0) * Number(targetRec.rental_rate || 0));
+
+    // Simpan nilai terbaru pada sel (teks polos) tanpa membongkar fokus sel yang sedang diedit
+    if (trEl) {
+        const setCellVal = (field, num) => {
+            const td = trEl.querySelector(`[data-rental-edit="${field}"]`);
+            if (!td) return;
+            td.dataset.val = Number(num || 0).toFixed(2);
+            if (!td.querySelector('input')) td.textContent = Number(num) > 0 ? Number(num).toFixed(2) : '-';
+        };
+        setCellVal('hm_awal', targetRec.hm_awal);
+        setCellVal('hm_akhir', targetRec.hm_akhir);
+        setCellVal('hm_charge', targetRec.hm_charge);
+        const totalHmCell = trEl.querySelector('[data-rental-cell="total_hm"]');
+        const rateCell = trEl.querySelector('[data-rental-cell="rental_rate"]');
+        const totalCell = trEl.querySelector('[data-rental-cell="total"]');
+        if (totalHmCell) totalHmCell.textContent = Number(targetRec.total_hm).toFixed(2);
+        if (rateCell) rateCell.textContent = formatRupiah(targetRec.rental_rate);
+        if (totalCell) totalCell.textContent = formatRupiah(targetRec.total);
+    }
+
+    pushRentalBibRowToSupabase(targetRec, { rowEl: trEl, skipRerender: true });
+}
+
+async function deleteRentalBibRowFromSupabase(id) {
+    const numId = Number(id);
+    if (!numId || isNaN(numId) || typeof supabaseDelete !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+    try {
+        await supabaseDelete('rental_bib', `id=eq.${numId}`);
+    } catch (err) {
+        console.warn('Hapus rental_bib di Supabase gagal:', err?.message || err);
+    }
+}
+
+function showAllMonthsRentalBib() {
+    const mEl = document.getElementById('rental-filter-month');
+    if (mEl) mEl.value = 'all';
+    renderRentalBibTable();
 }
 
 function toggleRentalSort(column) {
@@ -2533,18 +4014,24 @@ function renderRentalBibTable() {
     const monthVal = document.getElementById('rental-filter-month')?.value ?? 'all';
     const yearVal = document.getElementById('rental-filter-year')?.value ?? 'all';
 
-    let rows = rentalBibState.filter(item => {
+    const allMerged = getMergedRentalBibRecords();
+    let rows = allMerged.filter(item => {
         const d = new Date(item.tanggal + 'T00:00:00');
         if (monthVal !== 'all' && d.getMonth() !== parseInt(monthVal, 10)) return false;
         if (yearVal !== 'all' && d.getFullYear() !== parseInt(yearVal, 10)) return false;
         if (query) {
-            const hay = `${item.tanggal} ${formatDateID(item.tanggal)} ${item.no_unit} ${item.shift} ${item.job} ${item.operator} ${item.pic_dept}`.toLowerCase();
+            const hay = `${item.tanggal} ${formatDateID(item.tanggal)} ${item.no_unit} ${item.shift} ${item.job} ${item.operator} ${item.pic_dept} ${item.isAutoLifting ? 'auto lifting' : ''}`.toLowerCase();
             if (!hay.includes(query)) return false;
         }
         return true;
     });
 
-    if (badge) badge.textContent = `Total Record: ${rows.length}`;
+    if (badge) {
+        const autoCount = rows.filter(r => r.isAutoLifting).length;
+        badge.textContent = autoCount > 0
+            ? `Total Record: ${rows.length} (${autoCount} dari Lifting)`
+            : `Total Record: ${rows.length}`;
+    }
 
     if (rentalSortState.column && rentalSortState.direction !== 'none') {
         const col = rentalSortState.column;
@@ -2557,7 +4044,11 @@ function renderRentalBibTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="13" class="py-10 text-center text-xs text-gray-400">Tidak ada data Rental BIB untuk periode/pencarian ini. Klik <strong>+ Tambah Rental</strong> untuk menambah data baru.</td></tr>';
+        const hasOtherPeriod = !query && monthVal !== 'all' && allMerged.length > 0;
+        const otherHint = hasOtherPeriod
+            ? ` <span class="text-teal-700 font-semibold">Ditemukan ${allMerged.length} data Rental BIB di bulan lain.</span> <button type="button" onclick="showAllMonthsRentalBib()" class="ml-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold border border-teal-200 transition-colors">Tampilkan Semua Bulan</button>`
+            : '';
+        tbody.innerHTML = `<tr><td colspan="13" class="py-10 text-center text-xs text-gray-400">Tidak ada data Rental BIB untuk periode/pencarian ini. Klik <strong>+ Tambah Rental</strong> untuk menambah data baru.${otherHint}</td></tr>`;
         return;
     }
 
@@ -2565,25 +4056,34 @@ function renderRentalBibTable() {
         const shiftBadge = r.shift === 'Shift 2'
             ? '<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Shift 2</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700">Shift 1</span>';
+        const idStr = String(r.id);
+        const idArg = r.isAutoLifting ? `'${escapeJsString(idStr)}'` : `${Number(r.id)}`;
+        const sourceTag = r.isAutoLifting
+            ? '<span class="ml-1.5 px-1.5 py-0.2 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[8.5px] font-semibold" title="Terekap otomatis dari Operasional Lifting (BIB / BOSTON). Ketik HM Awal & HM Akhir langsung di tabel atau klik No Unit.">Lifting</span>'
+            : '';
+        const hmAwalVal = Number(r.hm_awal) > 0 ? Number(r.hm_awal).toFixed(2) : '';
+        const hmAkhirVal = Number(r.hm_akhir) > 0 ? Number(r.hm_akhir).toFixed(2) : '';
+        const hmChargeVal = Number(r.hm_charge) > 0 ? Number(r.hm_charge).toFixed(2) : '';
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                    <tr data-rental-row-id="${escapeHtml(idStr)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-3 text-center font-mono text-gray-500 whitespace-nowrap">${idx + 1}</td>
                         <td class="py-3 px-3 text-gray-600 whitespace-nowrap">${formatDateID(r.tanggal)}</td>
                         <td class="py-3 px-3 whitespace-nowrap">
                             <button
                                 type="button"
-                                onclick="openRentalDetailModal(${Number(r.id)})"
-                                title="Klik No Unit untuk edit atau hapus data rental"
+                                data-rental-unit-btn="1"
+                                onclick="openRentalDetailModal(${idArg})"
+                                title="${r.isAutoLifting ? 'Data sinkron dari Operasional Lifting — klik untuk detail/tarif atau hapus' : 'Klik No Unit untuk edit atau hapus data rental'}"
                                 class="font-mono font-semibold text-teal-600 hover:text-teal-800 hover:underline cursor-pointer"
-                            >${escapeHtml(r.no_unit)}</button>
+                            >${escapeHtml(r.no_unit)}</button>${sourceTag}
                         </td>
                         <td class="py-3 px-3 whitespace-nowrap">${shiftBadge}</td>
-                        <td class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${Number(r.hm_awal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${Number(r.hm_akhir).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                        <td class="py-3 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${Number(r.total_hm).toFixed(2)}</td>
-                        <td class="py-3 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap">${Number(r.hm_charge).toFixed(2)}</td>
-                        <td class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${formatRupiah(r.rental_rate)}</td>
-                        <td class="py-3 px-3 font-mono font-bold text-gray-900 whitespace-nowrap">${formatRupiah(r.total)}</td>
+                        <td data-rental-edit="hm_awal" data-rental-id="${escapeHtml(idStr)}" data-val="${Number(r.hm_awal || 0).toFixed(2)}" onclick="startRentalInlineEdit(this)" title="Klik untuk isi HM Awal" class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap cursor-text">${Number(r.hm_awal || 0).toFixed(2) > 0 ? Number(Number(r.hm_awal || 0).toFixed(2)).toFixed(2) : '-'}</td>
+                        <td data-rental-edit="hm_akhir" data-rental-id="${escapeHtml(idStr)}" data-val="${Number(r.hm_akhir || 0).toFixed(2)}" onclick="startRentalInlineEdit(this)" title="Klik untuk isi HM Akhir" class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap cursor-text">${Number(r.hm_akhir || 0).toFixed(2) > 0 ? Number(Number(r.hm_akhir || 0).toFixed(2)).toFixed(2) : '-'}</td>
+                        <td data-rental-cell="total_hm" class="py-3 px-3 font-mono font-semibold text-gray-800 whitespace-nowrap">${Number(r.total_hm).toFixed(2)}</td>
+                        <td data-rental-edit="hm_charge" data-rental-id="${escapeHtml(idStr)}" data-val="${Number(r.hm_charge || 0).toFixed(2)}" onclick="startRentalInlineEdit(this)" title="Klik untuk isi HM Charge" class="py-3 px-3 font-mono font-semibold text-teal-700 whitespace-nowrap cursor-text">${Number(r.hm_charge || 0).toFixed(2) > 0 ? Number(Number(r.hm_charge || 0).toFixed(2)).toFixed(2) : '-'}</td>
+                        <td data-rental-cell="rental_rate" class="py-3 px-3 font-mono text-gray-700 whitespace-nowrap">${formatRupiah(r.rental_rate)}</td>
+                        <td data-rental-cell="total" class="py-3 px-3 font-mono font-bold text-gray-900 whitespace-nowrap">${formatRupiah(r.total)}</td>
                         <td class="py-3 px-3 text-gray-700 min-w-[180px]">${escapeHtml(r.job || '-')}</td>
                         <td class="py-3 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(r.operator || '-')}</td>
                         <td class="py-3 px-3 text-gray-600 whitespace-nowrap">${escapeHtml(r.pic_dept || '-')}</td>
@@ -2596,7 +4096,7 @@ function populateRentalModalDatalists() {
     const unitList = document.getElementById('rental-unit-options');
     if (unitList) {
         unitList.innerHTML = komisioningState
-            .map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe)} • ${formatRupiah(u.rental_rate || 0)}/jam</option>`)
+            .map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe)} • HM Charge ${Number(u.hm_rate || 0).toFixed(2)} Jam • ${formatRupiah(u.rental_rate || 0)}/jam</option>`)
             .join('');
     }
     const opList = document.getElementById('rental-operator-options');
@@ -2609,18 +4109,33 @@ function populateRentalModalDatalists() {
 
 function onRentalUnitInputChange() {
     const unitVal = (document.getElementById('rental-no-unit')?.value || '').trim();
+    const chargeEl = document.getElementById('rental-hm-charge');
     const rateEl = document.getElementById('rental-rate');
     const hintEl = document.getElementById('rental-master-rate-hint');
     if (!unitVal) {
         if (hintEl) hintEl.classList.add('hidden');
         return;
     }
-    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(unitVal));
-    if (unitObj && Number(unitObj.rental_rate) > 0) {
-        if (rateEl) rateEl.value = String(unitObj.rental_rate);
-        if (hintEl) {
-            hintEl.textContent = `Tarif otomatis dari Master Data (${unitObj.no_unit}): ${formatRupiah(unitObj.rental_rate)}/jam`;
+    const cleanVal = extractCleanUnitCodeForRental(unitVal);
+    const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(cleanVal));
+    if (unitObj) {
+        const masterCharge = Number(unitObj.hm_rate) || 0;
+        const masterRate = Number(unitObj.rental_rate) || 0;
+        if (chargeEl && masterCharge > 0 && !chargeEl.dataset.manualEdited) {
+            chargeEl.value = masterCharge.toFixed(2);
+            chargeEl.dataset.fromMaster = '1';
+        }
+        if (rateEl && masterRate > 0) {
+            rateEl.value = String(masterRate);
+        }
+        if (hintEl && (masterCharge > 0 || masterRate > 0)) {
+            const parts = [];
+            if (masterCharge > 0) parts.push(`HM Charge ${masterCharge.toFixed(2)} Jam`);
+            if (masterRate > 0) parts.push(`Tarif ${formatRupiah(masterRate)}/jam`);
+            hintEl.textContent = `Otomatis dari Master Data (${unitObj.no_unit}): ${parts.join(' • ')}`;
             hintEl.classList.remove('hidden');
+        } else if (hintEl) {
+            hintEl.classList.add('hidden');
         }
         recalcRentalModalFields(false);
     } else if (hintEl) {
@@ -2642,8 +4157,11 @@ function recalcRentalModalFields(syncChargeFromHm = false) {
     }
     if (totalHmEl) totalHmEl.value = totalHm.toFixed(2);
 
-    if (syncChargeFromHm && chargeEl && !chargeEl.dataset.manualEdited) {
-        chargeEl.value = totalHm > 0 ? totalHm.toFixed(2) : '';
+    if (syncChargeFromHm && chargeEl && !chargeEl.dataset.manualEdited && !chargeEl.dataset.fromMaster) {
+        const curCharge = parseFloat(chargeEl.value || '');
+        if (isNaN(curCharge) || curCharge <= 0) {
+            chargeEl.value = totalHm > 0 ? totalHm.toFixed(2) : '';
+        }
     }
 
     const hmCharge = parseFloat(chargeEl?.value || '');
@@ -2665,7 +4183,10 @@ function openRentalModal() {
     setVal('rental-total-biaya', 'Rp 0');
 
     const chargeEl = document.getElementById('rental-hm-charge');
-    if (chargeEl) delete chargeEl.dataset.manualEdited;
+    if (chargeEl) {
+        delete chargeEl.dataset.manualEdited;
+        delete chargeEl.dataset.fromMaster;
+    }
     document.getElementById('rental-master-rate-hint')?.classList.add('hidden');
 
     const titleEl = document.getElementById('modal-rental-title');
@@ -2683,7 +4204,9 @@ function openRentalModal() {
 }
 
 function openRentalDetailModal(id) {
-    const rec = rentalBibState.find(item => Number(item.id) === Number(id));
+    const idStr = String(id ?? '');
+    const allRecs = getMergedRentalBibRecords();
+    const rec = allRecs.find(item => String(item.id) === idStr);
     if (!rec) return;
     populateRentalModalDatalists();
 
@@ -2701,7 +4224,10 @@ function openRentalDetailModal(id) {
     setVal('rental-pic-dept', rec.pic_dept);
 
     const chargeEl = document.getElementById('rental-hm-charge');
-    if (chargeEl) chargeEl.dataset.manualEdited = '1';
+    if (chargeEl) {
+        if (Number(rec.hm_charge) > 0) chargeEl.dataset.manualEdited = '1';
+        else delete chargeEl.dataset.manualEdited;
+    }
 
     recalcRentalModalFields(false);
 
@@ -2710,9 +4236,13 @@ function openRentalDetailModal(id) {
     const submitTxt = document.getElementById('btn-submit-rental-text');
     const delBtn = document.getElementById('btn-delete-rental');
 
-    if (titleEl) titleEl.textContent = `Detail & Edit Rental BIB — ${rec.no_unit}`;
-    if (subEl) subEl.textContent = `${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`;
-    if (submitTxt) submitTxt.textContent = 'Simpan Perubahan';
+    if (titleEl) titleEl.textContent = rec.isAutoLifting
+        ? `Detail Rental (Auto Lifting) — ${rec.no_unit}`
+        : `Detail & Edit Rental BIB — ${rec.no_unit}`;
+    if (subEl) subEl.textContent = rec.isAutoLifting
+        ? `Sinkron Operasional Lifting • ${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`
+        : `${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`;
+    if (submitTxt) submitTxt.textContent = rec.isAutoLifting ? 'Simpan ke Rental BIB' : 'Simpan Perubahan';
     if (delBtn) { delBtn.classList.remove('hidden'); delBtn.classList.add('inline-flex'); }
 
     const modal = document.getElementById('modal-rental-bib');
@@ -2748,7 +4278,8 @@ function handleRentalSubmit(event) {
         return;
     }
 
-    const totalHm = Number((hmAkhir - hmAwal).toFixed(2));
+    const isFromAutoLifting = editId.startsWith('lift::');
+    const totalHm = Number(Math.max(0, hmAkhir - hmAwal).toFixed(2));
     const total = Math.round(hmCharge * rentalRate);
     const payload = {
         tanggal,
@@ -2765,42 +4296,68 @@ function handleRentalSubmit(event) {
         pic_dept: picDept
     };
 
-    if (editId) {
-        const idx = rentalBibState.findIndex(item => Number(item.id) === Number(editId));
-        if (idx !== -1) rentalBibState[idx] = { ...rentalBibState[idx], ...payload };
-        closeRentalModal();
+    const syncFilterAndRefresh = () => {
         const d = new Date(tanggal + 'T00:00:00');
         const mEl = document.getElementById('rental-filter-month');
         const yEl = document.getElementById('rental-filter-year');
         if (mEl && mEl.value !== 'all') mEl.value = String(d.getMonth());
         if (yEl && yEl.value !== 'all') yEl.value = String(d.getFullYear());
         renderRentalBibTable();
+    };
+
+    if (editId && !isFromAutoLifting) {
+        const idx = rentalBibState.findIndex(item => Number(item.id) === Number(editId));
+        if (idx !== -1) {
+            rentalBibState[idx] = { ...rentalBibState[idx], ...payload };
+            pushRentalBibRowToSupabase(rentalBibState[idx]);
+        }
+        closeRentalModal();
+        syncFilterAndRefresh();
         showToast(`Data rental ${noUnit} berhasil diperbarui.`, 'success');
     } else {
         const nextId = rentalBibState.reduce((m, item) => Math.max(m, Number(item.id) || 0), 0) + 1;
-        rentalBibState.push({ id: nextId, ...payload });
+        const newRec = { id: nextId, ...payload };
+        if (isFromAutoLifting) {
+            const lk = editId.slice(6);
+            newRec._linkedLiftingKey = lk;
+            setRentalLiftingLink(lk, nextId);
+        }
+        rentalBibState.push(newRec);
+        pushRentalBibRowToSupabase(newRec);
         closeRentalModal();
-        const d = new Date(tanggal + 'T00:00:00');
-        const mEl = document.getElementById('rental-filter-month');
-        const yEl = document.getElementById('rental-filter-year');
-        if (mEl && mEl.value !== 'all') mEl.value = String(d.getMonth());
-        if (yEl && yEl.value !== 'all') yEl.value = String(d.getFullYear());
-        renderRentalBibTable();
-        showToast(`Data rental ${noUnit} berhasil ditambahkan.`, 'success');
+        syncFilterAndRefresh();
+        showToast(isFromAutoLifting
+            ? `Data rental ${noUnit} dari Operasional Lifting berhasil disimpan.`
+            : `Data rental ${noUnit} berhasil ditambahkan.`, 'success');
     }
 }
 
 function deleteRentalFromModal() {
-    const editId = document.getElementById('rental-edit-id')?.value;
-    const rec = rentalBibState.find(item => Number(item.id) === Number(editId));
+    const editId = String(document.getElementById('rental-edit-id')?.value || '');
+    const rec = getMergedRentalBibRecords().find(item => String(item.id) === editId);
     if (!rec) return;
 
+    const isAuto = editId.startsWith('lift::');
     openConfirmDeleteModal({
         title: 'Konfirmasi Hapus Data Rental BIB',
-        message: `Apakah Anda yakin ingin menghapus data rental unit <strong>${escapeHtml(rec.no_unit)}</strong> tanggal <strong>${formatDateID(rec.tanggal)}</strong> (${escapeHtml(rec.job)})?`,
+        message: isAuto
+            ? `Sembunyikan data sinkron Operasional Lifting unit <strong>${escapeHtml(rec.no_unit)}</strong> tanggal <strong>${formatDateID(rec.tanggal)}</strong> dari rekap Rental BIB? (Data asli di Operasional Lifting tetap utuh.)`
+            : `Apakah Anda yakin ingin menghapus data rental unit <strong>${escapeHtml(rec.no_unit)}</strong> tanggal <strong>${formatDateID(rec.tanggal)}</strong> (${escapeHtml(rec.job)})?`,
         confirmText: 'Ya, Hapus Data',
         onConfirm: () => {
-            rentalBibState = rentalBibState.filter(item => Number(item.id) !== Number(editId));
+            if (isAuto) {
+                addRentalLiftingDismissed(editId.slice(6));
+            } else {
+                const links = getRentalLiftingLinks();
+                Object.entries(links).forEach(([lk, rid]) => {
+                    if (Number(rid) === Number(editId)) {
+                        setRentalLiftingLink(lk, null);
+                        addRentalLiftingDismissed(lk);
+                    }
+                });
+                rentalBibState = rentalBibState.filter(item => Number(item.id) !== Number(editId));
+                deleteRentalBibRowFromSupabase(editId);
+            }
             closeRentalModal();
             renderRentalBibTable();
             showToast(`Data rental ${rec.no_unit} telah dihapus.`, 'info');
@@ -3248,22 +4805,70 @@ function renderKomisioningTable() {
     renderHmUaTables();
 }
 
-function openKomisioningModal() {
+let pendingExcelKomisioning = [];
+
+function switchKomisioningModalMode(mode) {
+    const formEl = document.getElementById('form-komisioning');
+    const excelEl = document.getElementById('komisioning-excel-panel');
+    const btnManual = document.getElementById('btn-kom-mode-manual');
+    const btnExcel = document.getElementById('btn-kom-mode-excel');
+    const activeCls = 'py-1.5 px-3 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all flex items-center justify-center gap-1.5';
+    const inactiveCls = 'py-1.5 px-3 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all flex items-center justify-center gap-1.5';
+
+    if (mode === 'excel') {
+        if (formEl) { formEl.classList.add('hidden'); formEl.classList.remove('flex'); }
+        if (excelEl) { excelEl.classList.remove('hidden'); excelEl.classList.add('flex'); }
+        if (btnManual) btnManual.className = inactiveCls;
+        if (btnExcel) btnExcel.className = activeCls;
+    } else {
+        if (formEl) { formEl.classList.remove('hidden'); formEl.classList.add('flex'); }
+        if (excelEl) { excelEl.classList.add('hidden'); excelEl.classList.remove('flex'); }
+        if (btnManual) btnManual.className = activeCls;
+        if (btnExcel) btnExcel.className = inactiveCls;
+    }
+}
+
+function resetKomisioningExcelPanelState() {
+    pendingExcelKomisioning = [];
+    const fileEl = document.getElementById('kom-excel-file');
+    const fnameEl = document.getElementById('kom-excel-filename');
+    const sumEl = document.getElementById('kom-excel-summary');
+    const previewEl = document.getElementById('kom-excel-preview');
+    const impBtn = document.getElementById('btn-import-kom-excel');
+    if (fileEl) fileEl.value = '';
+    if (fnameEl) fnameEl.textContent = 'Pilih file Excel (.xlsx / .xls)';
+    if (sumEl) {
+        sumEl.textContent = '';
+        sumEl.className = 'hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold';
+    }
+    if (previewEl) {
+        previewEl.innerHTML = '';
+        previewEl.classList.add('hidden');
+    }
+    if (impBtn) impBtn.disabled = true;
+}
+
+function openKomisioningModal(initialMode = 'manual') {
     const form = document.getElementById('form-komisioning');
     if (form) form.reset();
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
     setVal('kom-edit-id', '');
+    resetKomisioningExcelPanelState();
 
+    const switcher = document.getElementById('kom-mode-switcher');
     const titleEl = document.getElementById('modal-komisioning-title');
     const subEl = document.getElementById('modal-komisioning-subtitle');
     const submitTxt = document.getElementById('btn-submit-komisioning-text');
     const delBtn = document.getElementById('btn-delete-komisioning');
 
+    if (switcher) switcher.classList.remove('hidden');
     if (titleEl) titleEl.textContent = 'Tambah Unit Komisioning';
-    if (subEl) subEl.textContent = 'Otomatis tersinkronisasi ke menu HM Unit & UA Unit';
+    if (subEl) subEl.textContent = 'Isi manual atau import massal dari Excel • Sinkron ke HM & UA';
     if (submitTxt) submitTxt.textContent = 'Simpan Unit';
     if (delBtn) { delBtn.classList.add('hidden'); delBtn.classList.remove('inline-flex'); }
+
+    switchKomisioningModalMode(initialMode === 'excel' ? 'excel' : 'manual');
 
     const modal = document.getElementById('modal-komisioning');
     if (modal) {
@@ -3284,10 +4889,14 @@ function openKomisioningDetailModal(id) {
     setVal('kom-exp-tia', unit.KOMISIONING_TIA);
     setVal('kom-exp-tma', unit.KOMISIONING_TMA);
 
+    const switcher = document.getElementById('kom-mode-switcher');
     const titleEl = document.getElementById('modal-komisioning-title');
     const subEl = document.getElementById('modal-komisioning-subtitle');
     const submitTxt = document.getElementById('btn-submit-komisioning-text');
     const delBtn = document.getElementById('btn-delete-komisioning');
+
+    if (switcher) switcher.classList.add('hidden');
+    switchKomisioningModalMode('manual');
 
     if (titleEl) titleEl.textContent = `Detail & Edit Unit — ${unit.no_unit}`;
     if (subEl) subEl.textContent = `${unit.model_tipe} • Perubahan otomatis tersinkron ke HM & UA`;
@@ -3332,7 +4941,14 @@ function handleKomisioningSubmit(event) {
     if (editId) {
         const idx = komisioningState.findIndex(u => Number(u.id) === Number(editId));
         if (idx !== -1) {
+            const prevNoUnit = komisioningState[idx].no_unit;
             komisioningState[idx] = { ...komisioningState[idx], ...payload };
+            if (typeof pushKomisioningRowsToSupabase === 'function') {
+                pushKomisioningRowsToSupabase([komisioningState[idx]]);
+            }
+            if (prevNoUnit && normalizeUnitKey(prevNoUnit) !== normalizeUnitKey(noUnit) && typeof deleteKomisioningFromSupabase === 'function') {
+                deleteKomisioningFromSupabase(prevNoUnit);
+            }
         }
         closeKomisioningModal();
         syncAllMasterConnections(false);
@@ -3344,13 +4960,18 @@ function handleKomisioningSubmit(event) {
             return;
         }
         const nextId = komisioningState.reduce((m, u) => Math.max(m, Number(u.id) || 0), 0) + 1;
-        komisioningState.push({
+        const created = {
             id: nextId,
             kategori_unit: getUnitCategoryGroup(noUnit, modelTipe),
             hm_rate: 10.0,
             rental_rate: 0,
+            media_links: {},
             ...payload
-        });
+        };
+        komisioningState.push(created);
+        if (typeof pushKomisioningRowsToSupabase === 'function') {
+            pushKomisioningRowsToSupabase([created]);
+        }
         closeKomisioningModal();
         syncAllMasterConnections(false);
         showToast(`Unit ${noUnit} ditambahkan & otomatis tampil di HM Unit, UA Unit, dan Master Data.`, 'success');
@@ -3368,9 +4989,300 @@ function deleteKomisioningFromModal() {
         confirmText: 'Ya, Hapus Unit',
         onConfirm: () => {
             komisioningState = komisioningState.filter(u => Number(u.id) !== Number(editId));
+            if (typeof deleteKomisioningFromSupabase === 'function') {
+                deleteKomisioningFromSupabase(unit.no_unit);
+            }
             closeKomisioningModal();
             syncAllMasterConnections(false);
             showToast(`Unit ${unit.no_unit} dihapus dari Komisioning, HM Unit, UA Unit & Master Data.`, 'info');
         }
     });
+}
+
+function downloadKomisioningExcelTemplate() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const headers = [[
+        'No Unit', 'Model / Tipe Unit', 'Komisioning BIB', 'Komisioning TIA', 'Komisioning TMA'
+    ]];
+    const worksheet = XLSX.utils.aoa_to_sheet(headers);
+    worksheet['!cols'] = [
+        { wch: 16 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }
+    ];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Template Komisioning');
+    XLSX.writeFile(workbook, 'Template_Komisioning_Unit_PANTAU_SE.xlsx');
+    showToast('Template Excel Data Komisioning Unit berhasil diunduh.', 'success');
+}
+
+function downloadKomisioningExcel() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+
+    const query = (document.getElementById('komisioning-search')?.value || '').trim().toLowerCase();
+    let rows = komisioningState.filter(u =>
+        !query || `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query)
+    );
+
+    if (komisioningSortState.column && komisioningSortState.direction !== 'none') {
+        const col = komisioningSortState.column;
+        const dir = komisioningSortState.direction === 'asc' ? 1 : -1;
+        rows = [...rows].sort((a, b) => {
+            if (col.startsWith('KOMISIONING_')) {
+                const dA = a[col] ? getDiffDaysFromToday(a[col]) : 999999;
+                const dB = b[col] ? getDiffDaysFromToday(b[col]) : 999999;
+                return (dA - dB) * dir;
+            }
+            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+        });
+    }
+
+    if (!rows.length) {
+        showToast('Tidak ada Data Komisioning Unit untuk diunduh.', 'info');
+        return;
+    }
+
+    const headers = [
+        'No', 'No Unit', 'Model / Tipe Unit', 'Komisioning BIB', 'Komisioning TIA', 'Komisioning TMA'
+    ];
+    const aoa = [
+        headers,
+        ...rows.map((u, idx) => [
+            idx + 1,
+            u.no_unit || '',
+            u.model_tipe || '',
+            u.KOMISIONING_BIB || '',
+            u.KOMISIONING_TIA || '',
+            u.KOMISIONING_TMA || ''
+        ])
+    ];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+        { wch: 5 }, { wch: 16 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Komisioning Unit');
+    XLSX.writeFile(wb, `Data_Komisioning_Unit_PANTAU_SE_${getTodayISO()}.xlsx`);
+    showToast(`Berhasil mengunduh Data Komisioning Unit (${rows.length} unit) ke Excel.`, 'success');
+}
+
+function parseOptionalKomNumber(val) {
+    if (val === null || val === undefined || val === '') return null;
+    const cleaned = String(val).replace(/,/g, '.').replace(/[^0-9.\-]/g, '').trim();
+    if (!cleaned) return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) ? num : null;
+}
+
+function handleKomisioningExcelFileChange(event) {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+
+    const nameEl = document.getElementById('kom-excel-filename');
+    const sumEl = document.getElementById('kom-excel-summary');
+    const previewEl = document.getElementById('kom-excel-preview');
+    const importBtn = document.getElementById('btn-import-kom-excel');
+    if (nameEl) nameEl.textContent = file.name;
+
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        try {
+            const data = new Uint8Array(e.target.result);
+            const wb = XLSX.read(data, { type: 'array' });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+            const dedupMap = new Map();
+            rows.forEach(row => {
+                const rawUnit = String(findRowValueByAliases(row, [
+                    'No Unit', 'No Lambung / No Unit', 'No Lambung', 'No. Unit',
+                    'Unit', 'Kode Unit', 'Code Unit', 'NO UNIT'
+                ]) || '').trim().toUpperCase();
+                if (!rawUnit || rawUnit === '-') return;
+
+                const modelTipe = String(findRowValueByAliases(row, [
+                    'Model / Tipe Unit', 'Model / Tipe', 'Model/Tipe', 'Model',
+                    'Tipe Unit', 'Tipe', 'Type', 'Jenis Unit', 'MODEL / TIPE'
+                ]) || '').trim();
+
+                const bib = normalizeExcelDate(findRowValueByAliases(row, [
+                    'Komisioning BIB', 'KOMISIONING BIB', 'Komisioning_BIB',
+                    'Exp BIB', 'Expired BIB', 'Tgl Exp BIB', 'BIB'
+                ]));
+                const tia = normalizeExcelDate(findRowValueByAliases(row, [
+                    'Komisioning TIA', 'KOMISIONING TIA', 'Komisioning_TIA',
+                    'Exp TIA', 'Expired TIA', 'Tgl Exp TIA', 'TIA'
+                ]));
+                const tma = normalizeExcelDate(findRowValueByAliases(row, [
+                    'Komisioning TMA', 'KOMISIONING TMA', 'Komisioning_TMA',
+                    'Exp TMA', 'Expired TMA', 'Tgl Exp TMA', 'TMA'
+                ]));
+
+                const kategoriRaw = normalizeMasterUnitKategori(findRowValueByAliases(row, ['Kategori Unit', 'Kategori']) || '');
+                const hmRate = parseOptionalKomNumber(findRowValueByAliases(row, ['HM Charge', 'HM Charge (Jam)', 'HM Rate', 'Target HM', 'Rate HM']));
+                const rentalRate = parseOptionalKomNumber(findRowValueByAliases(row, ['Rental Rate', 'Tarif Rental']));
+
+                const key = normalizeUnitKey(rawUnit);
+                dedupMap.set(key, {
+                    no_unit: rawUnit,
+                    model_tipe: modelTipe,
+                    kategori_unit: kategoriRaw || '',
+                    hm_rate: (hmRate !== null && hmRate > 0) ? hmRate : null,
+                    rental_rate: (rentalRate !== null && rentalRate >= 0) ? rentalRate : null,
+                    KOMISIONING_BIB: bib,
+                    KOMISIONING_TIA: tia,
+                    KOMISIONING_TMA: tma
+                });
+            });
+
+            pendingExcelKomisioning = Array.from(dedupMap.values());
+
+            if (sumEl) {
+                if (pendingExcelKomisioning.length > 0) {
+                    sumEl.textContent = `${pendingExcelKomisioning.length} unit valid siap diimport`;
+                    sumEl.className = 'mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold';
+                } else {
+                    sumEl.textContent = 'Tidak ada baris No Unit yang valid ditemukan';
+                    sumEl.className = 'mt-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-semibold';
+                }
+            }
+
+            if (previewEl) {
+                if (pendingExcelKomisioning.length > 0) {
+                    const sample = pendingExcelKomisioning.slice(0, 5);
+                    const moreCount = pendingExcelKomisioning.length - sample.length;
+                    previewEl.innerHTML = `
+                        <div class="px-3 py-1.5 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
+                            <span class="text-[10px] font-bold text-gray-700">Pratinjau Data (${pendingExcelKomisioning.length} unit)</span>
+                            ${moreCount > 0 ? `<span class="text-[9px] text-gray-500">+${moreCount} unit lainnya</span>` : ''}
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-[10px]">
+                                <thead>
+                                    <tr class="bg-gray-50/70 border-b border-gray-100 text-[9px] text-gray-500">
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">NO UNIT</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">MODEL / TIPE</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">BIB</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">TIA</th>
+                                        <th class="py-1.5 px-2.5 font-semibold whitespace-nowrap">TMA</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    ${sample.map(u => `
+                                        <tr class="bg-white">
+                                            <td class="py-1.5 px-2.5 font-mono font-semibold text-teal-700 whitespace-nowrap">${escapeHtml(u.no_unit)}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-700 whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-600 whitespace-nowrap">${escapeHtml(u.KOMISIONING_BIB || '-')}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-600 whitespace-nowrap">${escapeHtml(u.KOMISIONING_TIA || '-')}</td>
+                                            <td class="py-1.5 px-2.5 text-gray-600 whitespace-nowrap">${escapeHtml(u.KOMISIONING_TMA || '-')}</td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    `;
+                    previewEl.classList.remove('hidden');
+                } else {
+                    previewEl.innerHTML = '';
+                    previewEl.classList.add('hidden');
+                }
+            }
+
+            if (importBtn) importBtn.disabled = pendingExcelKomisioning.length === 0;
+        } catch (err) {
+            console.error('Gagal membaca Excel Komisioning:', err);
+            pendingExcelKomisioning = [];
+            if (sumEl) {
+                sumEl.textContent = 'File Excel gagal dibaca. Pastikan format .xlsx / .xls valid.';
+                sumEl.className = 'mt-1.5 px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-semibold';
+            }
+            if (previewEl) { previewEl.innerHTML = ''; previewEl.classList.add('hidden'); }
+            if (importBtn) importBtn.disabled = true;
+            showToast('File Excel Komisioning Unit gagal dibaca.', 'error');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+async function handleKomisioningExcelImport() {
+    if (!pendingExcelKomisioning.length) return;
+    const saveMode = document.getElementById('kom-excel-save-mode')?.value || 'overwrite';
+
+    const task = async () => {
+        let added = 0;
+        let updated = 0;
+        let skipped = 0;
+        const affectedUnits = [];
+
+        pendingExcelKomisioning.forEach(item => {
+            const existingIdx = komisioningState.findIndex(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(item.no_unit));
+            if (existingIdx !== -1) {
+                if (saveMode === 'append') {
+                    skipped++;
+                    return;
+                }
+                const prev = komisioningState[existingIdx];
+                const nextModel = item.model_tipe || prev.model_tipe || '';
+                const merged = {
+                    ...prev,
+                    no_unit: item.no_unit,
+                    model_tipe: nextModel,
+                    kategori_unit: item.kategori_unit || prev.kategori_unit || getUnitCategoryGroup(item.no_unit, nextModel),
+                    hm_rate: item.hm_rate !== null ? item.hm_rate : Number(prev.hm_rate ?? 10.0),
+                    rental_rate: item.rental_rate !== null ? item.rental_rate : Number(prev.rental_rate ?? 0),
+                    KOMISIONING_BIB: item.KOMISIONING_BIB,
+                    KOMISIONING_TIA: item.KOMISIONING_TIA,
+                    KOMISIONING_TMA: item.KOMISIONING_TMA
+                };
+                komisioningState[existingIdx] = merged;
+                affectedUnits.push(merged);
+                updated++;
+            } else {
+                const nextId = komisioningState.reduce((m, u) => Math.max(m, Number(u.id) || 0), 0) + 1;
+                const created = {
+                    id: nextId,
+                    no_unit: item.no_unit,
+                    model_tipe: item.model_tipe || '-',
+                    kategori_unit: item.kategori_unit || getUnitCategoryGroup(item.no_unit, item.model_tipe || ''),
+                    hm_rate: item.hm_rate !== null ? item.hm_rate : 10.0,
+                    rental_rate: item.rental_rate !== null ? item.rental_rate : 0,
+                    KOMISIONING_BIB: item.KOMISIONING_BIB,
+                    KOMISIONING_TIA: item.KOMISIONING_TIA,
+                    KOMISIONING_TMA: item.KOMISIONING_TMA,
+                    media_links: {}
+                };
+                komisioningState.push(created);
+                affectedUnits.push(created);
+                added++;
+            }
+        });
+
+        pendingExcelKomisioning = [];
+        if (affectedUnits.length && typeof pushKomisioningRowsToSupabase === 'function') {
+            const ok = await pushKomisioningRowsToSupabase(affectedUnits);
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                alert('Peringatan: Data Komisioning Unit gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+            }
+        }
+        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Komisioning tersimpan!');
+        closeKomisioningModal();
+        if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+        else renderKomisioningTable();
+        showToast(formatUploadResultToast('Data Komisioning Unit', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+    };
+
+    if (typeof runWithUploadButtonLoading === 'function') {
+        await runWithUploadButtonLoading('btn-import-kom-excel', task, 'Menyimpan ke Supabase...');
+    } else {
+        await task();
+    }
 }

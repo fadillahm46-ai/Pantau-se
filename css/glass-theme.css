@@ -783,7 +783,8 @@ body.theme-glass main .bg-gray-50\/30 {
 /* Beranda Informasi & Ruang Obrolan — Seamless Inner Surface */
 body.theme-glass #informasi-feed-view>div,
 body.theme-glass #informasi-list-container,
-body.theme-glass #informasi-chat-view>div.bg-white {
+body.theme-glass #informasi-chat-view>div.bg-white,
+body.theme-glass #info-chat-pinned-post {
     background: rgba(255, 255, 255, 0.56);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -1601,8 +1602,8 @@ body.theme-glass #pantau-auth-screen #auth-form-col {
         max-height: calc(var(--mobile-vv-height, 100dvh) - var(--mobile-chat-top, 58px) - 6px) !important;
     }
 
-    body.is-mobile-chat-typing #info-chat-pinned-post {
-        max-height: 20dvh !important;
+    body.is-mobile-chat-typing #info-chat-scroll-body {
+        min-height: 0 !important;
     }
 
     body.is-mobile-chat-typing #info-chat-composer-bar {
