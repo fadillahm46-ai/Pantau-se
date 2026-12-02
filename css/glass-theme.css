@@ -25,15 +25,21 @@
     --glass-drawer-bg: rgba(250, 251, 253, 0.92);
     --glass-dock-bg: rgba(255, 255, 255, 0.82);
 
-    /* Table & Sticky Surfaces (Solid Opaque on Sticky = Zero Bleed & Zero GPU Blur Stall) */
-    --glass-table-card-bg: #FFFFFF;
-    --glass-thead-bg: #F4F5F8;
-    --glass-row-bg: #FFFFFF;
-    --glass-row-alt-bg: #F9FAFC;
-    --glass-row-hover-bg: #F1F3F6;
-    --glass-sticky-bg: #FFFFFF;
-    --glass-sticky-alt-bg: #F9FAFC;
-    --glass-sticky-head-bg: #F3F4F7;
+    /* Table & Sticky Surfaces — Frosted Glass Tables + Color-Matched Seamless Sticky */
+    --glass-table-card-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(246, 248, 252, 0.74) 100%);
+    --glass-thead-bg: rgba(238, 240, 246, 0.80);
+    --glass-thead-hover-bg: rgba(226, 230, 239, 0.90);
+    --glass-thead-text: #27272A;
+    --glass-row-bg: transparent;
+    --glass-row-alt-bg: rgba(24, 24, 27, 0.025);
+    --glass-row-hover-bg: rgba(24, 24, 27, 0.055);
+    --glass-sticky-bg: rgba(252, 253, 255, 0.96);
+    --glass-sticky-alt-bg: rgba(245, 246, 250, 0.96);
+    --glass-sticky-head-bg: rgba(238, 240, 246, 0.96);
+    --glass-sticky-hover-bg: rgba(236, 238, 244, 0.97);
+    --glass-control-bg: rgba(255, 255, 255, 0.78);
+    --glass-control-border: rgba(24, 24, 27, 0.11);
+    --glass-control-focus-bg: rgba(255, 255, 255, 0.96);
 
     /* Borders & Specular Highlights */
     --glass-border: rgba(255, 255, 255, 0.92);
@@ -780,29 +786,59 @@ body.theme-glass main .bg-gray-50\/30 {
     background-color: rgba(246, 247, 249, 0.65);
 }
 
-/* Beranda Informasi & Ruang Obrolan — Seamless Inner Surface */
+/* Beranda Informasi & Ruang Obrolan — Menyatu Penuh dengan Background Utama (Desktop & HP) */
+body.theme-glass main:has(> #section-informasi:not(.hidden)) {
+    padding-top: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+
+@media (min-width: 1024px) {
+    body.theme-glass main:has(> #section-informasi:not(.hidden)) {
+        padding-bottom: 0 !important;
+    }
+}
+
+body.theme-glass #section-informasi #informasi-feed-view,
+body.theme-glass #section-informasi #informasi-chat-view {
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+@media (min-width: 1024px) {
+    body.theme-glass #section-informasi #informasi-chat-view {
+        height: calc(100vh - 3rem) !important;
+    }
+}
+
 body.theme-glass #informasi-feed-view>div,
 body.theme-glass #informasi-list-container,
 body.theme-glass #informasi-chat-view>div.bg-white,
-body.theme-glass #info-chat-pinned-post {
-    background: rgba(255, 255, 255, 0.56);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    box-shadow: none;
-    border-radius: 0;
+body.theme-glass #info-chat-scroll-body,
+body.theme-glass #info-chat-pinned-post,
+body.theme-glass #info-chat-messages {
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
 }
 
 body.theme-glass #informasi-list-container>article.bg-white {
-    background: rgba(255, 255, 255, 0.55);
+    background: transparent !important;
     transition: background-color 0.18s ease;
 }
 
 body.theme-glass #informasi-list-container>article.bg-white:hover {
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(24, 24, 27, 0.03) !important;
 }
 
-body.theme-glass #info-chat-messages {
-    background: rgba(243, 244, 247, 0.62);
+body.theme-glass #info-chat-composer-bar {
+    background: var(--glass-header-bg) !important;
 }
 
 body.theme-glass #info-chat-messages [data-chat-side="left"]>div.rounded-2xl {
@@ -852,16 +888,18 @@ body.theme-glass #roster-info-slide-handle {
 }
 
 /* =========================================================================
- * 4. TABLES, STICKY COLUMNS, ROSTER COLOR PRESERVATION & 60-120FPS SCROLL
+ * 4. TABLES, STICKY COLUMNS, ROSTER COLOR PRESERVATION & UNIFIED GLASS
  * ========================================================================= */
 
-/* Kartu pembungkus tabel: matikan backdrop-filter agar scroll tabel lebar berjalan murni di GPU compositor (zero blur stall) */
+/* Kartu pembungkus tabel: seragam frosted glass penuh di seluruh tema glass (flat matte khusus Soft Pastel) */
 body.theme-glass main div.bg-white.rounded-xl:has(table),
 body.theme-glass main div.bg-white.rounded-2xl:has(table),
 body.theme-glass main .has-sticky-table-footer {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: var(--glass-table-card-bg, #FFFFFF);
+    background: var(--glass-table-card-bg, var(--glass-card-bg));
+    backdrop-filter: var(--glass-blur-md);
+    -webkit-backdrop-filter: var(--glass-blur-md);
+    border-color: var(--glass-border-subtle);
+    box-shadow: var(--glass-shadow-card);
 }
 
 /* Promosikan container scroll tabel ke hardware compositor layer & cegah rubber-band back-swipe */
@@ -887,46 +925,70 @@ body.theme-glass main :where(table) thead th {
 
 body.theme-glass main :where(table) th,
 body.theme-glass main :where(table) td {
-    border-bottom-color: rgba(24, 24, 27, 0.07);
+    border-bottom-color: var(--glass-divider);
 }
 
 body.theme-glass main :where(table) th:not(:last-child),
 body.theme-glass main :where(table) td:not(:last-child) {
-    border-right-color: rgba(24, 24, 27, 0.06);
+    border-right-color: var(--glass-divider);
 }
 
-/* Table Headers (Clean Neutral Platinum Tint) */
-body.theme-glass main table thead tr {
-    background: var(--glass-thead-bg);
+/* Table Headers — Seluruh kolom (sticky & scroll) seragam mengikuti warna tema tanpa belang bg-gray-50 */
+body.theme-glass main table:not(.kpi-red-table):not(.pica-pareto-table) thead tr {
+    background: var(--glass-thead-bg) !important;
 }
 
-body.theme-glass main table thead th {
-    color: #27272A;
+body.theme-glass main table:not(.kpi-red-table):not(.pica-pareto-table) thead th:not(.sticky):not([class*="sm:sticky"]):is(.bg-gray-50, .bg-white, .bg-slate-50, .bg-gray-100, [class^="bg-gray-50/"], [class*=" bg-gray-50/"], [class^="bg-slate-50/"], [class*=" bg-slate-50/"]) {
+    background-color: transparent !important;
+}
+
+body.theme-glass main table:not(.kpi-red-table):not(.pica-pareto-table) thead th {
+    color: var(--glass-thead-text);
     font-weight: 600;
 }
 
-body.theme-glass main table thead th:hover {
-    background-color: rgba(235, 237, 242, 0.96);
+body.theme-glass main table:not(.kpi-red-table):not(.pica-pareto-table) thead th:hover {
+    background-color: var(--glass-thead-hover-bg) !important;
 }
 
-/* Regular Table Rows */
-body.theme-glass main table:not(#table-roster) tbody tr.bg-white {
+/* Regular Table Rows — Seluruh baris ganjil/genap (bg-white / bg-gray-50 / even:bg-gray-50) selaras & transparan glass */
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:is(.bg-white, .bg-gray-50, .bg-slate-50, [class*="even:bg-gray-50"]),
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:not([class*="bg-"]),
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:not([class^="bg-"]):not([class*=" bg-"]) {
+    background-color: var(--glass-row-bg) !important;
+}
+
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:is(.bg-white, .bg-gray-50, .bg-slate-50, [class*="even:bg-gray-50"]):nth-child(even),
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:not([class^="bg-"]):not([class*=" bg-"]):nth-child(even) {
+    background-color: var(--glass-row-alt-bg) !important;
+}
+
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody td:not(.sticky):not([class*="sm:sticky"]):is(.bg-white, .bg-gray-50, .bg-slate-50) {
+    background-color: transparent !important;
+}
+
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:hover {
+    background-color: var(--glass-row-hover-bg) !important;
+}
+
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:hover td.sticky,
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:hover td[class*="sm:sticky"],
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr.group:hover td.sticky,
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr.group:hover td[class*="sm:sticky"] {
+    background-color: var(--glass-sticky-hover-bg) !important;
+}
+
+/* Roster Summary Row 1 (Shift 1) mengikuti permukaan tabel tema agar tidak belang putih */
+body.theme-glass main #table-roster tfoot tr.roster-summary-s1 {
+    background-color: var(--glass-sticky-bg) !important;
+}
+
+body.theme-glass main #table-roster tbody tr {
     background-color: var(--glass-row-bg);
 }
 
-body.theme-glass main table:not(#table-roster) tbody tr.bg-white:nth-child(even) {
+body.theme-glass main #table-roster tbody tr:nth-child(even) {
     background-color: var(--glass-row-alt-bg);
-}
-
-body.theme-glass main table:not(#table-roster) tbody tr.bg-white:hover,
-body.theme-glass main table:not(#table-roster) tbody tr.bg-white:nth-child(even):hover,
-body.theme-glass main table:not(#table-roster) tbody tr:hover {
-    background-color: var(--glass-row-hover-bg);
-}
-
-body.theme-glass main table:not(#table-roster) tbody tr:hover td.sticky,
-body.theme-glass main table:not(#table-roster) tbody tr:hover td[class*="sm:sticky"] {
-    background-color: var(--glass-row-hover-bg);
 }
 
 /* Freeze Sticky Table Footer (Pagination + Legenda) khusus Mode Desktop (>= 1024px) */
@@ -1019,37 +1081,51 @@ body.table-drag-panning {
     pointer-events: none !important;
 }
 
-/* Solid Opaque Sticky Table Cells (Tanpa backdrop-filter agar scroll horizontal 60-120fps mulus tanpa bleed) */
-body.theme-glass main table thead th.sticky,
-body.theme-glass main table thead th[class*="sm:sticky"] {
-    background-color: var(--glass-sticky-head-bg);
+/* Solid Opaque-Frosted Sticky Table Cells (Selaras warna kaca, zero bleed saat scroll horizontal) */
+body.theme-glass main table:not(.kpi-red-table) thead th.sticky,
+body.theme-glass main table:not(.kpi-red-table) thead th[class*="sm:sticky"],
+body.theme-glass main #table-roster thead#roster-table-head th:not(.roster-th-off):not(.roster-th-wknd) {
+    background-color: var(--glass-sticky-head-bg) !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
 
-body.theme-glass main table tbody td.sticky.bg-white,
-body.theme-glass main table tbody td[class*="sm:sticky"].bg-white,
+body.theme-glass main table tbody td.sticky:is(.bg-white, .bg-gray-50, .bg-slate-50),
+body.theme-glass main table tbody td[class*="sm:sticky"]:is(.bg-white, .bg-gray-50, .bg-slate-50),
+body.theme-glass main table tbody tr:nth-child(odd) td.sticky:not([id^="roster-day-cell-"]),
+body.theme-glass main table tbody tr:nth-child(odd) td[class*="sm:sticky"]:not([id^="roster-day-cell-"]),
 body.theme-glass main table tfoot tr.roster-summary-s1 td.sticky,
 body.theme-glass main table tfoot tr.roster-summary-s1 td[class*="sm:sticky"] {
-    background-color: var(--glass-sticky-bg);
+    background-color: var(--glass-sticky-bg) !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
 
+body.theme-glass main table tbody tr:nth-child(even) td.sticky:not([id^="roster-day-cell-"]),
+body.theme-glass main table tbody tr:nth-child(even) td[class*="sm:sticky"]:not([id^="roster-day-cell-"]),
 body.theme-glass main table tbody td.sticky.bg-gray-50,
 body.theme-glass main table tbody td[class*="sm:sticky"].bg-gray-50,
-body.theme-glass main table tbody td.sticky[class*="bg-gray-50/"],
-body.theme-glass main table tbody td[class*="sm:sticky"][class*="bg-gray-50/"] {
-    background-color: var(--glass-sticky-alt-bg);
+body.theme-glass main table tbody td.sticky[class^="bg-gray-50/"],
+body.theme-glass main table tbody td.sticky[class*=" bg-gray-50/"],
+body.theme-glass main table tbody td[class*="sm:sticky"][class^="bg-gray-50/"],
+body.theme-glass main table tbody td[class*="sm:sticky"][class*=" bg-gray-50/"] {
+    background-color: var(--glass-sticky-alt-bg) !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+}
+
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:hover td.sticky,
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr:hover td[class*="sm:sticky"],
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr.group:hover td.sticky,
+body.theme-glass main table:not(#table-roster):not(.pica-pareto-table) tbody tr.group:hover td[class*="sm:sticky"] {
+    background-color: var(--glass-sticky-hover-bg) !important;
 }
 
 /* Bulk-Selected Row Highlight */
 body.theme-glass main table tbody tr.\!bg-teal-50\/70,
 body.theme-glass main table tbody tr.\!bg-teal-50\/70 td.sticky,
 body.theme-glass main table tbody tr.\!bg-teal-50\/70 td[class*="sm:sticky"] {
-    background-color: rgba(228, 230, 236, 0.90) !important;
+    background-color: var(--theme-accent-100) !important;
 }
 
 /* Keep Roster Day Cell Borders Crisp */
@@ -1064,19 +1140,19 @@ body.theme-glass #roster-table-body td[id^="roster-day-cell-"] {
 body.theme-glass input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.roster-grid-input),
 body.theme-glass select:not(.roster-grid-input),
 body.theme-glass textarea:not(.roster-grid-input) {
-    background-color: rgba(255, 255, 255, 0.88);
-    border-color: rgba(24, 24, 27, 0.10);
+    background-color: var(--glass-control-bg);
+    border-color: var(--glass-control-border);
     color: var(--glass-text-primary);
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03), 0 1px 0 rgba(255, 255, 255, 0.92);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03), 0 1px 0 rgba(255, 255, 255, 0.72);
     transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 body.theme-glass input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.roster-grid-input):focus,
 body.theme-glass select:not(.roster-grid-input):focus,
 body.theme-glass textarea:not(.roster-grid-input):focus {
-    background-color: #FFFFFF;
-    border-color: rgba(24, 24, 27, 0.36);
-    box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.08), 0 2px 8px -2px rgba(15, 23, 42, 0.08);
+    background-color: var(--glass-control-focus-bg);
+    border-color: var(--theme-accent-500);
+    box-shadow: 0 0 0 3px var(--theme-accent-100), 0 2px 8px -2px rgba(15, 23, 42, 0.08);
 }
 
 body.theme-glass .bg-gray-50 select.bg-transparent,
@@ -2074,30 +2150,36 @@ html[data-pantau-theme="cloud-ice"] body.theme-glass .bg-teal-600:not(button):no
 }
 
 /* -------------------------------------------------------------------------
- * TEMA 1: KLASIK COKLAT (warm-linen) — Dominan Coklat Espresso & Krem Linen
+ * TEMA 1: KLASIK COKLAT (warm-linen) — Frosted Espresso & Krem Linen Hangat
  * ------------------------------------------------------------------------- */
 html[data-pantau-theme="warm-linen"] {
     --glass-canvas-base: #F2EEE7;
     --glass-text-primary: #2B2118;
     --glass-text-secondary: #5D4E40;
-    --glass-text-muted: #867666;
-    --glass-header-bg: rgba(248, 244, 237, 0.90);
-    --glass-card-bg: linear-gradient(155deg, rgba(253, 251, 248, 0.97) 0%, rgba(248, 243, 236, 0.93) 100%);
-    --glass-card-bg-hover: linear-gradient(155deg, #FFFFFF 0%, #FBF7F1 100%);
-    --glass-modal-bg: linear-gradient(155deg, #FDFBF8 0%, #F6EFE6 100%);
-    --glass-drawer-bg: rgba(250, 246, 240, 0.96);
-    --glass-table-card-bg: #FCF9F5;
-    --glass-thead-bg: #EFE7DC;
-    --glass-row-bg: #FDFBF8;
-    --glass-row-alt-bg: #F8F3EC;
-    --glass-row-hover-bg: #F1E7DA;
-    --glass-sticky-bg: #FDFBF8;
-    --glass-sticky-alt-bg: #F8F3EC;
-    --glass-sticky-head-bg: #EEE5D9;
+    --glass-text-muted: #7F6E5D;
+    --glass-header-bg: rgba(248, 244, 237, 0.80);
+    --glass-card-bg: linear-gradient(155deg, rgba(254, 252, 248, 0.84) 0%, rgba(246, 239, 230, 0.74) 100%);
+    --glass-card-bg-hover: linear-gradient(155deg, rgba(255, 254, 251, 0.94) 0%, rgba(249, 243, 234, 0.88) 100%);
+    --glass-modal-bg: linear-gradient(155deg, rgba(253, 251, 248, 0.94) 0%, rgba(246, 239, 230, 0.90) 100%);
+    --glass-drawer-bg: rgba(250, 246, 240, 0.92);
+    --glass-table-card-bg: linear-gradient(155deg, rgba(254, 252, 249, 0.82) 0%, rgba(246, 239, 229, 0.72) 100%);
+    --glass-thead-bg: rgba(235, 224, 209, 0.80);
+    --glass-thead-hover-bg: rgba(224, 210, 192, 0.88);
+    --glass-thead-text: #463222;
+    --glass-row-bg: transparent;
+    --glass-row-alt-bg: rgba(107, 75, 52, 0.045);
+    --glass-row-hover-bg: rgba(122, 84, 56, 0.095);
+    --glass-sticky-bg: rgba(252, 249, 244, 0.96);
+    --glass-sticky-alt-bg: rgba(245, 239, 231, 0.96);
+    --glass-sticky-head-bg: rgba(236, 226, 212, 0.96);
+    --glass-sticky-hover-bg: rgba(238, 227, 213, 0.97);
+    --glass-control-bg: rgba(255, 252, 247, 0.80);
+    --glass-control-border: rgba(107, 75, 52, 0.18);
+    --glass-control-focus-bg: rgba(255, 254, 251, 0.96);
     --glass-border: rgba(226, 214, 198, 0.85);
     --glass-border-subtle: rgba(107, 75, 52, 0.14);
     --glass-border-teal: rgba(107, 75, 52, 0.30);
-    --glass-divider: rgba(107, 75, 52, 0.12);
+    --glass-divider: rgba(107, 75, 52, 0.11);
     --glass-shadow-card:
         0 10px 26px -14px rgba(72, 47, 28, 0.16),
         0 2px 6px -2px rgba(72, 47, 28, 0.06),
@@ -2159,11 +2241,43 @@ html[data-pantau-theme="warm-linen"] body.theme-glass #desktop-sidebar .subnav-r
     color: #462D1C;
 }
 
+html[data-pantau-theme="warm-linen"] body.theme-glass main div.rounded-xl.bg-gray-50,
+html[data-pantau-theme="warm-linen"] body.theme-glass main div.rounded-xl.bg-teal-50,
+html[data-pantau-theme="warm-linen"] body.theme-glass main div.rounded-xl.bg-teal-50\/60,
+html[data-pantau-theme="warm-linen"] body.theme-glass main .bg-gray-50\/70,
+html[data-pantau-theme="warm-linen"] body.theme-glass main .bg-gray-50\/80 {
+    background: linear-gradient(145deg, rgba(244, 236, 226, 0.78) 0%, rgba(250, 245, 238, 0.72) 100%);
+    border-color: rgba(138, 109, 82, 0.16);
+}
+
 html[data-pantau-theme="warm-linen"] body.theme-glass header #header-page-title {
     color: #362417;
 }
 
-html[data-pantau-theme="warm-linen"] body.theme-glass main table thead th {
+html[data-pantau-theme="warm-linen"] body.theme-glass header #current-date-pill,
+html[data-pantau-theme="warm-linen"] body.theme-glass header button[title="Sinkronisasi Data Supabase"],
+html[data-pantau-theme="warm-linen"] body.theme-glass button.bg-white.border,
+html[data-pantau-theme="warm-linen"] body.theme-glass a.bg-white.border {
+    background: rgba(253, 250, 245, 0.80);
+    border-color: rgba(107, 75, 52, 0.16);
+    color: #3D2B1D;
+}
+
+html[data-pantau-theme="warm-linen"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100,
+html[data-pantau-theme="warm-linen"] body.theme-glass .grid.rounded-xl.bg-gray-100,
+html[data-pantau-theme="warm-linen"] body.theme-glass #master-subtab-bar,
+html[data-pantau-theme="warm-linen"] body.theme-glass .kpi-se-tab-track {
+    background: rgba(107, 75, 52, 0.08);
+    border-color: rgba(255, 250, 244, 0.85);
+}
+
+html[data-pantau-theme="warm-linen"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-off,
+html[data-pantau-theme="warm-linen"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-wknd {
+    background-color: rgba(246, 225, 218, 0.94) !important;
+    color: #991B1B !important;
+}
+
+html[data-pantau-theme="warm-linen"] body.theme-glass main table:not(.kpi-red-table) thead th {
     color: #463222;
 }
 
@@ -2186,30 +2300,36 @@ html[data-pantau-theme="warm-linen"] #pantau-splash-screen {
 }
 
 /* -------------------------------------------------------------------------
- * TEMA 2: GLASSMORPHISM HIJAU (emerald-glass) — Frosted Emerald Glass
+ * TEMA 2: GLASSMORPHISM HIJAU (emerald-glass) — Full Frosted Emerald Glass
  * ------------------------------------------------------------------------- */
 html[data-pantau-theme="emerald-glass"] {
     --glass-canvas-base: #F3F9F7;
-    --glass-text-primary: #1F2A28;
-    --glass-text-secondary: #4E5E5A;
-    --glass-text-muted: #70807C;
-    --glass-header-bg: rgba(248, 252, 251, 0.66);
-    --glass-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(250, 253, 252, 0.56) 100%);
-    --glass-card-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.88) 0%, rgba(248, 253, 251, 0.70) 100%);
-    --glass-modal-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.90) 0%, rgba(247, 252, 250, 0.82) 100%);
-    --glass-drawer-bg: rgba(250, 253, 252, 0.86);
-    --glass-table-card-bg: #FAFDFC;
-    --glass-thead-bg: #ECF5F2;
-    --glass-row-bg: #FFFFFF;
-    --glass-row-alt-bg: #F5FAF8;
-    --glass-row-hover-bg: #E7F3EF;
-    --glass-sticky-bg: #FFFFFF;
-    --glass-sticky-alt-bg: #F5FAF8;
-    --glass-sticky-head-bg: #EBF4F1;
+    --glass-text-primary: #162A26;
+    --glass-text-secondary: #3E5752;
+    --glass-text-muted: #617974;
+    --glass-header-bg: rgba(246, 252, 250, 0.68);
+    --glass-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(238, 249, 245, 0.56) 100%);
+    --glass-card-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(242, 251, 248, 0.72) 100%);
+    --glass-modal-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 250, 247, 0.80) 100%);
+    --glass-drawer-bg: rgba(247, 252, 250, 0.86);
+    --glass-table-card-bg: linear-gradient(150deg, rgba(255, 255, 255, 0.70) 0%, rgba(236, 248, 244, 0.56) 100%);
+    --glass-thead-bg: rgba(216, 239, 232, 0.76);
+    --glass-thead-hover-bg: rgba(198, 230, 220, 0.86);
+    --glass-thead-text: #1A3C34;
+    --glass-row-bg: transparent;
+    --glass-row-alt-bg: rgba(27, 115, 97, 0.04);
+    --glass-row-hover-bg: rgba(27, 115, 97, 0.09);
+    --glass-sticky-bg: rgba(248, 253, 251, 0.95);
+    --glass-sticky-alt-bg: rgba(239, 249, 245, 0.95);
+    --glass-sticky-head-bg: rgba(220, 241, 234, 0.96);
+    --glass-sticky-hover-bg: rgba(225, 243, 237, 0.96);
+    --glass-control-bg: rgba(255, 255, 255, 0.72);
+    --glass-control-border: rgba(21, 94, 79, 0.16);
+    --glass-control-focus-bg: rgba(255, 255, 255, 0.94);
     --glass-border: rgba(255, 255, 255, 0.84);
-    --glass-border-subtle: rgba(15, 76, 65, 0.10);
+    --glass-border-subtle: rgba(15, 76, 65, 0.11);
     --glass-border-teal: rgba(27, 115, 97, 0.28);
-    --glass-divider: rgba(15, 76, 65, 0.085);
+    --glass-divider: rgba(15, 76, 65, 0.09);
     --glass-shadow-card:
         0 10px 30px -12px rgba(13, 62, 53, 0.13),
         0 2px 8px -2px rgba(15, 23, 42, 0.045),
@@ -2269,12 +2389,38 @@ html[data-pantau-theme="emerald-glass"] body.theme-glass #desktop-sidebar .subna
     color: #114B40;
 }
 
+html[data-pantau-theme="emerald-glass"] body.theme-glass main div.rounded-xl.bg-gray-50,
+html[data-pantau-theme="emerald-glass"] body.theme-glass main div.rounded-xl.bg-teal-50,
+html[data-pantau-theme="emerald-glass"] body.theme-glass main div.rounded-xl.bg-teal-50\/60,
+html[data-pantau-theme="emerald-glass"] body.theme-glass main .bg-gray-50\/70,
+html[data-pantau-theme="emerald-glass"] body.theme-glass main .bg-gray-50\/80 {
+    background: linear-gradient(145deg, rgba(226, 244, 238, 0.68) 0%, rgba(246, 252, 250, 0.62) 100%);
+    border-color: rgba(255, 255, 255, 0.86);
+}
+
 html[data-pantau-theme="emerald-glass"] body.theme-glass header #header-page-title {
     color: #14362F;
 }
 
-html[data-pantau-theme="emerald-glass"] body.theme-glass main table thead th {
-    color: #2E443F;
+html[data-pantau-theme="emerald-glass"] body.theme-glass header #current-date-pill,
+html[data-pantau-theme="emerald-glass"] body.theme-glass header button[title="Sinkronisasi Data Supabase"],
+html[data-pantau-theme="emerald-glass"] body.theme-glass button.bg-white.border,
+html[data-pantau-theme="emerald-glass"] body.theme-glass a.bg-white.border {
+    background: rgba(255, 255, 255, 0.72);
+    border-color: rgba(21, 94, 79, 0.15);
+    color: #183C34;
+}
+
+html[data-pantau-theme="emerald-glass"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100,
+html[data-pantau-theme="emerald-glass"] body.theme-glass .grid.rounded-xl.bg-gray-100,
+html[data-pantau-theme="emerald-glass"] body.theme-glass #master-subtab-bar,
+html[data-pantau-theme="emerald-glass"] body.theme-glass .kpi-se-tab-track {
+    background: rgba(27, 115, 97, 0.09);
+    border-color: rgba(255, 255, 255, 0.82);
+}
+
+html[data-pantau-theme="emerald-glass"] body.theme-glass main table:not(.kpi-red-table) thead th {
+    color: #1A3C34;
 }
 
 html[data-pantau-theme="emerald-glass"] body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock {
@@ -2297,30 +2443,36 @@ html[data-pantau-theme="emerald-glass"] #pantau-splash-screen {
 }
 
 /* -------------------------------------------------------------------------
- * TEMA 4: CLOUD ICE MIST (cloud-ice) — Referensi Foto Baru (Ice Blue + Jet Black)
+ * TEMA 4: CLOUD ICE MIST (cloud-ice) — Full Frosted Ice Glass + Jet Black
  * ------------------------------------------------------------------------- */
 html[data-pantau-theme="cloud-ice"] {
     --glass-canvas-base: #E8EEF7;
-    --glass-text-primary: #111827;
-    --glass-text-secondary: #475569;
-    --glass-text-muted: #64748B;
-    --glass-header-bg: rgba(244, 247, 252, 0.80);
-    --glass-card-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 248, 255, 0.78) 100%);
-    --glass-card-bg-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 0%, rgba(240, 246, 255, 0.90) 100%);
-    --glass-modal-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.95) 0%, rgba(240, 246, 255, 0.88) 100%);
-    --glass-drawer-bg: rgba(244, 248, 255, 0.92);
-    --glass-table-card-bg: #F8FAFE;
-    --glass-thead-bg: #E4EDF9;
-    --glass-row-bg: #FFFFFF;
-    --glass-row-alt-bg: #F4F8FD;
-    --glass-row-hover-bg: #E8F0FC;
-    --glass-sticky-bg: #FFFFFF;
-    --glass-sticky-alt-bg: #F4F8FD;
-    --glass-sticky-head-bg: #E2ECF9;
+    --glass-text-primary: #0F172A;
+    --glass-text-secondary: #3B4D68;
+    --glass-text-muted: #60728E;
+    --glass-header-bg: rgba(242, 246, 253, 0.76);
+    --glass-card-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.80) 0%, rgba(236, 244, 255, 0.66) 100%);
+    --glass-card-bg-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(238, 245, 255, 0.82) 100%);
+    --glass-modal-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.92) 0%, rgba(238, 245, 255, 0.84) 100%);
+    --glass-drawer-bg: rgba(242, 247, 255, 0.88);
+    --glass-table-card-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.78) 0%, rgba(235, 243, 255, 0.64) 100%);
+    --glass-thead-bg: rgba(219, 232, 251, 0.78);
+    --glass-thead-hover-bg: rgba(203, 221, 248, 0.88);
+    --glass-thead-text: #1B2B45;
+    --glass-row-bg: transparent;
+    --glass-row-alt-bg: rgba(59, 89, 148, 0.045);
+    --glass-row-hover-bg: rgba(74, 116, 201, 0.095);
+    --glass-sticky-bg: rgba(248, 251, 255, 0.95);
+    --glass-sticky-alt-bg: rgba(238, 244, 253, 0.95);
+    --glass-sticky-head-bg: rgba(220, 233, 252, 0.96);
+    --glass-sticky-hover-bg: rgba(226, 237, 253, 0.96);
+    --glass-control-bg: rgba(255, 255, 255, 0.74);
+    --glass-control-border: rgba(71, 102, 158, 0.18);
+    --glass-control-focus-bg: rgba(255, 255, 255, 0.95);
     --glass-border: rgba(255, 255, 255, 0.92);
-    --glass-border-subtle: rgba(71, 102, 158, 0.12);
+    --glass-border-subtle: rgba(71, 102, 158, 0.13);
     --glass-border-teal: rgba(94, 134, 214, 0.34);
-    --glass-divider: rgba(71, 102, 158, 0.10);
+    --glass-divider: rgba(71, 102, 158, 0.11);
     --glass-shadow-card:
         0 12px 30px -14px rgba(59, 89, 148, 0.16),
         0 2px 8px -2px rgba(30, 58, 112, 0.05),
@@ -2382,14 +2534,33 @@ html[data-pantau-theme="cloud-ice"] body.theme-glass header #header-page-title {
     color: #0E1117;
 }
 
-html[data-pantau-theme="cloud-ice"] body.theme-glass main table thead th {
-    color: #1E293B;
+html[data-pantau-theme="cloud-ice"] body.theme-glass header #current-date-pill,
+html[data-pantau-theme="cloud-ice"] body.theme-glass header button[title="Sinkronisasi Data Supabase"],
+html[data-pantau-theme="cloud-ice"] body.theme-glass button.bg-white.border,
+html[data-pantau-theme="cloud-ice"] body.theme-glass a.bg-white.border {
+    background: rgba(255, 255, 255, 0.76);
+    border-color: rgba(71, 102, 158, 0.16);
+    color: #162238;
+}
+
+html[data-pantau-theme="cloud-ice"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100,
+html[data-pantau-theme="cloud-ice"] body.theme-glass .grid.rounded-xl.bg-gray-100,
+html[data-pantau-theme="cloud-ice"] body.theme-glass #master-subtab-bar,
+html[data-pantau-theme="cloud-ice"] body.theme-glass .kpi-se-tab-track {
+    background: rgba(71, 102, 158, 0.10);
+    border-color: rgba(255, 255, 255, 0.88);
+}
+
+html[data-pantau-theme="cloud-ice"] body.theme-glass main table:not(.kpi-red-table) thead th {
+    color: #1B2B45;
 }
 
 html[data-pantau-theme="cloud-ice"] body.theme-glass main div.rounded-xl.bg-gray-50,
 html[data-pantau-theme="cloud-ice"] body.theme-glass main div.rounded-xl.bg-teal-50,
-html[data-pantau-theme="cloud-ice"] body.theme-glass main div.rounded-xl.bg-teal-50\/60 {
-    background: linear-gradient(145deg, rgba(232, 240, 252, 0.76) 0%, rgba(245, 249, 255, 0.72) 100%);
+html[data-pantau-theme="cloud-ice"] body.theme-glass main div.rounded-xl.bg-teal-50\/60,
+html[data-pantau-theme="cloud-ice"] body.theme-glass main .bg-gray-50\/70,
+html[data-pantau-theme="cloud-ice"] body.theme-glass main .bg-gray-50\/80 {
+    background: linear-gradient(145deg, rgba(226, 237, 253, 0.72) 0%, rgba(245, 249, 255, 0.68) 100%);
     border-color: rgba(255, 255, 255, 0.90);
 }
 
@@ -2433,14 +2604,20 @@ html[data-pantau-theme="obsidian-glass"] {
     --glass-modal-bg: linear-gradient(155deg, rgba(50, 48, 54, 0.94) 0%, rgba(30, 29, 33, 0.96) 100%);
     --glass-drawer-bg: rgba(34, 33, 38, 0.94);
     --glass-dock-bg: rgba(36, 35, 40, 0.86);
-    --glass-table-card-bg: #262529;
-    --glass-thead-bg: #323137;
-    --glass-row-bg: #262529;
-    --glass-row-alt-bg: #2D2C31;
-    --glass-row-hover-bg: #3A3840;
-    --glass-sticky-bg: #262529;
-    --glass-sticky-alt-bg: #2D2C31;
-    --glass-sticky-head-bg: #323137;
+    --glass-table-card-bg: linear-gradient(155deg, rgba(66, 64, 72, 0.56) 0%, rgba(36, 35, 41, 0.56) 100%);
+    --glass-thead-bg: rgba(255, 255, 255, 0.068);
+    --glass-thead-hover-bg: rgba(255, 255, 255, 0.125);
+    --glass-thead-text: #F2F2F7;
+    --glass-row-bg: transparent;
+    --glass-row-alt-bg: rgba(255, 255, 255, 0.032);
+    --glass-row-hover-bg: rgba(182, 230, 130, 0.09);
+    --glass-sticky-bg: rgba(44, 43, 49, 0.96);
+    --glass-sticky-alt-bg: rgba(51, 50, 57, 0.96);
+    --glass-sticky-head-bg: rgba(56, 54, 62, 0.97);
+    --glass-sticky-hover-bg: rgba(56, 62, 54, 0.97);
+    --glass-control-bg: rgba(22, 21, 26, 0.64);
+    --glass-control-border: rgba(255, 255, 255, 0.16);
+    --glass-control-focus-bg: rgba(28, 27, 33, 0.86);
     --glass-border: rgba(255, 255, 255, 0.14);
     --glass-border-subtle: rgba(255, 255, 255, 0.10);
     --glass-border-teal: rgba(182, 230, 130, 0.36);
@@ -2684,7 +2861,32 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white.roun
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white.rounded-2xl:has(table),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main .has-sticky-table-footer {
     background: var(--glass-table-card-bg);
-    border-color: rgba(255, 255, 255, 0.12);
+    backdrop-filter: var(--glass-blur-md);
+    -webkit-backdrop-filter: var(--glass-blur-md);
+    border-color: rgba(255, 255, 255, 0.13);
+    box-shadow: var(--glass-shadow-card);
+}
+
+/* Tangkap kotak, pill, badge, track progress, & footer modal/drawer bg-white agar tidak menyala putih di tema gelap */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white.rounded-lg:not([data-cal-day]),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white.rounded-md:not([data-cal-day]),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white\/90,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white\/95,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main span.bg-white.border,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main label.bg-white.border,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .bg-gray-50:not(tr):not(td):not(th):not(table),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] div.bg-white:not(.pantau-theme-option-card),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] [class^="bg-gray-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] [class*=" bg-gray-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-slate-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-slate-50 {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"].fixed.inset-0>div.bg-white {
+    background: var(--glass-modal-bg) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.rounded-xl.bg-gray-50,
@@ -2702,6 +2904,13 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-info-slide-han
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main .bg-gray-100:not(.inline-flex):not(.grid):not(#master-subtab-bar),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main [class^="bg-gray-100/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main [class*=" bg-gray-100/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main [class^="bg-gray-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main [class*=" bg-gray-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .bg-slate-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main [class^="bg-slate-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main [class*=" bg-slate-50/"],
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-gray-100:not(.inline-flex):not(.grid),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-gray-50,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-gray-50\/60,
@@ -2723,19 +2932,67 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-teal-600:not
     color: #161619 !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-white.border,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-white.border:not(.is-active),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass a.bg-white.border {
     background: rgba(255, 255, 255, 0.09);
     border-color: rgba(255, 255, 255, 0.16);
-    color: #F2F2F6;
+    color: #F2F2F6 !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-white.border:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-white.border:not(.is-active):hover,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass a.bg-white.border:hover {
     background: rgba(255, 255, 255, 0.16);
     border-color: rgba(255, 255, 255, 0.28);
-    color: #FFFFFF;
+    color: #FFFFFF !important;
+}
+
+/* Dark-safe hover & tap states (cegah tombol menu HP/Desktop berubah putih menyatu dengan teks putih) */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-gray-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-gray-50:active,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-gray-100:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-gray-100:active,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-slate-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-slate-100:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-white:hover {
+    background-color: rgba(255, 255, 255, 0.12) !important;
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-teal-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-teal-50:active,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-teal-50\/70:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-teal-100:hover {
+    background-color: rgba(182, 230, 130, 0.18) !important;
+    color: #DCF7BC !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-teal-50:hover *,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-teal-50:active * {
+    color: #DCF7BC !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-emerald-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-emerald-100:hover {
+    background-color: rgba(34, 197, 94, 0.20) !important;
+    color: #86EFAC !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-red-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-red-100:hover {
+    background-color: rgba(239, 68, 68, 0.22) !important;
+    color: #FECACA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-blue-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-indigo-50:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .hover\:bg-sky-50:hover {
+    background-color: rgba(56, 189, 248, 0.18) !important;
+    color: #BAE6FD !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #profil-content-host button.hover\:bg-gray-50:focus-visible {
+    background-color: rgba(255, 255, 255, 0.12) !important;
 }
 
 /* Segmented Control Tracks & KPI SE Sub-Tab Bar */
@@ -2787,17 +3044,55 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .kpi-se-tab-btn.is-act
     color: #161619 !important;
 }
 
-/* Global Dark Typography Contrast (Safe Exclusion for Colored Roster Cells, Bright Cyan/Yellow Badges, & White CTA Buttons) */
-html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-gray-950, .text-gray-900, .text-gray-800, .text-slate-900, .text-slate-800):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *):not(button.bg-teal-500):not(button.bg-teal-500 *):not(button.bg-teal-600):not(button.bg-teal-600 *):not(button.bg-white.text-teal-600):not(button.bg-white.text-teal-600 *):not(.bg-\[\#00B0F0\]):not(.bg-\[\#00B0F0\] *):not(.bg-\[\#FFC000\]):not(.bg-\[\#FFC000\] *):not(.bg-\[\#FFFF00\]):not(.bg-\[\#FFFF00\] *) {
+/* Global Dark Typography Contrast (Safe Exclusion for Colored Roster Cells, Bright Cyan/Yellow Badges, & Crisp White Active/CTA Buttons) */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-black, .text-gray-950, .text-gray-900, .text-gray-800, .text-slate-950, .text-slate-900, .text-slate-800, .text-zinc-900, .text-zinc-800, .text-neutral-900, .text-neutral-800):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *):not(button.bg-teal-500):not(button.bg-teal-500 *):not(button.bg-teal-600):not(button.bg-teal-600 *):not(button.bg-white):not(button.bg-white *):not(.bg-\[\#00B0F0\]):not(.bg-\[\#00B0F0\] *):not(.bg-\[\#FFC000\]):not(.bg-\[\#FFC000\] *):not(.bg-\[\#FFFF00\]):not(.bg-\[\#FFFF00\] *) {
     color: #F5F5F7 !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-gray-700, .text-gray-600, .text-slate-700, .text-slate-600):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *):not(button.bg-teal-500):not(button.bg-teal-500 *):not(button.bg-teal-600):not(button.bg-teal-600 *):not(button.bg-white.text-teal-600):not(button.bg-white.text-teal-600 *):not(.bg-\[\#00B0F0\]):not(.bg-\[\#00B0F0\] *):not(.bg-\[\#FFC000\]):not(.bg-\[\#FFC000\] *):not(.bg-\[\#FFFF00\]):not(.bg-\[\#FFFF00\] *) {
-    color: #CFCED6 !important;
+html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-gray-700, .text-gray-600, .text-slate-700, .text-slate-600, .text-zinc-700, .text-zinc-600):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *):not(button.bg-teal-500):not(button.bg-teal-500 *):not(button.bg-teal-600):not(button.bg-teal-600 *):not(button.bg-white):not(button.bg-white *):not(.bg-\[\#00B0F0\]):not(.bg-\[\#00B0F0\] *):not(.bg-\[\#FFC000\]):not(.bg-\[\#FFC000\] *):not(.bg-\[\#FFFF00\]):not(.bg-\[\#FFFF00\] *) {
+    color: #D2D1DA !important;
+}
+
+/* Pastikan teks pada tombol aktif berlatar putih (segmented pills & CTA) selalu hitam tegas */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .grid.rounded-xl.bg-gray-100>button.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #master-subtab-bar>button.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .mob-flt-bar-menu>button.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #mp-detail-tab-switcher button.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .kpi-se-tab-btn.is-active {
+    color: #161619 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white:not([data-abs-color="green"]):not([data-abs-color="red"]) *,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .grid.rounded-xl.bg-gray-100>button.bg-white *,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #master-subtab-bar>button.bg-white *,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .mob-flt-bar-menu>button.bg-white *,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #mp-detail-tab-switcher button.bg-white *,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .kpi-se-tab-btn.is-active * {
+    color: #161619 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #absensi-color-filter>button.bg-white[data-abs-color="green"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #absensi-color-filter>button.bg-white[data-abs-color="green"] span:not(.rounded-full) {
+    color: #047857 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #absensi-color-filter>button.bg-white[data-abs-color="red"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #absensi-color-filter>button.bg-white[data-abs-color="red"] span:not(.rounded-full) {
+    color: #B91C1C !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-gray-500, .text-gray-400, .text-slate-500, .text-slate-400):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *) {
-    color: #9A99A5 !important;
+    color: #9E9DAA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-gray-300, .text-slate-300):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *) {
+    color: #7E7D8C !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass input[type="checkbox"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass input[type="radio"] {
+    accent-color: #B6E682;
 }
 
 /* Luminous Accents & Status Badges on Smoked Dark Glass */
@@ -2809,7 +3104,12 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-teal-900 {
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-teal-50:not(.nav-sidebar-item),
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-teal-100 {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-teal-50/"]:not(.nav-sidebar-item),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-teal-50/"]:not(.nav-sidebar-item),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-teal-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-teal-100/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-teal-100/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-lime-50 {
     background-color: rgba(182, 230, 130, 0.16) !important;
 }
 
@@ -2820,6 +3120,8 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .border-teal-300 {
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-emerald-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-emerald-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-emerald-50/"],
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-emerald-100 {
     background-color: rgba(34, 197, 94, 0.17) !important;
 }
@@ -2831,47 +3133,85 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-emerald-600 {
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-red-50,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-red-50\/55,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-red-50\/70,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-red-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-red-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-rose-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-rose-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-rose-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-pink-50,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-red-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-rose-100,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-red-200\/80 {
-    background-color: rgba(239, 68, 68, 0.17) !important;
+    background-color: rgba(239, 68, 68, 0.19) !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .border-red-100,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .border-red-100\/90,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .border-red-200 {
-    border-color: rgba(248, 113, 113, 0.30) !important;
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="border-red-100/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" border-red-100/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .border-red-200,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="border-red-200/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" border-red-200/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .border-rose-200 {
+    border-color: rgba(248, 113, 113, 0.32) !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-red-600,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-red-700,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-red-800,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-red-950 {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-red-900,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-red-950,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-rose-600,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-rose-700,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-\[\#991B1B\],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-\[\#B91C1C\] {
     color: #FCA5A5 !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-amber-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-amber-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-amber-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-yellow-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-yellow-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-yellow-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-yellow-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-orange-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-orange-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-orange-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-orange-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .from-amber-50,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-amber-100,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-amber-200\/80 {
-    background: rgba(245, 158, 11, 0.17) !important;
-    border-color: rgba(251, 191, 36, 0.30) !important;
+    background: rgba(245, 158, 11, 0.20) !important;
+    border-color: rgba(251, 191, 36, 0.34) !important;
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-amber-600,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-amber-700,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-amber-800,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-amber-900,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-amber-950 {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-amber-950,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-yellow-800,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-orange-600,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-orange-700,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-orange-800,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-orange-900 {
     color: #FDE68A !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-blue-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-blue-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-blue-50/"],
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-blue-100,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-blue-200\/80,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-sky-50,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-sky-100 {
-    background-color: rgba(56, 189, 248, 0.16) !important;
-    border-color: rgba(56, 189, 248, 0.28) !important;
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-sky-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-sky-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-sky-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-cyan-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-cyan-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-cyan-50/"] {
+    background-color: rgba(56, 189, 248, 0.18) !important;
+    border-color: rgba(56, 189, 248, 0.30) !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-blue-600,
@@ -2879,22 +3219,60 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-blue-700,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-blue-800,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-blue-950,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-sky-600,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-sky-700 {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-sky-700,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-sky-800,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-cyan-700,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-\[\#1E3A8A\] {
     color: #93C5FD !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-indigo-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-indigo-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-indigo-50/"],
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-indigo-100,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-purple-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class^="bg-purple-50/"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass [class*=" bg-purple-50/"],
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .bg-purple-100 {
-    background-color: rgba(167, 139, 250, 0.18) !important;
-    border-color: rgba(167, 139, 250, 0.30) !important;
+    background-color: rgba(167, 139, 250, 0.20) !important;
+    border-color: rgba(167, 139, 250, 0.32) !important;
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-indigo-600,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-indigo-700,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-indigo-800,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-purple-600,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .text-purple-700 {
     color: #DDD6FE !important;
+}
+
+/* Tabel Pica Pareto adaptif semua tema */
+.pica-pareto-table .pica-pareto-corner {
+    border-top-color: transparent !important;
+    border-left-color: transparent !important;
+    background: transparent !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .pica-pareto-table {
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .pica-pareto-table th,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .pica-pareto-table td {
+    border-color: rgba(255, 255, 255, 0.12) !important;
+    background-color: rgba(255, 255, 255, 0.03);
+    color: #E8E7EE;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .pica-pareto-table thead th:not(.pica-pareto-corner) {
+    background-color: rgba(255, 255, 255, 0.07) !important;
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .pica-pareto-table .pica-pareto-corner {
+    border-top-color: transparent !important;
+    border-left-color: transparent !important;
+    background-color: transparent !important;
 }
 
 /* Tables, Sticky Columns, & Pagination */
@@ -2904,17 +3282,13 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main :where(table) td 
     border-right-color: rgba(255, 255, 255, 0.06);
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main table thead th {
-    color: #EFEFF4;
-}
-
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main table thead th:hover {
-    background-color: #3D3B43;
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(.kpi-red-table) thead th {
+    color: #F2F2F7;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(#table-roster) tbody tr,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(#table-roster) tbody td {
-    color: #E8E7EE;
+    color: #EAE9F0;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main table tbody tr.\!bg-teal-50\/70,
@@ -2923,9 +3297,31 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main table tbody tr.\!
     background-color: rgba(182, 230, 130, 0.18) !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main .table-sticky-footer {
-    border-top-color: rgba(255, 255, 255, 0.12);
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .table-sticky-footer,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .table-pagination-bar {
+    background: rgba(34, 33, 39, 0.86);
+    border-top-color: rgba(255, 255, 255, 0.11);
     box-shadow: 0 -8px 24px -10px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster thead#roster-table-head th {
+    background-color: var(--glass-sticky-head-bg) !important;
+    color: #F2F2F7;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-off,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-wknd {
+    background-color: rgba(118, 36, 44, 0.88) !important;
+    color: #FECACA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-off:hover {
+    background-color: rgba(148, 38, 48, 0.94) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster thead#roster-table-head th.roster-col-select-th:hover {
+    background-color: rgba(56, 189, 248, 0.30) !important;
+    color: #FFFFFF !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster tbody tr {
@@ -2977,24 +3373,24 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .roster-daily-bd-missi
     box-shadow: -3px 0 0 rgba(248, 113, 113, 0.24), 3px 0 0 rgba(248, 113, 113, 0.24);
 }
 
-/* Beranda Feed & Obrolan */
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-feed-view>div,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-chat-view>div.bg-white,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #info-chat-pinned-post {
-    background: rgba(34, 33, 38, 0.60);
-}
-
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container>article.bg-white {
-    background: rgba(46, 45, 50, 0.45);
-}
-
+/* Beranda Feed & Obrolan — Menyatu Penuh dengan Kanvas Gelap */
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container>article.bg-white:hover {
-    background: rgba(66, 64, 72, 0.62);
+    background: rgba(255, 255, 255, 0.045) !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #info-chat-messages {
-    background: rgba(22, 21, 25, 0.64);
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container>article,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-feed-view>div {
+    border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container button.rounded-full,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container span.rounded-full.bg-gray-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #informasi-list-container span.rounded-full.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #info-chat-pinned-post span.rounded-full.bg-gray-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #info-chat-pinned-post span.rounded-full.bg-white {
+    background-color: rgba(255, 255, 255, 0.11) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    color: #EFEFF5 !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #info-chat-messages [data-chat-side="left"]>div.rounded-2xl {
@@ -3128,9 +3524,14 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav.is-
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav .mob-nav-btn.is-active .mob-nav-icon,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav .mob-nav-btn.is-active .mob-nav-label {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav:has(#mobile-nav-active-pill.is-ready) .mob-nav-btn.is-active .mob-nav-icon,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav:has(#mobile-nav-active-pill.is-ready) .mob-nav-btn.is-active .mob-nav-label {
     color: #161619 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav:not(:has(#mobile-nav-active-pill.is-ready)) .mob-nav-btn.is-active .mob-nav-icon,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-bottom-nav:not(:has(#mobile-nav-active-pill.is-ready)) .mob-nav-btn.is-active .mob-nav-label {
+    color: #FFFFFF !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-subpage-back-btn,
@@ -3274,12 +3675,18 @@ html[data-pantau-theme="soft-pastel"] {
     --glass-dock-bg: #FFFFFF;
     --glass-table-card-bg: #FFFFFF;
     --glass-thead-bg: #E5F2EF;
+    --glass-thead-hover-bg: #D4E8E3;
+    --glass-thead-text: #121216;
     --glass-row-bg: #FFFFFF;
-    --glass-row-alt-bg: #FAFBFC;
+    --glass-row-alt-bg: #F8FAFA;
     --glass-row-hover-bg: #EDF6F4;
     --glass-sticky-bg: #FFFFFF;
-    --glass-sticky-alt-bg: #FAFBFC;
+    --glass-sticky-alt-bg: #F8FAFA;
     --glass-sticky-head-bg: #E5F2EF;
+    --glass-sticky-hover-bg: #EDF6F4;
+    --glass-control-bg: #FFFFFF;
+    --glass-control-border: #E4E5EC;
+    --glass-control-focus-bg: #FFFFFF;
     --glass-border: #EAEAEF;
     --glass-border-subtle: #EAEAEF;
     --glass-border-teal: #B8D8D1;
@@ -3646,6 +4053,16 @@ html[data-pantau-theme="soft-pastel"] body.theme-glass main table thead th:hover
     background-color: #D7EAE6;
 }
 
+html[data-pantau-theme="soft-pastel"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-off,
+html[data-pantau-theme="soft-pastel"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-wknd {
+    background-color: #FFD4EA !important;
+    color: #9F1239 !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass #table-roster thead#roster-table-head th.roster-th-off:hover {
+    background-color: #FBC2E0 !important;
+}
+
 html[data-pantau-theme="soft-pastel"] body.theme-glass main .table-sticky-footer {
     box-shadow: none;
     border-top: 1px solid #EAEAEF;
@@ -3658,24 +4075,9 @@ html[data-pantau-theme="soft-pastel"] body.theme-glass #roster-personal-calendar
     box-shadow: none;
 }
 
-/* Beranda Feed & Obrolan — Flat Clean Matte */
-html[data-pantau-theme="soft-pastel"] body.theme-glass #informasi-feed-view>div,
-html[data-pantau-theme="soft-pastel"] body.theme-glass #informasi-list-container,
-html[data-pantau-theme="soft-pastel"] body.theme-glass #informasi-chat-view>div.bg-white,
-html[data-pantau-theme="soft-pastel"] body.theme-glass #info-chat-pinned-post {
-    background: #FFFFFF;
-}
-
-html[data-pantau-theme="soft-pastel"] body.theme-glass #informasi-list-container>article.bg-white {
-    background: #FFFFFF;
-}
-
+/* Beranda Feed & Obrolan — Menyatu Penuh dengan Kanvas Pastel */
 html[data-pantau-theme="soft-pastel"] body.theme-glass #informasi-list-container>article.bg-white:hover {
-    background: #F4F9F8;
-}
-
-html[data-pantau-theme="soft-pastel"] body.theme-glass #info-chat-messages {
-    background: #F5F5F7;
+    background: rgba(209, 230, 226, 0.35) !important;
 }
 
 html[data-pantau-theme="soft-pastel"] body.theme-glass #info-chat-messages [data-chat-side="left"]>div.rounded-2xl {
@@ -3735,6 +4137,25 @@ html[data-pantau-theme="soft-pastel"] body.theme-glass #profil-modal-avatar-prev
 
 html[data-pantau-theme="soft-pastel"] body.theme-glass .pantau-profil-hero * {
     color: #121216;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .pantau-profil-hero button {
+    background: rgba(255, 255, 255, 0.78) !important;
+    border-color: rgba(18, 18, 22, 0.12) !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .pantau-profil-hero button:hover {
+    background: #FFFFFF !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .pantau-profil-hero button[onclick="confirmPantauLogout()"]:hover {
+    background: #DC2626 !important;
+    border-color: #DC2626 !important;
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .pantau-profil-hero button[onclick="confirmPantauLogout()"]:hover * {
+    color: #FFFFFF !important;
 }
 
 /* Mobile Bottom Nav Dock & Back Button — Solid Flat White Matte (Zero Glassmorphism) */

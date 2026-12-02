@@ -1768,7 +1768,6 @@ let activeMobileFilterDrawerState = null; // { key, title, restores: [{ el, pare
 let _mobFilterCloseTimer = 0;
 
 const MOBILE_ACTION_GROUP_SPECS = [
-    { key: 'beranda-actions', selectors: ['#btn-add-informasi'] },
     { key: 'manpower-actions', selectors: ['#section-manpower button[onclick="downloadManpowerExcel()"]', '#section-manpower button[onclick="openManpowerModal()"]'] },
     { key: 'atr-top-actions', selectors: ['#btn-atr-download', '#btn-atr-open-upload'] },
     { key: 'atr-monthly-actions', selectors: ['#atr-view-monthly button[onclick="openPunishmentModal()"]'] },
@@ -2817,6 +2816,9 @@ function applyPantauTheme(themeId, persist = true) {
     document.documentElement.style.backgroundColor = meta.themeColor;
     if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('app');
     if (typeof syncChartJsColorsForTheme === 'function') syncChartJsColorsForTheme(Boolean(meta.isDark));
+    if (document.getElementById('kpi-ltwt-pica-pareto') && typeof renderKpiSeLtWtDashboard === 'function') {
+        renderKpiSeLtWtDashboard();
+    }
 
     const profName = document.getElementById('profil-theme-active-name');
     if (profName) profName.textContent = meta.name;

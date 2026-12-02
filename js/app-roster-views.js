@@ -934,9 +934,9 @@ function renderRosterPersonalCalendar() {
         const dateISO = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const isToday = dateISO === todayISO;
         const dow = new Date(year, monthIdx, d).getDay();
-        const isWeekend = dow === 0 || dow === 6;
+        const isSunday = dow === 0;
         const holidayInfo = holidayByDay.get(d) || null;
-        const isRedDate = isWeekend || Boolean(holidayInfo);
+        const isRedDate = isSunday || Boolean(holidayInfo);
 
         const code = String(sched[d] || '').trim().toUpperCase();
         const rule = code ? resolveRosterCodeRule(code) : null;
@@ -1039,7 +1039,7 @@ function renderRosterPersonalCalendar() {
             : `<p class="mt-0.5 text-[11px] lg:text-xs text-gray-400">Tidak ada tanggal merah nasional di bulan ini.</p>`;
 
         const indexNoteText = hasMasterHolidayInMonth
-            ? 'Note : jika ada izin atau sakit silahkan hitung secara manual (tanggal merah Master Data sudah otomatis masuk indeks 25).'
+            ? 'Note : jika ada izin atau sakit silahkan hitung secara manual.'
             : 'Note : jika ada izin atau sakit dan tanggal merah nasional silahkan hitung secara manual.';
 
         const indexCardHtml = showIndexCard
@@ -1655,10 +1655,11 @@ function collectRosterDailySnapshotForFormat(formatKey) {
 
     const crewByUnit = {}; // { [hullKey]: { operators: [], oilmen: [], washmen: [], helpers: [] } }
     const standbyAuto = [];
+    const standbyPersonKeys = new Set();
     const mcuAuto = [];
     const induksiAuto = [];
 
-    rosterState.forEach(r => {
+    rosterState.forEach((r, rosterIdx) => {
         if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, dt.ymKey)) return;
         const roleSlot = classifyRosterRoleForDailyFormat(r.jabatan, formatKey);
         if (!roleSlot) return;
@@ -1675,6 +1676,7 @@ function collectRosterDailySnapshotForFormat(formatKey) {
         const personPhone = formatDailyPhone(mp?.kontak || '', isDriverFmt);
         const personLine = formatDailyPersonLine(r.nama, mp, isDriverFmt, r.jabatan);
         const ketLine = isDriverFmt ? personLine : `${prefix}_${personLine}`;
+        const personKey = String(r.id ?? `${r.nrp || ''}::${r.nama || ''}::${rosterIdx}`);
 
         // Rules Keterangan:
         // - B. TIDAK HADIR diisi manual (CUTI, TR, OFF, dll. TIDAK dimasukkan ke B)
@@ -1700,7 +1702,10 @@ function collectRosterDailySnapshotForFormat(formatKey) {
 
         // Rules Standby: MP SPARE / tanpa unit batangan / batangan day-only di Shift 2 (MC7001, GR501, LB5801/LB8501) -> Standby
         if (resolved.isSpare || !activeTargets.length) {
-            standbyAuto.push(ketLine);
+            if (!standbyPersonKeys.has(personKey)) {
+                standbyPersonKeys.add(personKey);
+                standbyAuto.push(ketLine);
+            }
             return;
         }
 
@@ -1714,6 +1719,9 @@ function collectRosterDailySnapshotForFormat(formatKey) {
                 name: personName,
                 phone: personPhone,
                 line: personLine,
+                ketLine,
+                personKey,
+                rosterIdx,
                 priority: resolved.priority,
                 source: resolved.source,
                 code: rawCode
@@ -1734,12 +1742,50 @@ function collectRosterDailySnapshotForFormat(formatKey) {
 
     // Urutkan tiap slot unit berdasarkan prioritas:
     // Priority 1 (Kode Khusus) > Priority 2 (Override Tanggal) > Priority 3 (Unit Batangan)
-    const sortByPriority = (a, b) => (a.priority - b.priority) || String(a.row?.nama || '').localeCompare(String(b.row?.nama || ''), 'id');
-    Object.values(crewByUnit).forEach(crew => {
-        crew.operators.sort(sortByPriority);
-        crew.oilmen.sort(sortByPriority);
-        crew.washmen.sort(sortByPriority);
-        crew.helpers.sort(sortByPriority);
+    // Bila prioritas sama (mis. sama-sama DWS/NWS batangan), pertahankan urutan baris Roster ALL (atas tetap di unit, bawah pindah ke STB/STANDBY)
+    const sortByPriorityAndRosterOrder = (a, b) => (a.priority - b.priority) || (a.rosterIdx - b.rosterIdx);
+    const getDailyRoleSlotQuota = (uKey, roleType) => {
+        if (roleType === 'operator') return 1;
+        if (typeof getRosterUnitShiftQuota === 'function') {
+            if (roleType === 'oilman') return getRosterUnitShiftQuota(uKey, 'oilman');
+            if (roleType === 'washman') return getRosterUnitShiftQuota(uKey, 'washingman');
+            if (roleType === 'helper' && formatKey === 'lifting') return getRosterUnitShiftQuota(uKey, 'rigger');
+        }
+        return 2;
+    };
+
+    const assignedPersonKeys = new Set();
+    const overflowEntries = [];
+
+    const enforceQuotaAndCollectOverflow = (list, quota) => {
+        list.sort(sortByPriorityAndRosterOrder);
+        const safeQuota = Math.max(0, Number(quota) || 0);
+        const kept = list.slice(0, safeQuota);
+        const overflow = list.slice(safeQuota);
+        kept.forEach(e => assignedPersonKeys.add(e.personKey));
+        overflow.forEach(e => overflowEntries.push(e));
+        return kept;
+    };
+
+    Object.entries(crewByUnit).forEach(([uKey, crew]) => {
+        crew.operators = enforceQuotaAndCollectOverflow(crew.operators, getDailyRoleSlotQuota(uKey, 'operator'));
+        if (formatKey === 'ltwt') {
+            crew.oilmen = enforceQuotaAndCollectOverflow(crew.oilmen, getDailyRoleSlotQuota(uKey, 'oilman'));
+            crew.washmen = enforceQuotaAndCollectOverflow(crew.washmen, getDailyRoleSlotQuota(uKey, 'washman'));
+            crew.helpers = [...crew.oilmen, ...crew.washmen];
+        } else if (formatKey === 'lifting') {
+            crew.helpers = enforceQuotaAndCollectOverflow(crew.helpers, getDailyRoleSlotQuota(uKey, 'helper'));
+        } else {
+            crew.helpers.sort(sortByPriorityAndRosterOrder);
+        }
+    });
+
+    // Double settingan yang belum diubah: nama di bawahnya otomatis masuk sementara ke A. STANDBY / A. DRIVER STANDBY
+    overflowEntries.forEach(e => {
+        if (assignedPersonKeys.has(e.personKey)) return;
+        if (standbyPersonKeys.has(e.personKey)) return;
+        standbyPersonKeys.add(e.personKey);
+        standbyAuto.push(e.ketLine);
     });
 
     standbyAuto.sort((a, b) => a.localeCompare(b, 'id'));

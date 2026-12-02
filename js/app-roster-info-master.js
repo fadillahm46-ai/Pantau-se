@@ -1376,6 +1376,83 @@ const ROSTER_ALERT_UNIT_ALIASES = {
     'CT25508': 'CT52508'
 };
 
+// Unit parkir pada Shift 2 (hanya beroperasi Shift 1, sehingga tidak ada keterangan Unit Kosong Shift 2)
+const ROSTER_ALERT_SHIFT1_ONLY_UNITS = new Set(['GR501', 'MC7001']);
+
+/**
+ * Mendeteksi unit Water Truck (WT) yang disetting di area HAULING (mis. WS HAULING / BACKUP HAULING) secara dinamis.
+ * Bila unit WT2638 suatu saat diganti dengan unit WT lain di area HAULING, unit penggantinya otomatis terbaca
+ * sehingga Washingman Shift 2 pada unit WT Hauling tidak dimunculkan di Layar Informasi Settingan.
+ */
+function getHaulingWtUnitKeysForRosterAlert(monthRoster = []) {
+    const haulingKeys = new Set();
+    const nonHaulingExplicitKeys = new Set();
+    const isHaulingAreaText = (txt) => /\bHAULING\b/i.test(String(txt || ''));
+
+    // 1. Baca langsung dari kolom UNIT & LOKASI pada Roster bulan aktif
+    (Array.isArray(monthRoster) ? monthRoster : []).forEach(r => {
+        const uKey = canonicalizeRosterUnitKey(r?.unit, 'washingman');
+        if (!/^WT\d+/i.test(uKey)) return;
+        const lok = String(r?.lokasi || '').trim();
+        if (!lok || lok === '-') return;
+        if (isHaulingAreaText(lok)) {
+            haulingKeys.add(uKey);
+        } else {
+            nonHaulingExplicitKeys.add(uKey);
+        }
+    });
+
+    // 2. Baca dari template default kustom Roster Daily LT & WT bila user pernah mengganti unit WT di baris HAULING
+    let foundInCustomDaily = false;
+    if (typeof rosterDailyState !== 'undefined' && rosterDailyState?.customDefaults?.ltwt) {
+        const lines = String(rosterDailyState.customDefaults.ltwt).split(/\r?\n/);
+        lines.forEach(line => {
+            const m = line.match(/^\s*(?:▪️|▪|•|-\s+)\s*[*_]*(WT[A-Za-z0-9._-]*)[*_]*(.*)$/i);
+            if (!m) return;
+            const uKey = canonicalizeRosterUnitKey(m[1], 'washingman');
+            if (!/^WT\d+/i.test(uKey)) return;
+            if (isHaulingAreaText(m[2])) {
+                foundInCustomDaily = true;
+                if (!nonHaulingExplicitKeys.has(uKey)) {
+                    haulingKeys.add(uKey);
+                }
+            }
+        });
+    }
+
+    // 3. Cek metadata lokasi/keterangan di komisioningState bila ada
+    if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) {
+        komisioningState.forEach(u => {
+            const uKey = canonicalizeRosterUnitKey(u?.no_unit, 'washingman');
+            if (!/^WT\d+/i.test(uKey)) return;
+            if (isHaulingAreaText(`${u?.lokasi || ''} ${u?.area || ''} ${u?.keterangan || ''}`) && !nonHaulingExplicitKeys.has(uKey)) {
+                haulingKeys.add(uKey);
+            }
+        });
+    }
+
+    // 4. Fallback ke konfigurasi bawaan DEFAULT_LTWT_ZONES (mis. WT2638 {BACKUP HAULING})
+    //    hanya jika belum ditemukan unit WT Hauling dari sumber dinamis di atas dan unit tsb belum dipindah ke lokasi lain
+    if (haulingKeys.size === 0 && !foundInCustomDaily) {
+        if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+            DEFAULT_LTWT_ZONES.forEach(zone => {
+                (zone.units || []).forEach(u => {
+                    if (u.type !== 'WT') return;
+                    if (!isHaulingAreaText(u.task)) return;
+                    const uKey = canonicalizeRosterUnitKey(u.code, 'washingman');
+                    if (uKey && !nonHaulingExplicitKeys.has(uKey)) {
+                        haulingKeys.add(uKey);
+                    }
+                });
+            });
+        } else if (!nonHaulingExplicitKeys.has('WT2638')) {
+            haulingKeys.add('WT2638');
+        }
+    }
+
+    return haulingKeys;
+}
+
 // Kuota maksimal MP per 1 shift sesuai Settingan Roster Daily (fallback jika array di app-roster-views.js belum dimuat)
 const ROSTER_UNIT_QUOTA_FALLBACK = {
     oilman: {
@@ -1763,6 +1840,11 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         }
     });
 
+    // Unit WT yang disetting di area HAULING (Washingman Shift 2 memang tidak ada -> tidak ditampilkan di Layar Informasi)
+    const haulingWtKeysForWashman = scopeKey === 'washingman'
+        ? getHaulingWtUnitKeysForRosterAlert(monthRoster)
+        : new Set();
+
     // 2. Analisis harian dari Tgl 1 s/d akhir bulan sesuai bar menu aktif
     for (let d = 1; d <= daysInMonth; d++) {
         const dow = DAYS_SHORT_ID[new Date(year, monthIdx, d).getDay()];
@@ -1860,8 +1942,12 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         if (isAll || cfg.usesUnit) {
             scopedUnits.forEach(u => {
                 const uKey = canonicalizeRosterUnitKey(u.no_unit, scopeKey);
+                const skipShift2 = ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
+                    || (scopeKey === 'washingman' && haulingWtKeysForWashman.has(uKey));
                 const hasS1 = (unitCoverageByShift[uKey]?.['Shift 1']?.length || 0) > 0;
-                const hasS2 = (unitCoverageByShift[uKey]?.['Shift 2']?.length || 0) > 0;
+                const hasS2 = skipShift2
+                    ? true
+                    : ((unitCoverageByShift[uKey]?.['Shift 2']?.length || 0) > 0);
 
                 if (!hasS1 && !hasS2) {
                     alerts.push({

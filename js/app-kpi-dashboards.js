@@ -1548,6 +1548,26 @@ function renderKpiSeLtWtDashboard() {
         const st = catStats[k];
         return st.total > 0 ? Number(((st.done / st.total) * 100).toFixed(1)) : 0;
     });
+    const paretoEntries = catKeys.map((k, idx) => {
+        const st = catStats[k];
+        const pctOf = (n) => st.total > 0 ? Number(((n / st.total) * 100).toFixed(1)) : 0;
+        const rainPct = pctOf(st.rain);
+        const unsafePct = pctOf(st.unsafe);
+        const crowdedPct = pctOf(st.crowded);
+        const bdPct = pctOf(st.bd);
+        const totalPct = Number((rainPct + unsafePct + crowdedPct + bdPct).toFixed(2));
+        return { key: k, origIdx: idx, rainPct, unsafePct, crowdedPct, bdPct, totalPct };
+    }).sort((a, b) => (b.totalPct - a.totalPct) || (a.origIdx - b.origIdx));
+
+    const activeThemeKey = document.documentElement.getAttribute('data-pantau-theme') || '';
+    const isDarkTheme = activeThemeKey === 'obsidian-glass';
+    // Palet gradasi merah PICA Pareto (adaptif terang & gelap)
+    const paretoColors = isDarkTheme
+        ? { bd: '#FECACA', crowded: '#F87171', unsafe: '#DC2626', rain: '#991B1B' }
+        : (activeThemeKey === 'soft-pastel'
+            ? { bd: '#FCA5A5', crowded: '#F87171', unsafe: '#DC2626', rain: '#991B1B' }
+            : { bd: '#FCA5A5', crowded: '#EF4444', unsafe: '#B91C1C', rain: '#7F1D1D' });
+
     const anyBelowTarget = catPcts.some((v, idx) => catStats[catKeys[idx]].total > 0 && v < 95);
     const totalEvents = schEvent + unschEvent;
     const schEventPct = totalEvents > 0 ? Math.round((schEvent / totalEvents) * 100) : 0;
@@ -1588,49 +1608,27 @@ function renderKpiSeLtWtDashboard() {
                 </div>
             </div>
 
-            <!-- BAGIAN A: ACH. KPI SCHEDULE + MATRIX + 3 DONUT KANAN (SEJAJAR & SIMETRIS PENUH) -->
+            <!-- BAGIAN A: KIRI (8 KOLOM: TABEL SCHEDULE + ACH. KPI SCHEDULE & PICA PARETO SEJAJAR) + KANAN (4 KOLOM: 3 DONUT MENYESUAIKAN TINGGI) -->
             <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
-                <!-- Kiri (8 kolom) -->
-                <div class="xl:col-span-8 flex flex-col gap-3 h-full">
-                    <div class="rounded-xl bg-white border border-gray-200/90 p-4 shadow-2xs">
-                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-                            <div>
-                                <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-800">ACH. KPI SCHEDULE</p>
-                                <p class="text-[9.5px] text-gray-500">Realisasi persentase ketercapaian per kategori jadwal terhadap target minimum</p>
-                            </div>
-                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[9.5px] font-bold text-red-600">
-                                <span class="w-3 border-t-2 border-dashed border-red-500"></span>
-                                Target Line (95%)
-                            </span>
-                        </div>
-                        <div class="relative h-56 w-full">
-                            <canvas id="kpi-ltwt-schedule-bar"></canvas>
-                        </div>
-                        <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[9.5px]">
-                            <span class="text-gray-500">*Kategori berwarna merah belum mencapai target minimum 95%</span>
-                            <span class="font-bold ${anyBelowTarget ? 'text-red-600' : 'text-emerald-700'}">
-                                Status: ${weekRows.length === 0 ? 'Belum Ada Data' : (anyBelowTarget ? 'Di Bawah Target' : 'Tercapai (≥ 95%)')}
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- Tabel Matrix Schedule & Problem LT/WT (Judul Tabel Merah + Flex-1 Simetris) -->
-                    <div class="rounded-xl bg-white border border-red-200/70 shadow-2xs overflow-hidden flex-1 flex flex-col">
-                        <div class="overflow-x-auto flex-1 flex flex-col">
-                            <table class="kpi-red-table w-full flex-1 text-left border-collapse text-[10px] min-w-[640px]">
+                <!-- Kiri (8 kolom): Tabel Schedule di atas + ACH. KPI SCHEDULE & PICA PARETO sejajar di bawah -->
+                <div class="xl:col-span-8 flex flex-col gap-3 min-w-0">
+                    <!-- 1. Tabel Matrix Schedule & Problem LT/WT (Font +50%) -->
+                    <div class="rounded-xl bg-white border border-red-200/70 shadow-2xs overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="kpi-red-table w-full text-left border-collapse text-[15px] min-w-[740px]">
                                 <thead>
-                                    <tr class="text-[9px] uppercase">
-                                        <th rowspan="2" class="py-2.5 px-3">Schedule</th>
-                                        <th colspan="2" class="py-1.5 px-2 text-center">ACH. KPI LT/WT</th>
-                                        <th colspan="4" class="py-1.5 px-2 text-center">Problem LT/WT (%)</th>
+                                    <tr class="text-[13.5px] uppercase">
+                                        <th rowspan="2" class="py-3 px-4">Schedule</th>
+                                        <th colspan="2" class="py-2 px-3 text-center">ACH. KPI LT/WT</th>
+                                        <th colspan="4" class="py-2 px-3 text-center">Problem LT/WT (%)</th>
                                     </tr>
-                                    <tr class="kpi-red-subhead text-[8.5px] uppercase">
-                                        <th class="py-1.5 px-2 text-center">Target</th>
-                                        <th class="py-1.5 px-2 text-center">ACH.</th>
-                                        <th class="py-1.5 px-2 text-center">Rain (%)</th>
-                                        <th class="py-1.5 px-2 text-center">Unsafe Access (%)</th>
-                                        <th class="py-1.5 px-2 text-center">Crowded (%)</th>
-                                        <th class="py-1.5 px-2 text-center">LT/WT BD/Service (%)</th>
+                                    <tr class="kpi-red-subhead text-[12.5px] uppercase">
+                                        <th class="py-2 px-2.5 text-center">Target</th>
+                                        <th class="py-2 px-2.5 text-center">ACH.</th>
+                                        <th class="py-2 px-2.5 text-center">Rain (%)</th>
+                                        <th class="py-2 px-2.5 text-center">Unsafe Access (%)</th>
+                                        <th class="py-2 px-2.5 text-center">Crowded (%)</th>
+                                        <th class="py-2 px-2.5 text-center">LT/WT BD/Service (%)</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-gray-100">
@@ -1643,15 +1641,15 @@ function renderKpiSeLtWtDashboard() {
             : (ach >= 95 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200');
         return `
                                             <tr class="hover:bg-red-50/20">
-                                                <td class="py-2.5 px-3 font-bold text-gray-800 whitespace-nowrap">${escapeHtml(item.label)}</td>
-                                                <td class="py-2.5 px-2 text-center font-mono font-semibold text-gray-600">95.0%</td>
-                                                <td class="py-2.5 px-2 text-center">
-                                                    <span class="inline-block px-2 py-0.5 rounded-md border font-mono font-extrabold text-[10px] ${achBadge}">${ach.toFixed(1)}%</span>
+                                                <td class="py-2.5 px-4 font-bold text-gray-800 whitespace-nowrap">${escapeHtml(item.label)}</td>
+                                                <td class="py-2.5 px-2.5 text-center font-mono font-semibold text-gray-600">95.0%</td>
+                                                <td class="py-2.5 px-2.5 text-center">
+                                                    <span class="inline-block px-2.5 py-0.5 rounded-md border font-mono font-extrabold text-[15px] ${achBadge}">${ach.toFixed(1)}%</span>
                                                 </td>
-                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${pPct(st.rain)}%</td>
-                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.unsafe ? 'bg-amber-50/80 text-amber-700' : 'text-gray-400'}">${pPct(st.unsafe)}%</td>
-                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.crowded ? 'bg-purple-50/70 text-purple-700' : 'text-gray-400'}">${pPct(st.crowded)}%</td>
-                                                <td class="py-2.5 px-2 text-center font-mono font-bold ${st.bd ? 'bg-sky-50/70 text-blue-700' : 'text-gray-400'}">${pPct(st.bd)}%</td>
+                                                <td class="py-2.5 px-2.5 text-center font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${pPct(st.rain)}%</td>
+                                                <td class="py-2.5 px-2.5 text-center font-mono font-bold ${st.unsafe ? 'bg-amber-50/80 text-amber-700' : 'text-gray-400'}">${pPct(st.unsafe)}%</td>
+                                                <td class="py-2.5 px-2.5 text-center font-mono font-bold ${st.crowded ? 'bg-purple-50/70 text-purple-700' : 'text-gray-400'}">${pPct(st.crowded)}%</td>
+                                                <td class="py-2.5 px-2.5 text-center font-mono font-bold ${st.bd ? 'bg-sky-50/70 text-blue-700' : 'text-gray-400'}">${pPct(st.bd)}%</td>
                                             </tr>
                                         `;
     }).join('')}
@@ -1659,9 +1657,94 @@ function renderKpiSeLtWtDashboard() {
                             </table>
                         </div>
                     </div>
+
+                    <!-- 2. ACH. KPI SCHEDULE (Kiri) + PICA PARETO Merah (Kanan) — Sejajar dengan lebar Tabel Schedule -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 flex-1 items-stretch">
+                        <!-- Kiri: ACH. KPI SCHEDULE -->
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between min-w-0">
+                            <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                                <div class="min-w-0">
+                                    <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-800">ACH. KPI SCHEDULE</p>
+                                    <p class="text-[9px] text-gray-500">Realisasi persentase ketercapaian per kategori jadwal</p>
+                                </div>
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[9px] font-bold text-red-600 shrink-0">
+                                    <span class="w-2.5 border-t-2 border-dashed border-red-500"></span>
+                                    Target 95%
+                                </span>
+                            </div>
+                            <div class="relative flex-1 min-h-[210px] w-full">
+                                <canvas id="kpi-ltwt-schedule-bar"></canvas>
+                            </div>
+                            <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-1.5 text-[9px]">
+                                <span class="text-gray-500">*Merah = belum capai target 95%</span>
+                                <span class="font-bold ${anyBelowTarget ? 'text-red-600' : 'text-emerald-700'}">
+                                    Status: ${weekRows.length === 0 ? 'Belum Ada Data' : (anyBelowTarget ? 'Di Bawah Target' : 'Tercapai (≥ 95%)')}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Kanan: PICA PARETO (Batang Merah Gradasi + Tabel Persentase Sejajar 1:1, Urut Tertinggi -> Terkecil) -->
+                        <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between min-w-0">
+                            <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
+                                <div class="min-w-0">
+                                    <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-800">PICA PARETO</p>
+                                    <p class="text-[9px] text-gray-500">Kendala tertinggi ke terendah (kiri ke kanan)</p>
+                                </div>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[9px] font-bold text-red-600 shrink-0">
+                                    <i class="fa-solid fa-arrow-down-wide-short text-[8.5px]"></i>
+                                    Tertinggi &rarr; Terkecil
+                                </span>
+                            </div>
+                            <div class="overflow-x-auto flex-1 flex flex-col justify-end">
+                                <div class="min-w-[360px] w-full">
+                                    <div class="relative h-40 w-full">
+                                        <canvas id="kpi-ltwt-pica-pareto"></canvas>
+                                    </div>
+                                    <table class="pica-pareto-table w-full table-fixed border-collapse text-[8.5px]">
+                                        <colgroup>
+                                            <col style="width: 132px;">
+                                            ${paretoEntries.map(() => '<col>').join('')}
+                                        </colgroup>
+                                        <thead>
+                                            <tr class="bg-gray-50/80 text-[7.5px] font-extrabold uppercase text-gray-800">
+                                                <th class="pica-pareto-corner py-1 px-1.5 border border-gray-200/90 text-left"></th>
+                                                ${paretoEntries.map(e => `<th class="py-1 px-0.5 border border-gray-200/90 text-center leading-tight break-words">${escapeHtml(e.key)}</th>`).join('')}
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                    <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.bd};"></span>LT/WT BD/SERVICE (Qty)
+                                                </td>
+                                                ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.bdPct > 0 ? 'text-red-600' : 'text-gray-500'}">${e.bdPct.toFixed(1)}%</td>`).join('')}
+                                            </tr>
+                                            <tr>
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                    <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.crowded};"></span>CROWDED
+                                                </td>
+                                                ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.crowdedPct > 0 ? 'text-red-600' : 'text-gray-500'}">${e.crowdedPct.toFixed(1)}%</td>`).join('')}
+                                            </tr>
+                                            <tr>
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                    <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.unsafe};"></span>UNSAFE ACCESS
+                                                </td>
+                                                ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.unsafePct > 0 ? 'text-red-700' : 'text-gray-500'}">${e.unsafePct.toFixed(1)}%</td>`).join('')}
+                                            </tr>
+                                            <tr>
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                    <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.rain};"></span>RAIN
+                                                </td>
+                                                ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.rainPct > 0 ? 'text-red-800' : 'text-gray-500'}">${e.rainPct.toFixed(1)}%</td>`).join('')}
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
-                <!-- Kanan (4 kolom): 3 Kartu Donut Sama Tinggi & Sejajar Bawah (Tanpa Space Kosong) -->
+                <!-- Kanan (4 kolom): 3 Kartu Donut Tetap di Tempat & Menyesuaikan Tinggi Penuh Sejajar Kiri -->
                 <div class="xl:col-span-4 flex flex-col gap-3 h-full">
                     <!-- Kartu 1: EVENT JOB LT/WT -->
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
@@ -1769,19 +1852,19 @@ function renderKpiSeLtWtDashboard() {
                 </div>
             </div>
 
-            <!-- BAGIAN A2: PICA — RINGKASAN MATRIKS KENDALA SCHEDULE LT & WT (JUMLAH UNIT) -->
-            <div class="rounded-xl bg-white border border-amber-200/90 shadow-2xs overflow-hidden">
-                <div class="px-4 py-2.5 bg-gradient-to-r from-amber-50 to-orange-50/70 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-[10.5px] font-extrabold text-amber-900 flex items-center gap-1.5">
-                        <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+            <!-- BAGIAN A3: PICA — RINGKASAN MATRIKS KENDALA SCHEDULE LT & WT (HEADER & FOOTER MERAH EKSEKUTIF) -->
+            <div class="rounded-xl bg-white border border-red-200/80 shadow-2xs overflow-hidden">
+                <div class="px-4 py-2.5 bg-gradient-to-r from-[#991B1B] via-[#B91C1C] to-[#DC2626] text-white border-b border-red-700/40 flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] font-extrabold text-white flex items-center gap-1.5">
+                        <i class="fa-solid fa-triangle-exclamation text-amber-200"></i>
                         PICA &mdash; Ringkasan Matriks Kendala Schedule LT &amp; WT
                     </span>
-                    <span class="px-2.5 py-0.5 rounded-full bg-white border border-amber-200 text-[9px] font-bold text-amber-800">Matriks Kendala Schedule</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[9.5px] font-bold text-white">Matriks Kendala Schedule</span>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse text-[10px] min-w-[640px]">
+                    <table class="kpi-red-table w-full text-left border-collapse text-[10.5px] min-w-[640px]">
                         <thead>
-                            <tr class="bg-gradient-to-r from-[#EA580C] to-[#F97316] text-white text-[8.5px] font-extrabold uppercase tracking-wider">
+                            <tr class="kpi-red-subhead text-[9px] font-extrabold uppercase tracking-wider">
                                 <th class="py-2 px-3 text-center w-10">No</th>
                                 <th class="py-2 px-3">Scheduled</th>
                                 <th class="py-2 px-2.5 text-center">Rain</th>
@@ -1796,7 +1879,7 @@ function renderKpiSeLtWtDashboard() {
         const st = catStats[item.key];
         const rowTotal = st.rain + st.unsafe + st.crowded + st.bd;
         return `
-                                    <tr class="hover:bg-amber-50/30">
+                                    <tr class="hover:bg-red-50/20">
                                         <td class="py-2 px-3 text-center font-mono font-semibold text-gray-500">${idx + 1}</td>
                                         <td class="py-2 px-3 font-extrabold text-gray-800 uppercase whitespace-nowrap">${escapeHtml(item.label)}</td>
                                         <td class="py-2 px-2.5 text-center font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${st.rain}</td>
@@ -1809,13 +1892,13 @@ function renderKpiSeLtWtDashboard() {
     }).join('')}
                         </tbody>
                         <tfoot>
-                            <tr class="bg-amber-50/90 border-t-2 border-amber-200 font-extrabold text-gray-900">
-                                <td colspan="2" class="py-2.5 px-3 text-right uppercase text-[9.5px] tracking-wide">Total Kasus Kendala (PICA)</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.rain}</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.unsafe}</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.crowded}</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono">${picaTotals.bd}</td>
-                                <td class="py-2.5 px-3 text-center font-mono text-red-600">${picaTotals.total} <span class="text-[9px] font-bold">unit</span></td>
+                            <tr class="kpi-red-foot font-extrabold text-white">
+                                <td colspan="2" class="py-2.5 px-3 text-right uppercase text-[10px] tracking-wide text-white">Total Kasus Kendala (PICA)</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.rain}</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.unsafe}</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.crowded}</td>
+                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.bd}</td>
+                                <td class="py-2.5 px-3 text-center font-mono text-white">${picaTotals.total} <span class="text-[9.5px] font-bold text-white/90">unit</span></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -1928,6 +2011,9 @@ function renderKpiSeLtWtDashboard() {
     if (typeof Chart === 'undefined') return;
 
     // Chart 1: ACH. KPI SCHEDULE Bar Chart + Target Line 95% + Top Value Labels
+    const chartTickColor = isDarkTheme ? '#D4D3DC' : '#475569';
+    const chartGridColor = isDarkTheme ? 'rgba(255, 255, 255, 0.09)' : 'rgba(15, 23, 42, 0.06)';
+
     kpiDestroyChart('ltwtScheduleBar');
     const cBar = document.getElementById('kpi-ltwt-schedule-bar');
     if (cBar) {
@@ -1953,21 +2039,30 @@ function renderKpiSeLtWtDashboard() {
                 ctx.textBaseline = 'bottom';
                 meta.data.forEach((bar, idx) => {
                     const val = Number(chart.data.datasets[0].data[idx] || 0);
-                    ctx.fillStyle = val >= 95 ? '#1D4ED8' : '#DC2626';
+                    ctx.fillStyle = val >= 95
+                        ? (isDarkTheme ? '#93C5FD' : '#1D4ED8')
+                        : (isDarkTheme ? '#FCA5A5' : '#DC2626');
                     ctx.fillText(val === 100 ? '100%' : `${val.toFixed(1)}%`, bar.x, Math.max(chartArea.top + 12, bar.y - 4));
                 });
                 ctx.restore();
             }
         };
+        const scheduleBarLabels = [
+            ['WASHING', 'COAL'],
+            ['WASHING', 'NON COAL'],
+            'GREASING',
+            ['AIR', 'CLEANER'],
+            ['TOP UP', 'OIL']
+        ];
         kpiSeChartInstances.ltwtScheduleBar = new Chart(cBar.getContext('2d'), {
             type: 'bar',
             data: {
-                labels: catKeys,
+                labels: scheduleBarLabels,
                 datasets: [{
                     data: catPcts,
                     backgroundColor: catPcts.map(v => v >= 95 ? '#2563EB' : '#EF4444'),
                     borderRadius: 6,
-                    maxBarThickness: 58
+                    maxBarThickness: 38
                 }]
             },
             options: {
@@ -1976,11 +2071,94 @@ function renderKpiSeLtWtDashboard() {
                 layout: { padding: { top: 20 } },
                 plugins: { legend: { display: false } },
                 scales: {
-                    y: { beginAtZero: true, max: 108, ticks: { stepSize: 20, callback: v => v <= 100 ? `${v}%` : '', font: { size: 9 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } },
-                    x: { grid: { display: false }, ticks: { font: { size: 9, weight: '700' } } }
+                    y: { beginAtZero: true, max: 108, ticks: { stepSize: 20, callback: v => v <= 100 ? `${v}%` : '', font: { size: 8.5 }, color: chartTickColor }, grid: { color: chartGridColor } },
+                    x: { grid: { display: false }, ticks: { maxRotation: 0, minRotation: 0, autoSkip: false, font: { size: 7.5, weight: '700' }, color: chartTickColor } }
                 }
             },
             plugins: [targetLineAndLabelsPlugin]
+        });
+    }
+
+    // Chart 1B: PICA PARETO (Stacked Bar Chart, Urut Tertinggi -> Terkecil dari Kiri ke Kanan)
+    kpiDestroyChart('ltwtPicaPareto');
+    const cPareto = document.getElementById('kpi-ltwt-pica-pareto');
+    if (cPareto) {
+        const maxParetoVal = paretoEntries.reduce((m, e) => Math.max(m, e.totalPct), 0);
+        const suggestedMaxPareto = maxParetoVal <= 0
+            ? 1.6
+            : Number((Math.ceil((maxParetoVal * 1.18) * 5) / 5).toFixed(1));
+        kpiSeChartInstances.ltwtPicaPareto = new Chart(cPareto.getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: paretoEntries.map(e => e.key),
+                datasets: [
+                    {
+                        label: 'RAIN',
+                        data: paretoEntries.map(e => e.rainPct),
+                        backgroundColor: paretoColors.rain,
+                        borderRadius: 2,
+                        maxBarThickness: 34
+                    },
+                    {
+                        label: 'UNSAFE ACCESS',
+                        data: paretoEntries.map(e => e.unsafePct),
+                        backgroundColor: paretoColors.unsafe,
+                        borderRadius: 2,
+                        maxBarThickness: 34
+                    },
+                    {
+                        label: 'CROWDED',
+                        data: paretoEntries.map(e => e.crowdedPct),
+                        backgroundColor: paretoColors.crowded,
+                        borderRadius: 2,
+                        maxBarThickness: 34
+                    },
+                    {
+                        label: 'LT/WT BD/SERVICE (Qty)',
+                        data: paretoEntries.map(e => e.bdPct),
+                        backgroundColor: paretoColors.bd,
+                        borderRadius: { topLeft: 4, topRight: 4 },
+                        maxBarThickness: 34
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { left: 0, right: 0, top: 8, bottom: 0 } },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.parsed.y || 0).toFixed(1)}%`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        stacked: true,
+                        grid: { display: false },
+                        border: { display: false },
+                        ticks: { display: false }
+                    },
+                    y: {
+                        stacked: true,
+                        beginAtZero: true,
+                        suggestedMax: suggestedMaxPareto,
+                        border: { display: false },
+                        afterFit(scale) {
+                            scale.width = 132;
+                        },
+                        grid: { color: chartGridColor },
+                        ticks: {
+                            padding: 6,
+                            color: chartTickColor,
+                            font: { size: 8.5, weight: '700' },
+                            callback: (v) => `${Number(v).toFixed(1)}%`
+                        }
+                    }
+                }
+            }
         });
     }
 
@@ -3018,16 +3196,16 @@ let docAnalisisPage = 1;
 const DOC_ANALISIS_PAGE_SIZE = 20;
 
 const DOC_TYPE_VISUAL_META = {
-    PERMIT_BIB:      { short: 'Permit BIB',   color: '#2563EB', pillCls: 'bg-blue-500 text-white' },
-    PERMIT_TIA:      { short: 'Permit TIA',   color: '#10B981', pillCls: 'bg-emerald-500 text-white' },
-    MCU:             { short: 'MCU',          color: '#84CC16', pillCls: 'bg-lime-500 text-white' },
-    SIO:             { short: 'SIO',          color: '#A855F7', pillCls: 'bg-purple-500 text-white' },
-    SIMPOL:          { short: 'SIMPOL',       color: '#F43F5E', pillCls: 'bg-rose-500 text-white' },
-    LOTOTO:          { short: 'LOTOTO',       color: '#F97316', pillCls: 'bg-orange-500 text-white' },
-    KETINGGIAN:      { short: 'Ketinggian',   color: '#EC4899', pillCls: 'bg-pink-500 text-white' },
-    KOMISIONING_BIB: { short: 'Kom. BIB',     color: '#0EA5E9', pillCls: 'bg-sky-500 text-white' },
-    KOMISIONING_TIA: { short: 'Kom. TIA',     color: '#06B6D4', pillCls: 'bg-cyan-500 text-white' },
-    KOMISIONING_TMA: { short: 'Kom. TMA',     color: '#6366F1', pillCls: 'bg-indigo-500 text-white' }
+    PERMIT_BIB: { short: 'Permit BIB', color: '#2563EB', pillCls: 'bg-blue-500 text-white' },
+    PERMIT_TIA: { short: 'Permit TIA', color: '#10B981', pillCls: 'bg-emerald-500 text-white' },
+    MCU: { short: 'MCU', color: '#84CC16', pillCls: 'bg-lime-500 text-white' },
+    SIO: { short: 'SIO', color: '#A855F7', pillCls: 'bg-purple-500 text-white' },
+    SIMPOL: { short: 'SIMPOL', color: '#F43F5E', pillCls: 'bg-rose-500 text-white' },
+    LOTOTO: { short: 'LOTOTO', color: '#F97316', pillCls: 'bg-orange-500 text-white' },
+    KETINGGIAN: { short: 'Ketinggian', color: '#EC4899', pillCls: 'bg-pink-500 text-white' },
+    KOMISIONING_BIB: { short: 'Kom. BIB', color: '#0EA5E9', pillCls: 'bg-sky-500 text-white' },
+    KOMISIONING_TIA: { short: 'Kom. TIA', color: '#06B6D4', pillCls: 'bg-cyan-500 text-white' },
+    KOMISIONING_TMA: { short: 'Kom. TMA', color: '#6366F1', pillCls: 'bg-indigo-500 text-white' }
 };
 
 function buildDokumenAnalisisDataset() {
@@ -3208,10 +3386,10 @@ function setDocAnalisisPage(nextPage) {
 function renderDocPriorityFlagHtml(priority) {
     const cfgMap = {
         urgent: { ring: 'border-red-400 bg-red-50/70 text-red-600', title: 'Urgent — Expired / Lewat Batas' },
-        high:   { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'High — Kritis Mendekati Expired' },
+        high: { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'High — Kritis Mendekati Expired' },
         normal: { ring: 'border-sky-400 bg-sky-50/70 text-sky-500', title: 'Normal — Masa Warning' },
-        low:    { ring: 'border-emerald-300 bg-emerald-50/60 text-emerald-500', title: 'Low — Dokumen Valid / Aman' },
-        none:   { ring: 'border-gray-200 bg-gray-50 text-gray-300', title: 'None — Tanggal Belum Diisi' }
+        low: { ring: 'border-emerald-300 bg-emerald-50/60 text-emerald-500', title: 'Low — Dokumen Valid / Aman' },
+        none: { ring: 'border-gray-200 bg-gray-50 text-gray-300', title: 'None — Tanggal Belum Diisi' }
     };
     const c = cfgMap[priority] || cfgMap.none;
     return `
@@ -3264,13 +3442,13 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
     const countTypeFilled = (k) => records.filter(r => r.docKey === k && r.dateStr).length;
     const komFilledTotal = records.filter(r => r.source === 'unit' && r.dateStr).length;
     const stageItems = [
-        { key: 'PERMIT_BIB',        label: 'Permit BIB',  color: '#2563EB', count: countTypeFilled('PERMIT_BIB') },
-        { key: 'PERMIT_TIA',        label: 'Permit TIA',  color: '#10B981', count: countTypeFilled('PERMIT_TIA') },
-        { key: 'MCU',               label: 'MCU',         color: '#84CC16', count: countTypeFilled('MCU') },
-        { key: 'SIO',               label: 'SIO',         color: '#A855F7', count: countTypeFilled('SIO') },
-        { key: 'SIMPOL',            label: 'SIMPOL',      color: '#F43F5E', count: countTypeFilled('SIMPOL') },
-        { key: 'LOTOTO',            label: 'LOTOTO',      color: '#FB923C', count: countTypeFilled('LOTOTO') },
-        { key: 'KETINGGIAN',        label: 'Ketinggian',  color: '#EC4899', count: countTypeFilled('KETINGGIAN') },
+        { key: 'PERMIT_BIB', label: 'Permit BIB', color: '#2563EB', count: countTypeFilled('PERMIT_BIB') },
+        { key: 'PERMIT_TIA', label: 'Permit TIA', color: '#10B981', count: countTypeFilled('PERMIT_TIA') },
+        { key: 'MCU', label: 'MCU', color: '#84CC16', count: countTypeFilled('MCU') },
+        { key: 'SIO', label: 'SIO', color: '#A855F7', count: countTypeFilled('SIO') },
+        { key: 'SIMPOL', label: 'SIMPOL', color: '#F43F5E', count: countTypeFilled('SIMPOL') },
+        { key: 'LOTOTO', label: 'LOTOTO', color: '#FB923C', count: countTypeFilled('LOTOTO') },
+        { key: 'KETINGGIAN', label: 'Ketinggian', color: '#EC4899', count: countTypeFilled('KETINGGIAN') },
         { key: 'KOMISIONING_GROUP', label: 'Komisioning', color: '#0EA5E9', count: komFilledTotal }
     ];
 
@@ -3541,15 +3719,15 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
     if (docAnalisisViewMode === 'board') {
         const columns = [
             { key: 'urgent', title: 'Urgent (Expired)', dot: 'bg-red-500', badge: 'bg-red-50 text-red-700' },
-            { key: 'high',   title: 'High (Kritis)',    dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700' },
+            { key: 'high', title: 'High (Kritis)', dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700' },
             { key: 'normal', title: 'Normal (Warning)', dot: 'bg-sky-400', badge: 'bg-sky-50 text-sky-700' },
-            { key: 'low',    title: 'Valid / Aman',     dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
+            { key: 'low', title: 'Valid / Aman', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
         ];
         listEl.innerHTML = `
             <div class="p-3.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-gray-50/40 flex-1">
                 ${columns.map(col => {
-                    const colItems = filtered.filter(r => r.priority === col.key);
-                    return `
+            const colItems = filtered.filter(r => r.priority === col.key);
+            return `
                         <div class="rounded-xl bg-white/80 border border-gray-200/80 p-2.5 flex flex-col max-h-[540px]">
                             <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100">
                                 <span class="flex items-center gap-1.5 text-[11px] font-extrabold text-gray-800">
@@ -3560,11 +3738,11 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                             </div>
                             <div class="space-y-2 overflow-y-auto pr-0.5 flex-1">
                                 ${colItems.length ? colItems.slice(0, 40).map(r => {
-                                    const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
-                                    const actFn = r.source === 'manpower'
-                                        ? `openManpowerDetailModal(${Number(r.id)})`
-                                        : `openKomisioningDetailModal(${Number(r.id)})`;
-                                    return `
+                const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
+                const actFn = r.source === 'manpower'
+                    ? `openManpowerDetailModal(${Number(r.id)})`
+                    : `openKomisioningDetailModal(${Number(r.id)})`;
+                return `
                                         <button type="button" onclick="${actFn}"
                                             class="w-full text-left p-2.5 rounded-xl bg-white border border-gray-200/85 hover:border-teal-400 shadow-2xs hover:shadow-sm transition-all space-y-1.5">
                                             <div class="flex items-center justify-between gap-1.5">
@@ -3579,11 +3757,11 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                                             </div>
                                         </button>
                                     `;
-                                }).join('') : '<p class="py-6 text-center text-[10px] text-gray-400">Tidak ada dokumen</p>'}
+            }).join('') : '<p class="py-6 text-center text-[10px] text-gray-400">Tidak ada dokumen</p>'}
                             </div>
                         </div>
                     `;
-                }).join('')}
+        }).join('')}
             </div>
         `;
         return;
@@ -3619,23 +3797,23 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                 </thead>
                 <tbody class="divide-y divide-gray-100">
                     ${pageRows.map(r => {
-                        const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
-                        const initials = r.source === 'manpower'
-                            ? (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(r.title) : r.title.slice(0, 2).toUpperCase())
-                            : '';
-                        const avatarHtml = r.source === 'manpower'
-                            ? `<span class="w-7 h-7 rounded-full bg-teal-50 text-teal-700 border border-teal-200/70 text-[9.5px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initials)}</span>`
-                            : `<span class="w-7 h-7 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 text-[10px] flex items-center justify-center shrink-0"><i class="fa-solid fa-truck-front"></i></span>`;
-                        const statusTxtCls = r.priority === 'urgent'
-                            ? 'text-red-600 font-extrabold'
-                            : (r.priority === 'high' ? 'text-amber-600 font-bold'
-                                : (r.priority === 'normal' ? 'text-sky-600 font-semibold'
-                                    : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
-                        const actFn = r.source === 'manpower'
-                            ? `openManpowerDetailModal(${Number(r.id)})`
-                            : `openKomisioningDetailModal(${Number(r.id)})`;
+        const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
+        const initials = r.source === 'manpower'
+            ? (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(r.title) : r.title.slice(0, 2).toUpperCase())
+            : '';
+        const avatarHtml = r.source === 'manpower'
+            ? `<span class="w-7 h-7 rounded-full bg-teal-50 text-teal-700 border border-teal-200/70 text-[9.5px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initials)}</span>`
+            : `<span class="w-7 h-7 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 text-[10px] flex items-center justify-center shrink-0"><i class="fa-solid fa-truck-front"></i></span>`;
+        const statusTxtCls = r.priority === 'urgent'
+            ? 'text-red-600 font-extrabold'
+            : (r.priority === 'high' ? 'text-amber-600 font-bold'
+                : (r.priority === 'normal' ? 'text-sky-600 font-semibold'
+                    : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
+        const actFn = r.source === 'manpower'
+            ? `openManpowerDetailModal(${Number(r.id)})`
+            : `openKomisioningDetailModal(${Number(r.id)})`;
 
-                        return `
+        return `
                             <tr class="bg-white hover:bg-gray-50/70 transition-colors">
                                 <td class="py-2.5 px-4 whitespace-nowrap">
                                     <button type="button" onclick="${actFn}" class="flex items-center gap-2.5 text-left group focus:outline-none">
@@ -3677,7 +3855,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                                 </td>
                             </tr>
                         `;
-                    }).join('')}
+    }).join('')}
                 </tbody>
             </table>
         </div>
