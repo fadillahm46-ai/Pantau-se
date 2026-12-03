@@ -489,6 +489,7 @@ function getRoleShortPrefix(jabatan, formatKey = '') {
     const role = String(jabatan || '').trim().toLowerCase();
     if (role.includes('oilman')) return 'OM';
     if (role.includes('washing')) return 'WM';
+    if ((role.includes('helper') && role.includes('lowboy')) || role === 'helper lb' || (role.includes('lowboy') && !role.includes('operator') && !role.includes('opt'))) return 'HL';
     if (role.includes('rigger') || role.includes('helper')) return 'RIG';
     if (role.includes('section') || /\bsec\.?\s*head\b/.test(role)) return 'SH';
     if (role.includes('group leader') || role === 'gl' || role.startsWith('gl ') || role.includes('pengawas')) return 'GL';
@@ -1788,9 +1789,33 @@ function collectRosterDailySnapshotForFormat(formatKey) {
         standbyAuto.push(e.ketLine);
     });
 
-    standbyAuto.sort((a, b) => a.localeCompare(b, 'id'));
-    mcuAuto.sort((a, b) => a.localeCompare(b, 'id'));
-    induksiAuto.sort((a, b) => a.localeCompare(b, 'id'));
+    const getKetRoleSortRank = (line) => {
+        const clean = String(line || '').trim().toUpperCase();
+        const prefix = clean.includes('_') ? clean.split('_')[0].trim() : '';
+        if (formatKey === 'ltwt') {
+            if (prefix === 'OPT' || prefix.startsWith('OPT ')) return 1;
+            if (prefix === 'OM') return 2;
+            if (prefix === 'WM') return 3;
+            return 9;
+        }
+        if (formatKey === 'lifting') {
+            if (prefix === 'OPT' || prefix.startsWith('OPT ')) return 1;
+            if (prefix === 'RIG') return 2;
+            if (prefix === 'HL') return 3;
+            return 9;
+        }
+        return 1;
+    };
+    const sortKetLines = (a, b) => {
+        const ra = getKetRoleSortRank(a);
+        const rb = getKetRoleSortRank(b);
+        if (ra !== rb) return ra - rb;
+        return String(a || '').localeCompare(String(b || ''), 'id');
+    };
+
+    standbyAuto.sort(sortKetLines);
+    mcuAuto.sort(sortKetLines);
+    induksiAuto.sort(sortKetLines);
 
     return { dt, shiftCode, crewByUnit, standbyAuto, mcuAuto, induksiAuto };
 }

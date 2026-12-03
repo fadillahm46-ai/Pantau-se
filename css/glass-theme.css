@@ -3323,6 +3323,21 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-info-list butt
     background: rgba(255, 255, 255, 0.12) !important;
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-info-list .text-amber-900\/80,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .text-amber-900\/80 {
+    color: #FEF3C7 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-info-list .text-red-800\/80,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .text-red-800\/80 {
+    color: #FECACA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-info-list .text-blue-800\/80,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .text-blue-800\/80 {
+    color: #DBEAFE !important;
+}
+
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"].fixed.inset-0>div.bg-white {
     background: var(--glass-modal-bg) !important;
     border-color: rgba(255, 255, 255, 0.16) !important;
