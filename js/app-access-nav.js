@@ -243,6 +243,12 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
                 { key: 'kpi-pengawas', label: 'KPI Pengawas', icon: 'fa-user-tie' },
                 { key: 'dokumen-analisis', label: 'Dokumen Analisis', icon: 'fa-file-shield', badgeId: 'sidebar-warning-badge' }
             ],
+        manpower: role === 'karyawan'
+            ? []
+            : [
+                { key: 'dokumen', label: 'Dokumen Manpower', icon: 'fa-id-card-clip' },
+                { key: 'pengajuan-permit', label: 'Pengajuan Permit', icon: 'fa-file-signature', badgeId: 'sidebar-permit-sub-badge' }
+            ],
         performa: role === 'karyawan'
             ? []
             : [
@@ -277,7 +283,8 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
                 { key: 'unit', label: 'Unit, HM & Rental Rate', icon: 'fa-truck-monster' },
                 { key: 'kode-roster', label: 'Kode Roster', icon: 'fa-calendar-check' },
                 { key: 'kode-spi', label: 'Kode SPI', icon: 'fa-shield' },
-                { key: 'tgl-merah', label: 'Tgl Merah', icon: 'fa-calendar-xmark' }
+                { key: 'tgl-merah', label: 'Tgl Merah', icon: 'fa-calendar-xmark' },
+                { key: 'link-dokumen', label: 'Link Tautan Dokumen', icon: 'fa-link' }
             ]
             : []
     };
@@ -440,25 +447,75 @@ function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAcces
     return false;
 }
 
-function ensureMobileHeaderBrandLogo() {
-    const header = document.querySelector('#app-main-shell > header');
-    if (!header || header.querySelector('#mobile-header-brand-center')) return;
-    const brandWrap = document.createElement('div');
-    brandWrap.id = 'mobile-header-brand-center';
-    brandWrap.className = 'mobile-header-brand-center lg:hidden';
-    brandWrap.setAttribute('aria-label', 'PANTAU SE');
-    brandWrap.innerHTML = `
-        <img src="https://lh3.googleusercontent.com/d/1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR"
-            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR&sz=w600';}"
-            alt="PANTAU SE" class="mobile-brand-logo-light select-none" draggable="false">
-        <span class="mobile-brand-logo-dark select-none">
-            <span class="mobile-brand-pantau-text">PANTAU</span>
-            <img src="https://lh3.googleusercontent.com/d/1_KcyfAgnSHAVqitfBtZO0gvi_aUNW65F"
+function buildPantauBrandWordmarkHtml(extraClass = '') {
+    return `
+        <span class="pantau-brand-wordmark ${extraClass} select-none" aria-label="PANTAU SE">
+            <span class="pantau-brand-wordmark-text">PANTAU</span>
+            <img src="icons/icon-192.png"
                 onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
-                alt="SE" class="mobile-brand-se-icon select-none" draggable="false">
+                alt="SE" class="pantau-brand-wordmark-se select-none" draggable="false">
         </span>
     `;
-    header.appendChild(brandWrap);
+}
+
+function ensureUnifiedLocalBrandLogos() {
+    // 1. Desktop sidebar full wordmark: ganti <img> eksternal (rawan background hitam JPEG) dengan wordmark lokal transparan
+    const sidebarFull = document.getElementById('sidebar-brand-full');
+    if (sidebarFull && sidebarFull.tagName === 'IMG') {
+        const span = document.createElement('span');
+        span.id = 'sidebar-brand-full';
+        span.className = 'sidebar-brand-full pantau-brand-wordmark select-none';
+        span.setAttribute('aria-label', 'PANTAU SE — Support Equipment Hub');
+        span.innerHTML = `
+            <span class="pantau-brand-wordmark-text">PANTAU</span>
+            <img src="icons/icon-192.png"
+                onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
+                alt="SE" class="pantau-brand-wordmark-se select-none" draggable="false">
+        `;
+        sidebarFull.replaceWith(span);
+    }
+
+    // 2. Desktop sidebar compact icon: gunakan ikon lokal transparan langsung (tanpa Google Drive)
+    const compactImg = document.querySelector('#sidebar-brand-compact img');
+    if (compactImg && compactImg.getAttribute('src') !== 'icons/icon-192.png') {
+        compactImg.src = 'icons/icon-192.png';
+        compactImg.onerror = function () {
+            if (!this.dataset.fb) {
+                this.dataset.fb = '1';
+                this.src = 'icons/favicon.png';
+            }
+        };
+    }
+
+    // 3. Mobile header fallback icon kiri (hidden di glass theme): arahkan ke aset lokal
+    const headerLeftImg = document.querySelector('#app-main-shell > header > div:first-child > img');
+    if (headerLeftImg && /googleusercontent\.com|drive\.google\.com/i.test(headerLeftImg.getAttribute('src') || '')) {
+        headerLeftImg.src = 'icons/icon-192.png';
+    }
+}
+
+function ensureMobileHeaderBrandLogo() {
+    ensureUnifiedLocalBrandLogos();
+    const header = document.querySelector('#app-main-shell > header');
+    if (!header) return;
+    let brandWrap = header.querySelector('#mobile-header-brand-center');
+    if (!brandWrap) {
+        brandWrap = document.createElement('div');
+        brandWrap.id = 'mobile-header-brand-center';
+        brandWrap.className = 'mobile-header-brand-center lg:hidden';
+        brandWrap.setAttribute('aria-label', 'PANTAU SE');
+        header.appendChild(brandWrap);
+    }
+    if (!brandWrap.querySelector('.pantau-brand-wordmark')) {
+        brandWrap.innerHTML = buildPantauBrandWordmarkHtml('pantau-brand-wordmark-mobile');
+    }
+}
+
+// Jalankan secepat mungkin agar logo sidebar tidak sempat menampilkan fallback Google Drive berlatar hitam
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', ensureMobileHeaderBrandLogo, { once: true });
+} else {
+    ensureMobileHeaderBrandLogo();
 }
 
 function updateMobileNavigationUi(activeSection = currentSection, activeSub = currentSubSection) {
@@ -661,7 +718,8 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
         items.push(
             { title: 'KPI Pengawas', parent: 'Dashboard', keywords: 'dashboard kpi pengawas gl group leader sap closing sqi', icon: 'fa-user-tie', action: () => navigateTo('dashboard', 'kpi-pengawas') },
             { title: 'Dokumen Analisis', parent: 'Dashboard', keywords: 'dashboard dokumen analisis early warning expired permit bib tia mcu sio', icon: 'fa-file-shield', action: () => navigateTo('dashboard', 'dokumen-analisis') },
-            { title: 'Data Manpower', parent: 'Menu Utama', keywords: 'data manpower karyawan pegawai permit bib tia mcu lototo simpol sio ketinggian', icon: 'fa-id-card-clip', action: () => navigateTo('manpower') },
+            { title: 'Dokumen Manpower', parent: 'Data Manpower', keywords: 'data manpower dokumen karyawan pegawai permit bib tia mcu lototo simpol sio ketinggian', icon: 'fa-id-card-clip', action: () => navigateTo('manpower', 'dokumen') },
+            { title: 'Pengajuan Permit', parent: 'Data Manpower', keywords: 'data manpower pengajuan permit bib tia bukti ppd tracking karyawan', icon: 'fa-file-signature', action: () => navigateTo('manpower', 'pengajuan-permit') },
             { title: 'Data ATR (Monitoring)', parent: 'Performa Manpower', keywords: 'performa data atr monitoring bapak asuh grade', icon: 'fa-clipboard-check', action: () => { navigateTo('performa', 'atr'); if (typeof switchAtrSubView === 'function') switchAtrSubView('monitoring'); } },
             { title: 'ATR Weekly', parent: 'Performa Manpower → Data ATR', keywords: 'atr weekly mingguan week', icon: 'fa-calendar-week', action: () => { navigateTo('performa', 'atr'); if (typeof switchAtrSubView === 'function') switchAtrSubView('weekly'); } },
             { title: 'ATR Monthly', parent: 'Performa Manpower → Data ATR', keywords: 'atr monthly bulanan tahunan pembinaan', icon: 'fa-calendar-days', action: () => { navigateTo('performa', 'atr'); if (typeof switchAtrSubView === 'function') switchAtrSubView('monthly'); } },
@@ -708,7 +766,8 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
             { title: 'Master Unit, HM Charge & Rental Rate', parent: 'Master Data', keywords: 'master data unit hm charge rate rental', icon: 'fa-truck-monster', action: () => navigateTo('master', 'unit') },
             { title: 'Master Kode Roster', parent: 'Master Data', keywords: 'master data kode roster dws nws off cuti mcu', icon: 'fa-calendar-check', action: () => navigateTo('master', 'kode-roster') },
             { title: 'Master Kode SPI', parent: 'Master Data', keywords: 'master data kode spi pengawas operator', icon: 'fa-shield', action: () => navigateTo('master', 'kode-spi') },
-            { title: 'Master Tanggal Merah', parent: 'Master Data', keywords: 'master data tanggal merah tgl merah libur nasional lembur indeks 25', icon: 'fa-calendar-xmark', action: () => navigateTo('master', 'tgl-merah') }
+            { title: 'Master Tanggal Merah', parent: 'Master Data', keywords: 'master data tanggal merah tgl merah libur nasional lembur indeks 25', icon: 'fa-calendar-xmark', action: () => navigateTo('master', 'tgl-merah') },
+            { title: 'Master Link Tautan Dokumen', parent: 'Master Data', keywords: 'master data link tautan dokumen pengajuan permit bib tia ppd bukti', icon: 'fa-link', action: () => navigateTo('master', 'link-dokumen') }
         );
     }
 
@@ -1685,7 +1744,7 @@ function renderProfilSection() {
         const docLabels = {
             PERMIT_BIB: 'Permit BIB',
             PERMIT_TIA: 'Permit TIA',
-            MCU: 'MCU Ulang (9 Bln)',
+            MCU: 'Medical Check Up (MCU)',
             LOTOTO: 'LOTOTO',
             SIMPOL: 'SIMPOL',
             SIO: 'SIO',
@@ -1699,13 +1758,17 @@ function renderProfilSection() {
             const dateDisplay = dt ? (typeof formatDateID === 'function' ? formatDateID(dt) : dt) : 'Belum diisi';
             const statusText = ev ? ev.subText : '-';
             const statusCls = ev ? ev.subColor : 'text-gray-400';
+            const extraWorkflowHtml = buildProfilDocumentWorkflowHtml(matchedMp, docKey, docLabels[docKey] || docKey, dt, ev);
             return `
-                <div class="flex items-center justify-between gap-2 py-2.5 lg:py-2">
-                    <span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600">${escapeHtml(docLabels[docKey] || docKey)}</span>
-                    <div class="text-right">
-                        <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
-                        ${dt ? `<p class="text-[12px] lg:text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
+                <div class="py-2.5 lg:py-2" data-profil-doc-key="${escapeHtml(docKey)}">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600">${escapeHtml(docLabels[docKey] || docKey)}</span>
+                        <div class="text-right">
+                            <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
+                            ${dt ? `<p class="text-[12px] lg:text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
+                        </div>
                     </div>
+                    ${extraWorkflowHtml}
                 </div>
             `;
         }).join('');
@@ -3210,19 +3273,1293 @@ function applyRoleAccessAndNavigationUi() {
     if (currentSection === 'searching') renderGlobalSearchResults();
 }
 
+let _lastMobileHapticAt = 0;
+let _mobileMenuHapticInitialized = false;
+
+const MOBILE_HAPTIC_MENU_SELECTOR = [
+    '#mobile-bottom-nav button',
+    '.mobile-nav-item',
+    '#btn-mobile-submenu-drawer',
+    '#mobile-submenu-drawer button',
+    '#desktop-sidebar .nav-sidebar-item',
+    '#desktop-sidebar .subnav-item',
+    '#desktop-sidebar .subnav-manpower-item',
+    '#desktop-sidebar .subnav-performa-item',
+    '#desktop-sidebar .subnav-utilitas-item',
+    '#desktop-sidebar .subnav-operasional-item',
+    '#desktop-sidebar .subnav-roster-item',
+    '#app-main-shell > header button',
+    '.kpi-se-tab-btn',
+    '.roster-subtab-btn',
+    '#doc-analisis-scope-tabs button',
+    '#master-subtab-bar button',
+    '#mp-detail-tab-switcher button',
+    '#absensi-bar-menu button',
+    '#atr-bar-menu button',
+    '#absensi-color-filter button',
+    '.mob-act-toggle',
+    '.mob-act-tray button',
+    '.mob-flt-trigger',
+    '.mob-flt-bar-menu button',
+    '.inline-flex.rounded-xl.bg-gray-100 > button',
+    '.grid.rounded-xl.bg-gray-100 > button',
+    '[role="tab"]',
+    '[role="menuitem"]'
+].join(', ');
+
+function triggerMobileMenuHaptic(durationMs = 10) {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+    if (isDesktopViewport()) return false;
+    if (typeof navigator.vibrate !== 'function') return false;
+    const now = Date.now();
+    if (now - _lastMobileHapticAt < 45) return false;
+    _lastMobileHapticAt = now;
+    try {
+        return Boolean(navigator.vibrate(durationMs));
+    } catch (_) {
+        return false;
+    }
+}
+
+function initMobileMenuHapticFeedback() {
+    if (_mobileMenuHapticInitialized || typeof document === 'undefined') return;
+    _mobileMenuHapticInitialized = true;
+
+    document.addEventListener('click', (e) => {
+        if (isDesktopViewport()) return;
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+        const menuEl = target.closest(MOBILE_HAPTIC_MENU_SELECTOR);
+        if (!menuEl || menuEl.disabled || menuEl.getAttribute('aria-disabled') === 'true') return;
+        triggerMobileMenuHaptic(10);
+    }, true);
+}
+
+function ensureManpowerSidebarDropdownDom() {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('sidebar-group-manpower')) return;
+    const oldBtn = document.getElementById('sidebar-btn-manpower');
+    if (!oldBtn || !oldBtn.parentNode) return;
+
+    const group = document.createElement('div');
+    group.id = 'sidebar-group-manpower';
+    group.innerHTML = `
+        <button type="button" id="sidebar-btn-manpower" onclick="toggleSidebarDropdown('manpower')"
+            class="nav-sidebar-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none transition-all duration-200">
+            <span class="flex items-center gap-2.5 min-w-0">
+                <i class="fa-solid fa-id-card-clip w-4 text-center shrink-0"></i>
+                <span class="truncate">Data Manpower</span>
+            </span>
+            <i id="manpower-chevron" class="fa-solid fa-chevron-right text-xs transition-transform duration-200 shrink-0"></i>
+        </button>
+        <div id="manpower-submenu" class="hidden mt-1 ml-3 pl-2.5 border-l-2 border-teal-100 space-y-1">
+            <button type="button" onclick="navigateTo('manpower', 'dokumen')" data-subnav-manpower="dokumen"
+                class="subnav-manpower-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 text-left focus:outline-none transition-colors">
+                <span class="flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-gray-300 shrink-0"></span>
+                    <span>Dokumen Manpower</span>
+                </span>
+            </button>
+            <button type="button" onclick="navigateTo('manpower', 'pengajuan-permit')" data-subnav-manpower="pengajuan-permit"
+                class="subnav-manpower-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 text-left focus:outline-none transition-colors">
+                <span class="flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-gray-300 shrink-0"></span>
+                    <span>Pengajuan Permit</span>
+                </span>
+                <span id="sidebar-permit-sub-badge" class="hidden px-1.5 py-0.5 rounded-full bg-teal-500 text-white text-[9px] font-bold leading-none">0</span>
+            </button>
+        </div>
+    `;
+    oldBtn.parentNode.replaceChild(group, oldBtn);
+    if (typeof updateSidebarPermitBadge === 'function') updateSidebarPermitBadge();
+}
+
 if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', () => {
         initPantauThemeSystem();
         ensureMobileHeaderBrandLogo();
+        ensureManpowerSidebarDropdownDom();
+        if (typeof ensureManpowerSubViewsDom === 'function') ensureManpowerSubViewsDom();
+        if (typeof ensureMasterDocLinksTabDom === 'function') ensureMasterDocLinksTabDom();
+        ensureMobileNotifBellButton();
         initUniversalSearchClearButtons();
         initMobileMinimalToolbars();
         initMobileDockScrollGlass();
         initMobileKeyboardChatGuard();
+        initMobileMenuHapticFeedback();
         initDesktopHoverSidebar();
+        initPantauMobileNotificationsSystem();
         setTimeout(() => {
             initUniversalSearchClearButtons();
             applyRoleAccessAndNavigationUi();
+            refreshPantauNotificationBell();
+            scheduleMobileUserNotificationCheck(1200);
+            syncWebPushSubscriptionToSupabase();
         }, 40);
+    });
+}
+
+/* =====================================================================
+ * STEPPER GARIS BERTAHAP PERMIT (BIB & TIA) + WATERMARK TIMESTAMP FOTO
+ * ===================================================================== */
+const _permitStepperExpandedStep = {};
+const _permitStepperUploadingKeys = new Set();
+
+function formatIndonesianTimestampNow(dateObj = new Date()) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const dd = String(dateObj.getDate()).padStart(2, '0');
+    const mon = months[dateObj.getMonth()] || 'Jan';
+    const yyyy = dateObj.getFullYear();
+    const hh = String(dateObj.getHours()).padStart(2, '0');
+    const mm = String(dateObj.getMinutes()).padStart(2, '0');
+    const ss = String(dateObj.getSeconds()).padStart(2, '0');
+    return `${dd} ${mon} ${yyyy} • ${hh}:${mm}:${ss}`;
+}
+
+function getDocExpiryAdminHintText(docKey, docLabel, dt, ev) {
+    if (!dt) return 'Informasi ke admin';
+    const k = String(docKey || '').toUpperCase();
+    if (k === 'LOTOTO') return 'Informasi ke admin — segera lakukan training LOTOTO';
+    if (k === 'MCU') return 'Informasi ke admin — segera jadwalkan MCU ulang';
+    return 'Informasi ke admin';
+}
+
+function getDocExpiryNotifMessage(docKey, docLabel, dt, ev) {
+    const isPermit = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
+    const isExpired = ev && ev.level === 'mati';
+    const remainLabel = ev && ev.diffDays !== null
+        ? (ev.diffDays < 0 ? `Lewat ${Math.abs(ev.diffDays)} hr` : `Sisa ${ev.diffDays} hr`)
+        : '';
+    const timingPhrase = isExpired
+        ? `sudah expired (${remainLabel})`
+        : `sebentar lagi expired (${remainLabel})`;
+
+    if (isPermit) {
+        return `${docLabel} Anda ${timingPhrase}. Segera ajukan melalui Link Pengajuan di menu Profil.`;
+    }
+    if (docKey === 'LOTOTO') {
+        return `LOTOTO Anda ${timingPhrase}. Segera informasi ke admin untuk melakukan training.`;
+    }
+    if (docKey === 'MCU') {
+        return `Medical Check Up (MCU) Anda ${timingPhrase}. Segera informasi ke admin untuk penjadwalan MCU.`;
+    }
+    return `${docLabel} Anda ${timingPhrase}. Segera informasi ke admin untuk melakukan perpanjangan / training.`;
+}
+
+function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
+    const subKey = typeof normalizePermitSubKey === 'function'
+        ? normalizePermitSubKey(mp?.nrp, docKey)
+        : `${String(mp?.nrp || '').trim().toUpperCase()}::${docKey}`;
+    const subRec = typeof getPermitSubmissionRecord === 'function'
+        ? getPermitSubmissionRecord(mp?.nrp, docKey)
+        : null;
+    const linkCfg = typeof getPermitDocLinkConfig === 'function'
+        ? getPermitDocLinkConfig(docKey)
+        : { url: '', label: `Pengajuan ${docLabel}`, note: '' };
+
+    const progressStep = (subRec && (Number(subRec.step) >= 3 || subRec.proofUploadedAt || subRec.proofUrl))
+        ? 3
+        : ((subRec && (Number(subRec.step) >= 2 || subRec.linkClickedAt)) ? 2 : 1);
+
+    if (_permitStepperExpandedStep[subKey] === undefined) {
+        _permitStepperExpandedStep[subKey] = progressStep;
+    }
+    const expandedStep = Number(_permitStepperExpandedStep[subKey] || 0);
+    const showStep3Node = progressStep >= 3;
+    const isUploading = _permitStepperUploadingKeys.has(subKey);
+
+    // Progres garis horizontal: 2 titik (0% di step 1, 100% di step 2), 3 titik (100% di step 3)
+    const trackFillPct = progressStep >= 2 ? 100 : 0;
+
+    const buildNodeBtn = (stepNum, shortLabel) => {
+        const isDone = stepNum < progressStep || (stepNum === 3 && progressStep >= 3);
+        const isCurrent = stepNum === progressStep && stepNum < 3;
+        const isUnlocked = stepNum <= progressStep;
+        const isSelected = expandedStep === stepNum;
+        const stateCls = [
+            'permit-step-node',
+            isDone ? 'is-done' : '',
+            isCurrent ? 'is-current' : '',
+            isSelected ? 'is-selected' : ''
+        ].filter(Boolean).join(' ');
+        const dotInner = isDone
+            ? '<i class="fa-solid fa-check text-[9.5px]"></i>'
+            : (isCurrent ? '<span class="w-2 h-2 rounded-full bg-current"></span>' : `<span>${stepNum}</span>`);
+        return `
+            <button type="button"
+                class="${stateCls}"
+                ${isUnlocked ? '' : 'disabled'}
+                onclick="togglePermitStepperNode('${escapeJsString(subKey)}', ${stepNum}, ${Number(mp.id)}, '${escapeJsString(docKey)}')"
+                title="${escapeHtml(shortLabel)}">
+                <span class="permit-step-dot">${dotInner}</span>
+                <span class="permit-step-label">${escapeHtml(shortLabel)}</span>
+            </button>
+        `;
+    };
+
+    const nodesHtml = [
+        buildNodeBtn(1, 'Pengajuan'),
+        buildNodeBtn(2, 'Upload Bukti'),
+        ...(showStep3Node ? [buildNodeBtn(3, 'Terima PPD')] : [])
+    ].join('');
+
+    const hasLinkUrl = Boolean(linkCfg.url);
+    const inputId = `permit-proof-input-${subKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+    let panelBodyHtml = '';
+    if (expandedStep === 1) {
+        panelBodyHtml = `
+            <div class="permit-step-panel-card space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-[12.5px] lg:text-[10.5px] font-bold text-gray-800">Tahap 1 — Pengajuan ${escapeHtml(docLabel)}</p>
+                        <p class="text-[11px] lg:text-[9.5px] text-gray-500 mt-0.5 leading-snug">
+                            ${hasLinkUrl
+                ? (linkCfg.note ? escapeHtml(linkCfg.note) : `Klik tombol di bawah untuk mengajukan ${escapeHtml(docLabel)}, lalu lanjutkan upload bukti.`)
+                : `Tautan pengajuan ${escapeHtml(docLabel)} belum diatur admin di Master Data.`}
+                        </p>
+                    </div>
+                </div>
+                <button type="button"
+                    onclick="handlePermitStepLinkClick(${Number(mp.id)}, '${escapeJsString(docKey)}')"
+                    class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl ${hasLinkUrl ? 'bg-teal-500 hover:bg-teal-600 text-white shadow-xs' : 'bg-gray-100 text-gray-500 border border-gray-200'} text-[12px] lg:text-[10.5px] font-bold transition-all">
+                    <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i>
+                    <span>${hasLinkUrl ? `Pengajuan ${escapeHtml(docLabel)}` : 'Tautan Belum Tersedia — Info ke Admin'}</span>
+                </button>
+                ${subRec?.linkClickedAt ? `<p class="text-[10px] text-emerald-600 font-medium"><i class="fa-solid fa-circle-check mr-1"></i>Tautan pengajuan sudah pernah dibuka. Anda dapat klik titik ke-2 untuk upload bukti.</p>` : ''}
+            </div>
+        `;
+    } else if (expandedStep === 2) {
+        const hasProof = Boolean(subRec?.proofUrl);
+        panelBodyHtml = `
+            <div class="permit-step-panel-card space-y-2.5">
+                <div>
+                    <p class="text-[12.5px] lg:text-[10.5px] font-bold text-gray-800">Tahap 2 — Upload Bukti Pengajuan</p>
+                    <p class="text-[11px] lg:text-[9.5px] text-gray-500 mt-0.5 leading-snug">
+                        Unggah foto bukti pengajuan ${escapeHtml(docLabel)}. Sistem otomatis menempelkan <strong>timestamp</strong> waktu upload pada foto.
+                    </p>
+                </div>
+                ${hasProof ? `
+                <div class="flex items-center gap-2.5 p-2 rounded-xl bg-gray-50 border border-gray-200/80">
+                    <img src="${escapeHtml(subRec.proofUrl)}" alt="Bukti Pengajuan"
+                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} — ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                        class="w-14 h-14 rounded-lg object-cover border border-gray-200 cursor-pointer shrink-0">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-[11px] font-bold text-emerald-700 truncate">Bukti Terunggah</p>
+                        <p class="text-[10px] text-gray-500 font-mono truncate">${escapeHtml(subRec.proofTimestampText || '')}</p>
+                        <button type="button"
+                            onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} — ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                            class="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-600 hover:underline">
+                            <i class="fa-solid fa-magnifying-glass-plus text-[9.5px]"></i><span>Lihat Foto</span>
+                        </button>
+                    </div>
+                </div>` : ''}
+                <input type="file" id="${inputId}" accept="image/*" class="hidden"
+                    onchange="handlePermitProofFileSelected(event, ${Number(mp.id)}, '${escapeJsString(docKey)}')">
+                <label for="${inputId}"
+                    class="w-full cursor-pointer inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-[12px] lg:text-[10.5px] font-bold shadow-xs transition-all ${isUploading ? 'opacity-70 pointer-events-none' : ''}">
+                    <i class="fa-solid ${isUploading ? 'fa-spinner fa-spin' : 'fa-camera'} text-[11px]"></i>
+                    <span>${isUploading ? 'Menambahkan Timestamp & Mengunggah...' : (hasProof ? 'Ganti Foto Bukti Pengajuan' : 'Upload Foto Bukti Pengajuan')}</span>
+                </label>
+            </div>
+        `;
+    } else if (expandedStep === 3 && showStep3Node) {
+        panelBodyHtml = `
+            <div class="permit-step-panel-card space-y-2">
+                <div class="flex items-start gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 border border-emerald-400/30 flex items-center justify-center shrink-0 mt-0.5">
+                        <i class="fa-solid fa-file-circle-check text-xs"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-[12.5px] lg:text-[10.5px] font-bold text-emerald-700 leading-snug">
+                            Berkas terima PPD dan akan di infokan admin jika permit jadi
+                        </p>
+                        ${subRec?.proofTimestampText ? `<p class="text-[10.5px] lg:text-[9px] text-gray-500 font-mono mt-1"><i class="fa-regular fa-clock mr-1"></i>Diunggah: ${escapeHtml(subRec.proofTimestampText)}</p>` : ''}
+                    </div>
+                </div>
+                ${subRec?.proofUrl ? `
+                <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100/80">
+                    <span class="text-[10px] text-gray-400">Ketuk titik 1 atau 2 untuk melihat ulang</span>
+                    <button type="button"
+                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} — ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10.5px] font-semibold transition-colors shrink-0">
+                        <i class="fa-solid fa-image text-[9.5px]"></i><span>Lihat Bukti</span>
+                    </button>
+                </div>` : ''}
+            </div>
+        `;
+    }
+
+    return `
+        <div class="permit-stepper-rail" data-stepper-nodes="${showStep3Node ? 3 : 2}">
+            <div class="permit-stepper-track">
+                <div class="permit-stepper-track-fill" style="width:${trackFillPct}%;"></div>
+            </div>
+            ${nodesHtml}
+        </div>
+        <div class="permit-step-panel-shell ${expandedStep > 0 ? 'is-open' : ''}">
+            <div class="permit-step-panel-inner">
+                ${panelBodyHtml}
+            </div>
+        </div>
+    `;
+}
+
+function buildProfilDocumentWorkflowHtml(mp, docKey, docLabel, dt, ev) {
+    if (!mp) return '';
+    const isPermitLinkDoc = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
+    const isExpiringOrExpired = Boolean(ev && (ev.level === 'warning' || ev.level === 'kritis' || ev.level === 'mati'));
+    const isEmpty = !dt;
+
+    if (isPermitLinkDoc) {
+        const subRec = typeof getPermitSubmissionRecord === 'function'
+            ? getPermitSubmissionRecord(mp.nrp, docKey)
+            : null;
+        // Jika tanggal dokumen sekarang sudah AMAN (tidak mendekati expired), stepper disembunyikan
+        // (kecuali ada progres aktif untuk tanggal dokumen yang sama persis dan belum selesai)
+        const hasActiveSubmission = Boolean(
+            subRec && (isEmpty || isExpiringOrExpired || (subRec.docDateAtSubmit && subRec.docDateAtSubmit === dt))
+        );
+        if (!isEmpty && !isExpiringOrExpired && !hasActiveSubmission) return '';
+
+        const subKey = typeof normalizePermitSubKey === 'function'
+            ? normalizePermitSubKey(mp.nrp, docKey)
+            : `${String(mp.nrp || '').trim().toUpperCase()}::${docKey}`;
+        return `
+            <div class="permit-stepper-wrap" data-permit-stepper-key="${escapeHtml(subKey)}">
+                ${buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev)}
+            </div>
+        `;
+    }
+
+    // Dokumen lain (MCU, LOTOTO, SIMPOL, SIO, Sert. Ketinggian): cukup keterangan "Informasi ke admin" saat belum diisi atau mendekati/sudah expired
+    if (!isEmpty && !isExpiringOrExpired) return '';
+    const hintText = getDocExpiryAdminHintText(docKey, docLabel, dt, ev);
+    return `
+        <div class="doc-admin-hint-pill">
+            <i class="fa-solid fa-circle-info text-[11px] shrink-0"></i>
+            <span>${escapeHtml(hintText)}</span>
+        </div>
+    `;
+}
+
+function refreshPermitStepperDomByKey(mpId, docKey) {
+    const mp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+        ? manpowerState.find(m => Number(m.id) === Number(mpId))
+        : null;
+    if (!mp) {
+        if (typeof renderProfilSection === 'function') renderProfilSection();
+        return;
+    }
+    const subKey = typeof normalizePermitSubKey === 'function'
+        ? normalizePermitSubKey(mp.nrp, docKey)
+        : `${String(mp.nrp || '').trim().toUpperCase()}::${docKey}`;
+    const wrap = document.querySelector(`.permit-stepper-wrap[data-permit-stepper-key="${CSS.escape(subKey)}"]`);
+    if (!wrap) {
+        if (typeof renderProfilSection === 'function') renderProfilSection();
+        return;
+    }
+    const docLabel = docKey === 'PERMIT_BIB' ? 'Permit BIB' : (docKey === 'PERMIT_TIA' ? 'Permit TIA' : docKey);
+    const dt = mp.docs?.[docKey] || '';
+    const ev = typeof evaluateDocumentStatus === 'function' ? evaluateDocumentStatus(docKey, dt) : null;
+    wrap.innerHTML = buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev);
+}
+
+function togglePermitStepperNode(subKey, stepNum, mpId, docKey) {
+    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
+    const curr = Number(_permitStepperExpandedStep[subKey] || 0);
+    _permitStepperExpandedStep[subKey] = (curr === stepNum) ? 0 : stepNum;
+    refreshPermitStepperDomByKey(mpId, docKey);
+}
+
+function handlePermitStepLinkClick(mpId, docKey) {
+    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(12);
+    const mp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+        ? manpowerState.find(m => Number(m.id) === Number(mpId))
+        : null;
+    if (!mp) return;
+
+    const docLabel = docKey === 'PERMIT_BIB' ? 'Permit BIB' : 'Permit TIA';
+    const linkCfg = typeof getPermitDocLinkConfig === 'function' ? getPermitDocLinkConfig(docKey) : { url: '' };
+    if (!linkCfg.url) {
+        if (typeof showToast === 'function') {
+            showToast(`Link pengajuan ${docLabel} belum diatur oleh admin. Silakan informasi ke admin.`, 'info');
+        }
+        return;
+    }
+
+    // Buka link pengajuan di tab baru
+    try {
+        window.open(linkCfg.url, '_blank', 'noopener,noreferrer');
+    } catch (_) { /* abaikan */ }
+
+    const subKey = typeof normalizePermitSubKey === 'function'
+        ? normalizePermitSubKey(mp.nrp, docKey)
+        : `${String(mp.nrp || '').trim().toUpperCase()}::${docKey}`;
+    const prevRec = typeof getPermitSubmissionRecord === 'function' ? getPermitSubmissionRecord(mp.nrp, docKey) : null;
+    const nextStep = Math.max(2, Number(prevRec?.step) || 1);
+
+    if (typeof upsertPermitSubmissionRecord === 'function') {
+        upsertPermitSubmissionRecord(mp.nrp, docKey, {
+            mpId: mp.id,
+            nama: mp.nama || '',
+            docDateAtSubmit: mp.docs?.[docKey] || '',
+            step: nextStep,
+            linkClickedAt: prevRec?.linkClickedAt || new Date().toISOString()
+        });
+    }
+
+    // Otomatis sembunyikan teks titik 1 & munculkan titik 2 (Upload Bukti) dengan animasi
+    _permitStepperExpandedStep[subKey] = nextStep >= 3 ? 3 : 2;
+    refreshPermitStepperDomByKey(mp.id, docKey);
+}
+
+function stampPermitProofPhotoWithTimestamp(file, meta = {}) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Format gambar tidak dapat dimuat.'));
+            img.onload = () => {
+                try {
+                    const maxSide = 1280;
+                    let w = img.naturalWidth || img.width || 800;
+                    let h = img.naturalHeight || img.height || 600;
+                    const scale = Math.min(1, maxSide / Math.max(w, h));
+                    w = Math.max(320, Math.round(w * scale));
+                    h = Math.max(240, Math.round(h * scale));
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+
+                    const tsText = meta.timestampText || formatIndonesianTimestampNow(new Date());
+                    const docLabel = String(meta.docLabel || 'PERMIT').toUpperCase();
+                    const identityLine = `BUKTI ${docLabel} • ${meta.nrp || '-'} — ${String(meta.nama || '').toUpperCase()}`;
+
+                    const padX = Math.max(14, Math.round(w * 0.022));
+                    const padY = Math.max(10, Math.round(h * 0.018));
+                    const fontSize1 = Math.max(15, Math.min(28, Math.round(w * 0.026)));
+                    const fontSize2 = Math.max(12, Math.min(20, Math.round(w * 0.018)));
+
+                    ctx.font = `700 ${fontSize1}px Inter, system-ui, -apple-system, sans-serif`;
+                    const w1 = ctx.measureText(tsText).width;
+                    ctx.font = `600 ${fontSize2}px Inter, system-ui, -apple-system, sans-serif`;
+                    const w2 = ctx.measureText(identityLine).width;
+
+                    const boxW = Math.min(w - padX * 2, Math.max(w1, w2) + padX * 2 + 12);
+                    const boxH = fontSize1 + fontSize2 + padY * 2 + 8;
+                    const boxX = padX;
+                    const boxY = h - boxH - padY;
+
+                    // Latar stamp gelap semi-transparan dengan sudut membulat & aksen teal
+                    const r = 10;
+                    ctx.save();
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.80)';
+                    ctx.beginPath();
+                    ctx.moveTo(boxX + r, boxY);
+                    ctx.lineTo(boxX + boxW - r, boxY);
+                    ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + r);
+                    ctx.lineTo(boxX + boxW, boxY + boxH - r);
+                    ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - r, boxY + boxH);
+                    ctx.lineTo(boxX + r, boxY + boxH);
+                    ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - r);
+                    ctx.lineTo(boxX, boxY + r);
+                    ctx.quadraticCurveTo(boxX, boxY, boxX + r, boxY);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Garis aksen kiri emerald/teal
+                    ctx.fillStyle = '#14B8A6';
+                    ctx.fillRect(boxX + 4, boxY + 6, 4, boxH - 12);
+
+                    ctx.textBaseline = 'top';
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = `700 ${fontSize1}px Inter, system-ui, -apple-system, sans-serif`;
+                    ctx.fillText(tsText, boxX + padX + 4, boxY + padY, boxW - padX * 2);
+
+                    ctx.fillStyle = '#99F6E4';
+                    ctx.font = `600 ${fontSize2}px Inter, system-ui, -apple-system, sans-serif`;
+                    ctx.fillText(identityLine, boxX + padX + 4, boxY + padY + fontSize1 + 6, boxW - padX * 2);
+                    ctx.restore();
+
+                    const stampedDataUrl = canvas.toDataURL('image/jpeg', 0.84);
+
+                    // Versi ringan untuk fallback lokal bila upload Drive gagal / offline
+                    const thumbCanvas = document.createElement('canvas');
+                    const tScale = Math.min(1, 640 / Math.max(w, h));
+                    thumbCanvas.width = Math.max(240, Math.round(w * tScale));
+                    thumbCanvas.height = Math.max(180, Math.round(h * tScale));
+                    thumbCanvas.getContext('2d').drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+                    const localFallbackDataUrl = thumbCanvas.toDataURL('image/jpeg', 0.68);
+
+                    resolve({ stampedDataUrl, localFallbackDataUrl, timestampText: tsText });
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handlePermitProofFileSelected(event, mpId, docKey) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (event?.target) event.target.value = '';
+
+    const mp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+        ? manpowerState.find(m => Number(m.id) === Number(mpId))
+        : null;
+    if (!mp) return;
+
+    const docLabel = docKey === 'PERMIT_BIB' ? 'Permit BIB' : 'Permit TIA';
+    const subKey = typeof normalizePermitSubKey === 'function'
+        ? normalizePermitSubKey(mp.nrp, docKey)
+        : `${String(mp.nrp || '').trim().toUpperCase()}::${docKey}`;
+
+    _permitStepperUploadingKeys.add(subKey);
+    refreshPermitStepperDomByKey(mp.id, docKey);
+
+    try {
+        const now = new Date();
+        const tsText = formatIndonesianTimestampNow(now);
+        const { stampedDataUrl, localFallbackDataUrl, timestampText } = await stampPermitProofPhotoWithTimestamp(file, {
+            docLabel,
+            nrp: mp.nrp,
+            nama: mp.nama,
+            timestampText: tsText
+        });
+
+        let finalProofUrl = localFallbackDataUrl;
+        let driveFileId = '';
+        let mediaCode = '';
+
+        if (typeof uploadMediaToGas === 'function' && typeof isGasConfigured === 'function' && isGasConfigured()) {
+            try {
+                const safeSlug = `${docKey}_${String(mp.nrp || '').replace(/[^a-zA-Z0-9]/g, '')}_${Date.now()}.jpg`;
+                const upRes = await uploadMediaToGas({
+                    module: 'PERMIT_PENGAJUAN',
+                    refId: subKey,
+                    nrp: String(mp.nrp || ''),
+                    label: `Bukti Pengajuan ${docLabel} (${timestampText})`,
+                    fileName: safeSlug,
+                    mimeType: 'image/jpeg',
+                    dataUrl: stampedDataUrl,
+                    uploadedBy: mp.nama || mp.nrp || 'Karyawan'
+                });
+                if (upRes && (upRes.viewUrl || upRes.driveUrl)) {
+                    finalProofUrl = upRes.viewUrl || upRes.driveUrl;
+                    driveFileId = String(upRes.fileId || '');
+                    mediaCode = String(upRes.mediaCode || '');
+                }
+            } catch (uploadErr) {
+                console.warn('Upload Drive bukti pengajuan gagal, menyimpan versi lokal ber-timestamp:', uploadErr);
+            }
+        }
+
+        if (typeof upsertPermitSubmissionRecord === 'function') {
+            upsertPermitSubmissionRecord(mp.nrp, docKey, {
+                mpId: mp.id,
+                nama: mp.nama || '',
+                docDateAtSubmit: mp.docs?.[docKey] || '',
+                step: 3,
+                linkClickedAt: (typeof getPermitSubmissionRecord === 'function' ? getPermitSubmissionRecord(mp.nrp, docKey)?.linkClickedAt : '') || now.toISOString(),
+                proofUploadedAt: now.toISOString(),
+                proofTimestampText: timestampText,
+                proofUrl: finalProofUrl,
+                proofDriveFileId: driveFileId,
+                proofMediaCode: mediaCode
+            });
+        }
+
+        // Otomatis sembunyikan titik 1 & 2, lalu munculkan titik 3 (Berkas terima PPD...)
+        _permitStepperExpandedStep[subKey] = 3;
+        if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(15);
+        if (typeof showToast === 'function') {
+            showToast(`Bukti pengajuan ${docLabel} ber-timestamp berhasil diunggah.`, 'success');
+        }
+    } catch (err) {
+        console.error('Gagal memproses bukti pengajuan:', err);
+        if (typeof showToast === 'function') showToast('Gagal memproses foto bukti pengajuan.', 'error');
+    } finally {
+        _permitStepperUploadingKeys.delete(subKey);
+        refreshPermitStepperDomByKey(mp.id, docKey);
+    }
+}
+
+/* =====================================================================
+ * SISTEM NOTIFIKASI HP (BERANDA BARU + DOKUMEN AKAN/SUDAH EXPIRED)
+ * ===================================================================== */
+const PANTAU_NOTIF_SEEN_INFO_KEY = 'pantau_se_notif_seen_info_v1';
+const PANTAU_NOTIF_SENT_DOC_KEY = 'pantau_se_notif_sent_doc_v2';
+const PANTAU_NOTIF_READ_KEY = 'pantau_se_notif_read_ids_v1';
+const PANTAU_NOTIF_DISMISSED_KEY = 'pantau_se_notif_dismissed_ids_v1';
+let _pantauNotifCheckTimer = 0;
+let _pantauNotifInitDone = false;
+
+function getActiveRegisteredManpowerForNotif() {
+    if (typeof getActiveProfileDataContext === 'function') {
+        const ctx = getActiveProfileDataContext();
+        if (ctx && ctx.matchedMp) return ctx.matchedMp;
+    }
+    const sess = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    const nrp = String(sess?.nrp || '').trim().toLowerCase();
+    if (!nrp || typeof manpowerState === 'undefined' || !Array.isArray(manpowerState)) return null;
+    return manpowerState.find(m => String(m.nrp || '').trim().toLowerCase() === nrp) || null;
+}
+
+function getNotifUserStorageSuffix() {
+    const mp = getActiveRegisteredManpowerForNotif();
+    if (mp?.nrp) return String(mp.nrp).trim().toUpperCase();
+    const sess = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    return String(sess?.nrp || sess?.profileKey || 'GUEST').trim().toUpperCase();
+}
+
+function readJsonStorageSafe(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : fallback;
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function writeJsonStorageSafe(key, obj) {
+    try { localStorage.setItem(key, JSON.stringify(obj)); } catch (_) { /* abaikan */ }
+}
+
+function buildActiveNotificationsListForUser() {
+    const items = [];
+    const mp = getActiveRegisteredManpowerForNotif();
+    const userKey = getNotifUserStorageSuffix();
+    const readMap = readJsonStorageSafe(PANTAU_NOTIF_READ_KEY, {});
+    const userReadIds = new Set(Array.isArray(readMap[userKey]) ? readMap[userKey] : []);
+    const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
+    const userDismissedIds = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
+
+    // 1. Notifikasi Masa Berlaku Dokumen milik NRP terdaftar (muncul saat sudah mulai kuning / peringatan)
+    if (mp) {
+        const allowedDocs = typeof getAllowedDocsForRole === 'function' ? getAllowedDocsForRole(mp.jabatan) : [];
+        const docLabels = {
+            PERMIT_BIB: 'Permit BIB',
+            PERMIT_TIA: 'Permit TIA',
+            MCU: 'Medical Check Up (MCU)',
+            LOTOTO: 'LOTOTO',
+            SIMPOL: 'SIMPOL',
+            SIO: 'SIO',
+            KETINGGIAN: 'Sert. Ketinggian'
+        };
+        const todayIso = typeof getTodayISO === 'function' ? getTodayISO() : new Date().toISOString().slice(0, 10);
+
+        allowedDocs.forEach(docKey => {
+            const dt = docKey === 'MCU'
+                ? (typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(mp) : (mp.docs?.MCU || ''))
+                : (mp.docs?.[docKey] || '');
+            if (!dt) return;
+            const ev = typeof evaluateDocumentStatus === 'function' ? evaluateDocumentStatus(docKey, dt) : null;
+            if (!ev || !['warning', 'kritis', 'mati'].includes(ev.level)) return;
+
+            const isPermitLink = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
+            if (isPermitLink && typeof getPermitSubmissionRecord === 'function') {
+                const sub = getPermitSubmissionRecord(mp.nrp, docKey);
+                if (sub && Number(sub.step) >= 3 && (!sub.docDateAtSubmit || sub.docDateAtSubmit === dt)) return;
+            }
+
+            const label = docLabels[docKey] || docKey;
+            const notifId = isPermitLink
+                ? `doc::${mp.nrp}::${docKey}::${dt}::${todayIso}`
+                : `doc::${mp.nrp}::${docKey}::${dt}::${(ev.diffDays !== null && ev.diffDays <= 10) ? 'h10' : 'warn'}`;
+            if (userDismissedIds.has(notifId)) return;
+
+            const body = getDocExpiryNotifMessage(docKey, label, dt, ev);
+            items.push({
+                id: notifId,
+                type: 'doc',
+                docKey,
+                severity: ev.level,
+                title: ev.level === 'mati' ? `${label} Expired` : `${label} Akan Expired`,
+                body,
+                timeLabel: ev.subText || '',
+                unread: !userReadIds.has(notifId)
+            });
+        });
+    }
+
+    // 2. Notifikasi Informasi Terbaru dari Beranda
+    const posts = (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) ? informasiState : [];
+    const activeProf = typeof getActiveUserProfile === 'function' ? getActiveUserProfile() : null;
+    const visiblePosts = posts
+        .filter(p => p && p.id && (!activeProf || typeof isInfoVisibleToProfile !== 'function' || isInfoVisibleToProfile(p, activeProf)))
+        .slice(0, 8);
+
+    visiblePosts.forEach(p => {
+        const notifId = `info::${p.id}`;
+        if (userDismissedIds.has(notifId)) return;
+        items.push({
+            id: notifId,
+            type: 'info',
+            infoId: Number(p.id),
+            severity: 'info',
+            title: `Info Beranda [${p.kategori || 'Umum'}]`,
+            body: String(p.judul || '').trim() || 'Ada informasi baru di Beranda.',
+            timeLabel: p.tanggal ? (typeof formatDateID === 'function' ? formatDateID(p.tanggal) : p.tanggal) : '',
+            unread: !userReadIds.has(notifId)
+        });
+    });
+
+    return items;
+}
+
+async function dispatchSystemMobileNotification(title, body, dataPayload = {}) {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
+    if (Notification.permission !== 'granted') return false;
+
+    const options = {
+        body: String(body || ''),
+        icon: './icons/icon-192.png',
+        badge: './icons/icon-192.png',
+        tag: String(dataPayload.tag || `pantau-se-${Date.now()}`),
+        renotify: false,
+        vibrate: [80, 40, 80],
+        data: dataPayload
+    };
+
+    try {
+        if ('serviceWorker' in navigator) {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg && typeof reg.showNotification === 'function') {
+                await reg.showNotification(title, options);
+                return true;
+            }
+        }
+    } catch (_) { /* fallback ke new Notification */ }
+
+    try {
+        const n = new Notification(title, options);
+        n.onclick = () => {
+            try { window.focus(); } catch (_) { }
+            handlePantauNotificationNavigation(dataPayload);
+            n.close();
+        };
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function handlePantauNotificationNavigation(dataPayload = {}) {
+    if (!dataPayload || typeof navigateTo !== 'function') return;
+    if (dataPayload.targetSection === 'profil') {
+        navigateTo('profil');
+    } else if (dataPayload.targetSection === 'informasi') {
+        navigateTo('informasi');
+        if (dataPayload.infoId && typeof openInformasiChatView === 'function') {
+            setTimeout(() => openInformasiChatView(Number(dataPayload.infoId)), 150);
+        }
+    }
+}
+
+function notifyMobileNewBerandaPost(post) {
+    if (!post || !post.id) return;
+    const mp = getActiveRegisteredManpowerForNotif();
+    const userKey = getNotifUserStorageSuffix();
+    const seenMap = readJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, {});
+    const lastSeenId = Number(seenMap[userKey] || 0);
+    const numId = Number(post.id) || 0;
+
+    if (numId > lastSeenId) {
+        seenMap[userKey] = numId;
+        writeJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, seenMap);
+        if (mp) {
+            dispatchSystemMobileNotification(
+                `PANTAU SE — Info Baru [${post.kategori || 'Beranda'}]`,
+                post.judul || 'Ada informasi baru di Beranda.',
+                { targetSection: 'informasi', infoId: numId, tag: `info-${numId}` }
+            );
+        }
+    }
+    refreshPantauNotificationBell();
+}
+
+function runMobileUserNotificationCheck() {
+    refreshPantauNotificationBell();
+    const mp = getActiveRegisteredManpowerForNotif();
+    if (!mp) return;
+
+    const userKey = getNotifUserStorageSuffix();
+    const todayIso = typeof getTodayISO === 'function' ? getTodayISO() : new Date().toISOString().slice(0, 10);
+
+    // 1. Cek informasi baru di Beranda dibanding terakhir dilihat user
+    const posts = (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) ? informasiState : [];
+    const activeProf = typeof getActiveUserProfile === 'function' ? getActiveUserProfile() : null;
+    const visiblePosts = posts.filter(p => p && Number(p.id) > 0 && Number(p.id) < 1e12 && (!activeProf || typeof isInfoVisibleToProfile !== 'function' || isInfoVisibleToProfile(p, activeProf)));
+    if (visiblePosts.length > 0) {
+        const maxPostId = Math.max(...visiblePosts.map(p => Number(p.id) || 0));
+        const seenMap = readJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, {});
+        const prevMaxId = Number(seenMap[userKey] || 0);
+        if (prevMaxId === 0) {
+            // Baseline pertama kali login agar tidak spam riwayat lama
+            seenMap[userKey] = maxPostId;
+            writeJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, seenMap);
+        } else if (maxPostId > prevMaxId) {
+            const newest = visiblePosts.find(p => Number(p.id) === maxPostId) || visiblePosts[0];
+            seenMap[userKey] = maxPostId;
+            writeJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, seenMap);
+            dispatchSystemMobileNotification(
+                `PANTAU SE — Info Baru [${newest.kategori || 'Beranda'}]`,
+                newest.judul || 'Ada pengumuman baru di Beranda.',
+                { targetSection: 'informasi', infoId: maxPostId, tag: `info-${maxPostId}` }
+            );
+        }
+    }
+
+    // 2. Cek dokumen milik NRP terdaftar yang sudah mulai kuning / peringatan (<= warn):
+    //    - Permit BIB & Permit TIA (ada pengajuan link): jika belum mengajukan (step < 3), muncul kembali besoknya (jeda 1 hari).
+    //    - Dokumen tanpa link pengajuan (MCU, LOTOTO, SIMPOL, SIO, Ketinggian): cukup 1x saat masuk kuning, lalu 1x lagi saat <= 10 hari sebelum exp.
+    const allowedDocs = typeof getAllowedDocsForRole === 'function' ? getAllowedDocsForRole(mp.jabatan) : [];
+    const docLabels = {
+        PERMIT_BIB: 'Permit BIB',
+        PERMIT_TIA: 'Permit TIA',
+        MCU: 'Medical Check Up (MCU)',
+        LOTOTO: 'LOTOTO',
+        SIMPOL: 'SIMPOL',
+        SIO: 'SIO',
+        KETINGGIAN: 'Sert. Ketinggian'
+    };
+    const sentMap = readJsonStorageSafe(PANTAU_NOTIF_SENT_DOC_KEY, {});
+    let sentChanged = false;
+
+    const diffIsoDays = (aIso, bIso) => {
+        if (!aIso || !bIso) return null;
+        const da = new Date(`${aIso}T00:00:00`);
+        const db = new Date(`${bIso}T00:00:00`);
+        if (isNaN(da.getTime()) || isNaN(db.getTime())) return null;
+        return Math.round((da - db) / 86400000);
+    };
+
+    allowedDocs.forEach(docKey => {
+        const dt = docKey === 'MCU'
+            ? (typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(mp) : (mp.docs?.MCU || ''))
+            : (mp.docs?.[docKey] || '');
+        if (!dt) return;
+        const ev = typeof evaluateDocumentStatus === 'function' ? evaluateDocumentStatus(docKey, dt) : null;
+        if (!ev || !['warning', 'kritis', 'mati'].includes(ev.level)) return;
+
+        const isPermitLink = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
+        const logKey = `${userKey}::${docKey}::${dt}`;
+        const prevLog = (sentMap[logKey] && typeof sentMap[logKey] === 'object') ? sentMap[logKey] : {};
+
+        let shouldSend = false;
+        let mark10d = false;
+
+        if (isPermitLink) {
+            const sub = typeof getPermitSubmissionRecord === 'function' ? getPermitSubmissionRecord(mp.nrp, docKey) : null;
+            const alreadySubmitted = Boolean(sub && Number(sub.step) >= 3 && (!sub.docDateAtSubmit || sub.docDateAtSubmit === dt));
+            if (!alreadySubmitted) {
+                if (!prevLog.lastSentDate) {
+                    shouldSend = true;
+                } else {
+                    const gapDays = diffIsoDays(todayIso, prevLog.lastSentDate);
+                    if (gapDays !== null && gapDays >= 1) shouldSend = true;
+                }
+            }
+        } else {
+            const isWithin10d = ev.diffDays !== null && ev.diffDays <= 10;
+            if (!prevLog.firstSentDate) {
+                shouldSend = true;
+                if (isWithin10d) mark10d = true;
+            } else if (isWithin10d && !prevLog.sent10dDate) {
+                shouldSend = true;
+                mark10d = true;
+            }
+        }
+
+        if (!shouldSend) return;
+
+        const label = docLabels[docKey] || docKey;
+        const msg = getDocExpiryNotifMessage(docKey, label, dt, ev);
+        sentMap[logKey] = {
+            firstSentDate: prevLog.firstSentDate || todayIso,
+            lastSentDate: todayIso,
+            sent10dDate: mark10d ? todayIso : (prevLog.sent10dDate || '')
+        };
+        sentChanged = true;
+        dispatchSystemMobileNotification(
+            ev.level === 'mati' ? `PANTAU SE — ${label} Expired` : `PANTAU SE — Pengingat ${label}`,
+            msg,
+            { targetSection: 'profil', docKey, tag: `doc-${userKey}-${docKey}-${todayIso}` }
+        );
+    });
+
+    if (sentChanged) writeJsonStorageSafe(PANTAU_NOTIF_SENT_DOC_KEY, sentMap);
+}
+
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+    return outputArray;
+}
+
+async function syncWebPushSubscriptionToSupabase() {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return null;
+    if (Notification.permission !== 'granted') return null;
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+
+    const mp = getActiveRegisteredManpowerForNotif();
+    const sess = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    const nrp = String(mp?.nrp || sess?.nrp || '').trim().toUpperCase();
+    if (!nrp) return null;
+
+    const cfg = typeof getPantauSeConfig === 'function' ? getPantauSeConfig() : (window.PANTAU_SE_CONFIG || {});
+    const vapidPublicKey = String(cfg.VAPID_PUBLIC_KEY || localStorage.getItem('pantau_se_vapid_public_key_v1') || '').trim();
+    if (!vapidPublicKey) return null;
+
+    try {
+        const reg = await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+            sub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
+            });
+        }
+        const json = sub.toJSON ? sub.toJSON() : null;
+        if (!json || !json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return null;
+        if (typeof pushWebPushSubscriptionToSupabase === 'function') {
+            await pushWebPushSubscriptionToSupabase({
+                endpoint: json.endpoint,
+                nrp,
+                nama: mp?.nama || sess?.nama || '',
+                role: typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'karyawan',
+                p256dh: json.keys.p256dh,
+                auth: json.keys.auth,
+                userAgent: navigator.userAgent || ''
+            });
+        }
+        return json;
+    } catch (err) {
+        console.warn('Info registrasi Web Push:', err);
+        return null;
+    }
+}
+
+function scheduleMobileUserNotificationCheck(delayMs = 900) {
+    if (_pantauNotifCheckTimer) clearTimeout(_pantauNotifCheckTimer);
+    _pantauNotifCheckTimer = setTimeout(() => {
+        _pantauNotifCheckTimer = 0;
+        runMobileUserNotificationCheck();
+    }, delayMs);
+}
+
+async function requestPantauMobileNotifPermission() {
+    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(12);
+    if (typeof Notification === 'undefined') {
+        if (typeof showToast === 'function') showToast('Perangkat/browser ini belum mendukung notifikasi web.', 'info');
+        return 'unsupported';
+    }
+    try {
+        const perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+            if (typeof showToast === 'function') showToast('Notifikasi HP berhasil diaktifkan!', 'success');
+            syncWebPushSubscriptionToSupabase();
+            runMobileUserNotificationCheck();
+        } else if (perm === 'denied') {
+            if (typeof showToast === 'function') showToast('Izin notifikasi diblokir. Aktifkan melalui pengaturan situs di browser HP.', 'info');
+        }
+        refreshPantauNotificationBell();
+        if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
+            renderProfilSection();
+        }
+        renderPantauNotifDrawerContent();
+        return perm;
+    } catch (_) {
+        return 'default';
+    }
+}
+
+function ensureMobileNotifBellButton() {
+    if (typeof document === 'undefined') return null;
+    let btn = document.getElementById('btn-mobile-notif-bell');
+    const header = document.querySelector('#app-main-shell > header');
+    const syncBtn = document.getElementById('btn-sync-cloud');
+    const datePill = document.getElementById('current-date-pill');
+    const rightActions = syncBtn?.parentElement
+        || datePill?.parentElement
+        || (header ? Array.from(header.children).find(el => el.id !== 'mobile-header-brand-center' && el !== header.firstElementChild) : null);
+    if (!rightActions) return null;
+
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btn-mobile-notif-bell';
+        btn.title = 'Notifikasi Informasi & Masa Berlaku Dokumen';
+        btn.setAttribute('onclick', 'togglePantauNotifDrawer()');
+        btn.className = 'w-9 h-9 rounded-xl border border-gray-200 bg-white/80 hover:bg-gray-50 text-gray-600 inline-flex items-center justify-center transition-colors shrink-0';
+        btn.innerHTML = '<i class="fa-regular fa-bell text-sm"></i><span id="mobile-notif-badge" class="hidden">0</span>';
+    }
+
+    if (btn.parentElement !== rightActions) {
+        if (syncBtn && syncBtn.parentNode === rightActions) {
+            rightActions.insertBefore(btn, syncBtn);
+        } else {
+            rightActions.appendChild(btn);
+        }
+    }
+    return btn;
+}
+
+function refreshPantauNotificationBell() {
+    const btn = ensureMobileNotifBellButton();
+    if (!btn) return;
+    const badge = document.getElementById('mobile-notif-badge');
+    const items = buildActiveNotificationsListForUser();
+    const unreadCount = items.filter(it => it.unread).length;
+    if (badge) {
+        if (unreadCount > 0) {
+            badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+            badge.classList.remove('hidden');
+        } else {
+            badge.classList.add('hidden');
+        }
+    }
+}
+
+function markAllPantauNotificationsRead() {
+    const items = buildActiveNotificationsListForUser();
+    const userKey = getNotifUserStorageSuffix();
+    const readMap = readJsonStorageSafe(PANTAU_NOTIF_READ_KEY, {});
+    const set = new Set(Array.isArray(readMap[userKey]) ? readMap[userKey] : []);
+    items.forEach(it => set.add(it.id));
+    readMap[userKey] = Array.from(set).slice(-120);
+    writeJsonStorageSafe(PANTAU_NOTIF_READ_KEY, readMap);
+    refreshPantauNotificationBell();
+    renderPantauNotifDrawerContent();
+}
+
+function clickPantauNotifItem(notifId, targetSection, infoId = 0) {
+    const userKey = getNotifUserStorageSuffix();
+    const readMap = readJsonStorageSafe(PANTAU_NOTIF_READ_KEY, {});
+    const set = new Set(Array.isArray(readMap[userKey]) ? readMap[userKey] : []);
+    if (notifId) set.add(notifId);
+    readMap[userKey] = Array.from(set).slice(-120);
+    writeJsonStorageSafe(PANTAU_NOTIF_READ_KEY, readMap);
+    refreshPantauNotificationBell();
+    closePantauNotifDrawer();
+    handlePantauNotificationNavigation({ targetSection, infoId });
+}
+
+function deletePantauNotifItem(notifId, ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    if (!notifId) return;
+    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
+    const userKey = getNotifUserStorageSuffix();
+    const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
+    const set = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
+    set.add(notifId);
+    dismissedMap[userKey] = Array.from(set).slice(-200);
+    writeJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, dismissedMap);
+    refreshPantauNotificationBell();
+    renderPantauNotifDrawerContent();
+}
+
+function clearAllPantauNotifications() {
+    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
+    const items = buildActiveNotificationsListForUser();
+    const userKey = getNotifUserStorageSuffix();
+    const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
+    const set = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
+    items.forEach(it => set.add(it.id));
+    dismissedMap[userKey] = Array.from(set).slice(-200);
+    writeJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, dismissedMap);
+    refreshPantauNotificationBell();
+    renderPantauNotifDrawerContent();
+}
+
+function ensurePantauNotifDrawerDom() {
+    let overlay = document.getElementById('pantau-notif-drawer');
+    if (overlay) return overlay;
+    overlay = document.createElement('div');
+    overlay.id = 'pantau-notif-drawer';
+    overlay.className = 'fixed inset-0 z-[90] hidden items-start justify-center sm:justify-end bg-black/50 backdrop-blur-xs p-3 sm:p-4';
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closePantauNotifDrawer();
+    });
+    overlay.innerHTML = `
+        <div id="pantau-notif-drawer-panel" class="w-full max-w-[calc(100vw-24px)] sm:max-w-md bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col max-h-[82vh] mt-12">
+            <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <i class="fa-solid fa-bell text-teal-600 text-sm"></i>
+                    <h4 class="text-xs font-bold text-gray-800 truncate">Notifikasi Saya</h4>
+                </div>
+                <div class="flex items-center gap-1">
+                    <button type="button" onclick="markAllPantauNotificationsRead()"
+                        class="px-2 py-1 rounded-lg text-[10px] font-semibold text-teal-600 hover:bg-teal-50 transition-colors">Dibaca</button>
+                    <button type="button" onclick="clearAllPantauNotifications()"
+                        class="px-2 py-1 rounded-lg text-[10px] font-semibold text-red-600 hover:bg-red-50 transition-colors">Hapus Semua</button>
+                    <button type="button" onclick="closePantauNotifDrawer()"
+                        class="w-7 h-7 rounded-xl bg-white/80 hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-xmark text-xs"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="pantau-notif-drawer-body" class="p-3 overflow-y-auto space-y-2.5 flex-1"></div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    return overlay;
+}
+
+function renderPantauNotifDrawerContent() {
+    const body = document.getElementById('pantau-notif-drawer-body');
+    if (!body) return;
+
+    const notifSupported = typeof Notification !== 'undefined';
+    const perm = notifSupported ? Notification.permission : 'unsupported';
+    let permBannerHtml = '';
+    if (perm === 'default') {
+        permBannerHtml = `
+            <div class="p-3 rounded-xl bg-teal-50/70 border border-teal-200/80 flex items-center justify-between gap-2.5">
+                <div class="min-w-0">
+                    <p class="text-[11.5px] font-bold text-gray-800">Aktifkan Notifikasi HP</p>
+                    <p class="text-[10px] text-gray-600 mt-0.5">Terima pengingat info Beranda &amp; masa berlaku dokumen langsung di HP.</p>
+                </div>
+                <button type="button" onclick="requestPantauMobileNotifPermission()"
+                    class="px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-[11px] font-bold shadow-xs shrink-0">
+                    Aktifkan
+                </button>
+            </div>
+        `;
+    } else if (perm === 'denied') {
+        permBannerHtml = `
+            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[10.5px] text-amber-800">
+                <i class="fa-solid fa-triangle-exclamation mr-1"></i>Notifikasi HP diblokir browser. Aktifkan izin notifikasi di pengaturan browser HP Anda.
+            </div>
+        `;
+    }
+
+    const items = buildActiveNotificationsListForUser();
+    const listHtml = items.length
+        ? items.map(it => {
+            const isDoc = it.type === 'doc';
+            const iconCls = isDoc
+                ? (it.severity === 'mati' ? 'fa-circle-exclamation text-red-600 bg-red-50' : 'fa-clock text-amber-600 bg-amber-50')
+                : 'fa-bullhorn text-teal-600 bg-teal-50';
+            const targetSec = isDoc ? 'profil' : 'informasi';
+            return `
+                <div class="pantau-notif-item ${it.unread ? 'is-unread border-teal-200/90 bg-teal-50/35' : 'border-gray-100 bg-white'} w-full rounded-xl border hover:bg-gray-50 transition-colors flex items-start gap-2 p-2.5">
+                    <button type="button"
+                        onclick="clickPantauNotifItem('${escapeJsString(it.id)}', '${targetSec}', ${Number(it.infoId || 0)})"
+                        class="flex-1 min-w-0 text-left flex items-start gap-2.5 focus:outline-none">
+                        <div class="w-8 h-8 rounded-xl ${iconCls} flex items-center justify-center shrink-0 mt-0.5">
+                            <i class="fa-solid ${iconCls.split(' ')[0]} text-xs"></i>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <p class="text-[11.5px] font-bold text-gray-800 truncate">${escapeHtml(it.title)}</p>
+                                ${it.unread ? '<span class="w-2 h-2 rounded-full bg-teal-500 shrink-0"></span>' : ''}
+                            </div>
+                            <p class="text-[11px] text-gray-600 leading-snug mt-0.5">${escapeHtml(it.body)}</p>
+                            ${it.timeLabel ? `<p class="text-[9.5px] text-gray-400 font-mono mt-1">${escapeHtml(it.timeLabel)}</p>` : ''}
+                        </div>
+                    </button>
+                    <button type="button"
+                        onclick="deletePantauNotifItem('${escapeJsString(it.id)}', event)"
+                        title="Hapus notifikasi ini"
+                        class="w-7 h-7 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors">
+                        <i class="fa-solid fa-trash-can text-[11px]"></i>
+                    </button>
+                </div>
+            `;
+        }).join('')
+        : '<p class="py-8 text-center text-xs text-gray-400">Belum ada notifikasi baru.</p>';
+
+    body.innerHTML = `${permBannerHtml}${listHtml}`;
+}
+
+function togglePantauNotifDrawer() {
+    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
+    const overlay = ensurePantauNotifDrawerDom();
+    const isHidden = overlay.classList.contains('hidden');
+    if (isHidden) {
+        renderPantauNotifDrawerContent();
+        overlay.classList.remove('hidden');
+        overlay.classList.add('flex');
+    } else {
+        closePantauNotifDrawer();
+    }
+}
+
+function closePantauNotifDrawer() {
+    const overlay = document.getElementById('pantau-notif-drawer');
+    if (overlay) {
+        overlay.classList.add('hidden');
+        overlay.classList.remove('flex');
+    }
+}
+
+function buildProfilMobileNotifCardHtml(matchedMp) {
+    if (!matchedMp) return '';
+    const supported = typeof Notification !== 'undefined';
+    const perm = supported ? Notification.permission : 'unsupported';
+    const statusLabel = perm === 'granted'
+        ? 'Aktif di HP'
+        : (perm === 'denied' ? 'Diblokir Browser' : (supported ? 'Belum Aktif' : 'In-App Saja'));
+    const badgeCls = perm === 'granted'
+        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        : (perm === 'denied' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200');
+
+    return `
+        <div class="space-y-2.5 lg:space-y-2">
+            <p class="px-1 text-[13.5px] lg:text-[10px] font-bold uppercase tracking-wider text-gray-400">Notifikasi HP</p>
+            <div class="rounded-xl bg-white border border-gray-200/90 p-3 shadow-2xs flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="text-[14px] lg:text-xs font-bold text-gray-800 truncate">Info Beranda &amp; Masa Expired Dokumen</p>
+                    <p class="text-[12px] lg:text-[10px] text-gray-500 mt-0.5">Pengingat otomatis untuk NRP ${escapeHtml(matchedMp.nrp)}</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="px-2 py-0.5 rounded-full border text-[10.5px] lg:text-[9.5px] font-bold ${badgeCls}">${statusLabel}</span>
+                    ${perm === 'default' ? `
+                    <button type="button" onclick="requestPantauMobileNotifPermission()"
+                        class="px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-[12px] lg:text-[10.5px] font-bold shadow-xs transition-colors">
+                        Aktifkan
+                    </button>` : `
+                    <button type="button" onclick="togglePantauNotifDrawer()"
+                        class="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[12px] lg:text-[10.5px] font-semibold transition-colors">
+                        Lihat
+                    </button>`}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function initPantauMobileNotificationsSystem() {
+    if (_pantauNotifInitDone || typeof window === 'undefined') return;
+    _pantauNotifInitDone = true;
+
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', (ev) => {
+            const msg = ev?.data;
+            if (msg && msg.type === 'PANTAU_NOTIF_CLICK') {
+                handlePantauNotificationNavigation(msg);
+            }
+        });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            scheduleMobileUserNotificationCheck(600);
+        }
     });
 }
 

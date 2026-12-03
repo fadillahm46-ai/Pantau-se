@@ -198,8 +198,20 @@ function ensureRosterPicConfigLoaded() {
 
 function hydrateRosterPicFromSupabase(rows) {
     if (!Array.isArray(rows)) return;
-    const next = {};
+    const cfgRows = [];
+    const picRows = [];
     rows.forEach(r => {
+        const rawKey = String(r?.submenu_key || '').trim();
+        if (rawKey.startsWith('__cfg_')) cfgRows.push(r);
+        else picRows.push(r);
+    });
+    if (cfgRows.length && typeof hydrateDocumentLinkAndPermitRecords === 'function') {
+        hydrateDocumentLinkAndPermitRecords(cfgRows);
+    }
+    if (!picRows.length && cfgRows.length) return;
+
+    const next = {};
+    picRows.forEach(r => {
         const rawKey = String(r.submenu_key || '').trim();
         const key = normalizeRosterSubMenuKey(rawKey);
         if (!key || key === 'all') return;
@@ -7509,6 +7521,7 @@ function syncAllMasterConnections(masterOnly = false) {
 }
 
 function renderMasterDataSection(activeTab = '') {
+    ensureMasterDocLinksTabDom();
     const tab = activeTab || (currentSection === 'master' ? currentSubSection : '');
     if (!tab || tab === 'manpower') renderMasterManpowerTable();
     if (!tab || tab === 'jabatan') renderMasterJabatanTable();
@@ -7517,6 +7530,644 @@ function renderMasterDataSection(activeTab = '') {
     if (!tab || tab === 'kode-roster') renderMasterKodeRosterTable();
     if (!tab || tab === 'kode-spi') renderMasterKodeSpiTable();
     if (!tab || tab === 'tgl-merah') renderMasterTglMerahTable();
+    if (!tab || tab === 'link-dokumen') renderMasterDocLinksTab();
+}
+
+/* =====================================================================
+ * MASTER DATA: LINK TAUTAN DOKUMEN (PERMIT BIB & PERMIT TIA) + TRACKING
+ * ===================================================================== */
+const DOC_LINKS_STORAGE_KEY = 'pantau_se_doc_links_v1';
+const PERMIT_SUBMISSIONS_STORAGE_KEY = 'pantau_se_permit_submissions_v1';
+const PERMIT_LINK_DOC_KEYS = ['PERMIT_BIB', 'PERMIT_TIA'];
+
+let docLinksConfigState = {
+    PERMIT_BIB: { url: '', label: 'Pengajuan Permit BIB', note: '', updatedAt: '' },
+    PERMIT_TIA: { url: '', label: 'Pengajuan Permit TIA', note: '', updatedAt: '' }
+};
+let docLinksConfigLoaded = false;
+let permitSubmissionsState = {};
+let permitSubmissionsLoaded = false;
+
+function normalizePermitSubKey(nrp, docKey) {
+    const n = String(nrp || '').trim().replace(/\.0+$/, '').toUpperCase();
+    const d = String(docKey || '').trim().toUpperCase();
+    return (n && d) ? `${n}::${d}` : '';
+}
+
+function ensureDocLinksAndPermitLoaded() {
+    if (!docLinksConfigLoaded) {
+        docLinksConfigLoaded = true;
+        try {
+            const raw = localStorage.getItem(DOC_LINKS_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    PERMIT_LINK_DOC_KEYS.forEach(k => {
+                        if (parsed[k] && typeof parsed[k] === 'object') {
+                            docLinksConfigState[k] = {
+                                url: String(parsed[k].url || '').trim(),
+                                label: String(parsed[k].label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')).trim(),
+                                note: String(parsed[k].note || '').trim(),
+                                updatedAt: String(parsed[k].updatedAt || '')
+                            };
+                        }
+                    });
+                }
+            }
+        } catch (_) { /* abaikan */ }
+    }
+    if (!permitSubmissionsLoaded) {
+        permitSubmissionsLoaded = true;
+        try {
+            const raw = localStorage.getItem(PERMIT_SUBMISSIONS_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    permitSubmissionsState = parsed;
+                }
+            }
+        } catch (_) { /* abaikan */ }
+    }
+}
+
+function saveDocLinksConfigLocal() {
+    try {
+        localStorage.setItem(DOC_LINKS_STORAGE_KEY, JSON.stringify(docLinksConfigState));
+    } catch (_) { /* abaikan */ }
+}
+
+function savePermitSubmissionsLocal() {
+    try {
+        localStorage.setItem(PERMIT_SUBMISSIONS_STORAGE_KEY, JSON.stringify(permitSubmissionsState));
+    } catch (_) { /* abaikan */ }
+}
+
+function hydrateMasterDocLinksFromTable(rows) {
+    ensureDocLinksAndPermitLoaded();
+    if (!Array.isArray(rows) || !rows.length) return;
+    let changed = false;
+    rows.forEach(r => {
+        const k = String(r?.doc_key || '').trim().toUpperCase();
+        if (!PERMIT_LINK_DOC_KEYS.includes(k)) return;
+        docLinksConfigState[k] = {
+            url: String(r.url || '').trim(),
+            label: String(r.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')).trim(),
+            note: String(r.note || '').trim(),
+            updatedAt: String(r.updated_at || r.created_at || '')
+        };
+        changed = true;
+    });
+    if (changed) {
+        saveDocLinksConfigLocal();
+        if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+            renderProfilSection();
+        }
+        if (typeof currentSection !== 'undefined' && currentSection === 'master' && typeof currentSubSection !== 'undefined' && currentSubSection === 'link-dokumen') {
+            renderMasterDocLinksTab();
+        }
+    }
+}
+
+function hydratePengajuanPermitFromTable(rows, replaceAll = false) {
+    ensureDocLinksAndPermitLoaded();
+    if (!Array.isArray(rows)) return;
+    const prevMap = permitSubmissionsState || {};
+    const nextMap = replaceAll ? {} : { ...prevMap };
+
+    rows.forEach(r => {
+        const subKey = String(r?.sub_key || '').trim();
+        if (!subKey) return;
+        const existing = prevMap[subKey] || {};
+        nextMap[subKey] = {
+            mpId: r.mp_id ?? existing.mpId ?? null,
+            nrp: String(r.nrp || existing.nrp || '').trim(),
+            nama: String(r.nama || existing.nama || '').trim(),
+            docKey: String(r.doc_key || existing.docKey || '').trim().toUpperCase(),
+            docDateAtSubmit: String(r.doc_date_at_submit || existing.docDateAtSubmit || '').trim(),
+            step: Number(r.step) || Number(existing.step) || 1,
+            linkClickedAt: r.link_clicked_at || existing.linkClickedAt || '',
+            proofUploadedAt: r.proof_uploaded_at || existing.proofUploadedAt || '',
+            proofTimestampText: String(r.proof_timestamp_text || existing.proofTimestampText || ''),
+            proofUrl: String(r.proof_url || existing.proofUrl || ''),
+            proofDriveFileId: String(r.proof_drive_file_id || existing.proofDriveFileId || ''),
+            proofMediaCode: String(r.proof_media_code || existing.proofMediaCode || ''),
+            updatedAt: String(r.updated_at || existing.updatedAt || '')
+        };
+    });
+
+    permitSubmissionsState = nextMap;
+    savePermitSubmissionsLocal();
+    updateSidebarPermitBadge();
+    if (typeof currentSection !== 'undefined' && currentSection === 'manpower' && typeof currentSubSection !== 'undefined' && currentSubSection === 'pengajuan-permit') {
+        renderManpowerPengajuanPermitTab();
+    }
+    if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+        renderProfilSection();
+    }
+}
+
+function hydrateDocumentLinkAndPermitRecords(cfgRows) {
+    ensureDocLinksAndPermitLoaded();
+    if (!Array.isArray(cfgRows) || !cfgRows.length) return;
+    let linksChanged = false;
+    let subsChanged = false;
+
+    cfgRows.forEach(r => {
+        const key = String(r?.submenu_key || '').trim();
+        const rawJson = String(r?.pic_nama || '').trim();
+        if (!key || !rawJson) return;
+
+        if (key === '__cfg_doc_links_v1') {
+            try {
+                const parsed = JSON.parse(rawJson);
+                if (parsed && typeof parsed === 'object') {
+                    PERMIT_LINK_DOC_KEYS.forEach(k => {
+                        if (parsed[k] && typeof parsed[k] === 'object') {
+                            docLinksConfigState[k] = {
+                                url: String(parsed[k].url || '').trim(),
+                                label: String(parsed[k].label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')).trim(),
+                                note: String(parsed[k].note || '').trim(),
+                                updatedAt: String(parsed[k].updatedAt || r.updated_at || '')
+                            };
+                        }
+                    });
+                    linksChanged = true;
+                }
+            } catch (_) { /* abaikan */ }
+            return;
+        }
+
+        if (key.startsWith('__cfg_permit_sub_::')) {
+            const subKey = key.slice('__cfg_permit_sub_::'.length);
+            if (!subKey) return;
+            try {
+                const parsed = JSON.parse(rawJson);
+                if (parsed && typeof parsed === 'object') {
+                    const existing = permitSubmissionsState[subKey];
+                    const mergedProofUrl = parsed.proofUrl || existing?.proofUrl || '';
+                    permitSubmissionsState[subKey] = {
+                        ...existing,
+                        ...parsed,
+                        proofUrl: mergedProofUrl
+                    };
+                    subsChanged = true;
+                }
+            } catch (_) { /* abaikan */ }
+        }
+    });
+
+    if (linksChanged) saveDocLinksConfigLocal();
+    if (subsChanged) savePermitSubmissionsLocal();
+    if ((linksChanged || subsChanged) && typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+        renderProfilSection();
+    }
+    if ((linksChanged || subsChanged) && typeof currentSection !== 'undefined' && currentSection === 'master' && typeof currentSubSection !== 'undefined' && currentSubSection === 'link-dokumen') {
+        renderMasterDocLinksTab();
+    }
+}
+
+function removePermitSubmissionLocalByFullKey(fullKey) {
+    ensureDocLinksAndPermitLoaded();
+    const prefix = '__cfg_permit_sub_::';
+    const subKey = fullKey.startsWith(prefix) ? fullKey.slice(prefix.length) : fullKey;
+    if (subKey && permitSubmissionsState[subKey]) {
+        delete permitSubmissionsState[subKey];
+        savePermitSubmissionsLocal();
+    }
+}
+
+function getPermitDocLinkConfig(docKey) {
+    ensureDocLinksAndPermitLoaded();
+    const k = String(docKey || '').trim().toUpperCase();
+    return docLinksConfigState[k] || { url: '', label: k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA', note: '', updatedAt: '' };
+}
+
+function getPermitSubmissionRecord(nrp, docKey) {
+    ensureDocLinksAndPermitLoaded();
+    const subKey = normalizePermitSubKey(nrp, docKey);
+    return subKey ? (permitSubmissionsState[subKey] || null) : null;
+}
+
+function upsertPermitSubmissionRecord(nrp, docKey, patchObj = {}) {
+    ensureDocLinksAndPermitLoaded();
+    const subKey = normalizePermitSubKey(nrp, docKey);
+    if (!subKey) return null;
+    const prev = permitSubmissionsState[subKey] || {};
+    const next = {
+        ...prev,
+        ...patchObj,
+        nrp: String(nrp || prev.nrp || '').trim(),
+        docKey: String(docKey || prev.docKey || '').trim().toUpperCase(),
+        updatedAt: new Date().toISOString()
+    };
+    permitSubmissionsState[subKey] = next;
+    savePermitSubmissionsLocal();
+    if (typeof pushPermitSubmissionToSupabase === 'function') {
+        pushPermitSubmissionToSupabase(subKey, next);
+    }
+    updateSidebarPermitBadge();
+    if (typeof currentSection !== 'undefined' && currentSection === 'manpower' && typeof currentSubSection !== 'undefined' && currentSubSection === 'pengajuan-permit') {
+        renderManpowerPengajuanPermitTab();
+    }
+    return next;
+}
+
+function ensureMasterDocLinksTabDom() {
+    if (typeof document === 'undefined') return;
+    const tabBar = document.getElementById('master-subtab-bar');
+    if (tabBar && !tabBar.querySelector('[data-master-tab="link-dokumen"]')) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('onclick', "navigateTo('master', 'link-dokumen')");
+        btn.setAttribute('data-master-tab', 'link-dokumen');
+        btn.className = 'master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5';
+        btn.innerHTML = '<i class="fa-solid fa-link"></i><span>Link Tautan Dokumen</span>';
+        tabBar.appendChild(btn);
+    }
+
+    const masterSection = document.getElementById('section-master');
+    if (masterSection && !document.getElementById('master-tab-link-dokumen')) {
+        const panel = document.createElement('div');
+        panel.id = 'master-tab-link-dokumen';
+        panel.className = 'hidden flex-1 flex-col space-y-3 overflow-y-auto';
+        panel.innerHTML = '<div id="master-doc-links-host" class="space-y-3"></div>';
+        masterSection.appendChild(panel);
+    }
+}
+
+function normalizeHttpLinkUrl(rawUrl) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return '';
+    if (/^https?:\/\//i.test(clean)) return clean;
+    if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(clean)) return `https://${clean}`;
+    return clean;
+}
+
+async function saveMasterDocLinkForm(docKey) {
+    ensureDocLinksAndPermitLoaded();
+    const k = String(docKey || '').trim().toUpperCase();
+    if (!PERMIT_LINK_DOC_KEYS.includes(k)) return;
+    const slug = k === 'PERMIT_BIB' ? 'bib' : 'tia';
+    const urlInput = document.getElementById(`master-doc-link-url-${slug}`);
+    const noteInput = document.getElementById(`master-doc-link-note-${slug}`);
+    const rawUrl = (urlInput?.value || '').trim();
+    const cleanUrl = normalizeHttpLinkUrl(rawUrl);
+
+    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+        if (typeof showToast === 'function') showToast('Format URL harus diawali https:// atau http://', 'error');
+        return;
+    }
+
+    docLinksConfigState[k] = {
+        url: cleanUrl,
+        label: k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA',
+        note: (noteInput?.value || '').trim(),
+        updatedAt: new Date().toISOString()
+    };
+    saveDocLinksConfigLocal();
+    if (typeof pushDocLinksConfigToSupabase === 'function') {
+        await pushDocLinksConfigToSupabase(docLinksConfigState);
+    }
+    renderMasterDocLinksTab();
+    if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+        renderProfilSection();
+    }
+    if (typeof showToast === 'function') {
+        showToast(`Link ${docLinksConfigState[k].label} berhasil disimpan & disinkronkan.`, 'success');
+    }
+}
+
+function openMasterDocLinkTest(docKey) {
+    const cfg = getPermitDocLinkConfig(docKey);
+    if (!cfg.url) {
+        if (typeof showToast === 'function') showToast('Link belum diisi.', 'info');
+        return;
+    }
+    window.open(cfg.url, '_blank', 'noopener,noreferrer');
+}
+
+async function resetPermitSubmissionByAdmin(subKey) {
+    ensureDocLinksAndPermitLoaded();
+    if (!subKey || !permitSubmissionsState[subKey]) return;
+    delete permitSubmissionsState[subKey];
+    savePermitSubmissionsLocal();
+    if (typeof deletePermitSubmissionFromSupabase === 'function') {
+        await deletePermitSubmissionFromSupabase(subKey);
+    }
+    updateSidebarPermitBadge();
+    renderManpowerPengajuanPermitTab();
+    renderMasterDocLinksTab();
+    if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+        renderProfilSection();
+    }
+    if (typeof showToast === 'function') {
+        showToast('Status pengajuan permit telah ditandai selesai / direset.', 'success');
+    }
+}
+
+function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
+    const cleanUrl = String(imgUrl || '').trim();
+    if (!cleanUrl) {
+        if (typeof showToast === 'function') showToast('Foto bukti pengajuan tidak tersedia.', 'info');
+        return;
+    }
+    let modal = document.getElementById('modal-permit-proof-preview');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'modal-permit-proof-preview';
+        modal.className = 'fixed inset-0 z-[95] hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4';
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closePermitProofLightbox();
+        });
+        modal.innerHTML = `
+            <div class="relative w-full max-w-xl bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+                <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <p id="permit-proof-preview-title" class="text-xs font-bold text-gray-800 truncate">Bukti Pengajuan Permit</p>
+                    </div>
+                    <button type="button" onclick="closePermitProofLightbox()"
+                        class="w-7 h-7 rounded-xl bg-white/80 hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-xmark text-xs"></i>
+                    </button>
+                </div>
+                <div class="p-3 bg-black/90 flex items-center justify-center overflow-auto flex-1">
+                    <img id="permit-proof-preview-img" src="" alt="Bukti Pengajuan" class="max-h-[72vh] max-w-full rounded-lg object-contain">
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+    const titleEl = document.getElementById('permit-proof-preview-title');
+    const imgEl = document.getElementById('permit-proof-preview-img');
+    if (titleEl) titleEl.textContent = caption;
+    if (imgEl) imgEl.src = cleanUrl;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closePermitProofLightbox() {
+    const modal = document.getElementById('modal-permit-proof-preview');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+function renderMasterDocLinksTab() {
+    ensureMasterDocLinksTabDom();
+    ensureDocLinksAndPermitLoaded();
+    const host = document.getElementById('master-doc-links-host');
+    if (!host) return;
+
+    const bibCfg = getPermitDocLinkConfig('PERMIT_BIB');
+    const tiaCfg = getPermitDocLinkConfig('PERMIT_TIA');
+
+    const formatTs = (iso) => {
+        if (!iso) return 'Belum diatur';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return iso;
+        return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+
+    const buildLinkCard = (docKey, slug, title, accentIcon, badgeLabel, cfg) => {
+        const hasUrl = Boolean(cfg.url);
+        return `
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 border border-teal-200/70 flex items-center justify-center shrink-0">
+                            <i class="fa-solid ${accentIcon} text-sm"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-xs font-bold text-gray-800 truncate">${escapeHtml(title)}</h4>
+                            <p class="text-[10px] text-gray-500">Tampil otomatis pada garis bertahap Permit karyawan</p>
+                        </div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold ${hasUrl ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'} shrink-0">
+                        ${hasUrl ? 'Aktif' : 'Belum Diisi'}
+                    </span>
+                </div>
+                <div class="space-y-2">
+                    <div>
+                        <label for="master-doc-link-url-${slug}" class="block text-[10px] font-semibold text-gray-600 mb-1">URL Link Pengajuan (${badgeLabel})</label>
+                        <input type="url" id="master-doc-link-url-${slug}" value="${escapeHtml(cfg.url)}"
+                            placeholder="https://forms.gle/... atau tautan portal pengajuan"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
+                    </div>
+                    <div>
+                        <label for="master-doc-link-note-${slug}" class="block text-[10px] font-semibold text-gray-600 mb-1">Catatan Singkat (Opsional)</label>
+                        <input type="text" id="master-doc-link-note-${slug}" value="${escapeHtml(cfg.note)}"
+                            placeholder="Contoh: Isi formulir lalu screenshot bukti kirim"
+                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-gray-100">
+                    <span class="text-[9.5px] text-gray-400">Terakhir diubah: ${escapeHtml(formatTs(cfg.updatedAt))}</span>
+                    <div class="flex items-center gap-1.5">
+                        ${hasUrl ? `
+                        <button type="button" onclick="openMasterDocLinkTest('${docKey}')"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[11px] font-semibold transition-colors">
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-teal-600"></i><span>Buka Link</span>
+                        </button>` : ''}
+                        <button type="button" onclick="saveMasterDocLinkForm('${docKey}')"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-[11px] font-semibold shadow-sm transition-colors">
+                            <i class="fa-solid fa-floppy-disk text-[10px]"></i><span>Simpan Link</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    };
+
+    const submissionsCount = Object.values(permitSubmissionsState || {}).filter(x => x && x.nrp && x.docKey).length;
+
+    host.innerHTML = `
+        <div class="rounded-xl bg-teal-50/60 border border-teal-200/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                <i class="fa-solid fa-circle-info text-teal-600 text-xs mt-0.5 shrink-0"></i>
+                <p class="text-[11px] text-gray-700 leading-relaxed">
+                    Pengaturan tautan pengajuan khusus berlaku untuk <strong>Permit BIB</strong> dan <strong>Permit TIA</strong>. Dokumen lain (Medical Check Up, LOTOTO, SIMPOL, SIO, Sert. Ketinggian) otomatis menampilkan keterangan <strong>"Informasi ke admin"</strong> pada halaman profil karyawan.
+                </p>
+            </div>
+            <button type="button" onclick="navigateTo('manpower', 'pengajuan-permit')"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-[11px] font-semibold transition-colors shrink-0">
+                <i class="fa-solid fa-file-signature text-[10px]"></i>
+                <span>Pantauan Pengajuan Permit (${submissionsCount})</span>
+            </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            ${buildLinkCard('PERMIT_BIB', 'bib', 'Pengajuan Permit BIB', 'fa-id-badge', 'Permit BIB', bibCfg)}
+            ${buildLinkCard('PERMIT_TIA', 'tia', 'Pengajuan Permit TIA', 'fa-id-card', 'Permit TIA', tiaCfg)}
+        </div>
+    `;
+}
+
+function updateSidebarPermitBadge() {
+    ensureDocLinksAndPermitLoaded();
+    const count = Object.values(permitSubmissionsState || {}).filter(x => x && x.nrp && x.docKey).length;
+    const badge = document.getElementById('sidebar-permit-sub-badge');
+    if (badge) {
+        badge.textContent = String(count);
+        badge.classList.toggle('hidden', count === 0);
+    }
+}
+
+function ensureManpowerSubViewsDom() {
+    if (typeof document === 'undefined') return;
+    const sec = document.getElementById('section-manpower');
+    if (!sec) return;
+
+    if (!document.getElementById('manpower-tab-dokumen')) {
+        const docWrap = document.createElement('div');
+        docWrap.id = 'manpower-tab-dokumen';
+        docWrap.className = 'flex flex-1 flex-col space-y-3 min-h-0';
+        const existingChildren = Array.from(sec.children);
+        existingChildren.forEach(ch => docWrap.appendChild(ch));
+        sec.appendChild(docWrap);
+    }
+
+    if (!document.getElementById('manpower-tab-pengajuan-permit')) {
+        const permitTab = document.createElement('div');
+        permitTab.id = 'manpower-tab-pengajuan-permit';
+        permitTab.className = 'hidden flex-1 flex-col space-y-3 min-h-0 overflow-y-auto';
+        permitTab.innerHTML = '<div id="manpower-pengajuan-permit-host" class="space-y-3"></div>';
+        sec.appendChild(permitTab);
+    }
+}
+
+let _permitTabSearchQuery = '';
+let _permitTabDocFilter = 'all';
+let _permitTabStatusFilter = 'all';
+
+function onManpowerPermitFilterChange() {
+    _permitTabSearchQuery = (document.getElementById('mp-permit-search')?.value || '').trim().toLowerCase();
+    _permitTabDocFilter = document.getElementById('mp-permit-doc-filter')?.value || 'all';
+    _permitTabStatusFilter = document.getElementById('mp-permit-status-filter')?.value || 'all';
+    renderManpowerPengajuanPermitTableBody();
+}
+
+function renderManpowerPengajuanPermitTab() {
+    ensureManpowerSubViewsDom();
+    ensureDocLinksAndPermitLoaded();
+    updateSidebarPermitBadge();
+    const host = document.getElementById('manpower-pengajuan-permit-host');
+    if (!host) return;
+
+    host.innerHTML = `
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="relative w-52 sm:w-64 max-w-full">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                        <input type="text" id="mp-permit-search" value="${escapeHtml(_permitTabSearchQuery)}"
+                            oninput="onManpowerPermitFilterChange()"
+                            placeholder="Cari NRP atau nama karyawan..."
+                            class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
+                    </div>
+                    <select id="mp-permit-doc-filter" onchange="onManpowerPermitFilterChange()"
+                        class="rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        <option value="all" ${_permitTabDocFilter === 'all' ? 'selected' : ''}>Semua Permit</option>
+                        <option value="PERMIT_BIB" ${_permitTabDocFilter === 'PERMIT_BIB' ? 'selected' : ''}>Permit BIB</option>
+                        <option value="PERMIT_TIA" ${_permitTabDocFilter === 'PERMIT_TIA' ? 'selected' : ''}>Permit TIA</option>
+                    </select>
+                    <select id="mp-permit-status-filter" onchange="onManpowerPermitFilterChange()"
+                        class="rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                        <option value="all" ${_permitTabStatusFilter === 'all' ? 'selected' : ''}>Semua Status</option>
+                        <option value="waiting" ${_permitTabStatusFilter === 'waiting' ? 'selected' : ''}>Menunggu Bukti Foto</option>
+                        <option value="ppd" ${_permitTabStatusFilter === 'ppd' ? 'selected' : ''}>Berkas Diterima PPD</option>
+                    </select>
+                </div>
+                <button type="button" onclick="navigateTo('master', 'link-dokumen')"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors">
+                    <i class="fa-solid fa-link text-teal-600 text-[11px]"></i>
+                    <span>Atur Link Pengajuan</span>
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-gray-50 border-b border-gray-100 text-[10px] text-gray-500 uppercase">
+                            <th class="py-2.5 px-3 font-semibold">NRP</th>
+                            <th class="py-2.5 px-3 font-semibold">Nama Karyawan</th>
+                            <th class="py-2.5 px-3 font-semibold">Dokumen</th>
+                            <th class="py-2.5 px-3 font-semibold">Status Tahap</th>
+                            <th class="py-2.5 px-3 font-semibold">Waktu / Timestamp</th>
+                            <th class="py-2.5 px-3 font-semibold">Bukti Foto</th>
+                            <th class="py-2.5 px-3 font-semibold text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mp-permit-tbody" class="divide-y divide-gray-100 text-[11px]"></tbody>
+                </table>
+            </div>
+        </div>
+    `;
+    renderManpowerPengajuanPermitTableBody();
+}
+
+function renderManpowerPengajuanPermitTableBody() {
+    const tbody = document.getElementById('mp-permit-tbody');
+    if (!tbody) return;
+    ensureDocLinksAndPermitLoaded();
+
+    const formatTs = (iso) => {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return iso;
+        return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+
+    const filtered = Object.entries(permitSubmissionsState || {})
+        .map(([subKey, rec]) => ({ subKey, ...(rec || {}) }))
+        .filter(x => x.nrp && x.docKey)
+        .filter(x => {
+            if (_permitTabDocFilter !== 'all' && x.docKey !== _permitTabDocFilter) return false;
+            const isPpd = Number(x.step) >= 3;
+            if (_permitTabStatusFilter === 'ppd' && !isPpd) return false;
+            if (_permitTabStatusFilter === 'waiting' && isPpd) return false;
+            if (_permitTabSearchQuery) {
+                const hay = `${x.nrp} ${x.nama} ${x.docKey}`.toLowerCase();
+                if (!hay.includes(_permitTabSearchQuery)) return false;
+            }
+            return true;
+        })
+        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+
+    if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Belum ada data pengajuan Permit BIB / TIA yang cocok.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = filtered.map(s => {
+        const docLabel = s.docKey === 'PERMIT_BIB' ? 'Permit BIB' : (s.docKey === 'PERMIT_TIA' ? 'Permit TIA' : s.docKey);
+        const stepNum = Number(s.step) || 1;
+        const stepBadge = stepNum >= 3
+            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-bold">Berkas Diterima PPD</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[9.5px] font-bold">Menunggu Bukti Foto</span>';
+        const proofBtn = s.proofUrl
+            ? `<button type="button" onclick="openPermitProofLightbox('${escapeJsString(s.proofUrl)}', '${escapeJsString(`${docLabel} — ${s.nama || s.nrp} (${s.proofTimestampText || ''})`)}')"
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10px] font-semibold transition-colors">
+                    <i class="fa-solid fa-image text-[9px]"></i><span>Lihat Bukti</span>
+               </button>`
+            : '<span class="text-[10px] text-gray-400">Belum upload</span>';
+        return `
+            <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
+                <td class="py-2.5 px-3 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(s.nrp)}</td>
+                <td class="py-2.5 px-3 font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(s.nama || '-')}</td>
+                <td class="py-2.5 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-semibold text-[10px]">${escapeHtml(docLabel)}</span></td>
+                <td class="py-2.5 px-3 whitespace-nowrap">${stepBadge}</td>
+                <td class="py-2.5 px-3 text-gray-600 font-mono text-[10px] whitespace-nowrap">${escapeHtml(s.proofTimestampText || formatTs(s.linkClickedAt))}</td>
+                <td class="py-2.5 px-3 whitespace-nowrap">${proofBtn}</td>
+                <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                    <button type="button" onclick="resetPermitSubmissionByAdmin('${escapeJsString(s.subKey)}')"
+                        title="Tandai permit jadi / reset status pengajuan"
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-gray-200 bg-white hover:bg-emerald-50 hover:text-emerald-700 text-gray-600 text-[10px] font-semibold transition-colors">
+                        <i class="fa-solid fa-check text-[9px]"></i><span>Selesai / Reset</span>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
 }
 
 function getAutoNationalHolidayLabel(isoDate) {

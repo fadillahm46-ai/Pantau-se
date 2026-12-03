@@ -251,10 +251,16 @@ body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-brand-compact {
 }
 
 body.theme-glass #desktop-sidebar .sidebar-brand-full {
+    display: inline-flex;
+    align-items: center;
     max-width: 0;
     opacity: 0;
+    overflow: hidden;
     transform: translateX(-6px);
     pointer-events: none;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
     transition:
         opacity 150ms ease 0ms,
         max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -262,7 +268,7 @@ body.theme-glass #desktop-sidebar .sidebar-brand-full {
 }
 
 body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-brand-full {
-    max-width: 138px;
+    max-width: 152px;
     opacity: 1;
     transform: translateX(0);
     pointer-events: auto;
@@ -270,6 +276,43 @@ body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-brand-full {
         opacity 210ms ease 35ms,
         max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
         transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Unified Transparent PANTAU SE Wordmark (Desktop Sidebar & Mobile Header — Semua Tema) */
+.pantau-brand-wordmark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.pantau-brand-wordmark-text {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    font-weight: 900;
+    font-size: 18px;
+    letter-spacing: -0.045em;
+    line-height: 1;
+    color: #18181B;
+    transition: color 180ms ease;
+}
+
+.pantau-brand-wordmark-se {
+    display: block;
+    height: 27px;
+    width: auto;
+    object-fit: contain;
+    margin-left: -2px;
+    margin-top: -1px;
+    background: transparent !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] .pantau-brand-wordmark-text {
+    color: #FFFFFF;
 }
 
 /* Pill Toggle Switch ON / OFF (Gaya Referensi Foto 3) */
@@ -1215,7 +1258,7 @@ body.theme-glass #doc-analisis-scope-tabs .doc-scope-tab {
     transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 }
 
-body.theme-glass #doc-analisis-scope-tabs .doc-scope-tab > span[id^="doc-scope-count-"] {
+body.theme-glass #doc-analisis-scope-tabs .doc-scope-tab>span[id^="doc-scope-count-"] {
     margin-left: 0 !important;
 }
 
@@ -1580,7 +1623,7 @@ body.theme-glass #mob-filter-sheet-panel>div:last-child {
 
 /* Mobile Header Brand Center: Ganti Judul Halaman dengan Logo PANTAU SE Center Tanpa Background */
 @media (max-width: 1023px) {
-    body.theme-glass #app-main-shell > header > div:first-child {
+    body.theme-glass #app-main-shell>header>div:first-child {
         visibility: hidden;
         pointer-events: none;
         width: 0;
@@ -1589,7 +1632,7 @@ body.theme-glass #mob-filter-sheet-panel>div:last-child {
         padding: 0;
     }
 
-    body.theme-glass #app-main-shell > header > div:nth-child(2) {
+    body.theme-glass #app-main-shell>header>div:nth-child(2) {
         margin-left: auto;
         position: relative;
         z-index: 2;
@@ -1612,46 +1655,12 @@ body.theme-glass #mob-filter-sheet-panel>div:last-child {
         max-width: 54vw;
     }
 
-    body.theme-glass #mobile-header-brand-center .mobile-brand-logo-light {
-        display: block;
-        height: 22px;
-        width: auto;
-        object-fit: contain;
-        background: transparent !important;
-    }
-
-    body.theme-glass #mobile-header-brand-center .mobile-brand-logo-dark {
-        display: none;
-        align-items: center;
-        justify-content: center;
-        gap: 1.5px;
-        background: transparent !important;
-    }
-
-    body.theme-glass #mobile-header-brand-center .mobile-brand-pantau-text {
-        font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-        font-weight: 900;
+    body.theme-glass #mobile-header-brand-center .pantau-brand-wordmark-text {
         font-size: 18px;
-        letter-spacing: -0.045em;
-        line-height: 1;
-        color: #FFFFFF;
     }
 
-    body.theme-glass #mobile-header-brand-center .mobile-brand-se-icon {
-        display: block;
-        height: 19px;
-        width: auto;
-        object-fit: contain;
-        margin-top: -1px;
-        background: transparent !important;
-    }
-
-    html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-header-brand-center .mobile-brand-logo-light {
-        display: none !important;
-    }
-
-    html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-header-brand-center .mobile-brand-logo-dark {
-        display: inline-flex !important;
+    body.theme-glass #mobile-header-brand-center .pantau-brand-wordmark-se {
+        height: 27px;
     }
 }
 
@@ -3037,17 +3046,17 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .side
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .sidebar-brand-compact {
-    background: rgba(255, 255, 255, 0.92);
-    border-color: rgba(255, 255, 255, 0.32);
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.18);
     box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.45);
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #sidebar-brand-full,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #mobile-header-logo {
-    background: rgba(255, 255, 255, 0.92);
-    padding: 3px 8px;
-    border-radius: 9px;
-    box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) .nav-sidebar-item {
@@ -3098,6 +3107,7 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subn
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-item.bg-teal-50,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-manpower-item.bg-teal-50,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-performa-item.bg-teal-50,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-utilitas-item.bg-teal-50,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-operasional-item.bg-teal-50,
@@ -3109,6 +3119,7 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subn
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-item:not(.bg-teal-50):hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-manpower-item:not(.bg-teal-50):hover,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-performa-item:not(.bg-teal-50):hover,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-utilitas-item:not(.bg-teal-50):hover,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subnav-operasional-item:not(.bg-teal-50):hover,
@@ -5054,6 +5065,333 @@ body.theme-glass .roster-daily-backdrop {
         font-size: 1.0625rem;
         line-height: 1.45rem;
     }
+}
+
+/* =========================================================================
+ * STEPPER GARIS BERTAHAP PENGAJUAN PERMIT (BIB & TIA) + PANEL NOTIFIKASI HP
+ * ========================================================================= */
+.permit-stepper-wrap {
+    margin-top: 0.55rem;
+    margin-bottom: 0.2rem;
+    padding: 0.7rem 0.75rem 0.65rem;
+    border-radius: 0.9rem;
+    background: rgba(15, 23, 42, 0.03);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-stepper-wrap {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(255, 255, 255, 0.11);
+}
+
+.permit-stepper-rail {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 0 0.4rem;
+    gap: 0.5rem;
+}
+
+.permit-stepper-track {
+    position: absolute;
+    top: 11px;
+    left: 22px;
+    right: 22px;
+    height: 2.5px;
+    border-radius: 9999px;
+    background: rgba(100, 116, 139, 0.26);
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-stepper-track {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.permit-stepper-track-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, #14B8A6 0%, #10B981 100%);
+    box-shadow: 0 0 10px rgba(20, 184, 166, 0.45);
+    transition: width 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.permit-step-node {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    animation: permitNodePopIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.permit-step-node:active:not(:disabled) {
+    transform: scale(0.92);
+}
+
+.permit-step-node:disabled {
+    cursor: default;
+    opacity: 0.52;
+}
+
+.permit-step-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 800;
+    border: 2.5px solid #94A3B8;
+    background: #FFFFFF;
+    color: #64748B;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-dot {
+    background: #1B1C20;
+    border-color: rgba(255, 255, 255, 0.34);
+    color: rgba(255, 255, 255, 0.65);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
+}
+
+.permit-step-node.is-done .permit-step-dot {
+    background: linear-gradient(135deg, #10B981, #0D9488);
+    border-color: #34D399;
+    color: #FFFFFF;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16), 0 3px 10px rgba(16, 185, 129, 0.32);
+}
+
+.permit-step-node.is-current .permit-step-dot {
+    background: #FFFFFF;
+    border-color: #14B8A6;
+    color: #0F766E;
+    box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.22), 0 0 14px rgba(20, 184, 166, 0.35);
+    animation: permitDotPulse 2.2s ease-in-out infinite;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-node.is-current .permit-step-dot {
+    background: #132524;
+    border-color: #2DD4BF;
+    color: #5EEAD4;
+    box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.22), 0 0 16px rgba(45, 212, 191, 0.36);
+}
+
+.permit-step-node.is-selected .permit-step-dot {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.28), 0 4px 12px rgba(13, 148, 136, 0.32);
+}
+
+.permit-step-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: #64748B;
+    white-space: nowrap;
+    transition: color 0.2s ease;
+}
+
+.permit-step-node.is-current .permit-step-label,
+.permit-step-node.is-selected .permit-step-label {
+    color: #0F766E;
+}
+
+.permit-step-node.is-done .permit-step-label {
+    color: #059669;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-label {
+    color: rgba(255, 255, 255, 0.56);
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-node.is-current .permit-step-label,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-node.is-selected .permit-step-label {
+    color: #5EEAD4;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-node.is-done .permit-step-label {
+    color: #6EE7B7;
+}
+
+.permit-step-panel-shell {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-top: 0;
+    transition: grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.26s ease,
+        margin-top 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.permit-step-panel-shell.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0.65rem;
+}
+
+.permit-step-panel-inner {
+    overflow: hidden;
+}
+
+.permit-step-panel-card {
+    padding: 0.65rem 0.75rem;
+    border-radius: 0.75rem;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(20, 184, 166, 0.24);
+    box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.16);
+    animation: permitCardReveal 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .permit-step-panel-card {
+    background: rgba(255, 255, 255, 0.065);
+    border-color: rgba(45, 212, 191, 0.26);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px -10px rgba(0, 0, 0, 0.55);
+}
+
+.doc-admin-hint-pill {
+    margin-top: 0.4rem;
+    padding: 0.42rem 0.65rem;
+    border-radius: 0.65rem;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: rgba(245, 158, 11, 0.10);
+    border: 1px solid rgba(245, 158, 11, 0.24);
+    color: #B45309;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-admin-hint-pill {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(251, 191, 36, 0.28);
+    color: #FDE68A;
+}
+
+@keyframes permitNodePopIn {
+    0% {
+        opacity: 0;
+        transform: scale(0.65) translateY(4px);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes permitCardReveal {
+    0% {
+        opacity: 0;
+        transform: translateY(-7px) scale(0.985);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes permitDotPulse {
+
+    0%,
+    100% {
+        box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.20), 0 0 12px rgba(20, 184, 166, 0.30);
+    }
+
+    50% {
+        box-shadow: 0 0 0 6px rgba(20, 184, 166, 0.08), 0 0 18px rgba(20, 184, 166, 0.48);
+    }
+}
+
+/* Lonceng Notifikasi Header & Drawer */
+#btn-mobile-notif-bell {
+    position: relative;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #btn-mobile-notif-bell {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    color: #E5E7EB !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #btn-mobile-notif-bell:hover {
+    background: rgba(255, 255, 255, 0.14) !important;
+    color: #FFFFFF !important;
+}
+
+#mobile-notif-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #EF4444, #DC2626);
+    color: #FFFFFF;
+    font-size: 9.5px;
+    font-weight: 800;
+    line-height: 17px;
+    text-align: center;
+    box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
+    pointer-events: none;
+}
+
+#pantau-notif-drawer-panel {
+    animation: permitCardReveal 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-panel {
+    background: rgba(24, 24, 29, 0.94) !important;
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    border-color: rgba(255, 255, 255, 0.15) !important;
+    color: #F3F4F6 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-panel h4 {
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-panel button.bg-white\/80 {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    color: #E5E7EB !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-body .pantau-notif-item {
+    background: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-body .pantau-notif-item.is-unread {
+    background: rgba(20, 184, 166, 0.12) !important;
+    border-color: rgba(45, 212, 191, 0.28) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-body .pantau-notif-item:hover {
+    background: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-body .pantau-notif-item p.font-bold {
+    color: #F9FAFB !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-body .pantau-notif-item p:not(.font-bold) {
+    color: #CBD5E1 !important;
 }
 
 .tia-badge-blue {

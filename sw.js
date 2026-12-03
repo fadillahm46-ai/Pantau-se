@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.154';
+const CACHE_VERSION = 'v1.0.159';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -144,4 +144,48 @@ self.addEventListener('message', (event) => {
       caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (_) {
+    payload = { body: event.data ? event.data.text() : 'Ada pembaruan baru di PANTAU SE.' };
+  }
+  const title = payload.title || 'PANTAU SE';
+  const options = {
+    body: payload.body || 'Ada notifikasi baru untuk Anda.',
+    icon: payload.icon || './icons/icon-192.png',
+    badge: payload.badge || './icons/icon-192.png',
+    tag: payload.tag || `pantau-se-push-${Date.now()}`,
+    renotify: Boolean(payload.renotify),
+    vibrate: [90, 40, 90],
+    data: payload.data || { targetSection: 'informasi' }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const payload = event.notification?.data || {};
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({
+            type: 'PANTAU_NOTIF_CLICK',
+            targetSection: payload.targetSection || 'informasi',
+            infoId: payload.infoId || 0,
+            docKey: payload.docKey || ''
+          });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('./');
+      }
+    })
+  );
 });

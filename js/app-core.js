@@ -901,7 +901,9 @@ const PAGE_META = {
     'dashboard:kpi-se': { title: 'Dashboard — KPI SE', subtitle: 'Ringkasan performa operasional & utilitas Unit Support Equipment' },
     'dashboard:kpi-pengawas': { title: 'Dashboard — KPI Pengawas', subtitle: 'Rekap capaian SAP, Closing Rate, SQI, & ATR Group Leader (sinkron realtime)' },
     'dashboard:dokumen-analisis': { title: 'Dashboard — Dokumen Analisis', subtitle: 'Early warning masa berlaku dokumen legalitas manpower & komisioning' },
-    'manpower': { title: 'Data Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
+    'manpower': { title: 'Data Manpower — Dokumen Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
+    'manpower:dokumen': { title: 'Data Manpower — Dokumen Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
+    'manpower:pengajuan-permit': { title: 'Data Manpower — Pengajuan Permit', subtitle: 'Pantauan status pengajuan Permit BIB & Permit TIA serta bukti upload karyawan' },
     'performa:atr': { title: 'Performa Manpower — Data ATR', subtitle: 'Monitoring Attendance Ratio (Weekly & Monthly) serta upload data mentah web perusahaan' },
     'performa:absensi': { title: 'Performa Manpower — Data Absensi Harian', subtitle: 'Monitoring cekin harian, rekap bulanan, dan validasi status absensi' },
     'performa:input-kpi-pengawas': { title: 'Performa Manpower — Input KPI Pengawas', subtitle: 'Update berkala MTD harian hingga closing per week (Minggu–Sabtu)' },
@@ -935,11 +937,12 @@ const PAGE_META = {
     'master:kode-roster': { title: 'Master Data — Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
     'master:kode-spi': { title: 'Master Data — Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
     'master:tgl-merah': { title: 'Master Data — Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
+    'master:link-dokumen': { title: 'Master Data — Link Tautan Dokumen', subtitle: 'Atur link tautan pengajuan Permit BIB & Permit TIA serta pantau bukti pengajuan karyawan' },
     'searching': { title: 'Searching', subtitle: 'Cari menu, sub-menu, dan data karyawan lintas seluruh modul' },
     'profil': { title: 'Profil', subtitle: 'Informasi akun pengguna dan akses menu lainnya' }
 };
 
-const SIDEBAR_DROPDOWN_KEYS = ['dashboard', 'performa', 'utilitas', 'operasional', 'roster'];
+const SIDEBAR_DROPDOWN_KEYS = ['dashboard', 'manpower', 'performa', 'utilitas', 'operasional', 'roster'];
 let activeRosterViewMode = 'roster-all'; // 'roster-all' | 'roster-personal' | 'roster-daily'
 
 /* =====================================================================
@@ -1077,7 +1080,7 @@ function navigateTo(section, subSection = null, opts = {}) {
     const prevSubSection = currentSubSection;
     const prevChatId = (prevSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
 
-    const defaultSubs = { dashboard: 'kpi-se', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-all', master: 'manpower' };
+    const defaultSubs = { dashboard: 'kpi-se', manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-all', master: 'manpower' };
     const nextChatId = (section === 'informasi' && subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
     const nextSubSection = section === 'informasi'
         ? (nextChatId !== null ? String(nextChatId) : '')
@@ -1142,6 +1145,21 @@ function navigateTo(section, subSection = null, opts = {}) {
         if (currentSubSection === 'kpi-se' && typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
         if (currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
         if (currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
+    } else if (section === 'manpower') {
+        if (typeof ensureManpowerSubViewsDom === 'function') ensureManpowerSubViewsDom();
+        const activeMpTab = currentSubSection === 'pengajuan-permit' ? 'pengajuan-permit' : 'dokumen';
+        ['dokumen', 'pengajuan-permit'].forEach(tab => {
+            const el = document.getElementById(`manpower-tab-${tab}`);
+            if (el) {
+                if (tab === activeMpTab) { el.classList.remove('hidden'); el.classList.add('flex'); }
+                else { el.classList.add('hidden'); el.classList.remove('flex'); }
+            }
+        });
+        if (activeMpTab === 'pengajuan-permit') {
+            if (typeof renderManpowerPengajuanPermitTab === 'function') renderManpowerPengajuanPermitTab();
+        } else {
+            if (typeof renderManpowerTable === 'function') renderManpowerTable();
+        }
     } else if (section === 'performa') {
         ['atr', 'absensi', 'input-kpi-pengawas'].forEach(tab => {
             const el = document.getElementById(`performa-tab-${tab}`);
@@ -1231,7 +1249,8 @@ function navigateTo(section, subSection = null, opts = {}) {
             renderRosterTable();
         }
     } else if (section === 'master') {
-        ['manpower', 'jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah'].forEach(tab => {
+        if (typeof ensureMasterDocLinksTabDom === 'function') ensureMasterDocLinksTabDom();
+        ['manpower', 'jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah', 'link-dokumen'].forEach(tab => {
             const el = document.getElementById(`master-tab-${tab}`);
             if (el) {
                 if (tab === currentSubSection) { el.classList.remove('hidden'); el.classList.add('flex'); }
@@ -1278,6 +1297,7 @@ function navigateTo(section, subSection = null, opts = {}) {
         });
     };
     updateSubButtons('.subnav-item', 'data-subnav', section === 'dashboard' ? currentSubSection : '');
+    updateSubButtons('.subnav-manpower-item', 'data-subnav-manpower', section === 'manpower' ? currentSubSection : '');
     updateSubButtons('.subnav-performa-item', 'data-subnav-performa', section === 'performa' ? currentSubSection : '');
     updateSubButtons('.subnav-utilitas-item', 'data-subnav-utilitas', section === 'utilitas' ? currentSubSection : '');
     updateSubButtons('.subnav-operasional-item', 'data-subnav-operasional', section === 'operasional' ? currentSubSection : '');

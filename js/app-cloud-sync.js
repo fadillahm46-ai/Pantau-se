@@ -1102,6 +1102,123 @@ async function pushRosterPicToSupabase(entries = null) {
     }
 }
 
+async function pushDocLinksConfigToSupabase(configObj) {
+    if (!isSupabaseConfigured() || !configObj) return null;
+    const actorName = (typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor()?.nama : '') || 'Admin SE';
+    const dedicatedRows = ['PERMIT_BIB', 'PERMIT_TIA'].map(k => ({
+        doc_key: k,
+        label: String(configObj[k]?.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')),
+        url: String(configObj[k]?.url || '').trim(),
+        note: String(configObj[k]?.note || '').trim(),
+        updated_by: actorName
+    }));
+    try {
+        const res = await supabaseUpsert('master_link_dokumen', dedicatedRows, 'doc_key', { returnData: false });
+        dedicatedRows.forEach((r) => emitPantauRealtimeBroadcast('master_link_dokumen', 'UPSERT', r));
+        schedulePersistLocalCache();
+        return res;
+    } catch (err) {
+        try {
+            const row = {
+                submenu_key: '__cfg_doc_links_v1',
+                pic_nrp: 'v1',
+                pic_nama: JSON.stringify(configObj),
+                updated_by: actorName
+            };
+            const resFb = await supabaseUpsert('roster_pic', [row], 'submenu_key', { returnData: false });
+            emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', row);
+            schedulePersistLocalCache();
+            return resFb;
+        } catch (err2) {
+            console.warn('Gagal menyinkronkan Link Tautan Dokumen ke Supabase:', err2);
+            return null;
+        }
+    }
+}
+
+async function pushPermitSubmissionToSupabase(subKey, subObj) {
+    if (!isSupabaseConfigured() || !subKey || !subObj) return null;
+    const cleanObj = { ...subObj };
+    if (cleanObj.proofUrl && String(cleanObj.proofUrl).startsWith('data:')) {
+        cleanObj.proofUrl = '';
+    }
+    const dedicatedRow = {
+        sub_key: String(subKey),
+        mp_id: Number(cleanObj.mpId) || null,
+        nrp: String(cleanObj.nrp || '').trim(),
+        nama: String(cleanObj.nama || '').trim(),
+        doc_key: String(cleanObj.docKey || '').trim().toUpperCase(),
+        doc_date_at_submit: String(cleanObj.docDateAtSubmit || '').trim(),
+        step: Number(cleanObj.step) || 1,
+        link_clicked_at: cleanObj.linkClickedAt || null,
+        proof_uploaded_at: cleanObj.proofUploadedAt || null,
+        proof_timestamp_text: String(cleanObj.proofTimestampText || ''),
+        proof_url: String(cleanObj.proofUrl || ''),
+        proof_drive_file_id: String(cleanObj.proofDriveFileId || ''),
+        proof_media_code: String(cleanObj.proofMediaCode || '')
+    };
+    try {
+        const res = await supabaseUpsert('pengajuan_permit', [dedicatedRow], 'sub_key', { returnData: false });
+        emitPantauRealtimeBroadcast('pengajuan_permit', 'UPSERT', dedicatedRow);
+        schedulePersistLocalCache();
+        return res;
+    } catch (err) {
+        try {
+            const row = {
+                submenu_key: `__cfg_permit_sub_::${subKey}`,
+                pic_nrp: String(cleanObj.nrp || '').trim(),
+                pic_nama: JSON.stringify(cleanObj),
+                updated_by: String(cleanObj.nama || cleanObj.nrp || 'Karyawan').trim()
+            };
+            const resFb = await supabaseUpsert('roster_pic', [row], 'submenu_key', { returnData: false });
+            emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', row);
+            schedulePersistLocalCache();
+            return resFb;
+        } catch (err2) {
+            console.warn('Gagal menyinkronkan progres pengajuan permit ke Supabase:', err2);
+            return null;
+        }
+    }
+}
+
+async function deletePermitSubmissionFromSupabase(subKey) {
+    if (!isSupabaseConfigured() || !subKey) return null;
+    let ok = false;
+    try {
+        await supabaseDelete('pengajuan_permit', `sub_key=eq.${encodeURIComponent(subKey)}`);
+        emitPantauRealtimeBroadcast('pengajuan_permit', 'DELETE', { sub_key: subKey });
+        ok = true;
+    } catch (_) { /* abaikan bila tabel belum dibuat */ }
+    try {
+        const fullKey = `__cfg_permit_sub_::${subKey}`;
+        await supabaseDelete('roster_pic', `submenu_key=eq.${encodeURIComponent(fullKey)}`);
+        emitPantauRealtimeBroadcast('roster_pic', 'DELETE', { submenu_key: fullKey });
+        ok = true;
+    } catch (_) { /* abaikan */ }
+    if (ok) schedulePersistLocalCache();
+    return ok ? true : null;
+}
+
+async function pushWebPushSubscriptionToSupabase(subPayload) {
+    if (!isSupabaseConfigured() || !subPayload || !subPayload.endpoint) return null;
+    try {
+        const row = {
+            endpoint: String(subPayload.endpoint).trim(),
+            nrp: String(subPayload.nrp || '').trim().toUpperCase(),
+            nama: String(subPayload.nama || '').trim(),
+            role: String(subPayload.role || 'karyawan').trim().toLowerCase(),
+            p256dh: String(subPayload.p256dh || '').trim(),
+            auth: String(subPayload.auth || '').trim(),
+            user_agent: String(subPayload.userAgent || navigator.userAgent || '').slice(0, 260),
+            is_active: true
+        };
+        return await supabaseUpsert('push_subscriptions', [row], 'endpoint', { returnData: false });
+    } catch (err) {
+        console.warn('Info sinkronisasi push_subscriptions:', err);
+        return null;
+    }
+}
+
 function dedupSupabaseRowsByKey(rows, keyField) {
     if (!Array.isArray(rows) || !keyField) return Array.isArray(rows) ? rows : [];
     const map = new Map();
@@ -2832,6 +2949,8 @@ const TABLE_SELECT_QUERIES = {
     roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_pic: 'select=id,submenu_key,pic_nrp,pic_nama,updated_by,updated_at&order=id.asc',
+    master_link_dokumen: 'select=id,doc_key,label,url,note,updated_by,updated_at&order=id.asc',
+    pengajuan_permit: 'select=id,sub_key,mp_id,nrp,nama,doc_key,doc_date_at_submit,step,link_clicked_at,proof_uploaded_at,proof_timestamp_text,proof_url,proof_drive_file_id,proof_media_code,updated_at&order=updated_at.desc&limit=500',
     // Lazy Group: Performa
     absensi_harian: 'select=record_key,mp_id,tanggal,code,shift,cekin,status,note,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
     atr_weekly: 'select=record_key,atr,nc,s,i,a,periode,updated_at&order=record_key.asc&limit=3000',
@@ -3012,6 +3131,16 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 hydrateRosterPicFromSupabase(rows);
             }
             return rows.length > 0;
+        case 'master_link_dokumen':
+            if (rows.length && typeof hydrateMasterDocLinksFromTable === 'function') {
+                hydrateMasterDocLinksFromTable(rows);
+            }
+            return rows.length > 0;
+        case 'pengajuan_permit':
+            if (typeof hydratePengajuanPermitFromTable === 'function') {
+                hydratePengajuanPermitFromTable(rows, !isDelta);
+            }
+            return rows.length > 0;
         case 'absensi_harian':
             rows.forEach((r) => {
                 if (!r.record_key) return;
@@ -3185,9 +3314,11 @@ function safeCallView(fnName) {
 function refreshViewsForGroup(group) {
     if (group === 'beranda') {
         renderInformasiPreservingComposer();
+        safeCallView('scheduleMobileUserNotificationCheck', 500);
     } else if (group === 'core') {
         safeCallView('syncMasterDropdownOptions');
         safeCallView('renderManpowerTable');
+        safeCallView('renderManpowerPengajuanPermitTab');
         safeCallView('refreshOpenManpowerDetailModal');
         safeCallView('renderMasterDataAll');
         safeCallView('renderMasterDataSection');
@@ -3199,6 +3330,7 @@ function refreshViewsForGroup(group) {
         safeCallView('renderDashboardKpiPengawas');
         safeCallView('renderDokumenAnalisis');
         safeCallView('renderProfilSection');
+        safeCallView('scheduleMobileUserNotificationCheck', 600);
     } else if (group === 'performa') {
         safeCallView('renderPerformaManpower');
         safeCallView('renderAtrWeeklyTable');
@@ -3411,9 +3543,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                 (now - Number(_pantauWatermarks._masterSavedAt) < PANTAU_MASTER_TTL_MS) &&
                 Array.isArray(masterJabatanState) && masterJabatanState.length > 0;
             if (!masterFresh) {
-                tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah');
+                tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah', 'master_link_dokumen');
             }
-            tables.push('manpower', 'roster_bulanan', 'roster_pic', 'kpi_pengawas_board', 'kpi_pengawas');
+            tables.push('manpower', 'roster_bulanan', 'roster_pic', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
         } else if (group === 'performa') {
             tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas', 'kpi_pengawas_board'];
         } else if (group === 'utilitas') {
@@ -3444,6 +3576,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                 tbl === 'roster_bulanan' ||
                 tbl === 'manpower' ||
                 tbl === 'roster_pic' ||
+                tbl === 'pengajuan_permit' ||
                 tbl === 'komisioning_unit';
             const useDelta = Boolean(deltaOnly && !isFullAuthoritativeTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
             const baseQuery = (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
@@ -3673,6 +3806,7 @@ const PANTAU_RT_LEGACY_DB_TABLES = [
 ];
 const PANTAU_RT_EXTRA_DB_TABLES = [
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah',
+    'master_link_dokumen', 'pengajuan_permit',
     'roster_daily_log', 'absensi_harian', 'atr_weekly', 'atr_monthly',
     'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload'
 ];
@@ -3780,7 +3914,7 @@ function emitPantauRealtimeBroadcast(table, op, data) {
 
 function getRealtimeTableGroup(table) {
     if (table === 'pusat_informasi' || table === 'pusat_informasi_komentar') return 'beranda';
-    if (table.startsWith('master_') || table === 'manpower' || table === 'roster_bulanan' || table === 'roster_pic' || table === 'kpi_pengawas' || table === 'kpi_pengawas_board') return 'core';
+    if (table.startsWith('master_') || table === 'manpower' || table === 'roster_bulanan' || table === 'roster_pic' || table === 'pengajuan_permit' || table === 'kpi_pengawas' || table === 'kpi_pengawas_board') return 'core';
     if (table === 'absensi_harian' || table === 'atr_weekly' || table === 'atr_monthly' || table === 'atr_punishment_history') return 'performa';
     if (table === 'komisioning_unit' || table === 'hm_ua_daily' || table === 'ua_weekly_upload' || table === 'ua_mtd_upload' || table === 'rental_bib' || table === 'big_crane_timeframe') return 'utilitas';
     if (table === 'operasional_lt_wt' || table === 'operasional_lifting') return 'operasional';
@@ -3825,7 +3959,7 @@ function scheduleRealtimeTablePull(table, needFullCheck = false) {
     let bucket = table;
     if (table === 'pusat_informasi' || table === 'pusat_informasi_komentar') bucket = needFullCheck ? 'beranda_full' : 'beranda';
     else if (table.startsWith('master_')) bucket = 'core_master';
-    else if (table === 'manpower' || table === 'roster_bulanan' || table === 'roster_pic' || table === 'kpi_pengawas' || table === 'kpi_pengawas_board') bucket = 'core';
+    else if (table === 'manpower' || table === 'roster_bulanan' || table === 'roster_pic' || table === 'pengajuan_permit' || table === 'kpi_pengawas' || table === 'kpi_pengawas_board') bucket = 'core';
     else if (table === 'komisioning_unit') bucket = 'komisioning_unit';
     else if (table === 'roster_daily_log') bucket = 'roster_daily_log';
     else {
@@ -4002,9 +4136,14 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 try {
                     const prof = typeof getActiveUserProfile === 'function' ? getActiveUserProfile() : null;
                     const visible = !prof || typeof isInfoVisibleToProfile !== 'function' || isInfoVisibleToProfile(mapped, prof);
-                    if (visible && typeof showToast === 'function') {
-                        const shortTitle = mapped.judul.length > 52 ? `${mapped.judul.slice(0, 52)}...` : mapped.judul;
-                        showToast(`Info baru [${mapped.kategori}]: ${shortTitle}`, 'info');
+                    if (visible) {
+                        if (typeof showToast === 'function') {
+                            const shortTitle = mapped.judul.length > 52 ? `${mapped.judul.slice(0, 52)}...` : mapped.judul;
+                            showToast(`Info baru [${mapped.kategori}]: ${shortTitle}`, 'info');
+                        }
+                        if (typeof notifyMobileNewBerandaPost === 'function') {
+                            notifyMobileNewBerandaPost(mapped);
+                        }
                     }
                 } catch (_) { /* ignore */ }
             }
@@ -4115,7 +4254,46 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         return;
     }
 
+    if (table === 'master_link_dokumen') {
+        if (record && record.doc_key && typeof hydrateMasterDocLinksFromTable === 'function') {
+            hydrateMasterDocLinksFromTable([record]);
+            safeCallView('renderMasterDocLinksTab');
+            safeCallView('renderProfilSection');
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull('master_link_dokumen', true);
+        }
+        return;
+    }
+
+    if (table === 'pengajuan_permit') {
+        if (cleanOp === 'DELETE') {
+            const delKey = String(record?.sub_key || oldRecord?.sub_key || '').trim();
+            if (delKey && typeof removePermitSubmissionLocalByFullKey === 'function') {
+                removePermitSubmissionLocalByFullKey(delKey);
+            }
+        } else if (record && record.sub_key && typeof hydratePengajuanPermitFromTable === 'function') {
+            hydratePengajuanPermitFromTable([record], false);
+        }
+        safeCallView('renderManpowerPengajuanPermitTab');
+        safeCallView('renderProfilSection');
+        return;
+    }
+
     if (table === 'roster_pic') {
+        const subKey = String(record?.submenu_key || oldRecord?.submenu_key || '').trim();
+        if (subKey.startsWith('__cfg_')) {
+            if (cleanOp === 'DELETE') {
+                if (typeof removePermitSubmissionLocalByFullKey === 'function') {
+                    removePermitSubmissionLocalByFullKey(subKey);
+                }
+            } else if (record && typeof hydrateDocumentLinkAndPermitRecords === 'function') {
+                hydrateDocumentLinkAndPermitRecords([record]);
+            }
+            safeCallView('renderMasterDocLinksTab');
+            safeCallView('renderManpowerPengajuanPermitTab');
+            safeCallView('renderProfilSection');
+            return;
+        }
         if (record && record.submenu_key && typeof hydrateRosterPicFromSupabase === 'function') {
             hydrateRosterPicFromSupabase([record]);
             safeCallView('renderRosterLegend');
