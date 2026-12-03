@@ -70,10 +70,10 @@
         0 3px 10px -2px rgba(15, 23, 42, 0.07),
         inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
-    /* Blur Intensities */
-    --glass-blur-sm: blur(12px) saturate(135%);
-    --glass-blur-md: blur(18px) saturate(145%);
-    --glass-blur-lg: blur(24px) saturate(160%);
+    /* Blur Intensities (Dioptimalkan agar GPU tetap 60fps di HP & Desktop) */
+    --glass-blur-sm: blur(8px) saturate(125%);
+    --glass-blur-md: blur(11px) saturate(135%);
+    --glass-blur-lg: blur(15px) saturate(145%);
 
     /* Primary Obsidian Charcoal Translucent Glass Accent */
     --glass-primary-grad: linear-gradient(180deg, rgba(40, 42, 50, 0.78) 0%, rgba(18, 20, 25, 0.84) 100%);
@@ -757,8 +757,6 @@ body.theme-glass main div.bg-white.rounded-2xl:not([data-cal-day]),
 body.theme-glass main aside.bg-white.rounded-xl,
 body.theme-glass main #roster-info-panel {
     background: var(--glass-card-bg);
-    backdrop-filter: var(--glass-blur-md);
-    -webkit-backdrop-filter: var(--glass-blur-md);
     border-color: rgba(24, 24, 27, 0.06);
     box-shadow: var(--glass-shadow-card);
     border-radius: 1.05rem;
@@ -787,8 +785,6 @@ body.theme-glass #sub-kpi-se>.grid>div.bg-white.rounded-xl:hover {
 
 /* Translucent Icon Badges inside KPI Cards */
 body.theme-glass #sub-kpi-se .w-11.h-11.rounded-xl {
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.90);
     box-shadow: 0 6px 14px -6px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }
@@ -811,9 +807,7 @@ body.theme-glass main div.rounded-xl.bg-teal-50\/60 {
 
 /* Warning / Info Alert Banners */
 body.theme-glass main div.bg-amber-50.rounded-xl {
-    background: linear-gradient(135deg, rgba(255, 250, 235, 0.86) 0%, rgba(254, 243, 199, 0.64) 100%);
-    backdrop-filter: var(--glass-blur-md);
-    -webkit-backdrop-filter: var(--glass-blur-md);
+    background: linear-gradient(135deg, rgba(255, 250, 235, 0.90) 0%, rgba(254, 243, 199, 0.76) 100%);
     border-color: rgba(251, 191, 36, 0.42);
     box-shadow: 0 10px 26px -12px rgba(180, 83, 9, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.90);
 }
@@ -936,13 +930,11 @@ body.theme-glass #roster-info-slide-handle {
  * 4. TABLES, STICKY COLUMNS, ROSTER COLOR PRESERVATION & UNIFIED GLASS
  * ========================================================================= */
 
-/* Kartu pembungkus tabel: seragam frosted glass penuh di seluruh tema glass (flat matte khusus Soft Pastel) */
+/* Kartu pembungkus tabel: frosted translucency ringan tanpa full-table GPU blur readback */
 body.theme-glass main div.bg-white.rounded-xl:has(table),
 body.theme-glass main div.bg-white.rounded-2xl:has(table),
 body.theme-glass main .has-sticky-table-footer {
     background: var(--glass-table-card-bg, var(--glass-card-bg));
-    backdrop-filter: var(--glass-blur-md);
-    -webkit-backdrop-filter: var(--glass-blur-md);
     border-color: var(--glass-border-subtle);
     box-shadow: var(--glass-shadow-card);
 }
@@ -1219,16 +1211,14 @@ body.theme-glass #mp-detail-tab-switcher>div.grid {
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
-/* Active Segmented Tab Pill (Frosted Translucent Glass) */
+/* Active Segmented Tab Pill (Frosted Translucent Glass — ringan tanpa nested blur per tombol) */
 body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white,
 body.theme-glass .grid.rounded-xl.bg-gray-100>button.bg-white,
 body.theme-glass .mob-flt-bar-menu>button.bg-white,
 body.theme-glass .mob-flt-bar-menu>button.border-teal-600,
 body.theme-glass #mp-detail-tab-switcher button.bg-white {
-    background: rgba(255, 255, 255, 0.74);
-    backdrop-filter: blur(14px) saturate(150%);
-    -webkit-backdrop-filter: blur(14px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.92);
     box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
     color: #18181B;
 }
@@ -1296,17 +1286,15 @@ body.theme-glass .doc-board-card:hover {
     background: rgba(255, 255, 255, 0.92);
 }
 
-/* Primary Buttons (Translucent Frosted Glass — Tanpa Warna Solid Menutupi Efek Kaca) */
+/* Primary Buttons (Translucent Glossy Accent — bebas per-button GPU backdrop-filter stall) */
 body.theme-glass button.bg-teal-500:not(:disabled),
 body.theme-glass button.bg-teal-600:not(:disabled) {
     background: var(--glass-primary-grad);
     background-color: transparent !important;
-    backdrop-filter: blur(16px) saturate(165%);
-    -webkit-backdrop-filter: blur(16px) saturate(165%);
     border: 1px solid rgba(255, 255, 255, 0.28);
     box-shadow: var(--glass-primary-shadow);
     color: #FFFFFF;
-    transition: transform 0.16s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    transition: transform 0.15s ease, box-shadow 0.18s ease, background 0.18s ease, border-color 0.18s ease;
 }
 
 body.theme-glass button.bg-teal-500:not(:disabled):hover,
@@ -1402,8 +1390,8 @@ body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock {
     position: relative;
     overflow: hidden;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(245, 246, 249, 0.78) 100%);
-    backdrop-filter: blur(20px) saturate(165%);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.94);
     box-shadow:
         0 14px 32px -8px rgba(15, 23, 42, 0.18),
@@ -1411,12 +1399,10 @@ body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock {
         inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
         inset 0 -1px 2px rgba(24, 24, 27, 0.05);
     transition:
-        background 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-        backdrop-filter 0.28s ease,
-        -webkit-backdrop-filter 0.28s ease,
-        border-color 0.28s ease,
-        box-shadow 0.28s ease,
-        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        background-color 0.22s ease,
+        border-color 0.22s ease,
+        box-shadow 0.22s ease,
+        transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body.theme-glass #mobile-bottom-nav #mobile-bottom-nav-dock.is-4-cols {
@@ -1499,11 +1485,32 @@ body.theme-glass #mobile-bottom-nav #mobile-nav-active-pill::after {
 body.theme-glass #mobile-bottom-nav #mobile-nav-active-pill.is-ready {
     opacity: 1;
     transition:
-        transform 430ms cubic-bezier(0.28, 1.16, 0.34, 1),
-        width 360ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 200ms ease,
-        background 260ms ease,
-        box-shadow 260ms ease;
+        transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+        width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 150ms ease,
+        background-color 180ms ease;
+}
+
+/* Transisi Halus & Ringan Perpindahan Section (GPU opacity-only agar position:sticky tabel tidak rusak) */
+.spa-section {
+    contain: layout style;
+}
+
+@keyframes pantauSectionReveal {
+    from { opacity: 0.72; }
+    to { opacity: 1; }
+}
+
+.spa-section.spa-section-enter {
+    animation: pantauSectionReveal 130ms ease-out both;
+}
+
+@media (max-width: 1023px) {
+    :root {
+        --glass-blur-sm: blur(6px) saturate(120%);
+        --glass-blur-md: blur(8px) saturate(130%);
+        --glass-blur-lg: blur(11px) saturate(135%);
+    }
 }
 
 body.theme-glass #mobile-bottom-nav.is-scrolled #mobile-nav-active-pill {
@@ -3289,8 +3296,6 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white.roun
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main div.bg-white.rounded-2xl:has(table),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main .has-sticky-table-footer {
     background: var(--glass-table-card-bg);
-    backdrop-filter: var(--glass-blur-md);
-    -webkit-backdrop-filter: var(--glass-blur-md);
     border-color: rgba(255, 255, 255, 0.13);
     box-shadow: var(--glass-shadow-card);
 }
@@ -3393,13 +3398,11 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .mob-flt-trigger .mob-
     box-shadow: 0 0 0 2px #26252B !important;
 }
 
-/* Primary Buttons & Mobile Header Submenu Trigger: Frosted Translucent Glass (Tanpa Putih Solid) */
+/* Primary Buttons & Mobile Header Submenu Trigger: Glossy Translucent Accent (tanpa per-button blur stall) */
 html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-teal-500:not(:disabled),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass button.bg-teal-600:not(:disabled) {
     background: var(--glass-primary-grad) !important;
     background-color: transparent !important;
-    backdrop-filter: blur(16px) saturate(165%);
-    -webkit-backdrop-filter: blur(16px) saturate(165%);
     border: 1px solid rgba(255, 255, 255, 0.32) !important;
     color: #FFFFFF !important;
     box-shadow: var(--glass-primary-shadow);

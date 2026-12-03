@@ -4,7 +4,7 @@
  * - Tidak pernah kedaluwarsa otomatis; hanya minta login ulang jika aplikasi
  *   dihapus, semua data browser/aplikasi dibersihkan, atau user menekan Keluar.
  * - Mendukung login:
- *     1. Akun Admin Utama (default: admin / admin123)
+ *     1. Akun Admin Utama (default: admin / 123456Fa@)
  *     2. Seluruh akun Manpower berdasarkan NRP / Nama + Password
  *        (sinkron dengan Master Data -> Nama Manpower & tabel Supabase `manpower`)
  * ===================================================================== */
@@ -19,7 +19,7 @@ const PANTAU_DEFAULT_ACCOUNTS = [
     {
         username: 'admin',
         aliases: ['admin', 'adminse', 'admin se'],
-        password: String(window.PANTAU_SE_CONFIG?.ADMIN_PASSWORD || 'admin123'),
+        password: String(window.PANTAU_SE_CONFIG?.ADMIN_PASSWORD || '123456Fa@'),
         profileKey: 'admin',
         type: 'admin',
         avatar: 'AD',

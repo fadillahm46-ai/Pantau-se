@@ -515,7 +515,37 @@ function getPersonInitials(nama) {
  * ===================================================================== */
 
 let _rosterPersonalForceSelf = true;
+let _rosterPersonalAdminNeedsSearch = true;
 let _rosterPersonalListenersBound = false;
+
+function isBuiltInAdminAccount() {
+    const session = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
+    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
+    const pKey = String(session?.profileKey || actor?.profileKey || '').trim().toLowerCase();
+    const uname = String(session?.username || '').trim().toLowerCase();
+    const nrp = String(session?.nrp || actor?.nrp || '').trim().toUpperCase();
+    return pKey === 'admin' || uname === 'admin' || nrp === 'ADMIN';
+}
+
+function resetRosterPersonalForAdminEmpty() {
+    _rosterPersonalAdminNeedsSearch = true;
+    const searchEl = document.getElementById('roster-personal-search');
+    const personSel = document.getElementById('roster-personal-person');
+    if (searchEl) searchEl.value = '';
+    if (personSel) personSel.value = '';
+}
+
+function markRosterPersonalAdminSelected() {
+    _rosterPersonalAdminNeedsSearch = false;
+}
+
+function focusRosterPersonalSearchInput() {
+    const searchEl = document.getElementById('roster-personal-search');
+    if (searchEl) {
+        searchEl.focus();
+        searchEl.select();
+    }
+}
 
 function ensureRosterPersonalControlListeners() {
     if (_rosterPersonalListenersBound || typeof document === 'undefined') return;
@@ -523,8 +553,16 @@ function ensureRosterPersonalControlListeners() {
     const searchEl = document.getElementById('roster-personal-search');
     if (personSel || searchEl) {
         _rosterPersonalListenersBound = true;
-        personSel?.addEventListener('change', () => { _rosterPersonalForceSelf = false; });
-        searchEl?.addEventListener('input', () => { _rosterPersonalForceSelf = false; });
+        personSel?.addEventListener('change', () => {
+            _rosterPersonalForceSelf = false;
+            _rosterPersonalAdminNeedsSearch = !String(personSel.value || '').trim();
+        });
+        searchEl?.addEventListener('input', () => {
+            _rosterPersonalForceSelf = false;
+            if (String(searchEl.value || '').trim()) {
+                _rosterPersonalAdminNeedsSearch = false;
+            }
+        });
     }
 }
 
@@ -629,16 +667,31 @@ function populateRosterPersonalSelect(triggerRender = false) {
         return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
     });
 
+    const isDefaultAdmin = isBuiltInAdminAccount();
+
     if (!filtered.length) {
         sel.innerHTML = '<option value="">— Tidak ada personil pada bulan ini —</option>';
         sel.value = '';
     } else {
-        sel.innerHTML = filtered.map(r => {
+        const placeholderOpt = isDefaultAdmin
+            ? '<option value="">— Cari / Pilih Manpower terlebih dahulu —</option>'
+            : '';
+        sel.innerHTML = placeholderOpt + filtered.map(r => {
             const cleanOptNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
             return `<option value="${Number(r.id)}">${escapeHtml(cleanOptNama)} (${escapeHtml(r.nrp)}) — ${escapeHtml(r.jabatan || '-')}</option>`;
         }).join('');
         const ownInFiltered = ownRow ? filtered.find(r => Number(r.id) === Number(ownRow.id)) : null;
-        if (_rosterPersonalForceSelf && ownInFiltered) {
+        if (isDefaultAdmin) {
+            if (query) {
+                // Admin mengetik pencarian -> langsung pilih hasil teratas agar kalender langsung tampil
+                sel.value = String(filtered[0].id);
+                _rosterPersonalAdminNeedsSearch = false;
+            } else if (!_rosterPersonalAdminNeedsSearch && prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
+                sel.value = prevVal;
+            } else {
+                sel.value = '';
+            }
+        } else if (_rosterPersonalForceSelf && ownInFiltered) {
             sel.value = String(ownInFiltered.id);
             _rosterPersonalForceSelf = false;
         } else if (prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
@@ -836,11 +889,42 @@ function renderRosterPersonalCalendar() {
 
     const personSel = document.getElementById('roster-personal-person');
     const rowId = Number(personSel?.value || 0);
-    const row = monthRows.find(r => Number(r.id) === rowId) || monthRows[0] || null;
+    const isDefaultAdmin = isBuiltInAdminAccount();
+    const row = (isDefaultAdmin && !rowId)
+        ? null
+        : (monthRows.find(r => Number(r.id) === rowId) || (isDefaultAdmin ? null : (monthRows[0] || null)));
 
     if (!row) {
-        profileEl.innerHTML = `<p class="text-xs text-gray-400">Belum ada personil terdaftar pada Roster bulan <strong>${escapeHtml(periodLabel)}</strong>. Tambahkan personil atau upload di <strong>Roster ALL</strong> terlebih dahulu.</p>`;
-        gridEl.innerHTML = `<div class="col-span-7 py-10 text-center text-xs text-gray-400">Kalender ${escapeHtml(periodLabel)} kosong karena belum ada data personil Roster pada bulan ini.</div>`;
+        if (isDefaultAdmin && !rowId) {
+            profileEl.innerHTML = `
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-gray-100 text-gray-500 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-gray-700">Pilih / Cari Manpower</p>
+                        <p class="text-[11px] text-gray-400">Ketik nama atau NRP di kotak pencarian untuk melihat Roster Personal.</p>
+                    </div>
+                </div>
+            `;
+            gridEl.innerHTML = `
+                <div class="col-span-7 py-10 px-4 text-center flex flex-col items-center justify-center gap-2.5">
+                    <div class="w-11 h-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                        <i class="fa-solid fa-magnifying-glass text-base"></i>
+                    </div>
+                    <p class="text-xs font-semibold text-gray-700">Belum ada manpower yang dipilih</p>
+                    <p class="text-[11px] text-gray-400 max-w-xs">Silakan cari nama atau NRP manpower terlebih dahulu untuk menampilkan kalender Roster Personal bulan <strong>${escapeHtml(periodLabel)}</strong>.</p>
+                    <button type="button" onclick="focusRosterPersonalSearchInput()"
+                        class="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-colors">
+                        <i class="fa-solid fa-magnifying-glass text-[10px]"></i>
+                        <span>Cari Manpower</span>
+                    </button>
+                </div>
+            `;
+        } else {
+            profileEl.innerHTML = `<p class="text-xs text-gray-400">Belum ada personil terdaftar pada Roster bulan <strong>${escapeHtml(periodLabel)}</strong>. Tambahkan personil atau upload di <strong>Roster ALL</strong> terlebih dahulu.</p>`;
+            gridEl.innerHTML = `<div class="col-span-7 py-10 text-center text-xs text-gray-400">Kalender ${escapeHtml(periodLabel)} kosong karena belum ada data personil Roster pada bulan ini.</div>`;
+        }
         if (footerNotesEl) {
             footerNotesEl.innerHTML = '';
             footerNotesEl.classList.add('hidden');

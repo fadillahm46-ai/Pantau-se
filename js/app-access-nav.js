@@ -271,8 +271,8 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
                 { key: 'lifting', label: 'Lifting', icon: 'fa-dolly' }
             ],
         roster: [
-            { key: 'roster-all', label: 'Roster ALL', icon: 'fa-table-cells' },
             { key: 'roster-personal', label: 'Roster Personal', icon: 'fa-calendar-day' },
+            { key: 'roster-all', label: 'Roster ALL', icon: 'fa-table-cells' },
             { key: 'roster-daily', label: 'Roster Daily', icon: 'fa-clipboard-list' }
         ],
         master: role === 'admin'
@@ -369,21 +369,21 @@ function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
         if (!teamInfo.canAccessKpi) {
             return [
                 { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
-                { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-all' },
+                { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
                 { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
             ];
         }
         return [
             { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
             { id: 'dashboard', label: 'KPI SE', icon: 'fa-chart-pie', section: 'dashboard', sub: 'kpi-se' },
-            { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-all' },
+            { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
             { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
         ];
     }
     return [
         { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
         { id: 'dashboard', label: 'KPI', icon: 'fa-chart-pie', section: 'dashboard', sub: 'kpi-se' },
-        { id: 'manpower', label: 'Manpower', icon: 'fa-id-card-clip', section: 'manpower', sub: '' },
+        { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
         { id: 'searching', label: 'Searching', icon: 'fa-magnifying-glass', section: 'searching', sub: '' },
         { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
     ];
@@ -437,11 +437,11 @@ function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAcces
     if (activeSection === 'dashboard' && activeSub && activeSub !== 'kpi-se') {
         return true;
     }
-    const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
-    if (role !== 'karyawan' && overflowSections.includes(activeSection)) {
+    if (activeSection === 'roster' && activeSub && activeSub !== 'roster-personal') {
         return true;
     }
-    if (role === 'karyawan' && activeSection === 'roster' && activeSub && activeSub !== 'roster-all') {
+    const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master'];
+    if (role !== 'karyawan' && overflowSections.includes(activeSection)) {
         return true;
     }
     return false;
@@ -539,7 +539,7 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
     if (grid) {
         const items = getMobileDockItemsForRole(role);
         const teamInfo = getManpowerTeamInfo();
-        const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
+        const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master'];
         const highlightedTab = (role !== 'karyawan' && overflowSections.includes(activeSection))
             ? 'profil'
             : activeSection;
@@ -825,12 +825,15 @@ function jumpSearchToRosterAll(nrp) {
 
 function jumpSearchToRosterPersonal(mpId) {
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    navigateTo('roster', 'roster-personal');
+    navigateTo('roster', 'roster-personal', { preservePerson: true, syncRender: true });
     const searchEl = document.getElementById('roster-personal-search');
     if (searchEl) searchEl.value = '';
     const matchRow = mp
         ? rosterState.find(r => String(r.nrp).trim().toLowerCase() === String(mp.nrp).trim().toLowerCase())
         : null;
+    if (matchRow && typeof markRosterPersonalAdminSelected === 'function') {
+        markRosterPersonalAdminSelected();
+    }
     if (matchRow && typeof isRosterRowInMonth === 'function' && typeof getLatestRosterMonthForRow === 'function') {
         const mSel = document.getElementById('roster-personal-month');
         const ySel = document.getElementById('roster-personal-year');
@@ -1145,6 +1148,13 @@ function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
 
     const groups = [
         {
+            key: 'manpower',
+            title: 'Data Manpower',
+            icon: 'fa-id-card-clip',
+            iconBg: 'bg-teal-50 text-teal-600',
+            subMenus: getSectionSubMenusForRole('manpower', role)
+        },
+        {
             key: 'performa',
             title: 'Performa Manpower',
             icon: 'fa-chart-line',
@@ -1164,13 +1174,6 @@ function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
             icon: 'fa-truck-fast',
             iconBg: 'bg-amber-50 text-amber-600',
             subMenus: getSectionSubMenusForRole('operasional', role)
-        },
-        {
-            key: 'roster',
-            title: 'Roster SE',
-            icon: 'fa-calendar-days',
-            iconBg: 'bg-teal-50 text-teal-600',
-            subMenus: getSectionSubMenusForRole('roster', role)
         }
     ];
 

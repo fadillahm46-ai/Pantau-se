@@ -943,7 +943,7 @@ const PAGE_META = {
 };
 
 const SIDEBAR_DROPDOWN_KEYS = ['dashboard', 'manpower', 'performa', 'utilitas', 'operasional', 'roster'];
-let activeRosterViewMode = 'roster-all'; // 'roster-all' | 'roster-personal' | 'roster-daily'
+let activeRosterViewMode = 'roster-personal'; // 'roster-personal' | 'roster-all' | 'roster-daily'
 
 /* =====================================================================
  * 1B. NATIVE MOBILE BACK-GESTURE & BROWSER HISTORY STACK (SPA)
@@ -1023,8 +1023,12 @@ function handleMobileAppBack() {
             return;
         }
     }
-    const overflowSections = ['performa', 'utilitas', 'operasional', 'roster', 'master'];
+    const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master'];
     const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+    if (window.innerWidth < 1024 && currentSection === 'roster' && currentSubSection && currentSubSection !== 'roster-personal') {
+        navigateTo('roster', 'roster-personal', { skipHistory: true });
+        return;
+    }
     if (window.innerWidth < 1024 && role !== 'karyawan' && overflowSections.includes(currentSection)) {
         navigateTo('profil', null, { skipHistory: true });
         return;
@@ -1061,6 +1065,8 @@ function toggleSidebarDropdown(menuKey) {
     });
 }
 
+let _pantauNavRenderToken = 0;
+
 function navigateTo(section, subSection = null, opts = {}) {
     initPantauSpaHistory();
 
@@ -1080,15 +1086,16 @@ function navigateTo(section, subSection = null, opts = {}) {
     const prevSubSection = currentSubSection;
     const prevChatId = (prevSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
 
-    const defaultSubs = { dashboard: 'kpi-se', manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-all', master: 'manpower' };
+    const defaultSubs = { dashboard: 'kpi-se', manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-personal', master: 'manpower' };
     const nextChatId = (section === 'informasi' && subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
     const nextSubSection = section === 'informasi'
         ? (nextChatId !== null ? String(nextChatId) : '')
         : (subSection || defaultSubs[section] || '');
 
+    const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
+
     // Kelola stack Browser History agar geser-kembali HP (Android/iOS) mundur ke menu terakhir -> Beranda -> tutup app
     if (!opts.fromPopState && !_pantauHandlingPopState && !opts.skipHistory) {
-        const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
         if (isChanged) {
             const isGoingToRootHome = (section === 'informasi' && nextChatId === null);
             if (isGoingToRootHome) {
@@ -1111,27 +1118,35 @@ function navigateTo(section, subSection = null, opts = {}) {
 
     currentSection = section;
     currentSubSection = nextSubSection;
+    const navToken = ++_pantauNavRenderToken;
 
-    // 1. Tampilkan section aktif
+    // =========================================================================
+    // FASE 1 (INSTAN < 3ms): Tampilkan container section, geser pill/sidebar,
+    // perbarui judul header DULU agar browser langsung menggambar animasi 60fps
+    // tanpa tertahan proses render tabel/grafik berat.
+    // =========================================================================
+
+    // 1A. Tampilkan section aktif + transisi fade ringan GPU-only saat berpindah section
     document.querySelectorAll('.spa-section').forEach(sec => {
         if (sec.id === `section-${section}`) {
+            const wasHidden = sec.classList.contains('hidden');
             sec.classList.remove('hidden');
             sec.classList.add('flex');
+            if (wasHidden && isChanged) {
+                sec.classList.remove('spa-section-enter');
+                sec.classList.add('spa-section-enter');
+            }
         } else {
             sec.classList.add('hidden');
-            sec.classList.remove('flex');
+            sec.classList.remove('flex', 'spa-section-enter');
         }
     });
 
-    // Pastikan hanya dropdown milik section aktif yang terbuka (yang lain otomatis tertutup)
-    SIDEBAR_DROPDOWN_KEYS.forEach(key => {
-        setSidebarDropdown(key, key === section);
-    });
-
-    // 2. Tampilkan sub-section jika berada pada menu bertingkat
+    // 1B. Toggle sub-container aktif secara instan (tanpa render data berat dulu)
+    let activeMpTab = 'dokumen';
+    let rosterTeamInfo = null;
     if (section === 'informasi') {
         activeInfoChatId = (subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
-        renderInformasiSection();
     } else if (section === 'dashboard') {
         document.querySelectorAll('.dash-subsection').forEach(sub => {
             if (sub.id === `sub-${currentSubSection}`) {
@@ -1142,12 +1157,9 @@ function navigateTo(section, subSection = null, opts = {}) {
                 sub.classList.remove('flex');
             }
         });
-        if (currentSubSection === 'kpi-se' && typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
-        if (currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
-        if (currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
     } else if (section === 'manpower') {
         if (typeof ensureManpowerSubViewsDom === 'function') ensureManpowerSubViewsDom();
-        const activeMpTab = currentSubSection === 'pengajuan-permit' ? 'pengajuan-permit' : 'dokumen';
+        activeMpTab = currentSubSection === 'pengajuan-permit' ? 'pengajuan-permit' : 'dokumen';
         ['dokumen', 'pengajuan-permit'].forEach(tab => {
             const el = document.getElementById(`manpower-tab-${tab}`);
             if (el) {
@@ -1155,11 +1167,6 @@ function navigateTo(section, subSection = null, opts = {}) {
                 else { el.classList.add('hidden'); el.classList.remove('flex'); }
             }
         });
-        if (activeMpTab === 'pengajuan-permit') {
-            if (typeof renderManpowerPengajuanPermitTab === 'function') renderManpowerPengajuanPermitTab();
-        } else {
-            if (typeof renderManpowerTable === 'function') renderManpowerTable();
-        }
     } else if (section === 'performa') {
         ['atr', 'absensi', 'input-kpi-pengawas'].forEach(tab => {
             const el = document.getElementById(`performa-tab-${tab}`);
@@ -1168,8 +1175,6 @@ function navigateTo(section, subSection = null, opts = {}) {
                 else { el.classList.add('hidden'); el.classList.remove('flex'); }
             }
         });
-        if (currentSubSection === 'input-kpi-pengawas') renderInputKpiPengawasTable();
-        else renderPerformaManpower();
     } else if (section === 'utilitas') {
         ['hm', 'rental', 'crane', 'komisioning'].forEach(tab => {
             const el = document.getElementById(`utilitas-tab-${tab}`);
@@ -1178,10 +1183,6 @@ function navigateTo(section, subSection = null, opts = {}) {
                 else { el.classList.add('hidden'); el.classList.remove('flex'); }
             }
         });
-        if (currentSubSection === 'hm') renderHmUaTables();
-        if (currentSubSection === 'rental') renderRentalBibTable();
-        if (currentSubSection === 'crane') renderBigCraneTimeframeTable();
-        if (currentSubSection === 'komisioning') renderKomisioningTable();
     } else if (section === 'operasional') {
         ['lt-wt', 'lifting'].forEach(tab => {
             const el = document.getElementById(`operasional-tab-${tab}`);
@@ -1196,25 +1197,24 @@ function navigateTo(section, subSection = null, opts = {}) {
                     : 'flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
             }
         });
-        if (typeof renderOperasionalSeSection === 'function') renderOperasionalSeSection(currentSubSection);
     } else if (section === 'roster') {
-        const teamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
+        rosterTeamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
         const isViewSwitch = ['roster-all', 'roster-personal', 'roster-daily'].includes(currentSubSection);
         if (isViewSwitch) {
             activeRosterViewMode = currentSubSection;
-            if (currentSubSection === 'roster-all' && teamInfo?.isManpower) {
-                if (!Array.isArray(teamInfo.allowedRosterSubTabs) || !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
-                    activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+            if (currentSubSection === 'roster-all' && rosterTeamInfo?.isManpower) {
+                if (!Array.isArray(rosterTeamInfo.allowedRosterSubTabs) || !rosterTeamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+                    activeRosterSubMenu = rosterTeamInfo.defaultRosterSubTab;
                 }
             }
         } else {
             activeRosterViewMode = 'roster-all';
-            activeRosterSubMenu = currentSubSection || (teamInfo?.isManpower ? teamInfo.defaultRosterSubTab : 'all');
+            activeRosterSubMenu = currentSubSection || (rosterTeamInfo?.isManpower ? rosterTeamInfo.defaultRosterSubTab : 'all');
         }
 
-        if (teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs)) {
-            if (!teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
-                activeRosterSubMenu = teamInfo.defaultRosterSubTab;
+        if (rosterTeamInfo?.isManpower && Array.isArray(rosterTeamInfo.allowedRosterSubTabs)) {
+            if (!rosterTeamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu)) {
+                activeRosterSubMenu = rosterTeamInfo.defaultRosterSubTab;
             }
         }
 
@@ -1226,27 +1226,13 @@ function navigateTo(section, subSection = null, opts = {}) {
             }
         });
 
-        if (typeof syncRosterCategoryBarForUser === 'function') {
-            syncRosterCategoryBarForUser();
-        } else {
-            document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
-                const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
-                btn.className = isAct
-                    ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
-                    : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
-            });
-        }
-
-        if (activeRosterViewMode === 'roster-personal') {
-            if (teamInfo?.isManpower && typeof resetRosterPersonalDefaultToSelf === 'function') {
+        // Persiapkan default personil Roster Personal secara sinkron (agar pemanggil seperti Search bisa langsung menimpa)
+        if (activeRosterViewMode === 'roster-personal' && !opts.preservePerson) {
+            if (rosterTeamInfo?.isManpower && typeof resetRosterPersonalDefaultToSelf === 'function') {
                 resetRosterPersonalDefaultToSelf();
+            } else if (typeof isBuiltInAdminAccount === 'function' && isBuiltInAdminAccount() && typeof resetRosterPersonalForAdminEmpty === 'function') {
+                resetRosterPersonalForAdminEmpty();
             }
-            if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
-        } else if (activeRosterViewMode === 'roster-daily') {
-            if (typeof syncRosterDailyFormatsForUser === 'function') syncRosterDailyFormatsForUser(false);
-            if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
-        } else {
-            renderRosterTable();
         }
     } else if (section === 'master') {
         if (typeof ensureMasterDocLinksTabDom === 'function') ensureMasterDocLinksTabDom();
@@ -1263,14 +1249,14 @@ function navigateTo(section, subSection = null, opts = {}) {
                 ? 'master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5'
                 : 'master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5';
         });
-        renderMasterDataSection(currentSubSection);
-    } else if (section === 'searching') {
-        if (typeof renderGlobalSearchSection === 'function') renderGlobalSearchSection();
-    } else if (section === 'profil') {
-        if (typeof renderProfilSection === 'function') renderProfilSection();
     }
 
-    // 3. Perbarui styling aktif tombol Sidebar Utama
+    // 1C. Pastikan hanya dropdown milik section aktif yang terbuka
+    SIDEBAR_DROPDOWN_KEYS.forEach(key => {
+        setSidebarDropdown(key, key === section);
+    });
+
+    // 1D. Perbarui styling aktif tombol Sidebar Utama
     document.querySelectorAll('.nav-sidebar-item').forEach(btn => {
         const isActive = btn.id === `sidebar-btn-${section}`;
         btn.classList.remove('bg-teal-500', 'text-white', 'shadow-sm', 'shadow-teal-500/25', 'font-semibold', 'text-gray-600', 'hover:bg-gray-100', 'hover:text-gray-900', 'font-medium');
@@ -1281,7 +1267,7 @@ function navigateTo(section, subSection = null, opts = {}) {
         }
     });
 
-    // 4. Perbarui styling aktif Submenu Sidebar
+    // 1E. Perbarui styling aktif Submenu Sidebar
     const updateSubButtons = (selector, attr, activeKey) => {
         document.querySelectorAll(selector).forEach(btn => {
             const isAct = btn.getAttribute(attr) === activeKey;
@@ -1303,12 +1289,12 @@ function navigateTo(section, subSection = null, opts = {}) {
     updateSubButtons('.subnav-operasional-item', 'data-subnav-operasional', section === 'operasional' ? currentSubSection : '');
     updateSubButtons('.subnav-roster-item', 'data-subnav-roster', section === 'roster' ? activeRosterViewMode : '');
 
-    // 5. Perbarui Mobile Bottom Navigation & Tombol Drawer Sub-Menu Pojok Kanan Atas
+    // 1F. Perbarui Mobile Bottom Navigation & Pill Slider INSTAN sebelum render berat
     if (typeof updateMobileNavigationUi === 'function') {
         updateMobileNavigationUi(section, currentSubSection);
     }
 
-    // 6. Perbarui Judul & Subjudul Top Header
+    // 1G. Perbarui Judul & Subjudul Top Header
     const metaKey = currentSubSection ? `${section}:${currentSubSection}` : section;
     const meta = PAGE_META[metaKey] || PAGE_META[section] || { title: 'PANTAU SE', subtitle: '' };
     const titleEl = document.getElementById('header-page-title');
@@ -1320,9 +1306,83 @@ function navigateTo(section, subSection = null, opts = {}) {
     }
     if (subEl) subEl.textContent = meta.subtitle;
 
-    // 7. Mode Hemat Egress: lazy-sync data grup section hanya saat dibuka
-    if (typeof ensureSectionSyncedFromSupabase === 'function') {
-        ensureSectionSyncedFromSupabase(section, currentSubSection);
+    // 1H. Kembalikan scroll ke atas secara instan saat pindah halaman utama
+    if (isChanged && typeof window !== 'undefined' && window.scrollY > 0) {
+        window.scrollTo(0, 0);
+    }
+
+    // =========================================================================
+    // FASE 2 (NON-BLOCKING NEXT FRAME): Render konten/tabel/grafik setelah
+    // frame navigasi selesai tergambar; otomatis batal jika user cepat klik tab lain.
+    // =========================================================================
+    const runSectionRender = () => {
+        if (navToken !== _pantauNavRenderToken) return;
+
+        if (section === 'informasi') {
+            renderInformasiSection();
+        } else if (section === 'dashboard') {
+            if (currentSubSection === 'kpi-se' && typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
+            if (currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
+            if (currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
+        } else if (section === 'manpower') {
+            if (activeMpTab === 'pengajuan-permit') {
+                if (typeof renderManpowerPengajuanPermitTab === 'function') renderManpowerPengajuanPermitTab();
+            } else {
+                if (typeof renderManpowerTable === 'function') renderManpowerTable();
+            }
+        } else if (section === 'performa') {
+            if (currentSubSection === 'input-kpi-pengawas') renderInputKpiPengawasTable();
+            else renderPerformaManpower();
+        } else if (section === 'utilitas') {
+            if (currentSubSection === 'hm') renderHmUaTables();
+            if (currentSubSection === 'rental') renderRentalBibTable();
+            if (currentSubSection === 'crane') renderBigCraneTimeframeTable();
+            if (currentSubSection === 'komisioning') renderKomisioningTable();
+        } else if (section === 'operasional') {
+            if (typeof renderOperasionalSeSection === 'function') renderOperasionalSeSection(currentSubSection);
+        } else if (section === 'roster') {
+            if (typeof syncRosterCategoryBarForUser === 'function') {
+                syncRosterCategoryBarForUser();
+            } else {
+                document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
+                    const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
+                    btn.className = isAct
+                        ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
+                        : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
+                });
+            }
+
+            if (activeRosterViewMode === 'roster-personal') {
+                if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+            } else if (activeRosterViewMode === 'roster-daily') {
+                if (typeof syncRosterDailyFormatsForUser === 'function') syncRosterDailyFormatsForUser(false);
+                if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+            } else {
+                renderRosterTable();
+            }
+        } else if (section === 'master') {
+            renderMasterDataSection(currentSubSection);
+        } else if (section === 'searching') {
+            if (typeof renderGlobalSearchSection === 'function') renderGlobalSearchSection();
+        } else if (section === 'profil') {
+            if (typeof renderProfilSection === 'function') renderProfilSection();
+        }
+
+        // Lazy-sync Supabase setelah render selesai agar tidak menghambat animasi UI
+        if (typeof ensureSectionSyncedFromSupabase === 'function') {
+            setTimeout(() => {
+                if (navToken !== _pantauNavRenderToken) return;
+                ensureSectionSyncedFromSupabase(section, currentSubSection);
+            }, 0);
+        }
+    };
+
+    if (opts.syncRender) {
+        runSectionRender();
+    } else if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(runSectionRender);
+    } else {
+        runSectionRender();
     }
 }
 /* =====================================================================
