@@ -571,9 +571,12 @@ function parseOpsLtWtWorkbook(workbook) {
             const getRaw = (k) => (colMap[k] !== undefined ? row[colMap[k]] : '');
 
             const noId = formatOpsTextCell(getRaw('noId'));
-            const noUnit = formatOpsTextCell(getRaw('noUnit'));
+            const cleanOpsUnitText = (s) => s
+                ? String(s).replace(/\b([A-Za-z]{1,4}\d{2,6})AMM\b/gi, '$1').replace(/\bWA52534\b/gi, 'WT52534')
+                : '';
+            const noUnit = cleanOpsUnitText(formatOpsTextCell(getRaw('noUnit')));
             const jenisJobRaw = formatOpsTextCell(getRaw('jenisJob'));
-            const armada = formatOpsTextCell(getRaw('armada'));
+            const armada = cleanOpsUnitText(formatOpsTextCell(getRaw('armada')));
             const status = formatOpsTextCell(getRaw('status'));
             const tglAction = formatOpsExcelDateCell(getRaw('tglAction'), false);
 
@@ -1012,7 +1015,10 @@ function parseOpsLiftingWorkbook(workbook) {
 
             const noWo = formatOpsTextCell(getRaw('noWo'));
             const namaPemohon = formatOpsTextCell(getRaw('namaPemohon'));
-            const unit = formatOpsTextCell(getRaw('unit'));
+            const unitRaw = formatOpsTextCell(getRaw('unit'));
+            const unit = unitRaw
+                ? unitRaw.replace(/\b([A-Za-z]{1,4}\d{2,6})AMM\b/gi, '$1').replace(/\bWA52534\b/gi, 'WT52534')
+                : '';
             const deskripsi = formatOpsTextCell(getRaw('deskripsi'));
             const tglPelaksanaan = formatOpsExcelDateCell(getRaw('tglPelaksanaan'), false);
 

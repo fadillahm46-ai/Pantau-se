@@ -2059,7 +2059,12 @@ function resetDashboardFilters() {
  * 5. DATA KOMISIONING UNIT, HM & UA, RENTAL BIB, & TIME FRAME BIG CRANE
  * ===================================================================== */
 function normalizeUnitKey(unitStr) {
-    return String(unitStr || '').trim().toUpperCase().replace(/[\s\-_]+/g, '');
+    let key = String(unitStr || '').trim().toUpperCase().replace(/[\s\-_]+/g, '');
+    // Hilangkan akhiran AMM pada kode unit dari Excel (mis. CT52503AMM -> CT52503, WA52534AMM -> WA52534)
+    key = key.replace(/AMM$/i, '');
+    // Alias khusus unit dari Excel ke kode unit standar web
+    if (key === 'WA52534') return 'WT52534';
+    return key;
 }
 
 function seedInitialHmUaData() {
@@ -5246,7 +5251,7 @@ function handleKomisioningExcelFileChange(event) {
 
                 const key = normalizeUnitKey(rawUnit);
                 dedupMap.set(key, {
-                    no_unit: rawUnit,
+                    no_unit: key || rawUnit,
                     model_tipe: modelTipe,
                     kategori_unit: kategoriRaw || '',
                     hm_rate: (hmRate !== null && hmRate > 0) ? hmRate : null,
