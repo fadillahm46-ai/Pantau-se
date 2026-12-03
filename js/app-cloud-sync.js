@@ -504,11 +504,31 @@ function mapSupabaseToManpower(r) {
     };
 }
 
+let _pantauKomisioningHmTambahanSupported = true;
+
 function mapSupabaseToKomisioning(r) {
+    const hasHmTambahanCol = r.hm_tambahan !== undefined && r.hm_tambahan !== null && !isNaN(Number(r.hm_tambahan));
+    const hmTambahanVal = hasHmTambahanCol ? Number(Number(r.hm_tambahan).toFixed(2)) : 0;
+    if (hasHmTambahanCol && r.no_unit) {
+        try {
+            const localMap = typeof readLocalHmTambahanMap === 'function' ? readLocalHmTambahanMap() : {};
+            const uKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(r.no_unit) : String(r.no_unit).trim().toUpperCase();
+            if (uKey) {
+                if (hmTambahanVal > 0 && localMap[uKey] !== hmTambahanVal) {
+                    localMap[uKey] = hmTambahanVal;
+                    if (typeof writeLocalHmTambahanMap === 'function') writeLocalHmTambahanMap(localMap);
+                } else if (hmTambahanVal <= 0 && localMap[uKey]) {
+                    delete localMap[uKey];
+                    if (typeof writeLocalHmTambahanMap === 'function') writeLocalHmTambahanMap(localMap);
+                }
+            }
+        } catch (_) { /* abaikan */ }
+    }
     return {
         id: Number(r.id), no_unit: String(r.no_unit || ''), model_tipe: String(r.model_tipe || ''),
         kategori_unit: String(r.kategori_unit || 'lifting'),
         hm_rate: Number(r.hm_rate ?? 10), rental_rate: Number(r.rental_rate ?? 0),
+        hm_tambahan: hmTambahanVal,
         KOMISIONING_BIB: r.komisioning_bib || '',
         KOMISIONING_TIA: r.komisioning_tia || '',
         KOMISIONING_TMA: r.komisioning_tma || '',
@@ -1483,9 +1503,9 @@ async function patchManpowerMediaLinksToSupabase(nrp, mediaLinks) {
     }
 }
 
-function mapKomisioningRowToSupabase(u) {
+function mapKomisioningRowToSupabase(u, includeHmTambahan = _pantauKomisioningHmTambahanSupported) {
     const cleanDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : null);
-    return {
+    const row = {
         no_unit: String(u.no_unit || '').trim().toUpperCase(),
         model_tipe: String(u.model_tipe || '').trim(),
         kategori_unit: String(u.kategori_unit || 'lifting').trim() || 'lifting',
@@ -1496,19 +1516,41 @@ function mapKomisioningRowToSupabase(u) {
         komisioning_tma: cleanDate(u.KOMISIONING_TMA),
         media_links: sanitizeMediaLinksMap(u.media_links || {})
     };
+    if (includeHmTambahan) {
+        row.hm_tambahan = (Number.isFinite(Number(u.hm_tambahan)) && Number(u.hm_tambahan) > 0)
+            ? Number(Number(u.hm_tambahan).toFixed(2))
+            : 0;
+    }
+    return row;
 }
 
 async function pushKomisioningRowsToSupabase(rows = null) {
     if (!isSupabaseConfigured()) return null;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof komisioningState !== 'undefined' ? komisioningState : []));
-        const payload = dedupSupabaseRowsByKey(
-            src.map(mapKomisioningRowToSupabase).filter(x => x.no_unit),
+        let payload = dedupSupabaseRowsByKey(
+            src.map(u => mapKomisioningRowToSupabase(u, _pantauKomisioningHmTambahanSupported)).filter(x => x.no_unit),
             'no_unit'
         );
         if (!payload.length) return [];
-        for (let i = 0; i < payload.length; i += 100) {
-            await supabaseUpsert('komisioning_unit', payload.slice(i, i + 100), 'no_unit', { returnData: false });
+        try {
+            for (let i = 0; i < payload.length; i += 100) {
+                await supabaseUpsert('komisioning_unit', payload.slice(i, i + 100), 'no_unit', { returnData: false });
+            }
+        } catch (upErr) {
+            const msg = String(upErr?.message || '');
+            if (_pantauKomisioningHmTambahanSupported && (msg.includes('hm_tambahan') || msg.includes('PGRST204') || msg.includes('42703'))) {
+                _pantauKomisioningHmTambahanSupported = false;
+                payload = dedupSupabaseRowsByKey(
+                    src.map(u => mapKomisioningRowToSupabase(u, false)).filter(x => x.no_unit),
+                    'no_unit'
+                );
+                for (let i = 0; i < payload.length; i += 100) {
+                    await supabaseUpsert('komisioning_unit', payload.slice(i, i + 100), 'no_unit', { returnData: false });
+                }
+            } else {
+                throw upErr;
+            }
         }
         if (payload.length <= 15) {
             payload.forEach((row) => emitPantauRealtimeBroadcast('komisioning_unit', 'UPSERT', row));
@@ -2959,7 +3001,8 @@ const TABLE_SELECT_QUERIES = {
     kpi_pengawas: 'select=record_key,sap,closing_rate,sqi,atr_individu,atr_anak_asuh,status,updated_at_label,updated_at&limit=800',
     kpi_pengawas_board: 'select=id,mp_id,nrp,nama,display_order,is_visible,photo_media_code,photo_url,photo_drive_file_id,updated_by,updated_at&order=display_order.asc,id.asc',
     // Lazy Group: Utilitas
-    komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
+    komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,hm_tambahan,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
+    komisioning_unit_fallback: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
     hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
     ua_weekly_upload: 'select=record_key,total,shift_count,updated_at&order=record_key.asc&limit=3000',
     ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&order=record_key.asc&limit=3000',
@@ -3583,7 +3626,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                 ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
                 : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
                     ? TABLE_SELECT_QUERIES.master_kode_roster_fallback
-                    : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
+                    : (tbl === 'komisioning_unit' && !_pantauKomisioningHmTambahanSupported)
+                        ? TABLE_SELECT_QUERIES.komisioning_unit_fallback
+                        : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
             const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
             return supabaseSelect(tbl, qs)
                 .catch(async (err) => {
@@ -3596,6 +3641,11 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                     if (tbl === 'master_kode_roster' && _pantauMasterKodeUnitTargetSupported && (msg.includes('unit_target') || msg.includes('42703') || msg.includes('(400)'))) {
                         _pantauMasterKodeUnitTargetSupported = false;
                         const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.master_kode_roster_fallback, useDelta);
+                        return supabaseSelect(tbl, fbQs);
+                    }
+                    if (tbl === 'komisioning_unit' && _pantauKomisioningHmTambahanSupported && (msg.includes('hm_tambahan') || msg.includes('42703') || msg.includes('(400)'))) {
+                        _pantauKomisioningHmTambahanSupported = false;
+                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.komisioning_unit_fallback, useDelta);
                         return supabaseSelect(tbl, fbQs);
                     }
                     throw err;

@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS public.komisioning_unit (
     kategori_unit    TEXT DEFAULT 'lifting',     -- lifting | lt_wt | support
     hm_rate          NUMERIC(8,2) NOT NULL DEFAULT 10.00,
     rental_rate      NUMERIC(14,2) NOT NULL DEFAULT 0,
+    hm_tambahan      NUMERIC(12,2) NOT NULL DEFAULT 0,
     komisioning_bib  DATE,
     komisioning_tia  DATE,
     komisioning_tma  DATE,

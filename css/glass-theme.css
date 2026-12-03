@@ -1615,10 +1615,14 @@ body.theme-glass #mob-filter-sheet-panel {
 }
 
 body.theme-glass #mobile-submenu-drawer-panel>div:first-child,
-body.theme-glass #mob-filter-sheet-panel>div:first-child,
-body.theme-glass #mob-filter-sheet-panel>div:last-child {
+body.theme-glass #mob-filter-sheet-panel>div:first-child {
     background: rgba(244, 245, 248, 0.82);
     border-color: var(--glass-divider);
+}
+
+/* Hilangkan footer tombol "Terapkan Filter" karena filter diterapkan otomatis saat pilihan diubah */
+#mob-filter-sheet-panel>div:last-child {
+    display: none !important;
 }
 
 /* Mobile Header Brand Center: Ganti Judul Halaman dengan Logo PANTAU SE Center Tanpa Background */

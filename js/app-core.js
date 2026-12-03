@@ -2231,19 +2231,137 @@ function computeHmDeviationInfo(hmSs6, hmAktual) {
     };
 }
 
+const PANTAU_HM_TAMBAHAN_LS_KEY = 'pantau_se_hm_tambahan_v1';
+
+function readLocalHmTambahanMap() {
+    try {
+        const raw = localStorage.getItem(PANTAU_HM_TAMBAHAN_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function writeLocalHmTambahanMap(mapObj) {
+    try {
+        localStorage.setItem(PANTAU_HM_TAMBAHAN_LS_KEY, JSON.stringify(mapObj || {}));
+    } catch (_) { /* abaikan */ }
+}
+
+function formatHmCompactNumber(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return '';
+    return String(Number(n.toFixed(2)));
+}
+
+function getUnitHmTambahan(unitCode) {
+    const uKey = normalizeUnitKey(unitCode);
+    if (!uKey) return 0;
+    const unitObj = Array.isArray(komisioningState)
+        ? komisioningState.find(u => normalizeUnitKey(u.no_unit) === uKey)
+        : null;
+    if (unitObj && unitObj.hm_tambahan !== undefined && unitObj.hm_tambahan !== null && !isNaN(Number(unitObj.hm_tambahan))) {
+        const val = Number(Number(unitObj.hm_tambahan).toFixed(2));
+        if (val > 0) return val;
+    }
+    const localMap = readLocalHmTambahanMap();
+    const localVal = Number(localMap[uKey]);
+    return (Number.isFinite(localVal) && localVal > 0) ? Number(localVal.toFixed(2)) : 0;
+}
+
+function setUnitHmTambahan(unitCode, offsetVal, options = {}) {
+    const { syncCloud = true } = options;
+    const uKey = normalizeUnitKey(unitCode);
+    if (!uKey) return false;
+    const cleanOffset = (Number.isFinite(Number(offsetVal)) && Number(offsetVal) > 0)
+        ? Number(Number(offsetVal).toFixed(2))
+        : 0;
+
+    const prevOffset = getUnitHmTambahan(uKey);
+    const localMap = readLocalHmTambahanMap();
+    if (cleanOffset > 0) localMap[uKey] = cleanOffset;
+    else delete localMap[uKey];
+    writeLocalHmTambahanMap(localMap);
+
+    let unitObj = null;
+    if (Array.isArray(komisioningState)) {
+        unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === uKey) || null;
+        if (unitObj) {
+            unitObj.hm_tambahan = cleanOffset;
+        }
+    }
+
+    const changed = Math.abs(cleanOffset - prevOffset) > 0.0001;
+    if (changed && syncCloud && unitObj && typeof pushKomisioningRowsToSupabase === 'function') {
+        pushKomisioningRowsToSupabase([unitObj]);
+    }
+    return changed;
+}
+
+function parseHmAktualExpression(rawValue) {
+    const cleaned = String(rawValue ?? '').trim().replace(/\s+/g, '').replace(/,/g, '.');
+    if (!cleaned || cleaned === '-') {
+        return { isEmpty: true, isIncompletePlus: false, hmAktual: null, hasPlus: false, detectedOffset: null };
+    }
+
+    if (cleaned.includes('+')) {
+        const parts = cleaned.split('+');
+        const lastPart = parts[parts.length - 1];
+        // Jika baru berupa "16794.6+" tanpa angka meteran di belakangnya, jangan langsung simpan angka offset
+        if (lastPart === '') {
+            return { isEmpty: false, isIncompletePlus: true, hmAktual: null, hasPlus: true, detectedOffset: null };
+        }
+        const nums = parts.map(p => parseFloat(p));
+        if (nums.some(n => !Number.isFinite(n))) {
+            return { isEmpty: false, isIncompletePlus: false, hmAktual: null, hasPlus: true, detectedOffset: null };
+        }
+        const total = Number(nums.reduce((acc, n) => acc + n, 0).toFixed(2));
+        // Semua bagian sebelum tanda "+" terakhir adalah HM Tambahan (offset) untuk disimpan ke unit
+        const offsetSum = Number(nums.slice(0, -1).reduce((acc, n) => acc + n, 0).toFixed(2));
+        return {
+            isEmpty: false,
+            isIncompletePlus: false,
+            hmAktual: total,
+            hasPlus: true,
+            detectedOffset: offsetSum >= 0 ? offsetSum : null
+        };
+    }
+
+    const parsed = parseFloat(cleaned);
+    if (!Number.isFinite(parsed)) {
+        return { isEmpty: false, isIncompletePlus: false, hmAktual: null, hasPlus: false, detectedOffset: null };
+    }
+    return {
+        isEmpty: false,
+        isIncompletePlus: false,
+        hmAktual: Number(parsed.toFixed(2)),
+        hasPlus: false,
+        detectedOffset: null
+    };
+}
+
 function renderHmAktualDisplayHtml(recordKey, unit, dateIso, shift, rowUid, hmAktual) {
     const hasVal = hmAktual !== null && hmAktual !== undefined && !isNaN(Number(hmAktual));
+    const hmTambahan = getUnitHmTambahan(unit);
     const label = hasVal
         ? Number(hmAktual).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         : '-';
     const cls = hasVal
         ? 'font-mono text-gray-800 hover:text-teal-700 hover:underline'
         : 'font-mono text-gray-400 hover:text-teal-600';
+    const titleHint = hasVal
+        ? (hmTambahan > 0
+            ? `Klik untuk edit HM Awal Aktual (HM Tambahan unit: +${formatHmCompactNumber(hmTambahan)})`
+            : 'Klik angka untuk edit HM Awal Aktual')
+        : (hmTambahan > 0
+            ? `Klik untuk isi HM Awal Aktual (otomatis diawali ${formatHmCompactNumber(hmTambahan)}+)`
+            : 'Klik untuk isi HM Awal Aktual (bisa ketik misal 500+444 untuk simpan HM tambahan)');
     return `
                 <button
                     type="button"
                     onclick="startEditHmAktualCell('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}')"
-                    title="${hasVal ? 'Klik angka untuk edit HM Awal Aktual' : 'Klik untuk isi HM Awal Aktual secara manual'}"
+                    title="${escapeHtml(titleHint)}"
                     class="inline-flex items-center min-w-[44px] py-0.5 rounded px-1.5 -mx-1.5 hover:bg-teal-50 transition-colors cursor-pointer ${cls}"
                 >${label}</button>
             `;
@@ -2254,28 +2372,54 @@ function startEditHmAktualCell(recordKey, unit, dateIso, shift, rowUid) {
     if (!cellEl) return;
 
     const existingVal = hmUaRecordsState[recordKey]?.hm_aktual;
-    const prevAttr = (existingVal !== null && existingVal !== undefined && !isNaN(Number(existingVal)))
-        ? Number(existingVal).toFixed(2)
-        : '';
+    const hasExisting = existingVal !== null && existingVal !== undefined && !isNaN(Number(existingVal));
+    const hmTambahan = getUnitHmTambahan(unit);
+
+    const prevAttr = hasExisting ? Number(existingVal).toFixed(2) : '';
+    let initialDisplayVal = prevAttr;
+    let selectStart = 0;
+    let selectEnd = 0;
+
+    if (!hasExisting && hmTambahan > 0) {
+        // Sel kosong '-' pada unit dengan HM tambahan -> otomatis isi "16794.6+" dan kursor di kanan '+'
+        initialDisplayVal = `${formatHmCompactNumber(hmTambahan)}+`;
+        selectStart = initialDisplayVal.length;
+        selectEnd = initialDisplayVal.length;
+    } else if (hasExisting && hmTambahan > 0 && Number(existingVal) >= hmTambahan) {
+        // Edit sel yang sudah terisi pada unit ber-HM tambahan -> tampilkan "16794.6+6334.9" dan sorot bagian meteran
+        const prefix = `${formatHmCompactNumber(hmTambahan)}+`;
+        const meterPart = formatHmCompactNumber(Number(existingVal) - hmTambahan);
+        initialDisplayVal = `${prefix}${meterPart}`;
+        selectStart = prefix.length;
+        selectEnd = initialDisplayVal.length;
+    } else {
+        selectStart = 0;
+        selectEnd = initialDisplayVal.length;
+    }
 
     cellEl.innerHTML = `
                 <input
                     id="hm-act-input-${rowUid}"
-                    type="number"
-                    step="0.01"
-                    data-prev-val="${prevAttr}"
-                    value="${prevAttr}"
-                    placeholder="0.00"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    data-prev-val="${escapeHtml(prevAttr)}"
+                    value="${escapeHtml(initialDisplayVal)}"
+                    placeholder="${hmTambahan > 0 ? `${formatHmCompactNumber(hmTambahan)}+0` : '0.00 atau 500+444'}"
                     oninput="updateHmAktualManual('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', this.value, '${rowUid}')"
                     onkeydown="handleHmAktualKeydown(event, '${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}')"
                     onblur="commitHmAktualEdit('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}')"
-                    class="w-28 px-2 py-0.5 rounded-lg border border-teal-400 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    class="w-36 px-2 py-0.5 rounded-lg border border-teal-400 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
             `;
     const inputEl = document.getElementById(`hm-act-input-${rowUid}`);
     if (inputEl) {
         inputEl.focus();
-        inputEl.select();
+        try {
+            inputEl.setSelectionRange(selectStart, selectEnd);
+        } catch (_) {
+            inputEl.select();
+        }
     }
 }
 
@@ -2300,7 +2444,30 @@ function handleHmAktualKeydown(event, recordKey, unit, dateIso, shift, rowUid) {
 function commitHmAktualEdit(recordKey, unit, dateIso, shift, rowUid) {
     const inputEl = document.getElementById(`hm-act-input-${rowUid}`);
     if (!inputEl || inputEl.dataset.cancelled === '1') return;
-    updateHmAktualManual(recordKey, unit, dateIso, shift, inputEl.value, rowUid);
+
+    const rawVal = inputEl.value;
+    const prevRaw = inputEl.getAttribute('data-prev-val') || '';
+    const parsedExpr = parseHmAktualExpression(rawVal);
+
+    // Jika ada format "offset+meter" lengkap (mis. 500+444 atau 16794.6+6334.9), rekam HM tambahan ke unit & Supabase
+    if (parsedExpr.hasPlus && !parsedExpr.isIncompletePlus && parsedExpr.hmAktual !== null && parsedExpr.detectedOffset !== null) {
+        const offsetChanged = setUnitHmTambahan(unit, parsedExpr.detectedOffset, { syncCloud: true });
+        if (offsetChanged && typeof showToast === 'function') {
+            const labelOff = parsedExpr.detectedOffset > 0
+                ? `HM Tambahan ${formatHmCompactNumber(parsedExpr.detectedOffset)}+ untuk ${unit} tersimpan otomatis`
+                : `HM Tambahan untuk ${unit} direset ke 0`;
+            showToast(labelOff, 'success');
+        }
+    }
+
+    updateHmAktualManual(recordKey, unit, dateIso, shift, rawVal, rowUid);
+
+    const rec = hmUaRecordsState[recordKey];
+    const nextStr = (rec && rec.hm_aktual !== null && rec.hm_aktual !== undefined) ? Number(rec.hm_aktual).toFixed(2) : '';
+    if (nextStr !== prevRaw && rec && typeof pushHmUaDailyToSupabase === 'function') {
+        pushHmUaDailyToSupabase([[recordKey, rec]]);
+    }
+
     const cellEl = document.getElementById(`hm-act-cell-${rowUid}`);
     if (cellEl) {
         const hmAktual = hmUaRecordsState[recordKey]?.hm_aktual ?? null;
@@ -2309,9 +2476,8 @@ function commitHmAktualEdit(recordKey, unit, dateIso, shift, rowUid) {
 }
 
 function updateHmAktualManual(recordKey, unit, dateIso, shift, rawValue, rowUid) {
-    const cleaned = String(rawValue ?? '').trim().replace(/,/g, '.');
-    const parsed = cleaned === '' ? null : parseFloat(cleaned);
-    const hmAktual = (parsed !== null && !isNaN(parsed)) ? Number(parsed.toFixed(2)) : null;
+    const parsedExpr = parseHmAktualExpression(rawValue);
+    const hmAktual = parsedExpr.hmAktual;
 
     if (!hmUaRecordsState[recordKey]) {
         hmUaRecordsState[recordKey] = {
