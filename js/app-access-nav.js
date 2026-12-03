@@ -4294,9 +4294,12 @@ function ensureMobileNotifBellButton() {
     if (typeof document === 'undefined') return null;
     let btn = document.getElementById('btn-mobile-notif-bell');
     const header = document.querySelector('#app-main-shell > header');
-    const syncBtn = document.getElementById('btn-sync-cloud');
+    const submenuBtn = document.getElementById('btn-mobile-submenu-drawer');
+    const syncIcon = document.getElementById('sync-icon');
+    const syncBtn = syncIcon?.closest('button') || document.getElementById('btn-sync-cloud');
     const datePill = document.getElementById('current-date-pill');
-    const rightActions = syncBtn?.parentElement
+    const rightActions = submenuBtn?.parentElement
+        || syncBtn?.parentElement
         || datePill?.parentElement
         || (header ? Array.from(header.children).find(el => el.id !== 'mobile-header-brand-center' && el !== header.firstElementChild) : null);
     if (!rightActions) return null;
@@ -4307,16 +4310,17 @@ function ensureMobileNotifBellButton() {
         btn.id = 'btn-mobile-notif-bell';
         btn.title = 'Notifikasi Informasi & Masa Berlaku Dokumen';
         btn.setAttribute('onclick', 'togglePantauNotifDrawer()');
-        btn.className = 'w-9 h-9 rounded-xl border border-gray-200 bg-white/80 hover:bg-gray-50 text-gray-600 inline-flex items-center justify-center transition-colors shrink-0';
-        btn.innerHTML = '<i class="fa-regular fa-bell text-sm"></i><span id="mobile-notif-badge" class="hidden">0</span>';
+        btn.className = 'w-8 h-8 rounded-xl border border-gray-200 bg-white/80 hover:bg-gray-50 text-gray-600 inline-flex items-center justify-center transition-colors shrink-0';
+        btn.innerHTML = '<i class="fa-regular fa-bell text-xs"></i><span id="mobile-notif-badge" class="hidden">0</span>';
     }
 
-    if (btn.parentElement !== rightActions) {
-        if (syncBtn && syncBtn.parentNode === rightActions) {
-            rightActions.insertBefore(btn, syncBtn);
-        } else {
-            rightActions.appendChild(btn);
+    // Pastikan tombol lonceng selalu berada tepat sebelum tombol garis 3 (#btn-mobile-submenu-drawer)
+    if (submenuBtn && submenuBtn.parentNode === rightActions) {
+        if (btn.parentElement !== rightActions || btn.nextElementSibling !== submenuBtn) {
+            rightActions.insertBefore(btn, submenuBtn);
         }
+    } else if (btn.parentElement !== rightActions) {
+        rightActions.appendChild(btn);
     }
     return btn;
 }
