@@ -1653,12 +1653,12 @@ function initUniversalTableDragScroll() {
             return;
         }
 
-        // Pada Roster SE: bila Mode Blok AKTIF atau Ctrl/Shift ditekan atau drag tombol nomor baris -> biarkan fitur blok sel bekerja penuh
+        // Pada Roster SE: bila Mode Blok AKTIF atau Ctrl/Shift ditekan atau drag tombol nomor/urutan baris -> biarkan fitur blok/reorder bekerja penuh
         const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
         if (isRosterWrap) {
             const blockModeOn = typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
             if (blockModeOn || e.ctrlKey || e.metaKey || e.shiftKey) return;
-            if (target.closest('.roster-row-select-btn')) return;
+            if (target.closest('.roster-row-select-btn, [data-roster-drag-handle="1"]')) return;
         }
 
         const now = performance.now();

@@ -440,7 +440,29 @@ function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAcces
     return false;
 }
 
+function ensureMobileHeaderBrandLogo() {
+    const header = document.querySelector('#app-main-shell > header');
+    if (!header || header.querySelector('#mobile-header-brand-center')) return;
+    const brandWrap = document.createElement('div');
+    brandWrap.id = 'mobile-header-brand-center';
+    brandWrap.className = 'mobile-header-brand-center lg:hidden';
+    brandWrap.setAttribute('aria-label', 'PANTAU SE');
+    brandWrap.innerHTML = `
+        <img src="https://lh3.googleusercontent.com/d/1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR"
+            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR&sz=w600';}"
+            alt="PANTAU SE" class="mobile-brand-logo-light select-none" draggable="false">
+        <span class="mobile-brand-logo-dark select-none">
+            <span class="mobile-brand-pantau-text">PANTAU</span>
+            <img src="https://lh3.googleusercontent.com/d/1_KcyfAgnSHAVqitfBtZO0gvi_aUNW65F"
+                onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
+                alt="SE" class="mobile-brand-se-icon select-none" draggable="false">
+        </span>
+    `;
+    header.appendChild(brandWrap);
+}
+
 function updateMobileNavigationUi(activeSection = currentSection, activeSub = currentSubSection) {
+    ensureMobileHeaderBrandLogo();
     const role = getNormalizedAccessRole();
     const grid = document.getElementById('mobile-bottom-nav-grid');
     const dockEl = document.getElementById('mobile-bottom-nav-dock');
@@ -1772,7 +1794,7 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'atr-top-actions', selectors: ['#btn-atr-download', '#btn-atr-open-upload'] },
     { key: 'atr-monthly-actions', selectors: ['#atr-view-monthly button[onclick="openPunishmentModal()"]'] },
     { key: 'atr-punishment-actions', selectors: ['#atr-view-punishment button[onclick="openPunishmentModal()"]'] },
-    { key: 'absensi-actions', selectors: ['#btn-absensi-open-upload'] },
+    { key: 'absensi-actions', selectors: ['#btn-absensi-download', '#btn-absensi-open-upload'] },
     { key: 'hmua-actions', selectors: ['#btn-hmua-open-upload'] },
     { key: 'rental-actions', selectors: ['#utilitas-tab-rental button[onclick="openRentalModal()"]'] },
     { key: 'crane-actions', selectors: ['#utilitas-tab-crane button[onclick="openCraneScheduleModal()"]'] },
@@ -3191,6 +3213,7 @@ function applyRoleAccessAndNavigationUi() {
 if (typeof document !== 'undefined') {
     document.addEventListener('DOMContentLoaded', () => {
         initPantauThemeSystem();
+        ensureMobileHeaderBrandLogo();
         initUniversalSearchClearButtons();
         initMobileMinimalToolbars();
         initMobileDockScrollGlass();

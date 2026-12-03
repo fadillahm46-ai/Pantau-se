@@ -666,14 +666,7 @@ function renderRosterPicBar() {
             `;
         }
 
-        const dotLegendHtml = `
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold" title="Sel bertitik biru berarti kode settingan khusus unit/area berhasil terbaca dari Master Kode Roster">
-                <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                <span>Titik Biru = Settingan Khusus Terbaca</span>
-            </span>
-        `;
-
-        wrap.innerHTML = `${picLabelHtml}${statusHtml}${dotLegendHtml}`;
+        wrap.innerHTML = `${picLabelHtml}${statusHtml}`;
         return;
     }
 
@@ -738,14 +731,7 @@ function renderRosterPicBar() {
         `;
     }
 
-    const dotLegendHtml = `
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-semibold" title="Sel bertitik biru berarti kode settingan khusus unit/area berhasil terbaca dari Master Kode Roster">
-            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-            <span>Titik Biru = Settingan Khusus Terbaca</span>
-        </span>
-    `;
-
-    wrap.innerHTML = `${picBadgeHtml}${rightHtml}${dotLegendHtml}`;
+    wrap.innerHTML = `${picBadgeHtml}${rightHtml}`;
 }
 
 function syncRosterCategoryBarForUser() {
@@ -1033,6 +1019,374 @@ function toggleRosterSort(column) {
 let rosterTablePage = 1;
 let rosterTablePageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
 let rosterTableLastSig = '';
+const PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY = 'pantau_se_roster_custom_order_v1';
+let _rosterCustomOrderBootApplied = false;
+let _rosterRowReorderDrag = null;
+
+function getRosterRowOrderKey(row) {
+    const nrp = String(row?.nrp || '').trim().toUpperCase();
+    if (nrp && nrp !== '-') return nrp;
+    return row?.id !== undefined && row?.id !== null ? `ID:${row.id}` : '';
+}
+
+function readRosterCustomOrderLocal() {
+    try {
+        const raw = localStorage.getItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.map(x => String(x || '').trim()).filter(Boolean) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function saveRosterCustomOrderLocal(list = rosterState) {
+    if (!Array.isArray(list)) return;
+    const seen = new Set();
+    const keys = [];
+    list.forEach((row) => {
+        const k = getRosterRowOrderKey(row);
+        if (k && !seen.has(k)) {
+            seen.add(k);
+            keys.push(k);
+        }
+    });
+    try {
+        localStorage.setItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY, JSON.stringify(keys));
+    } catch (_) { /* ignore quota */ }
+}
+
+function applySavedRosterCustomOrder(list) {
+    if (!Array.isArray(list) || list.length <= 1) return list;
+    const saved = readRosterCustomOrderLocal();
+    if (!saved.length) return list;
+    const rankMap = new Map();
+    saved.forEach((k, idx) => {
+        if (!rankMap.has(k)) rankMap.set(k, idx);
+    });
+    let matched = false;
+    for (let i = 0; i < list.length; i++) {
+        if (rankMap.has(getRosterRowOrderKey(list[i]))) {
+            matched = true;
+            break;
+        }
+    }
+    if (!matched) return list;
+
+    const indexed = list.map((row, origIdx) => {
+        const key = getRosterRowOrderKey(row);
+        const rank = rankMap.has(key) ? rankMap.get(key) : (1000000 + origIdx);
+        return { row, rank, origIdx };
+    });
+    indexed.sort((a, b) => (a.rank - b.rank) || (a.origIdx - b.origIdx));
+    for (let i = 0; i < indexed.length; i++) {
+        list[i] = indexed[i].row;
+    }
+    return list;
+}
+
+function syncRosterTbodyRowMetaAfterReorder() {
+    const tbody = document.getElementById('roster-table-body');
+    if (!tbody) return;
+    const trs = Array.from(tbody.querySelectorAll('tr[data-roster-row-id]'));
+    const totalRows = Array.isArray(window.rosterFilteredIds) ? window.rosterFilteredIds.length : trs.length;
+    const effSize = typeof resolveEffectivePageSize === 'function'
+        ? resolveEffectivePageSize(rosterTablePageSize, totalRows)
+        : (rosterTablePageSize === 'all' ? Math.max(1, totalRows) : (parseInt(rosterTablePageSize, 10) || 50));
+    const startIdx = (Math.max(1, rosterTablePage) - 1) * effSize;
+
+    trs.forEach((tr, idx) => {
+        const displayNo = startIdx + idx + 1;
+        const isAlt = idx % 2 === 1;
+        tr.classList.toggle('bg-gray-50', isAlt);
+        tr.classList.toggle('bg-white', !isAlt);
+
+        const stickyTds = tr.querySelectorAll('td.sticky, td[class*="sm:sticky"]');
+        stickyTds.forEach((td) => {
+            td.classList.toggle('bg-gray-50', isAlt);
+            td.classList.toggle('bg-white', !isAlt);
+        });
+
+        const selectBtn = tr.querySelector('.roster-row-select-btn');
+        if (selectBtn) {
+            selectBtn.dataset.rowSelect = String(idx);
+            selectBtn.textContent = String(displayNo);
+        }
+
+        tr.querySelectorAll('input.roster-grid-input[data-row-idx]').forEach((inp) => {
+            inp.dataset.rowIdx = String(idx);
+        });
+    });
+}
+
+function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr) {
+    if (!sourceId || !targetId || Number(sourceId) === Number(targetId)) return false;
+
+    // Jika sedang aktif sort kolom, kunci urutan tampilan saat ini ke rosterState lalu reset sort agar drag manual berlaku
+    let hadActiveSort = false;
+    if (rosterSortState && rosterSortState.column && rosterSortState.direction !== 'none') {
+        hadActiveSort = true;
+        const tbody = document.getElementById('roster-table-body');
+        if (tbody) {
+            const visibleIds = Array.from(tbody.querySelectorAll('tr[data-roster-row-id]'))
+                .map(tr => Number(tr.dataset.rosterRowId))
+                .filter(Boolean);
+            const visSet = new Set(visibleIds);
+            const visRowMap = new Map(rosterState.filter(r => visSet.has(Number(r.id))).map(r => [Number(r.id), r]));
+            const orderedVisRows = visibleIds.map(id => visRowMap.get(id)).filter(Boolean);
+            let vi = 0;
+            rosterState = rosterState.map(r => (visSet.has(Number(r.id)) && vi < orderedVisRows.length) ? orderedVisRows[vi++] : r);
+        }
+        rosterSortState = { column: null, direction: 'none' };
+        const thead = document.getElementById('roster-table-head');
+        if (thead) {
+            thead.querySelectorAll('i.fa-sort-up, i.fa-sort-down').forEach((ic) => {
+                ic.classList.remove('fa-sort-up', 'fa-sort-down', 'text-teal-600');
+                ic.classList.add('fa-sort', 'text-gray-300');
+            });
+        }
+    }
+
+    const fromIdx = rosterState.findIndex(r => Number(r.id) === Number(sourceId));
+    if (fromIdx < 0) return false;
+    const [moved] = rosterState.splice(fromIdx, 1);
+    const targetIdx = rosterState.findIndex(r => Number(r.id) === Number(targetId));
+    if (targetIdx < 0) {
+        rosterState.splice(fromIdx, 0, moved);
+        return false;
+    }
+    const insertAt = dropPos === 'after' ? targetIdx + 1 : targetIdx;
+    rosterState.splice(insertAt, 0, moved);
+
+    saveRosterCustomOrderLocal(rosterState);
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+
+    const tbody = document.getElementById('roster-table-body');
+    if (tbody && sourceTr && targetTr && sourceTr.parentElement === tbody && targetTr.parentElement === tbody) {
+        const refNode = dropPos === 'after' ? targetTr.nextSibling : targetTr;
+        if (refNode !== sourceTr) {
+            tbody.insertBefore(sourceTr, refNode);
+        }
+        window.rosterFilteredIds = getFilteredRosterRows().map(r => String(r.id));
+        syncRosterTbodyRowMetaAfterReorder();
+        clearRosterGridSelection(false);
+
+        sourceTr.classList.remove('roster-row-just-moved');
+        void sourceTr.offsetWidth;
+        sourceTr.classList.add('roster-row-just-moved');
+        setTimeout(() => sourceTr.classList.remove('roster-row-just-moved'), 560);
+    } else if (hadActiveSort || !tbody) {
+        renderRosterTable();
+    }
+
+    requestAnimationFrame(() => {
+        if (typeof renderRosterInfoPanel === 'function') renderRosterInfoPanel();
+        const dailySec = document.getElementById('roster-daily-view');
+        if (dailySec && !dailySec.classList.contains('hidden') && typeof renderRosterDailyView === 'function') {
+            renderRosterDailyView();
+        }
+    });
+    return true;
+}
+
+function handleRosterRowReorderPointerDown(event, rowId) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (typeof getCurrentRosterActor === 'function' && getCurrentRosterActor().type === 'karyawan') return;
+
+    event.stopPropagation();
+    event.preventDefault();
+
+    if (typeof activeRosterGridInputEl !== 'undefined' && activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
+        if (typeof commitRosterGridInput === 'function') commitRosterGridInput(activeRosterGridInputEl, false);
+    }
+
+    const handleBtn = event.currentTarget;
+    const sourceTr = handleBtn?.closest('tr[data-roster-row-id]');
+    const tbody = document.getElementById('roster-table-body');
+    if (!sourceTr || !tbody) return;
+
+    const scrollWrap = tbody.closest('.overflow-auto, .overflow-x-auto');
+    const rowData = rosterState.find(r => Number(r.id) === Number(rowId));
+    const cleanName = typeof stripLegacyTiaSuffix === 'function'
+        ? stripLegacyTiaSuffix(rowData?.nama || '')
+        : String(rowData?.nama || '').trim();
+    const rowNoTxt = sourceTr.querySelector('.roster-row-select-btn')?.textContent?.trim() || '';
+
+    const state = {
+        sourceId: Number(rowId),
+        sourceTr,
+        tbody,
+        scrollWrap,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        dragging: false,
+        ghostEl: null,
+        dropTargetTr: null,
+        dropPos: 'before',
+        rafId: null
+    };
+
+    const clearDropIndicators = () => {
+        tbody.querySelectorAll('tr.roster-drop-before, tr.roster-drop-after').forEach((tr) => {
+            tr.classList.remove('roster-drop-before', 'roster-drop-after');
+        });
+    };
+
+    const startDragging = () => {
+        state.dragging = true;
+        document.body.classList.add('roster-row-reordering');
+        sourceTr.classList.add('roster-row-is-dragging');
+
+        const ghost = document.createElement('div');
+        ghost.className = 'roster-row-drag-ghost';
+        const unitLabel = rowData?.unit && rowData.unit !== '-' ? ` • ${escapeHtml(rowData.unit)}` : '';
+        ghost.innerHTML = `
+            <i class="fa-solid fa-grip-vertical opacity-60"></i>
+            ${rowNoTxt ? `<span class="font-mono opacity-70">#${escapeHtml(rowNoTxt)}</span>` : ''}
+            <span class="truncate max-w-[190px]">${escapeHtml(cleanName || rowData?.nrp || 'Baris Roster')}</span>
+            <span class="text-[9.5px] font-mono opacity-65">${escapeHtml(rowData?.nrp || '')}${unitLabel}</span>
+        `;
+        ghost.style.transform = `translate3d(${state.lastX + 14}px, ${state.lastY - 18}px, 0)`;
+        document.body.appendChild(ghost);
+        state.ghostEl = ghost;
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) { /* ignore */ }
+    };
+
+    const updateDropTarget = () => {
+        const rows = Array.from(tbody.querySelectorAll('tr[data-roster-row-id]'));
+        if (!rows.length) return;
+        let targetTr = null;
+        let pos = 'before';
+        const y = state.lastY;
+
+        const firstRect = rows[0].getBoundingClientRect();
+        const lastRect = rows[rows.length - 1].getBoundingClientRect();
+        if (y <= firstRect.top) {
+            targetTr = rows[0];
+            pos = 'before';
+        } else if (y >= lastRect.bottom) {
+            targetTr = rows[rows.length - 1];
+            pos = 'after';
+        } else {
+            let bestDist = Infinity;
+            for (let i = 0; i < rows.length; i++) {
+                const r = rows[i].getBoundingClientRect();
+                if (y >= r.top && y <= r.bottom) {
+                    targetTr = rows[i];
+                    pos = y < (r.top + r.height / 2) ? 'before' : 'after';
+                    break;
+                }
+                const mid = r.top + r.height / 2;
+                const d = Math.abs(y - mid);
+                if (d < bestDist) {
+                    bestDist = d;
+                    targetTr = rows[i];
+                    pos = y < mid ? 'before' : 'after';
+                }
+            }
+        }
+
+        if (targetTr === sourceTr) {
+            if (state.dropTargetTr) clearDropIndicators();
+            state.dropTargetTr = null;
+            return;
+        }
+        if (targetTr !== state.dropTargetTr || pos !== state.dropPos) {
+            clearDropIndicators();
+            state.dropTargetTr = targetTr;
+            state.dropPos = pos;
+            if (targetTr) {
+                targetTr.classList.add(pos === 'before' ? 'roster-drop-before' : 'roster-drop-after');
+            }
+        }
+    };
+
+    const tickDrag = () => {
+        state.rafId = null;
+        if (!state.dragging || !state.ghostEl) return;
+        const maxX = Math.max(20, (window.innerWidth || 1000) - 240);
+        const gx = Math.min(maxX, Math.max(8, state.lastX + 14));
+        const gy = Math.max(8, state.lastY - 18);
+        state.ghostEl.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+
+        // Auto-scroll vertikal pada kontainer tabel atau window bila mendekati tepi
+        let scrolled = false;
+        if (scrollWrap && scrollWrap.scrollHeight > scrollWrap.clientHeight + 4) {
+            const wr = scrollWrap.getBoundingClientRect();
+            if (state.lastY < wr.top + 56) {
+                scrollWrap.scrollTop -= 10;
+                scrolled = true;
+            } else if (state.lastY > wr.bottom - 56) {
+                scrollWrap.scrollTop += 10;
+                scrolled = true;
+            }
+        } else {
+            const vh = window.innerHeight || 800;
+            if (state.lastY < 64) {
+                window.scrollBy(0, -10);
+                scrolled = true;
+            } else if (state.lastY > vh - 64) {
+                window.scrollBy(0, 10);
+                scrolled = true;
+            }
+        }
+
+        updateDropTarget();
+        if (scrolled) {
+            state.rafId = requestAnimationFrame(tickDrag);
+        }
+    };
+
+    const onMove = (ev) => {
+        if (ev.pointerId !== state.pointerId) return;
+        state.lastX = ev.clientX;
+        state.lastY = ev.clientY;
+        if (!state.dragging) {
+            if (Math.abs(ev.clientY - state.startY) < 4 && Math.abs(ev.clientX - state.startX) < 6) return;
+            startDragging();
+        }
+        ev.preventDefault();
+        if (!state.rafId) {
+            state.rafId = requestAnimationFrame(tickDrag);
+        }
+    };
+
+    const onEnd = (ev) => {
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== state.pointerId) return;
+        window.removeEventListener('pointermove', onMove, { capture: true });
+        window.removeEventListener('pointerup', onEnd, { capture: true });
+        window.removeEventListener('pointercancel', onEnd, { capture: true });
+
+        if (state.rafId) {
+            cancelAnimationFrame(state.rafId);
+            state.rafId = null;
+        }
+        const targetTr = state.dropTargetTr;
+        const dropPos = state.dropPos;
+        const wasDragging = state.dragging;
+
+        clearDropIndicators();
+        sourceTr.classList.remove('roster-row-is-dragging');
+        document.body.classList.remove('roster-row-reordering');
+        if (state.ghostEl) {
+            state.ghostEl.remove();
+            state.ghostEl = null;
+        }
+        if (_rosterRowReorderDrag === state) _rosterRowReorderDrag = null;
+
+        if (wasDragging && targetTr && targetTr !== sourceTr) {
+            const targetId = Number(targetTr.dataset.rosterRowId);
+            commitRosterRowDragMove(state.sourceId, targetId, dropPos, sourceTr, targetTr);
+        }
+    };
+
+    _rosterRowReorderDrag = state;
+    window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+    window.addEventListener('pointerup', onEnd, { capture: true });
+    window.addEventListener('pointercancel', onEnd, { capture: true });
+}
 
 function renderRosterTable() {
     const thead = document.getElementById('roster-table-head');
@@ -1105,6 +1459,11 @@ function renderRosterTable() {
                 </tr>
             `;
 
+    if (!_rosterCustomOrderBootApplied && Array.isArray(rosterState) && rosterState.length > 1) {
+        _rosterCustomOrderBootApplied = true;
+        applySavedRosterCustomOrder(rosterState);
+    }
+
     let rows = getFilteredRosterRows();
 
     if (rosterSortState.column && rosterSortState.direction !== 'none') {
@@ -1168,9 +1527,10 @@ function renderRosterTable() {
                 ? `Terkunci — hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
                 : 'Terkunci — PIC roster belum ditentukan. Hubungi Admin.');
 
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const noCellHtml = isViewOnlyUser
             ? `<span class="font-mono text-gray-500 px-1">${displayNo}</span>`
-            : `<button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, ${idx})" ontouchstart="handleRosterRowHeaderTouchStart(event, ${idx})" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-1">${displayNo}</button>`;
+            : `<div class="inline-flex items-center justify-center gap-0.5 w-full"><button type="button" data-roster-drag-handle="1" data-roster-row-id="${Number(r.id)}" onpointerdown="handleRosterRowReorderPointerDown(event, ${Number(r.id)})" title="Tahan &amp; seret naik/turun untuk memindahkan urutan ${escapeHtml(cleanNama)}" aria-label="Geser urutan ${escapeHtml(cleanNama)}" class="roster-row-drag-handle inline-flex items-center justify-center w-3.5 h-5 rounded text-gray-400 hover:text-teal-600 hover:bg-gray-100/80 cursor-grab active:cursor-grabbing touch-none shrink-0"><i class="fa-solid fa-grip-vertical text-[8.5px] pointer-events-none"></i></button><button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, Number(this.dataset.rowSelect))" ontouchstart="handleRosterRowHeaderTouchStart(event, Number(this.dataset.rowSelect))" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-0.5">${displayNo}</button></div>`;
 
         const linkedMp = typeof findManpowerForRosterRow === 'function'
             ? findManpowerForRosterRow(r)
@@ -1184,7 +1544,6 @@ function renderRosterTable() {
             ? `<div class="flex items-center gap-1.5 max-w-full min-w-0"><span class="font-mono text-teal-700 text-left truncate min-w-0">${escapeHtml(r.nrp)}</span>${domisiliBadgeHtml}</div>`
             : `<button type="button" onclick="openRosterPersonInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? 'Klik untuk ubah personil dari Master Data Manpower' : lockedHint)}" class="text-left ${canEditRow ? 'cursor-pointer group/nrp' : 'cursor-not-allowed opacity-90'} max-w-full w-full block"><div class="flex items-center gap-1.5 max-w-full min-w-0"><span class="font-mono text-teal-700 ${canEditRow ? 'group-hover/nrp:underline' : ''} truncate min-w-0">${escapeHtml(r.nrp)}</span>${domisiliBadgeHtml}</div></button>`;
 
-        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const tiaType = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(linkedMp, r.jabatan) : '';
         const tiaBadgeHtml = tiaType
             ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none">${escapeHtml(tiaType)}</span>`
@@ -1207,8 +1566,8 @@ function renderRosterTable() {
         const lockedCursorCls = isViewOnlyUser ? 'cursor-default' : 'cursor-not-allowed select-none';
 
         return `
-                    <tr class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
-                        <td class="py-2 px-1.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
+                    <tr data-roster-row-id="${Number(r.id)}" data-roster-nrp="${escapeHtml(r.nrp || '')}" class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
+                        <td class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
                             ${noCellHtml}
                         </td>
                         <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
@@ -1378,6 +1737,22 @@ const ROSTER_ALERT_UNIT_ALIASES = {
 
 // Unit parkir pada Shift 2 (hanya beroperasi Shift 1, sehingga tidak ada keterangan Unit Kosong Shift 2)
 const ROSTER_ALERT_SHIFT1_ONLY_UNITS = new Set(['GR501', 'MC7001']);
+
+/**
+ * Mendeteksi unit Lowboy (Helper Lowboy hanya ada di Shift 1 / siang, tidak ada manpower malam Shift 2)
+ * sehingga keterangan Unit Kosong Shift 2 tidak dimunculkan di Layar Informasi Settingan Rigger & Helper Lowboy.
+ */
+function isHelperLowboyUnitForRosterAlert(unitObj, uKey, monthRoster = []) {
+    const cleanKey = String(uKey || '').trim().toUpperCase();
+    if (/^LB\d*/i.test(cleanKey)) return true;
+    const txt = `${unitObj?.no_unit || ''} ${unitObj?.model_tipe || ''}`.toLowerCase();
+    if (txt.includes('lowboy')) return true;
+    return (Array.isArray(monthRoster) ? monthRoster : []).some(r => {
+        const role = String(r?.jabatan || '').trim().toLowerCase();
+        if (!role.includes('lowboy') && !role.includes('helper')) return false;
+        return canonicalizeRosterUnitKey(r?.unit, 'rigger-lowboy') === cleanKey;
+    });
+}
 
 /**
  * Mendeteksi unit Water Truck (WT) yang disetting di area HAULING (mis. WS HAULING / BACKUP HAULING) secara dinamis.
@@ -1922,7 +2297,10 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 unitCoverageByShift[uKey][shiftName].push(r);
             }
 
-            if (conflictGrp) {
+            // Operator Exca & Dozer tidak memakai no lambung spesifik unit (mis. PC200/D85), sehingga tidak perlu alert Double Settingan
+            const skipDoubleSettingForRole = scopeKey === 'operator-exca-dozer'
+                || matchesRosterSubMenu(r.jabatan, 'operator-exca-dozer');
+            if (conflictGrp && !skipDoubleSettingForRole) {
                 const cKey = `${uKey}::${conflictGrp.key}`;
                 if (!unitConflictByGroup[cKey]) {
                     unitConflictByGroup[cKey] = {
@@ -1943,7 +2321,8 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
             scopedUnits.forEach(u => {
                 const uKey = canonicalizeRosterUnitKey(u.no_unit, scopeKey);
                 const skipShift2 = ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
-                    || (scopeKey === 'washingman' && haulingWtKeysForWashman.has(uKey));
+                    || (scopeKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
+                    || (scopeKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
                 const hasS1 = (unitCoverageByShift[uKey]?.['Shift 1']?.length || 0) > 0;
                 const hasS2 = skipShift2
                     ? true
@@ -3919,6 +4298,11 @@ function downloadRosterAllExcel() {
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
+
+    if (!_rosterCustomOrderBootApplied && Array.isArray(rosterState) && rosterState.length > 1) {
+        _rosterCustomOrderBootApplied = true;
+        applySavedRosterCustomOrder(rosterState);
+    }
 
     let rows = getFilteredRosterRows();
     if (rosterSortState.column && rosterSortState.direction !== 'none') {

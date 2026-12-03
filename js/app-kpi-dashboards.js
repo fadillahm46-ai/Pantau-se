@@ -11,11 +11,16 @@ let activeKpiSeTab = 'lifting';
 const kpiSeChartInstances = {};
 const PANTAU_GL_PHOTOS_LS_KEY = 'pantau_se_gl_photos_v1';
 const PANTAU_GL_BOARD_LS_KEY = 'pantau_se_kpi_gl_board_v1';
+const PANTAU_GL_PHOTO_POS_LS_KEY = 'pantau_se_kpi_gl_photo_pos_v1';
 let _pendingKpiGlPhotoMpKey = '';
 let kpiPengawasBoardState = null;
 let kpiGlReorderMode = false;
 let _kpiGlDraggingKey = '';
 let _kpiGlUploadingPhotoKey = '';
+let _kpiGlOrderPushTimer = null;
+let _kpiGlCardPointerDrag = null;
+let _kpiGlPhotoPressState = null;
+let _kpiGlPhotoSuppressClickUntil = 0;
 
 /* ---------------------------------------------------------------------
  * 1. HELPER PARSING & FORMATTING (DURASI, JAM, TANGGAL, WARNA)
@@ -2231,9 +2236,9 @@ function renderKpiSeUaHmDashboard() {
         const key = typeof normalizeUnitKey === 'function'
             ? normalizeUnitKey(noUnit)
             : String(noUnit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (key === 'GR501' || /^GR/.test(key)) return 1;
-        if (key === 'MC7001' || /^MC/.test(key)) return 2;
-        if (key === 'LB5801' || key === 'LB8501' || /^LB/.test(key)) return 3;
+        if (key === 'LB5801' || key === 'LB8501' || /^LB/.test(key)) return 1;
+        if (key === 'GR501' || /^GR/.test(key)) return 2;
+        if (key === 'MC7001' || /^MC/.test(key)) return 3;
         return 0;
     };
     const orderedLiftingUnits = liftingUnits
@@ -2294,7 +2299,7 @@ function renderKpiSeUaHmDashboard() {
             mtdPct = (Number(upMtd.total) / mtdDenom) * 100;
         }
 
-        const isSingleShiftOnly = /^(MC|GR)/i.test(String(unit.no_unit || '').trim()) && nightHm === 0;
+        const isSingleShiftOnly = /^(MC|GR|LB)/i.test(String(unit.no_unit || '').trim());
         const totalHm = dayHm + nightHm;
         const dayPct = isSingleShiftOnly ? null : (shiftWeeklyTarget > 0 ? (dayHm / shiftWeeklyTarget) * 100 : 0);
         const nightPct = isSingleShiftOnly ? null : (shiftWeeklyTarget > 0 ? (nightHm / shiftWeeklyTarget) * 100 : 0);
@@ -2719,6 +2724,188 @@ function saveKpiGlPhotoLocal(mpKey, dataUrl) {
     } catch (_) { /* ignore */ }
 }
 
+function readKpiGlPhotoPosMap() {
+    try {
+        const raw = localStorage.getItem(PANTAU_GL_PHOTO_POS_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function getKpiGlPhotoPos(mpKey) {
+    const key = normalizeKpiGlBoardKey(mpKey);
+    const map = readKpiGlPhotoPosMap();
+    const saved = key ? map[key] : null;
+    const x = Number(saved?.x);
+    const y = Number(saved?.y);
+    return {
+        x: Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : 50,
+        y: Number.isFinite(y) ? Math.min(100, Math.max(0, y)) : 50
+    };
+}
+
+function saveKpiGlPhotoPos(mpKey, x, y) {
+    const key = normalizeKpiGlBoardKey(mpKey);
+    if (!key) return;
+    const clampVal = (v) => Math.round(Math.min(100, Math.max(0, Number(v) || 0)) * 10) / 10;
+    try {
+        const map = readKpiGlPhotoPosMap();
+        map[key] = { x: clampVal(x), y: clampVal(y) };
+        localStorage.setItem(PANTAU_GL_PHOTO_POS_LS_KEY, JSON.stringify(map));
+    } catch (_) { /* ignore */ }
+}
+
+function handleKpiGlPhotoClick(event, mpKey) {
+    if (kpiGlReorderMode) return;
+    if (Date.now() < _kpiGlPhotoSuppressClickUntil) {
+        event?.preventDefault?.();
+        event?.stopPropagation?.();
+        return;
+    }
+    triggerKpiGlPhotoUpload(mpKey);
+}
+
+function showKpiGlPhotoPanPill(boxEl, text, isSaved = false) {
+    if (!boxEl) return null;
+    let pill = boxEl.querySelector('.kpi-gl-photo-pan-pill');
+    if (!pill) {
+        pill = document.createElement('span');
+        pill.className = 'kpi-gl-photo-pan-pill';
+        boxEl.appendChild(pill);
+    }
+    pill.textContent = text;
+    pill.classList.toggle('is-saved', Boolean(isSaved));
+    return pill;
+}
+
+function clearKpiGlPhotoPanPill(boxEl) {
+    if (!boxEl) return;
+    boxEl.querySelectorAll('.kpi-gl-photo-pan-pill').forEach(el => el.remove());
+}
+
+function handleKpiGlPhotoPointerDown(event, mpKey, hasPhoto) {
+    if (kpiGlReorderMode || !hasPhoto) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+    const btnEl = event.currentTarget;
+    const boxEl = btnEl?.querySelector('.kpi-gl-photo-box');
+    const imgEl = boxEl?.querySelector('img');
+    if (!btnEl || !boxEl || !imgEl) return;
+
+    const key = normalizeKpiGlBoardKey(mpKey);
+    const startPos = getKpiGlPhotoPos(key);
+
+    if (_kpiGlPhotoPressState && typeof _kpiGlPhotoPressState.cleanup === 'function') {
+        _kpiGlPhotoPressState.cleanup(false);
+    }
+
+    const state = {
+        key,
+        pointerId: event.pointerId,
+        btnEl,
+        boxEl,
+        imgEl,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        anchorX: event.clientX,
+        anchorY: event.clientY,
+        startPosX: startPos.x,
+        startPosY: startPos.y,
+        curX: startPos.x,
+        curY: startPos.y,
+        active: false,
+        holdTimer: null,
+        cleanup: null
+    };
+
+    const onMove = (ev) => {
+        if (ev.pointerId !== state.pointerId) return;
+        state.lastX = ev.clientX;
+        state.lastY = ev.clientY;
+
+        if (!state.active) {
+            if (Math.hypot(ev.clientX - state.startX, ev.clientY - state.startY) > 10) {
+                state.cleanup(false);
+            }
+            return;
+        }
+
+        ev.preventDefault();
+        const frameW = Math.max(48, state.boxEl.clientWidth || 76);
+        const frameH = Math.max(48, state.boxEl.clientHeight || 76);
+        const dx = ev.clientX - state.anchorX;
+        const dy = ev.clientY - state.anchorY;
+        const nextX = Math.min(100, Math.max(0, state.startPosX - (dx / frameW) * 100));
+        const nextY = Math.min(100, Math.max(0, state.startPosY - (dy / frameH) * 100));
+        state.curX = nextX;
+        state.curY = nextY;
+        state.imgEl.style.objectPosition = `${nextX.toFixed(1)}% ${nextY.toFixed(1)}%`;
+        showKpiGlPhotoPanPill(state.boxEl, `${Math.round(nextX)}% · ${Math.round(nextY)}%`, false);
+    };
+
+    const onEnd = (ev) => {
+        if (ev.pointerId !== state.pointerId) return;
+        if (state.active) {
+            ev.preventDefault();
+            _kpiGlPhotoSuppressClickUntil = Date.now() + 450;
+            saveKpiGlPhotoPos(state.key, state.curX, state.curY);
+            state.cleanup(true);
+        } else {
+            state.cleanup(false);
+        }
+    };
+
+    state.cleanup = (showSavedBadge = false) => {
+        if (state.holdTimer) {
+            clearTimeout(state.holdTimer);
+            state.holdTimer = null;
+        }
+        window.removeEventListener('pointermove', onMove, { capture: true });
+        window.removeEventListener('pointerup', onEnd, { capture: true });
+        window.removeEventListener('pointercancel', onEnd, { capture: true });
+        try {
+            if (state.btnEl.hasPointerCapture && state.btnEl.hasPointerCapture(state.pointerId)) {
+                state.btnEl.releasePointerCapture(state.pointerId);
+            }
+        } catch (_) { /* ignore */ }
+        state.btnEl.classList.remove('is-photo-repositioning');
+        if (showSavedBadge) {
+            showKpiGlPhotoPanPill(state.boxEl, 'Tersimpan', true);
+            setTimeout(() => {
+                if (!_kpiGlPhotoPressState || _kpiGlPhotoPressState.boxEl !== state.boxEl) {
+                    clearKpiGlPhotoPanPill(state.boxEl);
+                }
+            }, 900);
+        } else {
+            clearKpiGlPhotoPanPill(state.boxEl);
+        }
+        if (_kpiGlPhotoPressState === state) {
+            _kpiGlPhotoPressState = null;
+        }
+    };
+
+    state.holdTimer = setTimeout(() => {
+        if (_kpiGlPhotoPressState !== state) return;
+        state.active = true;
+        state.anchorX = state.lastX;
+        state.anchorY = state.lastY;
+        _kpiGlPhotoSuppressClickUntil = Date.now() + 900;
+        state.btnEl.classList.add('is-photo-repositioning');
+        showKpiGlPhotoPanPill(state.boxEl, 'Geser Foto', false);
+        try { if (navigator.vibrate) navigator.vibrate(18); } catch (_) { /* ignore */ }
+        try { state.btnEl.setPointerCapture(state.pointerId); } catch (_) { /* ignore */ }
+    }, 380);
+
+    _kpiGlPhotoPressState = state;
+    window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+    window.addEventListener('pointerup', onEnd, { capture: true });
+    window.addEventListener('pointercancel', onEnd, { capture: true });
+}
+
 function triggerKpiGlPhotoUpload(mpKey) {
     if (kpiGlReorderMode) return;
     _pendingKpiGlPhotoMpKey = normalizeKpiGlBoardKey(mpKey);
@@ -2831,8 +3018,127 @@ function toggleKpiGlReorderMode(forceState) {
     if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
 }
 
-function applyNewKpiGlOrder(orderedMps) {
-    if (!Array.isArray(orderedMps) || !orderedMps.length) return;
+function getKpiGlCurrentDomOrderKeys() {
+    const board = document.getElementById('kpi-gl-visual-board');
+    if (!board) return [];
+    const keys = [];
+    const slot0 = board.querySelector('[data-kpi-gl-slot-wrap="0"] > .kpi-gl-card[data-gl-key]');
+    const slot1 = board.querySelector('[data-kpi-gl-slot-wrap="1"] > .kpi-gl-card[data-gl-key]');
+    if (slot0?.dataset?.glKey) keys.push(normalizeKpiGlBoardKey(slot0.dataset.glKey));
+    if (slot1?.dataset?.glKey) keys.push(normalizeKpiGlBoardKey(slot1.dataset.glKey));
+    board.querySelectorAll('#kpi-gl-bottom-grid > .kpi-gl-card[data-gl-key]').forEach((card) => {
+        const k = normalizeKpiGlBoardKey(card.dataset.glKey);
+        if (k && !keys.includes(k)) keys.push(k);
+    });
+    return keys;
+}
+
+function syncKpiGlBoardDomOrder(orderedKeys, animate = true, skipFlipKey = '') {
+    const board = document.getElementById('kpi-gl-visual-board');
+    if (!board || !Array.isArray(orderedKeys) || !orderedKeys.length) return false;
+    const slot0Wrap = board.querySelector('[data-kpi-gl-slot-wrap="0"]');
+    const slot1Wrap = board.querySelector('[data-kpi-gl-slot-wrap="1"]');
+    const bottomGrid = board.querySelector('#kpi-gl-bottom-grid');
+    if (!slot0Wrap || !slot1Wrap) return false;
+
+    const cardMap = new Map();
+    board.querySelectorAll('.kpi-gl-card[data-gl-key]').forEach((el) => {
+        const k = normalizeKpiGlBoardKey(el.dataset.glKey);
+        if (k) cardMap.set(k, el);
+    });
+    if (!cardMap.size) return false;
+
+    const cleanKeys = orderedKeys.map(normalizeKpiGlBoardKey).filter(k => cardMap.has(k));
+    if (!cleanKeys.length) return false;
+
+    const oldRects = new Map();
+    if (animate) {
+        cleanKeys.forEach((k) => {
+            const el = cardMap.get(k);
+            if (el) oldRects.set(k, el.getBoundingClientRect());
+        });
+    }
+
+    const total = cleanKeys.length;
+    cleanKeys.forEach((k, idx) => {
+        const el = cardMap.get(k);
+        if (!el) return;
+        if (idx === 0) {
+            if (el.parentElement !== slot0Wrap) slot0Wrap.appendChild(el);
+        } else if (idx === 1) {
+            if (el.parentElement !== slot1Wrap) slot1Wrap.appendChild(el);
+        } else if (bottomGrid) {
+            bottomGrid.appendChild(el);
+        }
+
+        const labelEl = el.querySelector('[data-gl-slot-label]');
+        if (labelEl) {
+            labelEl.textContent = idx === 0 ? 'Atas Kiri (#1)' : (idx === 1 ? 'Atas Kanan (#2)' : `Posisi #${idx + 1}`);
+        }
+        const prevBtn = el.querySelector('[data-gl-move-prev]');
+        if (prevBtn) prevBtn.disabled = idx <= 0;
+        const nextBtn = el.querySelector('[data-gl-move-next]');
+        if (nextBtn) nextBtn.disabled = idx >= total - 1;
+    });
+
+    if (animate) {
+        const flipMoved = [];
+        cleanKeys.forEach((k) => {
+            if (k === skipFlipKey) return;
+            const el = cardMap.get(k);
+            const oldR = oldRects.get(k);
+            if (!el || !oldR) return;
+            const newR = el.getBoundingClientRect();
+            const dx = oldR.left - newR.left;
+            const dy = oldR.top - newR.top;
+            if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+                el.style.transition = 'none';
+                el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+                flipMoved.push(el);
+            }
+        });
+        if (flipMoved.length) {
+            void board.offsetHeight;
+            requestAnimationFrame(() => {
+                flipMoved.forEach((el) => {
+                    el.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+                    el.style.transform = '';
+                });
+                setTimeout(() => {
+                    flipMoved.forEach((el) => {
+                        el.style.transition = '';
+                        el.style.transform = '';
+                    });
+                }, 250);
+            });
+        }
+    }
+    return true;
+}
+
+function commitKpiGlOrderFast(orderedKeys) {
+    const members = getKpiGlBoardMembers();
+    const byKey = new Map(members.map(mp => [normalizeKpiGlBoardKey(mp.nrp || mp.id), mp]));
+    const orderedMps = [];
+    const seen = new Set();
+
+    (orderedKeys || []).forEach((rawKey) => {
+        const k = normalizeKpiGlBoardKey(rawKey);
+        const mp = byKey.get(k);
+        if (mp && !seen.has(k)) {
+            seen.add(k);
+            orderedMps.push(mp);
+        }
+    });
+    members.forEach((mp) => {
+        const k = normalizeKpiGlBoardKey(mp.nrp || mp.id);
+        if (!seen.has(k)) {
+            seen.add(k);
+            orderedMps.push(mp);
+        }
+    });
+    if (!orderedMps.length) return;
+
     const payload = [];
     orderedMps.forEach((mp, idx) => {
         const entry = ensureKpiBoardEntryForMp(mp, idx);
@@ -2841,85 +3147,230 @@ function applyNewKpiGlOrder(orderedMps) {
         entry.is_visible = true;
         payload.push({ ...entry });
     });
+
     saveKpiPengawasBoardLocal();
-    if (payload.length && typeof pushKpiPengawasBoardToSupabase === 'function') {
-        pushKpiPengawasBoardToSupabase(payload);
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+    if (typeof markLocalRecentWrite === 'function') {
+        markLocalRecentWrite('kpi_pengawas_board', 'batch');
+        payload.forEach(item => markLocalRecentWrite('kpi_pengawas_board', normalizeKpiGlBoardKey(item.nrp || item.mp_id)));
     }
-    if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
-    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+
+    // Debounce push ke Supabase agar beberapa kali geser cepat tidak memicu burst & echo render
+    if (_kpiGlOrderPushTimer) clearTimeout(_kpiGlOrderPushTimer);
+    _kpiGlOrderPushTimer = setTimeout(() => {
+        _kpiGlOrderPushTimer = null;
+        if (payload.length && typeof pushKpiPengawasBoardToSupabase === 'function') {
+            pushKpiPengawasBoardToSupabase(payload);
+        }
+    }, 650);
+
+    // Refresh tabel input hanya bila sedang terlihat agar drag board 0ms lag
+    const inputSection = document.getElementById('input-kpi-pengawas-tbody')?.closest('section');
+    if (inputSection && !inputSection.classList.contains('hidden') && typeof renderInputKpiPengawasTable === 'function') {
+        setTimeout(() => renderInputKpiPengawasTable(), 160);
+    }
+}
+
+function applyNewKpiGlOrder(orderedMps) {
+    if (!Array.isArray(orderedMps) || !orderedMps.length) return;
+    const keys = orderedMps.map(mp => normalizeKpiGlBoardKey(mp.nrp || mp.id)).filter(Boolean);
+    const synced = syncKpiGlBoardDomOrder(keys, true);
+    commitKpiGlOrderFast(keys);
+    if (!synced && typeof renderDashboardKpiPengawas === 'function') {
+        renderDashboardKpiPengawas();
+    }
+}
+
+function handleKpiGlCardPointerDown(event, mpKey) {
+    if (!kpiGlReorderMode) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (event.target && event.target.closest('button, a, input, select, textarea')) return;
+
+    const cardEl = event.currentTarget;
+    if (!cardEl) return;
+    const sourceKey = normalizeKpiGlBoardKey(mpKey || cardEl.dataset.glKey);
+    if (!sourceKey) return;
+
+    event.preventDefault();
+
+    const rect = cardEl.getBoundingClientRect();
+    const initialOrder = getKpiGlCurrentDomOrderKeys();
+    const state = {
+        sourceKey,
+        cardEl,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+        dragging: false,
+        ghostEl: null,
+        rafId: null,
+        lastSwapAt: 0,
+        initialOrderStr: initialOrder.join('|'),
+        orderChanged: false
+    };
+
+    const startDragging = () => {
+        state.dragging = true;
+        _kpiGlDraggingKey = sourceKey;
+        window._kpiGlCardDragActive = true;
+        document.body.classList.add('kpi-gl-card-dragging');
+
+        const ghost = cardEl.cloneNode(true);
+        ghost.removeAttribute('onpointerdown');
+        ghost.classList.remove('is-reorder-mode', 'is-dragging', 'is-drag-placeholder');
+        ghost.classList.add('kpi-gl-drag-ghost');
+        ghost.style.width = `${state.width}px`;
+        ghost.style.height = `${state.height}px`;
+        ghost.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1.025)`;
+        document.body.appendChild(ghost);
+        state.ghostEl = ghost;
+
+        cardEl.classList.add('is-drag-placeholder');
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) { /* ignore */ }
+    };
+
+    const tickDrag = () => {
+        state.rafId = null;
+        if (!state.dragging || !state.ghostEl) return;
+        const gx = state.lastX - state.offsetX;
+        const gy = state.lastY - state.offsetY;
+        state.ghostEl.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(1.025)`;
+
+        // Auto-scroll lembut saat menarik kartu mendekati tepi atas/bawah layar
+        const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+        if (state.lastY < 68) {
+            window.scrollBy(0, -10);
+            state.rafId = requestAnimationFrame(tickDrag);
+        } else if (state.lastY > vh - 68) {
+            window.scrollBy(0, 10);
+            state.rafId = requestAnimationFrame(tickDrag);
+        }
+
+        const now = performance.now();
+        if (now - state.lastSwapAt < 90) return;
+
+        const board = document.getElementById('kpi-gl-visual-board');
+        if (!board) return;
+        let hitKey = '';
+        const cards = board.querySelectorAll('.kpi-gl-card[data-gl-key]');
+        for (let i = 0; i < cards.length; i++) {
+            const c = cards[i];
+            const k = normalizeKpiGlBoardKey(c.dataset.glKey);
+            if (!k || k === state.sourceKey) continue;
+            const r = c.getBoundingClientRect();
+            if (state.lastX >= r.left && state.lastX <= r.right && state.lastY >= r.top && state.lastY <= r.bottom) {
+                hitKey = k;
+                break;
+            }
+        }
+        if (!hitKey) return;
+
+        const curKeys = getKpiGlCurrentDomOrderKeys();
+        const fromIdx = curKeys.indexOf(state.sourceKey);
+        const toIdx = curKeys.indexOf(hitKey);
+        if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+
+        const [moved] = curKeys.splice(fromIdx, 1);
+        curKeys.splice(toIdx, 0, moved);
+        state.lastSwapAt = now;
+        state.orderChanged = true;
+        syncKpiGlBoardDomOrder(curKeys, true, state.sourceKey);
+    };
+
+    const onMove = (ev) => {
+        if (ev.pointerId !== state.pointerId) return;
+        state.lastX = ev.clientX;
+        state.lastY = ev.clientY;
+        if (!state.dragging) {
+            if (Math.hypot(ev.clientX - state.startX, ev.clientY - state.startY) < 6) return;
+            startDragging();
+        }
+        ev.preventDefault();
+        if (!state.rafId) {
+            state.rafId = requestAnimationFrame(tickDrag);
+        }
+    };
+
+    const finishDrag = (ev) => {
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== state.pointerId) return;
+        window.removeEventListener('pointermove', onMove, { capture: true });
+        window.removeEventListener('pointerup', finishDrag, { capture: true });
+        window.removeEventListener('pointercancel', finishDrag, { capture: true });
+        if (state.rafId) {
+            cancelAnimationFrame(state.rafId);
+            state.rafId = null;
+        }
+        if (state.ghostEl) {
+            state.ghostEl.remove();
+            state.ghostEl = null;
+        }
+        state.cardEl.classList.remove('is-drag-placeholder', 'is-dragging');
+        document.body.classList.remove('kpi-gl-card-dragging');
+        _kpiGlDraggingKey = '';
+        window._kpiGlCardDragActive = false;
+        if (_kpiGlCardPointerDrag === state) _kpiGlCardPointerDrag = null;
+
+        if (state.dragging) {
+            const finalKeys = getKpiGlCurrentDomOrderKeys();
+            if (finalKeys.length && (state.orderChanged || finalKeys.join('|') !== state.initialOrderStr)) {
+                commitKpiGlOrderFast(finalKeys);
+            }
+        }
+    };
+
+    _kpiGlCardPointerDrag = state;
+    window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+    window.addEventListener('pointerup', finishDrag, { capture: true });
+    window.addEventListener('pointercancel', finishDrag, { capture: true });
 }
 
 function handleKpiGlDragStart(event, mpKey) {
-    if (!kpiGlReorderMode) {
-        event.preventDefault();
-        return;
-    }
-    _kpiGlDraggingKey = normalizeKpiGlBoardKey(mpKey);
-    const card = event.currentTarget;
-    if (card) card.classList.add('is-dragging');
-    try {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', _kpiGlDraggingKey);
-    } catch (_) { /* ignore */ }
+    event.preventDefault();
 }
 
 function handleKpiGlDragOver(event) {
-    if (!kpiGlReorderMode) return;
     event.preventDefault();
-    try { event.dataTransfer.dropEffect = 'move'; } catch (_) { /* ignore */ }
-    const card = event.currentTarget;
-    if (card && !card.classList.contains('is-dragging')) {
-        card.classList.add('is-drag-over');
-    }
 }
 
-function handleKpiGlDragLeave(event) {
-    const card = event.currentTarget;
-    if (card) card.classList.remove('is-drag-over');
-}
+function handleKpiGlDragLeave() { }
 
-function handleKpiGlDrop(event, targetKey) {
-    if (!kpiGlReorderMode) return;
+function handleKpiGlDrop(event) {
     event.preventDefault();
-    const card = event.currentTarget;
-    if (card) card.classList.remove('is-drag-over');
-
-    let sourceKey = _kpiGlDraggingKey;
-    if (!sourceKey) {
-        try { sourceKey = normalizeKpiGlBoardKey(event.dataTransfer.getData('text/plain')); } catch (_) { /* ignore */ }
-    }
-    const destKey = normalizeKpiGlBoardKey(targetKey);
-    _kpiGlDraggingKey = '';
-    if (!sourceKey || !destKey || sourceKey === destKey) return;
-
-    const members = getKpiGlBoardMembers().slice();
-    const fromIdx = members.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === sourceKey);
-    const toIdx = members.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === destKey);
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
-
-    const [moved] = members.splice(fromIdx, 1);
-    members.splice(toIdx, 0, moved);
-    applyNewKpiGlOrder(members);
 }
 
-function handleKpiGlDragEnd(event) {
+function handleKpiGlDragEnd() {
     _kpiGlDraggingKey = '';
-    document.querySelectorAll('.kpi-gl-card.is-dragging, .kpi-gl-card.is-drag-over').forEach(el => {
-        el.classList.remove('is-dragging', 'is-drag-over');
+    window._kpiGlCardDragActive = false;
+    document.querySelectorAll('.kpi-gl-card.is-dragging, .kpi-gl-card.is-drag-over, .kpi-gl-card.is-drag-placeholder').forEach(el => {
+        el.classList.remove('is-dragging', 'is-drag-over', 'is-drag-placeholder');
     });
 }
 
 function moveKpiGlCardByStep(mpKey, delta) {
     if (!kpiGlReorderMode) return;
     const key = normalizeKpiGlBoardKey(mpKey);
-    const members = getKpiGlBoardMembers().slice();
-    const fromIdx = members.findIndex(m => normalizeKpiGlBoardKey(m.nrp || m.id) === key);
+    const domKeys = getKpiGlCurrentDomOrderKeys();
+    const keys = domKeys.length
+        ? domKeys.slice()
+        : getKpiGlBoardMembers().map(m => normalizeKpiGlBoardKey(m.nrp || m.id)).filter(Boolean);
+    const fromIdx = keys.indexOf(key);
     if (fromIdx < 0) return;
-    const toIdx = Math.max(0, Math.min(members.length - 1, fromIdx + Number(delta || 0)));
+    const toIdx = Math.max(0, Math.min(keys.length - 1, fromIdx + Number(delta || 0)));
     if (toIdx === fromIdx) return;
-    const [moved] = members.splice(fromIdx, 1);
-    members.splice(toIdx, 0, moved);
-    applyNewKpiGlOrder(members);
+    const [moved] = keys.splice(fromIdx, 1);
+    keys.splice(toIdx, 0, moved);
+
+    const synced = syncKpiGlBoardDomOrder(keys, true);
+    commitKpiGlOrderFast(keys);
+    if (!synced && typeof renderDashboardKpiPengawas === 'function') {
+        renderDashboardKpiPengawas();
+    }
 }
 
 function getKpiGlBoardMembers() {
@@ -2989,33 +3440,35 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
                 <span class="text-[8px] font-extrabold uppercase tracking-tight text-gray-700 text-right truncate">${m.name}</span>
                 <div class="relative h-[16px] rounded-[4px] bg-white/90 border border-gray-200/90 overflow-hidden flex items-center">
                     <div class="h-full bg-gradient-to-r from-[#881337] via-[#B91C1C] to-[#DC2626] transition-all duration-500" style="width: ${widthPct}%;"></div>
-                    <span class="absolute left-1.5 text-[8.5px] font-extrabold font-mono leading-none ${isLightBgText ? 'text-[#991B1B]' : 'text-white'}">${escapeHtml(m.label)}</span>
+                    <span class="absolute left-1.5 text-[8.5px] font-extrabold font-mono leading-none ${isLightBgText ? 'kpi-gl-metric-label-low text-[#991B1B]' : 'text-white'}">${escapeHtml(m.label)}</span>
                 </div>
             </div>
         `;
     }).join('');
 
+    const photoPos = getKpiGlPhotoPos(mpKey);
+    const hasPhoto = Boolean(photoUrl);
     const slotLabel = slotIdx === 0 ? 'Atas Kiri (#1)' : (slotIdx === 1 ? 'Atas Kanan (#2)' : `Posisi #${slotIdx + 1}`);
     const dragAttrs = kpiGlReorderMode
-        ? `draggable="true" data-gl-key="${escapeHtml(mpKey)}" ondragstart="handleKpiGlDragStart(event, '${escapeJsString(mpKey)}')" ondragover="handleKpiGlDragOver(event)" ondragleave="handleKpiGlDragLeave(event)" ondrop="handleKpiGlDrop(event, '${escapeJsString(mpKey)}')" ondragend="handleKpiGlDragEnd(event)"`
-        : '';
+        ? `data-gl-key="${escapeHtml(mpKey)}" onpointerdown="handleKpiGlCardPointerDown(event, '${escapeJsString(mpKey)}')"`
+        : `data-gl-key="${escapeHtml(mpKey)}"`;
     const reorderHeaderHtml = kpiGlReorderMode ? `
         <div class="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-dashed border-red-200/90">
-            <span class="inline-flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-wide text-[#991B1B]">
+            <span class="kpi-gl-slot-badge inline-flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-wide text-[#991B1B]">
                 <i class="fa-solid fa-grip-vertical text-red-400"></i>
-                <span>${slotLabel}</span>
+                <span data-gl-slot-label="1">${slotLabel}</span>
             </span>
             <div class="flex items-center gap-1">
-                <button type="button" onclick="event.stopPropagation(); moveKpiGlCardByStep('${escapeJsString(mpKey)}', -1)"
+                <button type="button" data-gl-move-prev="1" onclick="event.stopPropagation(); moveKpiGlCardByStep('${escapeJsString(mpKey)}', -1)"
                     ${slotIdx <= 0 ? 'disabled' : ''}
                     title="Geser ke atas / posisi sebelumnya"
-                    class="w-5 h-5 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[#991B1B] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-[9px]">
+                    class="kpi-gl-reorder-btn w-5 h-5 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[#991B1B] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-[9px]">
                     <i class="fa-solid fa-chevron-left"></i>
                 </button>
-                <button type="button" onclick="event.stopPropagation(); moveKpiGlCardByStep('${escapeJsString(mpKey)}', 1)"
+                <button type="button" data-gl-move-next="1" onclick="event.stopPropagation(); moveKpiGlCardByStep('${escapeJsString(mpKey)}', 1)"
                     ${slotIdx >= totalMembers - 1 ? 'disabled' : ''}
                     title="Geser ke bawah / posisi berikutnya"
-                    class="w-5 h-5 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[#991B1B] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-[9px]">
+                    class="kpi-gl-reorder-btn w-5 h-5 rounded-md border border-red-200 bg-white hover:bg-red-50 text-[#991B1B] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center text-[9px]">
                     <i class="fa-solid fa-chevron-right"></i>
                 </button>
             </div>
@@ -3023,17 +3476,21 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
     ` : '';
 
     return `
-        <div class="kpi-gl-card ${kpiGlReorderMode ? 'is-reorder-mode' : ''} rounded-xl p-2.5 flex flex-col" ${dragAttrs}>
+        <div class="kpi-gl-card ${kpiGlReorderMode ? 'is-reorder-mode' : ''} rounded-xl p-2.5 flex flex-col h-full" ${dragAttrs}>
             ${reorderHeaderHtml}
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center gap-2.5 my-auto">
                 <!-- Bingkai Foto Polaroid GL -->
-                <button type="button" onclick="triggerKpiGlPhotoUpload('${escapeJsString(mpKey)}')"
-                    title="${kpiGlReorderMode ? 'Tarik kartu ini untuk memindahkan posisi' : `Klik untuk ganti foto ${escapeHtml(mp.nama)} (tersimpan di Google Drive)`}"
-                    class="w-[78px] sm:w-[84px] shrink-0 bg-white/95 rounded-lg p-1 border border-gray-200/90 shadow-xs ${kpiGlReorderMode ? 'pointer-events-none' : 'hover:border-red-400'} transition-all group focus:outline-none">
-                    <div class="relative w-full aspect-square rounded-md bg-gradient-to-br from-slate-100 to-gray-100 overflow-hidden flex items-center justify-center">
+                <button type="button"
+                    data-has-photo="${hasPhoto ? '1' : '0'}"
+                    onpointerdown="handleKpiGlPhotoPointerDown(event, '${escapeJsString(mpKey)}', ${hasPhoto ? 'true' : 'false'})"
+                    onclick="handleKpiGlPhotoClick(event, '${escapeJsString(mpKey)}')"
+                    oncontextmenu="if(this.dataset.hasPhoto==='1') event.preventDefault();"
+                    title="${kpiGlReorderMode ? 'Tarik kartu ini untuk memindahkan posisi' : (hasPhoto ? `Klik: ganti foto ${escapeHtml(mp.nama)} • Tahan lama & geser: atur posisi foto di frame` : `Klik untuk ganti foto ${escapeHtml(mp.nama)} (tersimpan di Google Drive)`)}"
+                    class="kpi-gl-photo-frame w-[78px] sm:w-[84px] shrink-0 rounded-lg p-1 flex flex-col items-center ${kpiGlReorderMode ? 'pointer-events-none' : ''} transition-all group focus:outline-none">
+                    <div class="kpi-gl-photo-box relative w-full aspect-square rounded-md overflow-hidden flex items-center justify-center">
                         ${photoUrl
-            ? `<img src="${photoUrl}" alt="${escapeHtml(mp.nama)}" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-cover">`
-            : `<div class="flex flex-col items-center justify-center text-[#B91C1C]/80">
+            ? `<img src="${photoUrl}" alt="${escapeHtml(mp.nama)}" loading="lazy" referrerpolicy="no-referrer" draggable="false" class="w-full h-full object-cover" style="object-position: ${photoPos.x}% ${photoPos.y}%;">`
+            : `<div class="kpi-gl-photo-placeholder flex flex-col items-center justify-center">
                                    <i class="fa-solid fa-user-tie text-2xl"></i>
                                    <span class="text-[8px] font-extrabold mt-0.5">${escapeHtml(initials)}</span>
                                </div>`}
@@ -3047,7 +3504,7 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
                             </span>
                         `}
                     </div>
-                    <p class="mt-1 text-[9px] font-extrabold text-gray-900 uppercase tracking-tight text-center truncate leading-tight" title="${escapeHtml(mp.nama)}">
+                    <p class="kpi-gl-photo-name mt-1 w-full min-h-[24px] px-0.5 flex items-center justify-center text-[8.5px] font-extrabold uppercase tracking-tight text-center leading-[1.18] whitespace-normal break-words" style="text-wrap: balance;" title="${escapeHtml(mp.nama)}">
                         ${escapeHtml(mp.nama)}
                     </p>
                 </button>
@@ -3161,20 +3618,20 @@ function renderKpiGlVisualBoard(rows, weekObj) {
             : `
                     <!-- Baris Atas: Leader 1 | Grafik Ringkasan Tim Merah | Leader 2 -->
                     <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-                        <div class="lg:col-span-4 flex flex-col justify-center">
+                        <div data-kpi-gl-slot-wrap="0" class="lg:col-span-4 flex flex-col justify-center">
                             ${topLeft ? renderKpiGlSingleCardHtml(topLeft.mp, topLeft.rec, glPhotosMap, 0, totalCount) : ''}
                         </div>
-                        <div class="lg:col-span-4 flex flex-col justify-center">
+                        <div data-kpi-gl-summary="1" class="lg:col-span-4 flex flex-col justify-center">
                             ${centerSummaryHtml}
                         </div>
-                        <div class="lg:col-span-4 flex flex-col justify-center">
+                        <div data-kpi-gl-slot-wrap="1" class="lg:col-span-4 flex flex-col justify-center">
                             ${topRight ? renderKpiGlSingleCardHtml(topRight.mp, topRight.rec, glPhotosMap, 1, totalCount) : ''}
                         </div>
                     </div>
 
                     ${gridMembers.length > 0 ? `
                         <!-- Grid 3 Kolom Seluruh Group Leader -->
-                        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                        <div id="kpi-gl-bottom-grid" data-kpi-gl-bottom-grid="1" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
                             ${gridMembers.map((item, gIdx) => renderKpiGlSingleCardHtml(item.mp, item.rec, glPhotosMap, gIdx + 2, totalCount)).join('')}
                         </div>
                     ` : ''}
@@ -3724,12 +4181,12 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
             { key: 'low', title: 'Valid / Aman', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
         ];
         listEl.innerHTML = `
-            <div class="p-3.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-gray-50/40 flex-1">
+            <div class="doc-board-grid p-3.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 flex-1">
                 ${columns.map(col => {
             const colItems = filtered.filter(r => r.priority === col.key);
             return `
-                        <div class="rounded-xl bg-white/80 border border-gray-200/80 p-2.5 flex flex-col max-h-[540px]">
-                            <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100">
+                        <div class="doc-board-col rounded-xl bg-white/80 border border-gray-200/80 p-2.5 flex flex-col max-h-[540px]">
+                            <div class="doc-board-col-head flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100">
                                 <span class="flex items-center gap-1.5 text-[11px] font-extrabold text-gray-800">
                                     <span class="w-2 h-2 rounded-full ${col.dot}"></span>
                                     <span>${col.title}</span>
@@ -3744,15 +4201,15 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                     : `openKomisioningDetailModal(${Number(r.id)})`;
                 return `
                                         <button type="button" onclick="${actFn}"
-                                            class="w-full text-left p-2.5 rounded-xl bg-white border border-gray-200/85 hover:border-teal-400 shadow-2xs hover:shadow-sm transition-all space-y-1.5">
+                                            class="doc-board-card w-full text-left p-2.5 rounded-xl bg-white border border-gray-200/85 hover:border-teal-400 shadow-2xs hover:shadow-sm transition-all space-y-1.5">
                                             <div class="flex items-center justify-between gap-1.5">
                                                 <span class="px-2 py-0.5 rounded-full text-[8.5px] font-bold ${pillCls}">${escapeHtml(r.docShort)}</span>
-                                                <span class="text-[9px] font-semibold text-gray-400">${r.source === 'manpower' ? 'Karyawan' : 'Unit'}</span>
+                                                <span class="doc-board-card-source text-[9px] font-semibold text-gray-400">${r.source === 'manpower' ? 'Karyawan' : 'Unit'}</span>
                                             </div>
-                                            <p class="text-[11px] font-bold text-gray-900 truncate">${escapeHtml(r.title)}</p>
-                                            <p class="text-[9.5px] text-gray-500 truncate">${escapeHtml(r.code)} • ${escapeHtml(r.meta)}</p>
-                                            <div class="pt-1 border-t border-gray-100 flex items-center justify-between text-[9.5px]">
-                                                <span class="font-mono text-gray-600">${r.dateStr ? formatDateID(r.dateStr) : '-'}</span>
+                                            <p class="doc-board-card-title text-[11px] font-bold text-gray-900 truncate">${escapeHtml(r.title)}</p>
+                                            <p class="doc-board-card-meta text-[9.5px] text-gray-500 truncate">${escapeHtml(r.code)} • ${escapeHtml(r.meta)}</p>
+                                            <div class="doc-board-card-foot pt-1 border-t border-gray-100 flex items-center justify-between text-[9.5px]">
+                                                <span class="doc-board-card-date font-mono text-gray-600">${r.dateStr ? formatDateID(r.dateStr) : '-'}</span>
                                                 <span class="font-bold ${r.priority === 'urgent' ? 'text-red-600' : (r.priority === 'high' ? 'text-amber-600' : (r.priority === 'normal' ? 'text-sky-600' : 'text-emerald-600'))}">${escapeHtml(r.subText)}</span>
                                             </div>
                                         </button>

@@ -738,12 +738,59 @@ function closeAtrUploadModal() {
     }
 }
 
+let activeAbsensiSubView = 'monitoring';
+
+function ensureAbsensiDownloadButton() {
+    if (typeof document === 'undefined') return null;
+    let dlBtn = document.getElementById('btn-absensi-download');
+    if (dlBtn) return dlBtn;
+
+    const uploadBtn = document.getElementById('btn-absensi-open-upload');
+    const totalEl = document.getElementById('absensi-count-total');
+    if (!uploadBtn && !totalEl) return null;
+
+    dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.id = 'btn-absensi-download';
+    dlBtn.setAttribute('onclick', 'downloadActiveAbsensiExcel()');
+    dlBtn.title = 'Download data Absensi yang sedang tampil ke Excel (.xlsx)';
+    dlBtn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors';
+    dlBtn.innerHTML = '<i class="fa-solid fa-download text-teal-600"></i><span id="btn-absensi-download-label">Download Absensi</span>';
+
+    if (uploadBtn && uploadBtn.parentNode) {
+        uploadBtn.parentNode.insertBefore(dlBtn, uploadBtn);
+    } else if (totalEl && totalEl.parentNode) {
+        totalEl.parentNode.appendChild(dlBtn);
+    }
+
+    syncAbsensiDownloadButtonLabel();
+    if (typeof syncMobileActionGroupVisibility === 'function') {
+        syncMobileActionGroupVisibility();
+    }
+    return dlBtn;
+}
+
+function syncAbsensiDownloadButtonLabel() {
+    const dlBtn = document.getElementById('btn-absensi-download');
+    const dlLbl = document.getElementById('btn-absensi-download-label');
+    const isMonthly = activeAbsensiSubView === 'monthly';
+    if (dlLbl) {
+        dlLbl.textContent = isMonthly ? 'Download Monthly' : 'Download Absensi';
+    }
+    if (dlBtn) {
+        dlBtn.title = isMonthly
+            ? 'Download data Absensi Monthly yang sedang tampil ke Excel (.xlsx)'
+            : 'Download data Monitoring Absensi yang sedang tampil ke Excel (.xlsx)';
+    }
+}
+
 function switchAbsensiSubView(view) {
     if (view === 'upload') {
         openAbsensiUploadModal();
         return;
     }
     const views = ['monitoring', 'monthly'];
+    activeAbsensiSubView = views.includes(view) ? view : 'monitoring';
     const activeBtn = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5';
     const inactiveBtn = 'px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5';
 
@@ -751,16 +798,19 @@ function switchAbsensiSubView(view) {
         const panel = document.getElementById(`absensi-view-${v}`);
         const btn = document.getElementById(`btn-absensi-view-${v}`);
         if (panel) {
-            if (v === view) { panel.classList.remove('hidden'); panel.classList.add('flex'); }
+            if (v === activeAbsensiSubView) { panel.classList.remove('hidden'); panel.classList.add('flex'); }
             else { panel.classList.add('hidden'); panel.classList.remove('flex'); }
         }
-        if (btn) btn.className = v === view ? activeBtn : inactiveBtn;
+        if (btn) btn.className = v === activeAbsensiSubView ? activeBtn : inactiveBtn;
     });
 
-    // Sembunyikan tombol Upload Absensi saat berada di tab Absensi Monthly
+    ensureAbsensiDownloadButton();
+    syncAbsensiDownloadButtonLabel();
+
+    // Sembunyikan tombol Upload Absensi saat berada di tab Absensi Monthly (Download tetap selalu tampil)
     const uploadBtn = document.getElementById('btn-absensi-open-upload');
     if (uploadBtn) {
-        const showUpload = view === 'monitoring';
+        const showUpload = activeAbsensiSubView === 'monitoring';
         uploadBtn.classList.toggle('hidden', !showUpload);
         uploadBtn.classList.toggle('inline-flex', showUpload);
     }
@@ -768,8 +818,8 @@ function switchAbsensiSubView(view) {
         syncMobileActionGroupVisibility();
     }
 
-    if (view === 'monitoring') renderPerformaManpower();
-    if (view === 'monthly') renderAbsensiMonthlyTable();
+    if (activeAbsensiSubView === 'monitoring') renderPerformaManpower();
+    if (activeAbsensiSubView === 'monthly') renderAbsensiMonthlyTable();
 }
 
 function openAbsensiUploadModal() {
@@ -1149,6 +1199,7 @@ function renderPerformaManpower(targetScope = 'all') {
 
     // --- 2. RENDER MONITORING ABSENSI HARIAN ---
     if (shouldRenderAbsensi) {
+        ensureAbsensiDownloadButton();
         syncAbsensiColorFilterButtons();
         const dateInput = document.getElementById('absensi-monitoring-date');
         if (dateInput && !dateInput.value) {
@@ -1667,18 +1718,28 @@ function populateAtrUploadWeekOptions() {
     toggleAtrUploadTargetFields();
 }
 
+const ATR_TEMPLATE_HEADERS = [
+    'NRP', 'Name', 'Dept', 'Jabatan', 'Posisi', 'Comp',
+    'ATR', 'D', 'N', 'IO', 'NC', 'L', 'T', 'O', 'S', 'I', 'A', 'K', 'P', 'R', 'H', 'NR'
+];
+
 function downloadSampleRawAtrExcel() {
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
     }
-    const headers = [['NRP', 'Nama', 'Jabatan', 'ATR (%)', 'NC', 'S', 'I', 'A']];
+    const headers = [ATR_TEMPLATE_HEADERS];
     const ws = XLSX.utils.aoa_to_sheet(headers);
-    ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 22 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }];
+    ws['!cols'] = [
+        { wch: 13 }, { wch: 24 }, { wch: 14 }, { wch: 20 }, { wch: 20 }, { wch: 10 },
+        { wch: 10 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 },
+        { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 },
+        { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 }
+    ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Template ATR');
     XLSX.writeFile(wb, 'Template_Upload_ATR_PANTAU_SE.xlsx');
-    showToast('Template kosong ATR (judul kolom saja) berhasil diunduh.', 'success');
+    showToast('Template kosong ATR (22 kolom standar) berhasil diunduh.', 'success');
 }
 
 function downloadActiveAtrExcel() {
@@ -2063,6 +2124,44 @@ function downloadAtrPunishmentExcel() {
     showToast(`Berhasil mengunduh Riwayat Punishment (${list.length} data).`, 'success');
 }
 
+function parseAtrPercentCellValue(rawVal, formattedText = '', numFmt = '') {
+    const wStr = String(formattedText || '').trim();
+    const fmtStr = String(numFmt || '');
+
+    // 1. Jika teks terformat dari Excel sudah mengandung '%', ambil angka langsung (mis. "98.5%" / "100%")
+    if (wStr && wStr.includes('%')) {
+        const parsedW = parseFloat(wStr.replace(/%/g, '').replace(/,/g, '.').trim());
+        if (!isNaN(parsedW)) return Math.max(0, Math.min(100, parsedW));
+    }
+
+    if (rawVal === null || rawVal === undefined || rawVal === '') return NaN;
+
+    // 2. Jika nilai numerik mentah dengan format persen Excel (0.985 -> 98.5, 1 -> 100) atau desimal murni (0 < v < 1)
+    if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+        if (fmtStr.includes('%')) {
+            return Math.max(0, Math.min(100, rawVal * 100));
+        }
+        if (rawVal > 0 && rawVal < 1) {
+            return Math.max(0, Math.min(100, rawVal * 100));
+        }
+        return Math.max(0, Math.min(100, rawVal));
+    }
+
+    // 3. Fallback string angka biasa / koma desimal / persen
+    const cleaned = String(rawVal).replace(/%/g, '').replace(/,/g, '.').trim();
+    if (!cleaned || cleaned === '-') return NaN;
+    const parsed = parseFloat(cleaned);
+    if (isNaN(parsed)) return NaN;
+    return Math.max(0, Math.min(100, parsed));
+}
+
+function parseAtrCountCellValue(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === '' || String(rawVal).trim() === '-') return 0;
+    if (typeof rawVal === 'number' && Number.isFinite(rawVal)) return Math.max(0, Math.round(rawVal));
+    const parsed = parseInt(String(rawVal).replace(/,/g, '.').trim(), 10);
+    return isNaN(parsed) ? 0 : Math.max(0, parsed);
+}
+
 function handleAtrRawFileUpload(event) {
     const file = event.target?.files?.[0];
     if (!file) return;
@@ -2080,28 +2179,85 @@ function handleAtrRawFileUpload(event) {
             const data = new Uint8Array(e.target.result);
             const workbook = XLSX.read(data, { type: 'array' });
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const jsonRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+            const aoa = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '', raw: true });
+            const sheetRange = firstSheet['!ref'] ? XLSX.utils.decode_range(firstSheet['!ref']) : { s: { r: 0, c: 0 } };
 
-            const matched = [];
+            const normHdr = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+            const findColIdx = (hdrRow, aliases) => {
+                const targets = aliases.map(a => normHdr(a));
+                for (const t of targets) {
+                    const idx = hdrRow.findIndex(cell => normHdr(cell) === t);
+                    if (idx !== -1) return idx;
+                }
+                return -1;
+            };
+
+            // Pindai 15 baris awal untuk mendeteksi baris header standar (NRP + ATR)
+            let headerRowIdx = -1;
+            let colNrp = -1;
+            let colAtr = -1;
+            let colNc = -1;
+            let colS = -1;
+            let colI = -1;
+            let colA = -1;
+
+            const maxScan = Math.min(aoa.length, 15);
+            for (let r = 0; r < maxScan; r++) {
+                const rowArr = Array.isArray(aoa[r]) ? aoa[r] : [];
+                const cNrp = findColIdx(rowArr, ['NRP', 'NIK']);
+                const cAtr = findColIdx(rowArr, ['ATR', 'ATR (%)', 'ATR(%)', 'Persentase ATR', 'Persentase']);
+                if (cNrp !== -1 && cAtr !== -1) {
+                    headerRowIdx = r;
+                    colNrp = cNrp;
+                    colAtr = cAtr;
+                    colNc = findColIdx(rowArr, ['NC', 'No Cekin']);
+                    colS = findColIdx(rowArr, ['S', 'Sakit']);
+                    colI = findColIdx(rowArr, ['I', 'Izin']);
+                    colA = findColIdx(rowArr, ['A', 'Alpha']);
+                    break;
+                }
+            }
+
+            if (headerRowIdx === -1) {
+                showToast('Header kolom NRP dan ATR tidak ditemukan pada file Excel.', 'error');
+                return;
+            }
+
+            // Indeks manpowerState berdasarkan NRP agar pencocokan cepat & eksak
+            const mpByNrp = new Map();
+            manpowerState.forEach(m => {
+                const k = String(m.nrp || '').trim().replace(/\.0+$/, '').toLowerCase();
+                if (k) mpByNrp.set(k, m);
+            });
+
+            const matchedByMpId = new Map();
+            let totalDataRows = 0;
             let ignoredCount = 0;
 
-            jsonRows.forEach(row => {
-                const rawNrp = String(findRowValueByAliases(row, ['NRP', 'NIK']) || '').trim();
-                const rawName = String(findRowValueByAliases(row, ['Nama', 'Name', 'Nama Lengkap']) || '').trim();
-                const rawAtr = findRowValueByAliases(row, ['ATR (%)', 'ATR', 'Persentase ATR', 'Persentase']);
-                const numAtr = parseFloat(String(rawAtr).replace('%', '').replace(',', '.'));
-                const nc = parseInt(findRowValueByAliases(row, ['NC', 'No Cekin']) || '0', 10) || 0;
-                const s = parseInt(findRowValueByAliases(row, ['S', 'Sakit']) || '0', 10) || 0;
-                const i = parseInt(findRowValueByAliases(row, ['I', 'Izin']) || '0', 10) || 0;
-                const a = parseInt(findRowValueByAliases(row, ['A', 'Alpha']) || '0', 10) || 0;
+            for (let r = headerRowIdx + 1; r < aoa.length; r++) {
+                const rowArr = Array.isArray(aoa[r]) ? aoa[r] : [];
+                const hasAnyVal = rowArr.some(v => v !== '' && v !== null && v !== undefined);
+                if (!hasAnyVal) continue;
+                totalDataRows++;
 
-                const mp = manpowerState.find(m =>
-                    (rawNrp && String(m.nrp).trim().toLowerCase() === rawNrp.toLowerCase()) ||
-                    (rawName && String(m.nama).trim().toLowerCase() === rawName.toLowerCase())
-                );
+                const rawNrpCell = colNrp >= 0 ? rowArr[colNrp] : '';
+                const rawNrp = String(rawNrpCell ?? '').trim().replace(/\.0+$/, '');
+                const nrpKey = rawNrp.toLowerCase();
+
+                const rawAtr = colAtr >= 0 ? rowArr[colAtr] : '';
+                const atrCellRef = XLSX.utils.encode_cell({ r: sheetRange.s.r + r, c: sheetRange.s.c + colAtr });
+                const atrCellObj = firstSheet[atrCellRef];
+                const numAtr = parseAtrPercentCellValue(rawAtr, atrCellObj?.w || '', atrCellObj?.z || '');
+
+                const nc = colNc >= 0 ? parseAtrCountCellValue(rowArr[colNc]) : 0;
+                const s = colS >= 0 ? parseAtrCountCellValue(rowArr[colS]) : 0;
+                const i = colI >= 0 ? parseAtrCountCellValue(rowArr[colI]) : 0;
+                const a = colA >= 0 ? parseAtrCountCellValue(rowArr[colA]) : 0;
+
+                const mp = nrpKey ? mpByNrp.get(nrpKey) : null;
 
                 if (mp && !isNaN(numAtr)) {
-                    matched.push({
+                    matchedByMpId.set(mp.id, {
                         mpId: mp.id,
                         nrp: mp.nrp,
                         nama: mp.nama,
@@ -2112,22 +2268,22 @@ function handleAtrRawFileUpload(event) {
                 } else {
                     ignoredCount++;
                 }
-            });
+            }
 
-            pendingAtrUpload = matched;
+            pendingAtrUpload = Array.from(matchedByMpId.values());
 
             const statsWrap = document.getElementById('atr-upload-stats');
             if (statsWrap) { statsWrap.classList.remove('hidden'); statsWrap.classList.add('grid'); }
             const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
-            setTxt('atr-stat-total', jsonRows.length);
+            setTxt('atr-stat-total', totalDataRows);
             setTxt('atr-stat-matched', pendingAtrUpload.length);
             setTxt('atr-stat-ignored', ignoredCount);
 
             renderAtrUploadPreview();
             if (pendingAtrUpload.length > 0) {
-                showToast(`${pendingAtrUpload.length} data karyawan terdaftar disaring dari ${jsonRows.length} baris mentah.`, 'info');
+                showToast(`${pendingAtrUpload.length} data karyawan terdaftar disaring dari ${totalDataRows} baris mentah (NRP, ATR, NC, S, I, A).`, 'info');
             } else {
-                showToast('Tidak ada NRP/Nama pada file yang cocok dengan Data Manpower.', 'error');
+                showToast('Tidak ada NRP pada file yang cocok dengan Data Manpower.', 'error');
             }
         } catch (err) {
             console.error('Gagal membaca file mentah ATR:', err);
@@ -2293,6 +2449,7 @@ function toggleAbsensiMonthlySort(column) {
 
 function renderAbsensiMonthlyTable() {
     seedInitialPerformaHistory();
+    ensureAbsensiDownloadButton();
     const thead = document.getElementById('absensi-monthly-thead');
     const tbody = document.getElementById('absensi-monthly-tbody');
     if (!thead || !tbody) return;
@@ -2374,6 +2531,334 @@ function renderAbsensiMonthlyTable() {
                     </tr>
                 `;
     }).join('');
+}
+
+function isAbsensiTelatOrNcStatus(status) {
+    const s = String(status || '').trim().toLowerCase();
+    return s === 'nc' || s === 'telat absensi' || s.includes('telat');
+}
+
+function downloadActiveAbsensiExcel() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const monthlyPanel = document.getElementById('absensi-view-monthly');
+    const isMonthlyVisible = activeAbsensiSubView === 'monthly' || (monthlyPanel && !monthlyPanel.classList.contains('hidden'));
+    if (isMonthlyVisible) {
+        downloadAbsensiMonthlyExcel();
+    } else {
+        downloadAbsensiMonitoringExcel();
+    }
+}
+
+function downloadAbsensiMonitoringExcel() {
+    seedInitialPerformaHistory();
+    const dateInput = document.getElementById('absensi-monitoring-date');
+    const activeDateIso = dateInput?.value || getTodayISO();
+    const activeDateText = formatDateID(activeDateIso);
+    const absQuery = (document.getElementById('absensi-monitoring-search')?.value || '').trim().toLowerCase();
+    const shiftFilter = document.getElementById('absensi-shift-filter')?.value || 'all';
+
+    const baseAbsRows = manpowerState.map(mp => {
+        const rec = absensiRecordsState[`${mp.id}::${activeDateIso}`] || {
+            mpId: mp.id,
+            date: activeDateIso,
+            code: '-',
+            shift: '-',
+            cekin: '',
+            status: '-',
+            note: ''
+        };
+        const resolvedStatus = resolveMonitoringAbsensiStatus(rec);
+        return {
+            mp,
+            nrp: String(mp.nrp || ''),
+            nama: `${mp.nama || ''}${isPersonOutOfRoster(mp) ? ' (out)' : ''}`,
+            jabatan: mp.jabatan || '-',
+            perusahaan: mp.perusahaan || '-',
+            tanggal: activeDateIso,
+            tanggalText: activeDateText,
+            shift: rec.shift || '-',
+            cekin: rec.cekin || '-',
+            absensi_status: resolvedStatus,
+            note: rec.note || ''
+        };
+    }).filter(r => {
+        if (shiftFilter !== 'all' && r.shift !== shiftFilter) return false;
+        if (absQuery) {
+            if (typeof matchesManpowerSearchQuery === 'function') {
+                if (!matchesManpowerSearchQuery(r.mp, absQuery, `${r.cekin} ${r.absensi_status} ${r.note}`)) return false;
+            } else {
+                const hay = `${r.nrp} ${r.nama} ${r.jabatan} ${r.perusahaan} ${r.cekin} ${r.absensi_status} ${r.note}`.toLowerCase();
+                if (!hay.includes(absQuery)) return false;
+            }
+        }
+        return true;
+    });
+
+    let absRows = baseAbsRows.filter(r => {
+        if (absensiColorFilter === 'green') return r.absensi_status === 'Sesuai';
+        if (absensiColorFilter === 'red') return r.absensi_status === 'NC' || r.absensi_status === 'Telat Absensi';
+        return true;
+    });
+
+    if (absensiSortState.column && absensiSortState.direction !== 'none') {
+        const col = absensiSortState.column;
+        const dir = absensiSortState.direction === 'asc' ? 1 : -1;
+        absRows.sort((a, b) => String(a[col] || '').toLowerCase().localeCompare(String(b[col] || '').toLowerCase(), 'id') * dir);
+    }
+
+    if (!absRows.length) {
+        showToast('Tidak ada data Monitoring Absensi untuk diunduh.', 'info');
+        return;
+    }
+
+    const headers = ['No', 'NRP', 'Nama', 'Jabatan', 'Perusahaan', 'Tanggal', 'Cekin', 'Status'];
+    const dataRows = absRows.map((r, idx) => {
+        const shiftHint = r.shift === 'S1' ? ' (S1)' : (r.shift === 'S2' ? ' (S2)' : '');
+        const cekinDisplay = `${r.cekin}${shiftHint}`;
+        const statusDisplay = r.note ? `${r.absensi_status} (${r.note})` : r.absensi_status;
+        return [
+            idx + 1,
+            r.nrp,
+            r.nama,
+            r.jabatan,
+            r.perusahaan,
+            r.tanggalText,
+            cekinDisplay,
+            statusDisplay
+        ];
+    });
+
+    const aoa = [headers, ...dataRows];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const totalCols = headers.length;
+    const thinBorder = {
+        top: { style: 'thin', color: { rgb: 'D1D5DB' } },
+        bottom: { style: 'thin', color: { rgb: 'D1D5DB' } },
+        left: { style: 'thin', color: { rgb: 'D1D5DB' } },
+        right: { style: 'thin', color: { rgb: 'D1D5DB' } }
+    };
+
+    const setStyledCell = (rIdx, cIdx, styleObj, forceString = false) => {
+        const ref = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+        if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+        if (forceString) {
+            ws[ref].t = 's';
+            ws[ref].v = String(ws[ref].v ?? '');
+        }
+        ws[ref].s = styleObj;
+    };
+
+    // Styling Header (baris 0)
+    for (let c = 0; c < totalCols; c++) {
+        const isLeft = c === 2 || c === 3;
+        setStyledCell(0, c, {
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '111827' } },
+            fill: { patternType: 'solid', fgColor: { rgb: 'E5E7EB' } },
+            alignment: { horizontal: isLeft ? 'left' : 'center', vertical: 'center' },
+            border: thinBorder
+        });
+    }
+
+    // Styling Data (baris 1..N): absensi benar HITAM, hanya Telat Absensi & NC yang MERAH
+    absRows.forEach((r, i) => {
+        const rIdx = i + 1;
+        const rowFillHex = i % 2 === 1 ? 'F9FAFB' : 'FFFFFF';
+        const isRed = isAbsensiTelatOrNcStatus(r.absensi_status);
+
+        for (let c = 0; c < totalCols; c++) {
+            const isLeft = c === 2 || c === 3;
+            const forceStr = c === 1 || c === 5 || c === 6 || c === 7;
+            const rawVal = String(dataRows[i][c] ?? '').trim();
+            let fontHex = '000000';
+            let isBold = false;
+
+            if (c === 6 || c === 7) {
+                if (isRed) {
+                    fontHex = 'DC2626';
+                    isBold = true;
+                } else if (rawVal === '-' || rawVal === '') {
+                    fontHex = '9CA3AF';
+                } else {
+                    fontHex = '000000';
+                }
+            }
+
+            setStyledCell(rIdx, c, {
+                font: { name: 'Calibri', sz: 10, bold: isBold, color: { rgb: fontHex } },
+                fill: { patternType: 'solid', fgColor: { rgb: rowFillHex } },
+                alignment: { horizontal: isLeft ? 'left' : 'center', vertical: 'center' },
+                border: thinBorder
+            }, forceStr);
+        }
+    });
+
+    ws['!cols'] = [
+        { wch: 5 },
+        { wch: 13 },
+        { wch: 24 },
+        { wch: 22 },
+        { wch: 13 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 18 }
+    ];
+    ws['!rows'] = Array.from({ length: aoa.length }, (_, idx) => ({ hpt: idx === 0 ? 22 : 19 }));
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Monitoring Absensi');
+    XLSX.writeFile(wb, `Absensi_Monitoring_${activeDateIso}.xlsx`);
+    showToast(`Berhasil mengunduh Monitoring Absensi (${absRows.length} personil • ${activeDateText}).`, 'success');
+}
+
+function downloadAbsensiMonthlyExcel() {
+    seedInitialPerformaHistory();
+    const query = (document.getElementById('absensi-monthly-search')?.value || '').trim().toLowerCase();
+    const monthIdx = parseInt(document.getElementById('absensi-monthly-month')?.value ?? '10', 10);
+    const year = parseInt(document.getElementById('absensi-monthly-year')?.value || '2026', 10);
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+
+    let rows = manpowerState.filter(mp => {
+        if (!query) return true;
+        if (typeof matchesManpowerSearchQuery === 'function') {
+            return matchesManpowerSearchQuery(mp, query);
+        }
+        return `${mp.nrp} ${mp.nama} ${mp.jabatan} ${mp.perusahaan} ${mp.domisili}`.toLowerCase().includes(query);
+    });
+
+    if (absensiMonthlySortState.column && absensiMonthlySortState.direction !== 'none') {
+        const col = absensiMonthlySortState.column;
+        const dir = absensiMonthlySortState.direction === 'asc' ? 1 : -1;
+        rows = [...rows].sort((a, b) => {
+            if (col === 'nama') return a.nama.localeCompare(b.nama, 'id') * dir;
+            if (col === 'jabatan') return `${a.jabatan} ${a.perusahaan}`.localeCompare(`${b.jabatan} ${b.perusahaan}`, 'id') * dir;
+            return 0;
+        });
+    }
+
+    if (!rows.length) {
+        showToast('Tidak ada data Absensi Monthly untuk diunduh.', 'info');
+        return;
+    }
+
+    const ymPrefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+    const headers = ['No', 'NRP', 'Nama', 'Jabatan', 'Perusahaan', ...days.map(d => String(d))];
+    const cellMetaRows = [];
+
+    const dataRows = rows.map((mp, idx) => {
+        const namaDisplay = `${mp.nama || ''}${isPersonOutOfRoster(mp) ? ' (out)' : ''}`;
+        const dayValues = [];
+        const dayMeta = [];
+
+        days.forEach(d => {
+            const dateIso = `${ymPrefix}-${String(d).padStart(2, '0')}`;
+            const rec = absensiRecordsState[`${mp.id}::${dateIso}`];
+            if (!rec) {
+                dayValues.push('-');
+                dayMeta.push({ isRed: false, isEmpty: true });
+                return;
+            }
+            const resolvedStatus = typeof resolveMonitoringAbsensiStatus === 'function'
+                ? resolveMonitoringAbsensiStatus(rec)
+                : String(rec.status || '-');
+            const label = rec.cekin
+                ? String(rec.cekin).slice(0, 5)
+                : (resolvedStatus === 'OFF' || resolvedStatus === '-' ? '-' : resolvedStatus);
+            const isRed = isAbsensiTelatOrNcStatus(resolvedStatus);
+            const isEmpty = label === '-' || label === '';
+            dayValues.push(label);
+            dayMeta.push({ isRed, isEmpty });
+        });
+
+        cellMetaRows.push(dayMeta);
+        return [
+            idx + 1,
+            String(mp.nrp || ''),
+            namaDisplay,
+            mp.jabatan || '-',
+            mp.perusahaan || '-',
+            ...dayValues
+        ];
+    });
+
+    const aoa = [headers, ...dataRows];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const totalCols = headers.length;
+    const thinBorder = {
+        top: { style: 'thin', color: { rgb: 'D1D5DB' } },
+        bottom: { style: 'thin', color: { rgb: 'D1D5DB' } },
+        left: { style: 'thin', color: { rgb: 'D1D5DB' } },
+        right: { style: 'thin', color: { rgb: 'D1D5DB' } }
+    };
+
+    const setStyledCell = (rIdx, cIdx, styleObj, forceString = false) => {
+        const ref = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+        if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+        if (forceString) {
+            ws[ref].t = 's';
+            ws[ref].v = String(ws[ref].v ?? '');
+        }
+        ws[ref].s = styleObj;
+    };
+
+    // Styling Header (baris 0) — seragam bersih seperti tabel web
+    for (let c = 0; c < totalCols; c++) {
+        const isLeft = c === 2 || c === 3;
+        setStyledCell(0, c, {
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '111827' } },
+            fill: { patternType: 'solid', fgColor: { rgb: 'E5E7EB' } },
+            alignment: { horizontal: isLeft ? 'left' : 'center', vertical: 'center' },
+            border: thinBorder
+        });
+    }
+
+    // Styling Baris Data (baris 1..N) — absensi benar HITAM, hanya Telat & NC saja yang MERAH
+    for (let i = 0; i < dataRows.length; i++) {
+        const rIdx = i + 1;
+        const rowFillHex = i % 2 === 1 ? 'F9FAFB' : 'FFFFFF';
+        const dayMeta = cellMetaRows[i];
+
+        for (let c = 0; c < totalCols; c++) {
+            if (c < 5) {
+                const isLeft = c === 2 || c === 3;
+                setStyledCell(rIdx, c, {
+                    font: { name: 'Calibri', sz: 10, bold: false, color: { rgb: '000000' } },
+                    fill: { patternType: 'solid', fgColor: { rgb: rowFillHex } },
+                    alignment: { horizontal: isLeft ? 'left' : 'center', vertical: 'center' },
+                    border: thinBorder
+                }, c === 1);
+            } else {
+                const meta = dayMeta[c - 5] || { isRed: false, isEmpty: true };
+                const fontHex = meta.isRed ? 'DC2626' : (meta.isEmpty ? '9CA3AF' : '000000');
+                setStyledCell(rIdx, c, {
+                    font: { name: 'Calibri', sz: 10, bold: meta.isRed, color: { rgb: fontHex } },
+                    fill: { patternType: 'solid', fgColor: { rgb: rowFillHex } },
+                    alignment: { horizontal: 'center', vertical: 'center' },
+                    border: thinBorder
+                }, true);
+            }
+        }
+    }
+
+    ws['!cols'] = [
+        { wch: 5 },
+        { wch: 13 },
+        { wch: 24 },
+        { wch: 22 },
+        { wch: 13 },
+        ...days.map(() => ({ wch: 7.5 }))
+    ];
+    ws['!rows'] = Array.from({ length: aoa.length }, (_, idx) => ({ hpt: idx === 0 ? 22 : 19 }));
+
+    const wb = XLSX.utils.book_new();
+    const monthName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[monthIdx]) ? MONTH_NAMES_ID[monthIdx] : String(monthIdx + 1);
+    const safeSheetName = `Absensi ${monthName} ${year}`.slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+    XLSX.writeFile(wb, `Absensi_Monthly_${monthName}_${year}.xlsx`);
+    showToast(`Berhasil mengunduh Absensi Monthly (${rows.length} personil • ${monthName} ${year}).`, 'success');
 }
 
 function parseExcelTimeToHHMMSS(rawVal) {
@@ -4400,4 +4885,9 @@ async function handleManpowerExcelImport() {
     } else {
         await task();
     }
+}
+
+// Pasang tombol Download Absensi sejak awal agar ikut terbungkus rapi di toolbar desktop & mobile
+if (typeof document !== 'undefined') {
+    ensureAbsensiDownloadButton();
 }

@@ -2227,6 +2227,8 @@ async function pushKpiPengawasBoardToSupabase(entries) {
         }).filter(r => r.nrp);
 
         if (!rows.length) return true;
+        markLocalRecentWrite('kpi_pengawas_board', 'batch');
+        rows.forEach((r) => markLocalRecentWrite('kpi_pengawas_board', String(r.nrp || r.mp_id || '').trim().toLowerCase()));
         await supabaseUpsert('kpi_pengawas_board', rows, 'nrp', { returnData: false });
         if (rows.length <= 5) {
             rows.forEach(r => emitPantauRealtimeBroadcast('kpi_pengawas_board', 'UPSERT', r));
@@ -2777,7 +2779,9 @@ function hydrateStateFromLocalCache() {
                     hydratedAny = true;
                 }
                 if (Array.isArray(snap.rosterState) && snap.rosterState.length) {
-                    rosterState = snap.rosterState;
+                    rosterState = typeof applySavedRosterCustomOrder === 'function'
+                        ? applySavedRosterCustomOrder(snap.rosterState)
+                        : snap.rosterState;
                     hydratedAny = true;
                 }
                 if (snap.kpiPengawasStore && typeof snap.kpiPengawasStore === 'object' && Object.keys(snap.kpiPengawasStore).length && typeof kpiPengawasStore !== 'undefined') {
@@ -2998,6 +3002,9 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             if (rows.length || !isDelta) {
                 const mapped = rows.map(mapSupabaseToRoster);
                 rosterState = isDelta ? mergeArrayByKey(rosterState, mapped, x => String(x.nrp || x.id)) : mapped;
+                if (typeof applySavedRosterCustomOrder === 'function') {
+                    rosterState = applySavedRosterCustomOrder(rosterState);
+                }
             }
             return true;
         case 'roster_pic':
@@ -4082,6 +4089,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         if (record && record.nrp) {
             const mapped = mapSupabaseToRoster(record);
             rosterState = mergeArrayByKey(rosterState, [mapped], x => String(x.nrp || x.id));
+            if (typeof applySavedRosterCustomOrder === 'function') {
+                rosterState = applySavedRosterCustomOrder(rosterState);
+            }
             _pantauCoreBurstCounts.roster_bulanan = (_pantauCoreBurstCounts.roster_bulanan || 0) + 1;
             if (_pantauCoreBurstTimers.roster_bulanan) clearTimeout(_pantauCoreBurstTimers.roster_bulanan);
             if (_pantauCoreBurstCounts.roster_bulanan <= 5) {
@@ -4197,11 +4207,18 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     }
 
     if (table === 'kpi_pengawas_board') {
+        if (window._kpiGlCardDragActive || isLocalRecentWrite('kpi_pengawas_board', 'batch', 6000)) {
+            return;
+        }
         if (cleanOp === 'REFRESH') {
             scheduleRealtimeTablePull('kpi_pengawas_board', true);
             return;
         }
         if (record && (record.nrp || record.mp_id)) {
+            const recKey = String(record.nrp || record.mp_id || '').trim().toLowerCase();
+            if (recKey && isLocalRecentWrite('kpi_pengawas_board', recKey, 6000)) {
+                return;
+            }
             applyFetchedTableRows('kpi_pengawas_board', [record], true);
             safeCallView('renderInputKpiPengawasTable');
             safeCallView('renderDashboardKpiPengawas');
