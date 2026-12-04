@@ -356,6 +356,21 @@ function formatRosterIndexNumber(val) {
  *   2. Override unit manual per tanggal di Roster Personal (row.unitByMonth[ymKey][dayNum])
  *   3. Acuan Dasar: Unit Batangan di kolom UNIT (sebelah JABATAN). Jika SPARE / '-', masuk STANDBY.
  */
+let _komisioningUnitMapCache = { rev: -1, len: -1, map: new Map() };
+function findMasterUnitFastByCode(codeUnit) {
+    if (!Array.isArray(komisioningState) || !komisioningState.length) return null;
+    const rev = window._pantauDataRev || 0;
+    if (_komisioningUnitMapCache.rev !== rev || _komisioningUnitMapCache.len !== komisioningState.length) {
+        const m = new Map();
+        for (let i = 0; i < komisioningState.length; i++) {
+            const u = komisioningState[i];
+            if (u && u.no_unit) m.set(normalizeUnitKey(u.no_unit), u);
+        }
+        _komisioningUnitMapCache = { rev, len: komisioningState.length, map: m };
+    }
+    return _komisioningUnitMapCache.map.get(normalizeUnitKey(codeUnit)) || null;
+}
+
 function getRosterUnitAssignmentForDate(row, ymKey, dayNum) {
     if (!row) return { unit: '-', source: 'none', priority: 9, code: '', isCustom: false, isSpare: true };
     const rawCode = String(row.scheduleByMonth?.[ymKey]?.[dayNum] || '').trim().toUpperCase();
@@ -369,9 +384,7 @@ function getRosterUnitAssignmentForDate(row, ymKey, dayNum) {
 
     // Prioritas 1: Kode Settingan Khusus yang terdaftar di Master Data Kode Roster
     if (codeUnit && codeUnit !== '-') {
-        const matchedMaster = Array.isArray(komisioningState)
-            ? komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(codeUnit))
-            : null;
+        const matchedMaster = findMasterUnitFastByCode(codeUnit);
         const canonical = matchedMaster?.no_unit || codeUnit;
         return {
             unit: canonical,
@@ -520,14 +533,14 @@ let _rosterPersonalListenersBound = false;
 
 function isBuiltInAdminAccount() {
     const session = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
-    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
-    if (typeof session?.isBuiltInAdmin === 'boolean') return session.isBuiltInAdmin;
-    const nrp = String(session?.nrp || actor?.nrp || '').trim().toUpperCase();
-    const uname = String(session?.username || '').trim().toLowerCase();
-    // Jika login memakai NRP manpower asli (meskipun jabatannya Admin), BUKAN pure built-in admin
-    if (nrp && nrp !== 'ADMIN') return false;
-    const pKey = String(session?.profileKey || actor?.profileKey || '').trim().toLowerCase();
-    return nrp === 'ADMIN' || uname === 'admin' || pKey === 'admin';
+    if (!session) return false;
+    const type = String(session.type || '').trim().toLowerCase();
+    const uname = String(session.username || '').trim().toLowerCase();
+    const nrp = String(session.nrp || '').trim().toUpperCase();
+    // Akun manpower yang login pakai NRP (walaupun jabatannya Admin) BUKAN pure built-in admin
+    if (type === 'manpower' || Boolean(session.mpId)) return false;
+    if (nrp && nrp !== 'ADMIN' && /\d/.test(nrp)) return false;
+    return type === 'admin' || uname === 'admin' || nrp === 'ADMIN';
 }
 
 function resetRosterPersonalForAdminEmpty() {

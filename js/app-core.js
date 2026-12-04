@@ -1047,25 +1047,148 @@ function setSidebarDropdown(menuKey, isOpen) {
     const submenu = document.getElementById(`${menuKey}-submenu`);
     const chevron = document.getElementById(`${menuKey}-chevron`);
     if (submenu) {
-        if (isOpen) submenu.classList.remove('hidden');
-        else submenu.classList.add('hidden');
+        const curOpen = submenu.dataset.ddOpen !== undefined
+            ? submenu.dataset.ddOpen === '1'
+            : !submenu.classList.contains('hidden');
+        if (curOpen === Boolean(isOpen) && submenu.dataset.ddOpen !== undefined) return;
+        submenu.dataset.ddOpen = isOpen ? '1' : '0';
+        if (isOpen) {
+            if (submenu.classList.contains('hidden')) submenu.classList.remove('hidden');
+            submenu.style.display = '';
+        } else {
+            submenu.style.display = 'none';
+        }
     }
     if (chevron) {
-        if (isOpen) chevron.classList.add('rotate-90');
-        else chevron.classList.remove('rotate-90');
+        // Gunakan inline transform (bukan classList rotate-90) agar tidak memicu MutationObserver cdn.tailwindcss.com
+        if (chevron.classList.contains('rotate-90')) chevron.classList.remove('rotate-90');
+        chevron.style.transform = isOpen ? 'rotate(90deg)' : '';
     }
+}
+
+function setFastSpaSectionVisibility(sec, show) {
+    if (!sec) return;
+    const targetState = show ? '0' : '1';
+    if (sec.dataset.panelHidden === targetState) return;
+    sec.dataset.panelHidden = targetState;
+    if (show) {
+        if (sec.classList.contains('hidden')) sec.classList.remove('hidden');
+        if (!sec.classList.contains('flex')) sec.classList.add('flex');
+        sec.style.display = 'flex';
+    } else {
+        sec.style.display = 'none';
+    }
+}
+
+function setFastFlexVisibility(el, show) {
+    if (!el) return;
+    const targetState = show ? '0' : '1';
+    if (el.dataset.panelHidden === targetState) return;
+    el.dataset.panelHidden = targetState;
+    if (show) {
+        if (el.classList.contains('hidden')) el.classList.remove('hidden');
+        if (!el.classList.contains('flex')) el.classList.add('flex');
+        el.style.display = 'flex';
+    } else {
+        el.style.display = 'none';
+    }
+}
+
+function isFastPanelVisible(el) {
+    if (!el) return false;
+    if (el.dataset.panelHidden !== undefined) return el.dataset.panelHidden === '0';
+    return !el.classList.contains('hidden') && el.style.display !== 'none';
 }
 
 function toggleSidebarDropdown(menuKey) {
     const submenu = document.getElementById(`${menuKey}-submenu`);
     if (!submenu) return;
-    const willOpen = submenu.classList.contains('hidden');
+    const isCurrentlyOpen = submenu.dataset.ddOpen !== undefined
+        ? submenu.dataset.ddOpen === '1'
+        : !submenu.classList.contains('hidden');
+    const willOpen = !isCurrentlyOpen;
     SIDEBAR_DROPDOWN_KEYS.forEach(key => {
         setSidebarDropdown(key, key === menuKey ? willOpen : false);
     });
 }
 
 let _pantauNavRenderToken = 0;
+window._pantauDataRev = 1;
+const _pantauRenderedViewMap = new Map();
+
+function invalidatePantauRenderCache() {
+    window._pantauDataRev = (window._pantauDataRev || 1) + 1;
+    _pantauRenderedViewMap.clear();
+}
+window.invalidatePantauRenderCache = invalidatePantauRenderCache;
+
+function isCachedViewDomReady(section, subSection) {
+    if (section === 'informasi') {
+        if (activeInfoChatId !== null) return false;
+        const feed = document.getElementById('informasi-feed-list');
+        return Boolean(feed && feed.children.length > 0);
+    }
+    if (section === 'dashboard') {
+        if (subSection === 'kpi-se') {
+            const tab = (typeof activeKpiSeTab !== 'undefined' && activeKpiSeTab) ? activeKpiSeTab : 'lifting';
+            const p = document.getElementById(`kpi-se-panel-${tab}`);
+            return Boolean(p && p.children.length > 0);
+        }
+        if (subSection === 'kpi-pengawas') return Boolean(document.getElementById('dashboard-kpi-pengawas-tbody')?.children.length);
+        if (subSection === 'dokumen-analisis') {
+            const host = document.getElementById('sub-dokumen-analisis');
+            return Boolean(host && (host.querySelector('.doc-board-col') || document.getElementById('dokumen-warning-list')?.children.length));
+        }
+        return false;
+    }
+    if (section === 'manpower') {
+        if (subSection === 'pengajuan-permit') return Boolean(document.getElementById('manpower-pengajuan-permit-host')?.children.length);
+        return Boolean(document.getElementById('manpower-table-body')?.children.length);
+    }
+    if (section === 'performa') {
+        if (subSection === 'input-kpi-pengawas') return Boolean(document.getElementById('input-kpi-pengawas-tbody')?.children.length);
+        if (subSection === 'absensi') {
+            const subV = (typeof activeAbsensiSubView !== 'undefined') ? activeAbsensiSubView : 'monitoring';
+            const id = subV === 'monthly' ? 'absensi-monthly-tbody' : 'performa-absensi-tbody';
+            return Boolean(document.getElementById(id)?.children.length);
+        }
+        const atrV = (typeof activeAtrSubView !== 'undefined') ? activeAtrSubView : 'monitoring';
+        const atrMap = { monitoring: 'performa-atr-tbody', weekly: 'atr-weekly-tbody', monthly: 'atr-monthly-tbody', punishment: 'punishment-history-tbody' };
+        return Boolean(document.getElementById(atrMap[atrV] || 'performa-atr-tbody')?.children.length);
+    }
+    if (section === 'utilitas') {
+        if (subSection === 'hm') {
+            const hmMap = { hm: 'hm-unit-tbody', ua: 'ua-unit-tbody', 'ua-weekly': 'ua-weekly-tbody', 'ua-mtd': 'ua-mtd-tbody' };
+            return Boolean(document.getElementById(hmMap[activeHmUaSubView] || 'hm-unit-tbody')?.children.length);
+        }
+        if (subSection === 'rental') return Boolean(document.getElementById('rental-bib-tbody')?.children.length);
+        if (subSection === 'crane') return Boolean(document.getElementById('crane-timeframe-tbody')?.children.length);
+        if (subSection === 'komisioning') return Boolean(document.getElementById('komisioning-table-body')?.children.length);
+        return false;
+    }
+    if (section === 'operasional') {
+        const id = subSection === 'lifting' ? 'ops-lifting-tbody' : 'ops-ltwt-tbody';
+        return Boolean(document.getElementById(id)?.children.length);
+    }
+    if (section === 'roster') {
+        if (activeRosterViewMode === 'roster-all') return Boolean(document.getElementById('roster-table-body')?.children.length);
+        if (activeRosterViewMode === 'roster-daily') return Boolean(document.getElementById('roster-daily-preview')?.textContent.length);
+        return false; // roster-personal ringan (<2ms) & punya logika reset Admin
+    }
+    if (section === 'master') {
+        if (subSection === 'link-dokumen') return Boolean(document.getElementById('master-doc-links-host')?.children.length);
+        const tabEl = document.getElementById(`master-tab-${subSection}`);
+        return Boolean(tabEl?.querySelector('tbody')?.children.length);
+    }
+    if (section === 'searching') {
+        const qVal = String(document.getElementById('global-search-input')?.value || '').trim();
+        return !qVal && Boolean(document.getElementById('global-search-results')?.children.length);
+    }
+    if (section === 'profil') {
+        return Boolean(document.getElementById('profil-content-host')?.children.length);
+    }
+    return false;
+}
 
 function navigateTo(section, subSection = null, opts = {}) {
     initPantauSpaHistory();
@@ -1121,82 +1244,18 @@ function navigateTo(section, subSection = null, opts = {}) {
     const navToken = ++_pantauNavRenderToken;
 
     // =========================================================================
-    // FASE 1 (INSTAN < 3ms): Tampilkan container section, geser pill/sidebar,
-    // perbarui judul header DULU agar browser langsung menggambar animasi 60fps
-    // tanpa tertahan proses render tabel/grafik berat.
+    // FASE 1 (ZERO-REFLOW & ZERO TAILWIND-CDN SUBTREE SCAN < 2ms):
+    // 1. Hitung & gerakkan Mobile Nav Pill + Sidebar DULU sebelum mengubah
+    //    display section besar agar pembacaan offsetWidth bebas forced-reflow!
+    // 2. Toggle section & sub-panel via style.display (bukan mutasi class berulang)
+    //    agar MutationObserver cdn.tailwindcss.com tidak men-scan ribuan elemen tabel!
     // =========================================================================
 
-    // 1A. Tampilkan section aktif + transisi fade ringan GPU-only saat berpindah section
-    document.querySelectorAll('.spa-section').forEach(sec => {
-        if (sec.id === `section-${section}`) {
-            const wasHidden = sec.classList.contains('hidden');
-            sec.classList.remove('hidden');
-            sec.classList.add('flex');
-            if (wasHidden && isChanged) {
-                sec.classList.remove('spa-section-enter');
-                sec.classList.add('spa-section-enter');
-            }
-        } else {
-            sec.classList.add('hidden');
-            sec.classList.remove('flex', 'spa-section-enter');
-        }
-    });
-
-    // 1B. Toggle sub-container aktif secara instan (tanpa render data berat dulu)
-    let activeMpTab = 'dokumen';
+    // Persiapkan state sub-menu lebih awal (tanpa menyentuh DOM besar dulu)
+    let activeMpTab = currentSubSection === 'pengajuan-permit' ? 'pengajuan-permit' : 'dokumen';
     let rosterTeamInfo = null;
     if (section === 'informasi') {
         activeInfoChatId = (subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
-    } else if (section === 'dashboard') {
-        document.querySelectorAll('.dash-subsection').forEach(sub => {
-            if (sub.id === `sub-${currentSubSection}`) {
-                sub.classList.remove('hidden');
-                sub.classList.add('flex');
-            } else {
-                sub.classList.add('hidden');
-                sub.classList.remove('flex');
-            }
-        });
-    } else if (section === 'manpower') {
-        if (typeof ensureManpowerSubViewsDom === 'function') ensureManpowerSubViewsDom();
-        activeMpTab = currentSubSection === 'pengajuan-permit' ? 'pengajuan-permit' : 'dokumen';
-        ['dokumen', 'pengajuan-permit'].forEach(tab => {
-            const el = document.getElementById(`manpower-tab-${tab}`);
-            if (el) {
-                if (tab === activeMpTab) { el.classList.remove('hidden'); el.classList.add('flex'); }
-                else { el.classList.add('hidden'); el.classList.remove('flex'); }
-            }
-        });
-    } else if (section === 'performa') {
-        ['atr', 'absensi', 'input-kpi-pengawas'].forEach(tab => {
-            const el = document.getElementById(`performa-tab-${tab}`);
-            if (el) {
-                if (tab === currentSubSection) { el.classList.remove('hidden'); el.classList.add('flex'); }
-                else { el.classList.add('hidden'); el.classList.remove('flex'); }
-            }
-        });
-    } else if (section === 'utilitas') {
-        ['hm', 'rental', 'crane', 'komisioning'].forEach(tab => {
-            const el = document.getElementById(`utilitas-tab-${tab}`);
-            if (el) {
-                if (tab === currentSubSection) { el.classList.remove('hidden'); el.classList.add('flex'); }
-                else { el.classList.add('hidden'); el.classList.remove('flex'); }
-            }
-        });
-    } else if (section === 'operasional') {
-        ['lt-wt', 'lifting'].forEach(tab => {
-            const el = document.getElementById(`operasional-tab-${tab}`);
-            if (el) {
-                if (tab === currentSubSection) { el.classList.remove('hidden'); el.classList.add('flex'); }
-                else { el.classList.add('hidden'); el.classList.remove('flex'); }
-            }
-            const mobBtn = document.getElementById(`ops-mob-tab-${tab}`);
-            if (mobBtn) {
-                mobBtn.className = tab === currentSubSection
-                    ? 'flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
-                    : 'flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
-            }
-        });
     } else if (section === 'roster') {
         rosterTeamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
         const isViewSwitch = ['roster-all', 'roster-personal', 'roster-daily'].includes(currentSubSection);
@@ -1217,13 +1276,112 @@ function navigateTo(section, subSection = null, opts = {}) {
                 activeRosterSubMenu = rosterTeamInfo.defaultRosterSubTab;
             }
         }
+    }
 
-        ['roster-all', 'roster-personal', 'roster-daily'].forEach(mode => {
-            const panel = document.getElementById(`roster-view-${mode.replace('roster-', '')}`);
-            if (panel) {
-                if (mode === activeRosterViewMode) { panel.classList.remove('hidden'); panel.classList.add('flex'); }
-                else { panel.classList.add('hidden'); panel.classList.remove('flex'); }
+    // 1A. Perbarui Mobile Bottom Navigation & Pill Slider DULU (layout masih bersih -> 0.05ms!)
+    if (typeof updateMobileNavigationUi === 'function') {
+        updateMobileNavigationUi(section, currentSubSection);
+    }
+
+    // 1B. Perbarui Judul & Subjudul Top Header via textNode.nodeValue (tanpa childList mutation!)
+    const metaKey = currentSubSection ? `${section}:${currentSubSection}` : section;
+    const meta = PAGE_META[metaKey] || PAGE_META[section] || { title: 'PANTAU SE', subtitle: '' };
+    const titleEl = document.getElementById('header-page-title');
+    const subEl = document.getElementById('header-page-subtitle');
+    const nextTitle = (section === 'informasi' && activeInfoChatId !== null) ? 'Beranda — Obrolan' : meta.title;
+    if (titleEl && titleEl.textContent !== nextTitle) {
+        if (titleEl.childNodes.length === 1 && titleEl.firstChild.nodeType === 3) titleEl.firstChild.nodeValue = nextTitle;
+        else titleEl.textContent = nextTitle;
+    }
+    if (subEl && subEl.textContent !== meta.subtitle) {
+        if (subEl.childNodes.length === 1 && subEl.firstChild.nodeType === 3) subEl.firstChild.nodeValue = meta.subtitle;
+        else subEl.textContent = meta.subtitle;
+    }
+
+    // 1C. Pastikan hanya dropdown milik section aktif yang terbuka
+    SIDEBAR_DROPDOWN_KEYS.forEach(key => {
+        setSidebarDropdown(key, key === section);
+    });
+
+    // 1D. Perbarui styling aktif tombol Sidebar Utama via data-nav-active (ZERO mutasi classList -> bebas scan cdn.tailwindcss.com!)
+    document.querySelectorAll('.nav-sidebar-item').forEach(btn => {
+        const isActive = btn.id === `sidebar-btn-${section}`;
+        if (btn.dataset.navStripped !== '1') {
+            btn.dataset.navStripped = '1';
+            btn.classList.remove('bg-teal-500', 'text-white', 'shadow-sm', 'shadow-teal-500/25', 'font-semibold');
+            if (!btn.classList.contains('text-gray-600')) btn.classList.add('text-gray-600');
+            if (!btn.classList.contains('font-medium')) btn.classList.add('font-medium');
+        }
+        const nextVal = isActive ? '1' : '0';
+        if (btn.dataset.navActive !== nextVal) {
+            btn.dataset.navActive = nextVal;
+        }
+    });
+
+    // 1E. Perbarui styling aktif Submenu Sidebar via data-sub-active (ZERO mutasi classList!)
+    const updateSubButtons = (selector, attr, activeKey) => {
+        document.querySelectorAll(selector).forEach(btn => {
+            const isAct = btn.getAttribute(attr) === activeKey;
+            if (btn.dataset.subStripped !== '1') {
+                btn.dataset.subStripped = '1';
+                btn.classList.remove('font-semibold', 'text-teal-600', 'bg-teal-50');
+                const dot = btn.querySelector('span > span:first-child');
+                if (dot) dot.classList.remove('bg-teal-500');
             }
+            const nextVal = isAct ? '1' : '0';
+            if (btn.dataset.subActive !== nextVal) {
+                btn.dataset.subActive = nextVal;
+            }
+        });
+    };
+    updateSubButtons('.subnav-item', 'data-subnav', section === 'dashboard' ? currentSubSection : '');
+    updateSubButtons('.subnav-manpower-item', 'data-subnav-manpower', section === 'manpower' ? currentSubSection : '');
+    updateSubButtons('.subnav-performa-item', 'data-subnav-performa', section === 'performa' ? currentSubSection : '');
+    updateSubButtons('.subnav-utilitas-item', 'data-subnav-utilitas', section === 'utilitas' ? currentSubSection : '');
+    updateSubButtons('.subnav-operasional-item', 'data-subnav-operasional', section === 'operasional' ? currentSubSection : '');
+    updateSubButtons('.subnav-roster-item', 'data-subnav-roster', section === 'roster' ? activeRosterViewMode : '');
+
+    // 1F. Reset scroll SEBELUM mengubah display section besar (mencegah forced synchronous layout!)
+    if (isChanged && typeof window !== 'undefined') {
+        window.scrollTo(0, 0);
+    }
+
+    // 1G. Tampilkan section & sub-panel aktif via style.display (tanpa mutasi atribut/class pada <main> atau <body>!)
+    document.querySelectorAll('.spa-section').forEach(sec => {
+        setFastSpaSectionVisibility(sec, sec.id === `section-${section}`);
+    });
+
+    if (section === 'dashboard') {
+        document.querySelectorAll('.dash-subsection').forEach(sub => {
+            setFastFlexVisibility(sub, sub.id === `sub-${currentSubSection}`);
+        });
+    } else if (section === 'manpower') {
+        if (typeof ensureManpowerSubViewsDom === 'function') ensureManpowerSubViewsDom();
+        ['dokumen', 'pengajuan-permit'].forEach(tab => {
+            setFastFlexVisibility(document.getElementById(`manpower-tab-${tab}`), tab === activeMpTab);
+        });
+    } else if (section === 'performa') {
+        ['atr', 'absensi', 'input-kpi-pengawas'].forEach(tab => {
+            setFastFlexVisibility(document.getElementById(`performa-tab-${tab}`), tab === currentSubSection);
+        });
+    } else if (section === 'utilitas') {
+        ['hm', 'rental', 'crane', 'komisioning'].forEach(tab => {
+            setFastFlexVisibility(document.getElementById(`utilitas-tab-${tab}`), tab === currentSubSection);
+        });
+    } else if (section === 'operasional') {
+        ['lt-wt', 'lifting'].forEach(tab => {
+            setFastFlexVisibility(document.getElementById(`operasional-tab-${tab}`), tab === currentSubSection);
+            const mobBtn = document.getElementById(`ops-mob-tab-${tab}`);
+            if (mobBtn && mobBtn.dataset.opsAct !== (tab === currentSubSection ? '1' : '0')) {
+                mobBtn.dataset.opsAct = tab === currentSubSection ? '1' : '0';
+                mobBtn.className = tab === currentSubSection
+                    ? 'flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
+                    : 'flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
+            }
+        });
+    } else if (section === 'roster') {
+        ['roster-all', 'roster-personal', 'roster-daily'].forEach(mode => {
+            setFastFlexVisibility(document.getElementById(`roster-view-${mode.replace('roster-', '')}`), mode === activeRosterViewMode);
         });
 
         // Persiapkan default personil Roster Personal secara sinkron (agar pemanggil seperti Search bisa langsung menimpa)
@@ -1237,104 +1395,96 @@ function navigateTo(section, subSection = null, opts = {}) {
     } else if (section === 'master') {
         if (typeof ensureMasterDocLinksTabDom === 'function') ensureMasterDocLinksTabDom();
         ['manpower', 'jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah', 'link-dokumen'].forEach(tab => {
-            const el = document.getElementById(`master-tab-${tab}`);
-            if (el) {
-                if (tab === currentSubSection) { el.classList.remove('hidden'); el.classList.add('flex'); }
-                else { el.classList.add('hidden'); el.classList.remove('flex'); }
-            }
+            setFastFlexVisibility(document.getElementById(`master-tab-${tab}`), tab === currentSubSection);
         });
         document.querySelectorAll('.master-subtab-btn').forEach(btn => {
             const isAct = btn.getAttribute('data-master-tab') === currentSubSection;
+            if (btn.dataset.masterAct === (isAct ? '1' : '0')) return;
+            btn.dataset.masterAct = isAct ? '1' : '0';
             btn.className = isAct
                 ? 'master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5'
                 : 'master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5';
         });
     }
 
-    // 1C. Pastikan hanya dropdown milik section aktif yang terbuka
-    SIDEBAR_DROPDOWN_KEYS.forEach(key => {
-        setSidebarDropdown(key, key === section);
-    });
+    // =========================================================================
+    // FASE 2 (SMART CACHE + NON-BLOCKING):
+    // - Jika halaman sudah pernah di-render pada revisi data saat ini, LEWATI
+    //   seluruh rebuild DOM/grafik (0ms — perpindahan menu instan seperti aplikasi native!).
+    // - Jika belum di-render / data berubah, HANYA render 1 sub-view yang aktif
+    //   (tidak merender tabel-tabel tersembunyi).
+    // =========================================================================
+    const roleSig = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+    const sessionObj = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
+    const actorSig = String(sessionObj?.profileKey || sessionObj?.nrp || 'anon');
+    const subExtra = section === 'roster'
+        ? `${activeRosterViewMode}:${activeRosterSubMenu}`
+        : (section === 'performa'
+            ? `${currentSubSection}:${currentSubSection === 'absensi' ? (typeof activeAbsensiSubView !== 'undefined' ? activeAbsensiSubView : 'monitoring') : (typeof activeAtrSubView !== 'undefined' ? activeAtrSubView : 'monitoring')}`
+            : (section === 'utilitas' && currentSubSection === 'hm'
+                ? `hm:${activeHmUaSubView}`
+                : (section === 'dashboard' && currentSubSection === 'kpi-se'
+                    ? `kpi-se:${typeof activeKpiSeTab !== 'undefined' ? activeKpiSeTab : 'lifting'}`
+                    : currentSubSection)));
+    const viewCacheKey = `${section}::${subExtra}`;
+    const currentViewSig = `${window._pantauDataRev || 1}|${roleSig}|${actorSig}`;
 
-    // 1D. Perbarui styling aktif tombol Sidebar Utama
-    document.querySelectorAll('.nav-sidebar-item').forEach(btn => {
-        const isActive = btn.id === `sidebar-btn-${section}`;
-        btn.classList.remove('bg-teal-500', 'text-white', 'shadow-sm', 'shadow-teal-500/25', 'font-semibold', 'text-gray-600', 'hover:bg-gray-100', 'hover:text-gray-900', 'font-medium');
-        if (isActive) {
-            btn.classList.add('bg-teal-500', 'text-white', 'shadow-sm', 'shadow-teal-500/25', 'font-semibold');
-        } else {
-            btn.classList.add('text-gray-600', 'hover:bg-gray-100', 'hover:text-gray-900', 'font-medium');
+    const canSkipRender = !opts.forceRender &&
+        _pantauRenderedViewMap.get(viewCacheKey) === currentViewSig &&
+        isCachedViewDomReady(section, currentSubSection);
+
+    if (canSkipRender) {
+        if (typeof ensureSectionSyncedFromSupabase === 'function') {
+            setTimeout(() => {
+                if (navToken !== _pantauNavRenderToken) return;
+                ensureSectionSyncedFromSupabase(section, currentSubSection);
+            }, 60);
         }
-    });
-
-    // 1E. Perbarui styling aktif Submenu Sidebar
-    const updateSubButtons = (selector, attr, activeKey) => {
-        document.querySelectorAll(selector).forEach(btn => {
-            const isAct = btn.getAttribute(attr) === activeKey;
-            const dot = btn.querySelector('span > span:first-child');
-            btn.classList.remove('font-semibold', 'text-teal-600', 'bg-teal-50', 'font-medium', 'text-gray-600', 'hover:bg-gray-100', 'hover:text-gray-900');
-            if (isAct) {
-                btn.classList.add('font-semibold', 'text-teal-600', 'bg-teal-50');
-                if (dot) { dot.classList.remove('bg-gray-300'); dot.classList.add('bg-teal-500'); }
-            } else {
-                btn.classList.add('font-medium', 'text-gray-600', 'hover:bg-gray-100', 'hover:text-gray-900');
-                if (dot) { dot.classList.remove('bg-teal-500'); dot.classList.add('bg-gray-300'); }
-            }
-        });
-    };
-    updateSubButtons('.subnav-item', 'data-subnav', section === 'dashboard' ? currentSubSection : '');
-    updateSubButtons('.subnav-manpower-item', 'data-subnav-manpower', section === 'manpower' ? currentSubSection : '');
-    updateSubButtons('.subnav-performa-item', 'data-subnav-performa', section === 'performa' ? currentSubSection : '');
-    updateSubButtons('.subnav-utilitas-item', 'data-subnav-utilitas', section === 'utilitas' ? currentSubSection : '');
-    updateSubButtons('.subnav-operasional-item', 'data-subnav-operasional', section === 'operasional' ? currentSubSection : '');
-    updateSubButtons('.subnav-roster-item', 'data-subnav-roster', section === 'roster' ? activeRosterViewMode : '');
-
-    // 1F. Perbarui Mobile Bottom Navigation & Pill Slider INSTAN sebelum render berat
-    if (typeof updateMobileNavigationUi === 'function') {
-        updateMobileNavigationUi(section, currentSubSection);
+        return;
     }
 
-    // 1G. Perbarui Judul & Subjudul Top Header
-    const metaKey = currentSubSection ? `${section}:${currentSubSection}` : section;
-    const meta = PAGE_META[metaKey] || PAGE_META[section] || { title: 'PANTAU SE', subtitle: '' };
-    const titleEl = document.getElementById('header-page-title');
-    const subEl = document.getElementById('header-page-subtitle');
-    if (titleEl) {
-        titleEl.textContent = (section === 'informasi' && activeInfoChatId !== null)
-            ? 'Beranda — Obrolan'
-            : meta.title;
-    }
-    if (subEl) subEl.textContent = meta.subtitle;
-
-    // 1H. Kembalikan scroll ke atas secara instan saat pindah halaman utama
-    if (isChanged && typeof window !== 'undefined' && window.scrollY > 0) {
-        window.scrollTo(0, 0);
-    }
-
-    // =========================================================================
-    // FASE 2 (NON-BLOCKING NEXT FRAME): Render konten/tabel/grafik setelah
-    // frame navigasi selesai tergambar; otomatis batal jika user cepat klik tab lain.
-    // =========================================================================
     const runSectionRender = () => {
         if (navToken !== _pantauNavRenderToken) return;
 
         if (section === 'informasi') {
             renderInformasiSection();
         } else if (section === 'dashboard') {
-            if (currentSubSection === 'kpi-se' && typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
+            if (currentSubSection === 'kpi-se') {
+                const prevSig = typeof _lastKpiDefaultUserSig !== 'undefined' ? _lastKpiDefaultUserSig : '';
+                if (typeof syncKpiSeTabsForUser === 'function') syncKpiSeTabsForUser(false);
+                if (prevSig && prevSig === (typeof _lastKpiDefaultUserSig !== 'undefined' ? _lastKpiDefaultUserSig : '') && typeof renderAllKpiSeSubDashboards === 'function') {
+                    renderAllKpiSeSubDashboards();
+                }
+            }
             if (currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
             if (currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
         } else if (section === 'manpower') {
             if (activeMpTab === 'pengajuan-permit') {
                 if (typeof renderManpowerPengajuanPermitTab === 'function') renderManpowerPengajuanPermitTab();
             } else {
-                if (typeof renderManpowerTable === 'function') renderManpowerTable();
+                // PENTING: skipDependentViews = true agar TIDAK diam-diam merender 8 tabel modul lain
+                if (typeof renderManpowerTable === 'function') renderManpowerTable(true);
             }
         } else if (section === 'performa') {
-            if (currentSubSection === 'input-kpi-pengawas') renderInputKpiPengawasTable();
-            else renderPerformaManpower();
+            if (currentSubSection === 'input-kpi-pengawas') {
+                renderInputKpiPengawasTable();
+            } else if (currentSubSection === 'absensi') {
+                const absSub = typeof activeAbsensiSubView !== 'undefined' ? activeAbsensiSubView : 'monitoring';
+                if (absSub === 'monthly') renderAbsensiMonthlyTable();
+                else renderPerformaManpower('absensi-monitoring');
+            } else {
+                const atrSub = typeof activeAtrSubView !== 'undefined' ? activeAtrSubView : 'monitoring';
+                if (atrSub === 'weekly') renderAtrWeeklyTable();
+                else if (atrSub === 'monthly') renderAtrMonthlyTable();
+                else if (atrSub === 'punishment' && typeof renderPunishmentHistoryTable === 'function') renderPunishmentHistoryTable();
+                else renderPerformaManpower('atr-monitoring');
+            }
         } else if (section === 'utilitas') {
-            if (currentSubSection === 'hm') renderHmUaTables();
+            if (currentSubSection === 'hm') {
+                if (activeHmUaSubView === 'ua-weekly') renderUaWeeklyTable();
+                else if (activeHmUaSubView === 'ua-mtd') renderUaMtdTable();
+                else renderHmUaTables(activeHmUaSubView || 'hm');
+            }
             if (currentSubSection === 'rental') renderRentalBibTable();
             if (currentSubSection === 'crane') renderBigCraneTimeframeTable();
             if (currentSubSection === 'komisioning') renderKomisioningTable();
@@ -1368,12 +1518,14 @@ function navigateTo(section, subSection = null, opts = {}) {
             if (typeof renderProfilSection === 'function') renderProfilSection();
         }
 
+        _pantauRenderedViewMap.set(viewCacheKey, `${window._pantauDataRev || 1}|${roleSig}|${actorSig}`);
+
         // Lazy-sync Supabase setelah render selesai agar tidak menghambat animasi UI
         if (typeof ensureSectionSyncedFromSupabase === 'function') {
             setTimeout(() => {
                 if (navToken !== _pantauNavRenderToken) return;
                 ensureSectionSyncedFromSupabase(section, currentSubSection);
-            }, 0);
+            }, 30);
         }
     };
 
@@ -1744,7 +1896,7 @@ function triggerDashboardEntranceAnimation() {
 
     // 2. Stagger kartu & grafik pada section yang sedang tampil (prioritas Dashboard KPI SE)
     const kpiSub = document.getElementById('sub-kpi-se');
-    const isKpiSeVisible = kpiSub && !kpiSub.classList.contains('hidden') && !document.getElementById('section-dashboard')?.classList.contains('hidden');
+    const isKpiSeVisible = isFastPanelVisible(kpiSub) && isFastPanelVisible(document.getElementById('section-dashboard'));
 
     if (isKpiSeVisible) {
         const filterBar = kpiSub.children[0];
@@ -1759,7 +1911,7 @@ function triggerDashboardEntranceAnimation() {
             setTimeout(() => renderAllKpiSeSubDashboards(), 120);
         }
     } else {
-        const activeSection = document.querySelector('.spa-section:not(.hidden)');
+        const activeSection = document.getElementById(`section-${currentSection}`) || document.querySelector('.spa-section:not(.hidden)');
         if (activeSection) {
             const directCards = Array.from(activeSection.querySelectorAll(':scope > div:not(.hidden), :scope > div:not(.hidden) > div:not(.hidden)'))
                 .filter((el) => el.offsetParent !== null)
@@ -2163,7 +2315,16 @@ function switchHmUaSubView(view) {
     const openLabel = document.getElementById('btn-hmua-open-upload-label');
     if (openLabel) openLabel.textContent = `Upload ${getHmUaModeLabel(activeHmUaSubView)}`;
 
-    if (activeHmUaSubView === 'hm' || activeHmUaSubView === 'ua') renderHmUaTables();
+    ensureUaReportSidePanel();
+    const uaReportToggleBtn = document.getElementById('btn-toggle-ua-report');
+    if (uaReportToggleBtn) {
+        const showUaReport = activeHmUaSubView === 'ua';
+        uaReportToggleBtn.classList.toggle('hidden', !showUaReport);
+        uaReportToggleBtn.classList.toggle('inline-flex', showUaReport);
+    }
+
+    if (activeHmUaSubView === 'hm') renderHmUaTables('hm');
+    if (activeHmUaSubView === 'ua') renderHmUaTables('ua');
     if (activeHmUaSubView === 'ua-weekly') renderUaWeeklyTable();
     if (activeHmUaSubView === 'ua-mtd') renderUaMtdTable();
 }
@@ -2599,8 +2760,10 @@ function syncHmUaDateInputs(dateVal) {
 /**
  * Merender tabel HM Unit dan UA Unit secara realtime mengambil daftar patokan unit dari komisioningState.
  */
-function renderHmUaTables() {
+function renderHmUaTables(targetScope = 'all') {
     seedInitialHmUaData();
+    const shouldRenderHm = targetScope === 'all' || targetScope === 'hm';
+    const shouldRenderUa = targetScope === 'all' || targetScope === 'ua';
 
     const dateInput = document.getElementById('hmua-filter-date');
     const uaDateInput = document.getElementById('ua-unit-filter-date');
@@ -2620,6 +2783,24 @@ function renderHmUaTables() {
     if (hmDateEl) hmDateEl.textContent = activeDateLabel;
     if (uaDateEl) uaDateEl.textContent = activeDateLabel;
 
+    // Pre-group hmUaRecordsState khusus tanggal aktif dalam 1x pass O(N) (hindari scan berulang per unit)
+    const dayRecordsByUnit = new Map();
+    if (shouldRenderHm || shouldRenderUa) {
+        const entries = Object.entries(hmUaRecordsState);
+        for (let i = 0; i < entries.length; i++) {
+            const [recKey, r] = entries[i];
+            if (!r || r.date !== activeDateIso) continue;
+            const uKey = normalizeUnitKey(r.unit);
+            if (!uKey) continue;
+            let arr = dayRecordsByUnit.get(uKey);
+            if (!arr) {
+                arr = [];
+                dayRecordsByUnit.set(uKey, arr);
+            }
+            arr.push([recKey, r]);
+        }
+    }
+
     // Bangun daftar baris untuk tanggal aktif berbasis patokan unit dari komisioningState
     const buildRowsForView = (searchId, shiftId, categoryId) => {
         const query = (document.getElementById(searchId)?.value || '').trim().toLowerCase();
@@ -2632,8 +2813,7 @@ function renderHmUaTables() {
                 return;
             }
             const uKey = normalizeUnitKey(unit.no_unit);
-            const matchingRecords = Object.entries(hmUaRecordsState)
-                .filter(([, r]) => normalizeUnitKey(r.unit) === uKey && r.date === activeDateIso);
+            const matchingRecords = dayRecordsByUnit.get(uKey) || [];
 
             if (matchingRecords.length > 0) {
                 matchingRecords.forEach(([recKey, rec]) => {
@@ -2699,7 +2879,7 @@ function renderHmUaTables() {
     };
 
     // 1. Render HM Unit (Unit, Operator, Tgl, Shift, HM Awal SS6, HM Awal Aktual, Deviasi, Status)
-    const hmTbody = document.getElementById('hm-unit-tbody');
+    const hmTbody = shouldRenderHm ? document.getElementById('hm-unit-tbody') : null;
     if (hmTbody) {
         let hmRows = buildRowsForView('hm-unit-search', 'hm-unit-shift-filter', 'hm-unit-category-filter');
         if (hmUnitSortState.column && hmUnitSortState.direction !== 'none') {
@@ -2745,8 +2925,9 @@ function renderHmUaTables() {
     }
 
     // 2. Render UA Unit Daily (Unit, Model/Tipe, Tanggal, Shift 1, Shift 2, Target HM dari Master Data, Deviasi)
-    const uaTbody = document.getElementById('ua-unit-tbody');
+    const uaTbody = shouldRenderUa ? document.getElementById('ua-unit-tbody') : null;
     if (uaTbody) {
+        ensureUaReportSidePanel();
         const uaQuery = (document.getElementById('ua-unit-search')?.value || '').trim().toLowerCase();
         const uaCatFilter = document.getElementById('ua-unit-category-filter')?.value || 'all';
 
@@ -2757,13 +2938,11 @@ function renderHmUaTables() {
                     ? Number(unit.hm_rate)
                     : 10.0;
                 const uKey = normalizeUnitKey(unit.no_unit);
-                const dayRecs = Object.values(hmUaRecordsState).filter(r =>
-                    normalizeUnitKey(r.unit) === uKey && r.date === activeDateIso
-                );
+                const dayRecEntries = dayRecordsByUnit.get(uKey) || [];
 
                 let shift1Total = null;
                 let shift2Total = null;
-                dayRecs.forEach(rec => {
+                dayRecEntries.forEach(([, rec]) => {
                     if (rec.hm_diff === null || rec.hm_diff === undefined || isNaN(Number(rec.hm_diff))) return;
                     const val = Number(rec.hm_diff);
                     if (rec.shift === 'D') shift1Total = Number(((shift1Total ?? 0) + val).toFixed(2));
@@ -2842,10 +3021,492 @@ function renderHmUaTables() {
                         `;
             }).join('');
         }
+
+        // Render Layar Report UA Unit Kanan (Format Harian + Weekly adaptif per tema)
+        renderUaReportPanel(activeDateIso, uaCatFilter, uaQuery, dayRecordsByUnit);
     }
 
-    renderUaWeeklyTable();
-    renderUaMtdTable();
+    if (targetScope === 'all') {
+        renderUaWeeklyTable();
+        renderUaMtdTable();
+    }
+}
+
+/* =====================================================================
+ * LAYAR KANAN REPORT UA UNIT (SEPERTI PANEL KANAN ROSTER)
+ * - Format tabel Harian (Shift 1, Shift 2, Target, Dev) + Weekly (ACV, Target, Dev)
+ * - Judul dinamis sesuai filter unit & tanggal (Lifting / LT & WT / UNIT SE)
+ * - Warna & desain adaptif mengikuti 6 tema PANTAU SE
+ * ===================================================================== */
+let uaReportPanelOpen = true;
+const uaReportSwipeState = { active: false, startX: 0, moved: false, suppressClick: false };
+
+function formatUaReportDateID(isoDate, upperCase = false) {
+    const clean = String(isoDate || '').trim();
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) {
+        const fallback = typeof formatDateID === 'function' ? formatDateID(clean) : clean;
+        return upperCase ? String(fallback || '-').toUpperCase() : String(fallback || '-');
+    }
+    const day = m[3];
+    const monthIdx = Math.max(0, Math.min(11, parseInt(m[2], 10) - 1));
+    const year = m[1];
+    const monthNames = (typeof MONTH_NAMES_ID !== 'undefined' && Array.isArray(MONTH_NAMES_ID))
+        ? MONTH_NAMES_ID
+        : ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const text = `${day} ${monthNames[monthIdx] || m[2]} ${year}`;
+    return upperCase ? text.toUpperCase() : text;
+}
+
+function formatUaReportNum(val) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return '-';
+    const rounded = Number(Number(val).toFixed(2));
+    return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
+function getUaReportUnitGroupMeta(noUnit, modelTipe = '') {
+    const u = normalizeUnitKey(noUnit);
+    const m = String(modelTipe || '').trim().toUpperCase();
+    if (/^GR/.test(u)) return { rank: 7, grpClass: 'ua-grp-none', isNoTarget: true };
+    if (/^LB/.test(u) || m.includes('LOWBOY')) return { rank: 8, grpClass: 'ua-grp-none', isNoTarget: true };
+    if (/^MC/.test(u) || m.includes('MOBILE CRANE')) return { rank: 9, grpClass: 'ua-grp-none', isNoTarget: true };
+    if (/^CT/.test(u) || m.includes('CRANE TRUCK')) return { rank: 1, grpClass: 'ua-grp-1', isNoTarget: false };
+    if (/^TH/.test(u) || m.includes('TELEHANDLER')) return { rank: 2, grpClass: 'ua-grp-2', isNoTarget: false };
+    if (/^FL/.test(u) || m.includes('FORKLIFT')) return { rank: 3, grpClass: 'ua-grp-3', isNoTarget: false };
+    if (/^LT/.test(u) || m.includes('LUBE TRUCK')) return { rank: 4, grpClass: 'ua-grp-1', isNoTarget: false };
+    if (/^WT/.test(u) || m.includes('WATER TRUCK')) return { rank: 5, grpClass: 'ua-grp-2', isNoTarget: false };
+    return { rank: 6, grpClass: 'ua-grp-3', isNoTarget: false };
+}
+
+function ensureUaReportSidePanel() {
+    if (typeof document === 'undefined') return null;
+
+    // 1. Pastikan tombol toggle Report UA tersedia di bar header HM & UA (langsung terlihat 1-tap di Desktop & HP saat tab UA Unit aktif)
+    let toggleBtn = document.getElementById('btn-toggle-ua-report');
+    if (!toggleBtn) {
+        const countEl = document.getElementById('hmua-unit-count');
+        const uploadBtn = document.getElementById('btn-hmua-open-upload');
+        const host = countEl?.parentNode || uploadBtn?.parentNode;
+        if (host) {
+            const isUaActive = typeof activeHmUaSubView !== 'undefined' && activeHmUaSubView === 'ua';
+            toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.id = 'btn-toggle-ua-report';
+            toggleBtn.setAttribute('onclick', 'toggleUaReportPanel()');
+            toggleBtn.title = 'Tampilkan / Sembunyikan Layar Report UA Unit';
+            toggleBtn.className = `${isUaActive ? 'inline-flex' : 'hidden'} items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold transition-colors`;
+            toggleBtn.innerHTML = `
+                <i class="fa-solid fa-table-columns"></i>
+                <span>Report UA</span>
+                <span id="ua-report-toggle-badge" class="px-1.5 py-0.2 rounded-full bg-teal-600 text-white text-[9.5px] font-bold">0</span>
+            `;
+            host.appendChild(toggleBtn);
+        }
+    }
+
+    // 2. Ubah #hmua-view-ua menjadi split container kiri (tabel UA Unit) + kanan (drawer Report UA) seperti Roster
+    const uaWrap = document.getElementById('hmua-view-ua');
+    if (!uaWrap) return null;
+
+    let drawerWrap = document.getElementById('ua-report-drawer-wrap');
+    if (!drawerWrap) {
+        const isHiddenNow = uaWrap.classList.contains('hidden');
+        uaWrap.className = `${isHiddenNow ? 'hidden' : 'flex'} flex-1 flex-col xl:flex-row gap-3 min-h-0`;
+
+        const leftCard = document.createElement('div');
+        leftCard.id = 'ua-unit-table-card';
+        leftCard.className = 'flex-1 min-w-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden';
+        while (uaWrap.firstChild) {
+            leftCard.appendChild(uaWrap.firstChild);
+        }
+        uaWrap.appendChild(leftCard);
+
+        drawerWrap = document.createElement('div');
+        drawerWrap.id = 'ua-report-drawer-wrap';
+        drawerWrap.className = 'pantau-side-report-wrap pantau-ua-report-wrap relative xl:sticky xl:top-[58px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[84vh] xl:max-h-[calc(100vh-110px)]';
+        drawerWrap.innerHTML = `
+            <button type="button" id="ua-report-slide-handle"
+                onmousedown="handleUaReportSlideStart(event)"
+                ontouchstart="handleUaReportSlideStart(event)"
+                onclick="handleUaReportSlideClick(event)"
+                title="Klik atau geser ke kanan untuk menutup / ke kiri untuk membuka Layar Report UA Unit"
+                class="pantau-side-report-handle hidden xl:flex flex-col items-center justify-center gap-1.5 self-center -mr-px z-10 w-6 py-4 rounded-l-xl bg-white hover:bg-teal-50 border border-r-0 border-gray-200 hover:border-teal-300 shadow-sm text-gray-500 hover:text-teal-700 cursor-ew-resize transition-colors shrink-0">
+                <i id="ua-report-slide-icon" class="fa-solid fa-chevron-right text-[10px] transition-transform duration-300"></i>
+                <span id="ua-report-handle-badge" class="hidden px-1 py-0.5 rounded-full bg-teal-600 text-white text-[8px] font-bold leading-none">0</span>
+            </button>
+
+            <div id="ua-report-panel-clip"
+                class="pantau-side-report-clip w-full xl:w-[505px] 2xl:w-[545px] max-h-[84vh] xl:max-h-[calc(100vh-110px)] opacity-100 overflow-hidden flex">
+                <aside id="ua-report-panel"
+                    class="pantau-side-report-panel w-full xl:w-[505px] xl:min-w-[505px] 2xl:w-[545px] 2xl:min-w-[545px] shrink-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden max-h-[84vh] xl:max-h-[calc(100vh-110px)] translate-x-0">
+                    <div onmousedown="handleUaReportSlideStart(event)"
+                        ontouchstart="handleUaReportSlideStart(event)"
+                        class="pantau-side-report-chrome px-3.5 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 shrink-0 select-none cursor-grab active:cursor-grabbing">
+                        <div class="min-w-0">
+                            <h3 class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-chart-column text-teal-600"></i>
+                                <span class="truncate">Layar Report UA Unit</span>
+                            </h3>
+                            <p id="ua-report-meta-label" class="text-[9.5px] text-gray-500 truncate mt-0.5">
+                                Ringkasan Harian &amp; Akumulasi Week aktif
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="ua-report-total-badge"
+                                class="px-2 py-0.5 rounded-full bg-teal-100 text-teal-700 text-[10px] font-bold shrink-0">0</span>
+                            <button type="button" onclick="setUaReportPanelOpen(false)"
+                                title="Geser tutup ke kanan"
+                                class="w-6 h-6 rounded-lg bg-white hover:bg-gray-200 border border-gray-200 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-angles-right text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-3">
+                        <div id="ua-report-capture-card" class="ua-report-capture-card">
+                            <div id="ua-report-title" class="ua-report-title">
+                                REPORT UA UNIT SE -
+                            </div>
+                            <div class="ua-report-table-wrap">
+                                <table id="table-ua-report" data-manual-pagination="true" class="ua-report-table">
+                                    <thead>
+                                        <tr>
+                                            <th rowspan="2" class="ua-th-unit">UNIT</th>
+                                            <th colspan="4" id="ua-report-date-th" class="ua-th-group">-</th>
+                                            <th colspan="3" id="ua-report-week-th" class="ua-th-group">WEEK -</th>
+                                        </tr>
+                                        <tr>
+                                            <th class="ua-th-sub">SHIFT 1</th>
+                                            <th class="ua-th-sub">SHIFT 2</th>
+                                            <th class="ua-th-sub">TARGET</th>
+                                            <th class="ua-th-sub">DEV</th>
+                                            <th class="ua-th-sub">ACV</th>
+                                            <th class="ua-th-sub">TARGET</th>
+                                            <th class="ua-th-sub">DEV</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="ua-report-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        `;
+        uaWrap.appendChild(drawerWrap);
+        setUaReportPanelOpen(uaReportPanelOpen);
+    }
+
+    return drawerWrap;
+}
+
+function setUaReportPanelOpen(isOpen) {
+    uaReportPanelOpen = Boolean(isOpen);
+    const wrap = document.getElementById('ua-report-drawer-wrap');
+    const icon = document.getElementById('ua-report-slide-icon');
+    const handle = document.getElementById('ua-report-slide-handle');
+    const handleBadge = document.getElementById('ua-report-handle-badge');
+    const toggleBtn = document.getElementById('btn-toggle-ua-report');
+
+    if (wrap) wrap.classList.toggle('is-collapsed', !uaReportPanelOpen);
+    if (icon) icon.classList.toggle('rotate-180', !uaReportPanelOpen);
+    if (handle) {
+        handle.title = uaReportPanelOpen
+            ? 'Klik atau geser ke kanan untuk menutup Layar Report UA Unit'
+            : 'Klik atau geser ke kiri untuk membuka Layar Report UA Unit';
+    }
+    if (handleBadge) {
+        const count = Number(handleBadge.textContent || '0') || 0;
+        handleBadge.classList.toggle('hidden', uaReportPanelOpen || count <= 0);
+    }
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('ring-2', uaReportPanelOpen);
+        toggleBtn.classList.toggle('ring-teal-300', uaReportPanelOpen);
+    }
+}
+
+function toggleUaReportPanel() {
+    ensureUaReportSidePanel();
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1280;
+    const scrollToUaWrap = (el) => {
+        if (!el) return;
+        const scroller = el.closest('main') || document.querySelector('#app-main-shell > main') || document.querySelector('main');
+        if (scroller) {
+            const sRect = scroller.getBoundingClientRect();
+            const eRect = el.getBoundingClientRect();
+            const targetTop = Math.max(0, scroller.scrollTop + (eRect.top - sRect.top) - 10);
+            scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+        }
+    };
+    if (isNarrow && uaReportPanelOpen) {
+        const wrap = document.getElementById('ua-report-drawer-wrap');
+        if (wrap) {
+            const rect = wrap.getBoundingClientRect();
+            if (rect.top > window.innerHeight * 0.72 || rect.bottom < 0) {
+                scrollToUaWrap(wrap);
+                return;
+            }
+        }
+    }
+    setUaReportPanelOpen(!uaReportPanelOpen);
+    if (isNarrow && uaReportPanelOpen) {
+        setTimeout(() => {
+            scrollToUaWrap(document.getElementById('ua-report-drawer-wrap'));
+        }, 80);
+    }
+}
+
+function handleUaReportSlideStart(event) {
+    if (event.target?.closest('button[onclick*="setUaReportPanelOpen"]')) return;
+    const pt = event.touches ? event.touches[0] : event;
+    if (!pt) return;
+    uaReportSwipeState.active = true;
+    uaReportSwipeState.startX = pt.clientX;
+    uaReportSwipeState.moved = false;
+}
+
+function handleUaReportSlideClick(event) {
+    if (uaReportSwipeState.suppressClick) {
+        uaReportSwipeState.suppressClick = false;
+        event.preventDefault();
+        return;
+    }
+    toggleUaReportPanel();
+}
+
+function processUaReportSwipeMove(clientX) {
+    if (!uaReportSwipeState.active) return;
+    const dx = clientX - uaReportSwipeState.startX;
+    if (Math.abs(dx) < 30) return;
+    uaReportSwipeState.moved = true;
+    uaReportSwipeState.active = false;
+    uaReportSwipeState.suppressClick = true;
+    setTimeout(() => { uaReportSwipeState.suppressClick = false; }, 120);
+    if (dx > 0 && uaReportPanelOpen) setUaReportPanelOpen(false);
+    else if (dx < 0 && !uaReportPanelOpen) setUaReportPanelOpen(true);
+}
+
+document.addEventListener('mousemove', (event) => {
+    if (!uaReportSwipeState.active) return;
+    if ((event.buttons & 1) === 0) { uaReportSwipeState.active = false; return; }
+    processUaReportSwipeMove(event.clientX);
+});
+document.addEventListener('mouseup', () => { uaReportSwipeState.active = false; });
+document.addEventListener('touchmove', (event) => {
+    if (!uaReportSwipeState.active) return;
+    const touch = event.touches && event.touches[0];
+    if (touch) processUaReportSwipeMove(touch.clientX);
+}, { passive: true });
+document.addEventListener('touchend', () => { uaReportSwipeState.active = false; });
+
+function renderUaReportPanel(activeDateIso, uaCatFilter, uaQuery, dayRecordsByUnit) {
+    ensureUaReportSidePanel();
+    const titleEl = document.getElementById('ua-report-title');
+    const dateThEl = document.getElementById('ua-report-date-th');
+    const weekThEl = document.getElementById('ua-report-week-th');
+    const tbodyEl = document.getElementById('ua-report-tbody');
+    const totalBadge = document.getElementById('ua-report-total-badge');
+    const toggleBadge = document.getElementById('ua-report-toggle-badge');
+    const handleBadge = document.getElementById('ua-report-handle-badge');
+    const metaEl = document.getElementById('ua-report-meta-label');
+    if (!tbodyEl) return;
+
+    const dateUpper = formatUaReportDateID(activeDateIso, true);
+    const dateTitle = formatUaReportDateID(activeDateIso, false);
+
+    let unitScopeLabel = 'UNIT SE';
+    if (uaCatFilter === 'lifting') unitScopeLabel = 'UNIT LIFTING';
+    else if (uaCatFilter === 'lt_wt') unitScopeLabel = 'UNIT LT & WT';
+    else if (uaCatFilter === 'driver_elf') unitScopeLabel = 'UNIT DRIVER ELF';
+
+    if (titleEl) {
+        titleEl.textContent = `REPORT UA ${unitScopeLabel} ${dateUpper}`;
+    }
+    if (dateThEl) {
+        dateThEl.textContent = dateTitle;
+    }
+
+    // Tentukan Week (Minggu–Sabtu) untuk tanggal aktif
+    const activeDt = new Date(String(activeDateIso || getTodayISO()) + 'T00:00:00');
+    const activeYear = !isNaN(activeDt.getTime()) ? activeDt.getFullYear() : new Date().getFullYear();
+    const allWeeks = (typeof getWeeksInYearSunSat === 'function') ? getWeeksInYearSunSat(activeYear) : [];
+    const activeWeek = allWeeks.find(w => activeDt >= w.startDate && activeDt <= w.endDate) || null;
+    const weekLabelUpper = activeWeek ? `WEEK ${activeWeek.weekNum}` : 'WEEK -';
+    const weekDaysCount = activeWeek
+        ? Math.max(1, Math.round((activeWeek.endDate.getTime() - activeWeek.startDate.getTime()) / 86400000) + 1)
+        : 7;
+
+    const toLocalIsoDate = (dtObj) => {
+        if (!dtObj || isNaN(dtObj.getTime())) return '';
+        const y = dtObj.getFullYear();
+        const m = String(dtObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dtObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    };
+    const fmtShortDateId = (dtObj) => {
+        if (!dtObj || isNaN(dtObj.getTime())) return '';
+        const shortMonths = (typeof MONTH_SHORT_ID !== 'undefined' && Array.isArray(MONTH_SHORT_ID))
+            ? MONTH_SHORT_ID
+            : ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        return `${String(dtObj.getDate()).padStart(2, '0')} ${shortMonths[dtObj.getMonth()] || ''}`;
+    };
+
+    let weekRangeDisplay = '';
+    if (activeWeek) {
+        const startText = fmtShortDateId(activeWeek.startDate);
+        const endText = fmtShortDateId(activeWeek.endDate);
+        const endYear = activeWeek.endDate.getFullYear();
+        weekRangeDisplay = `(${startText} - ${endText} ${endYear})`;
+    }
+
+    if (weekThEl) {
+        weekThEl.innerHTML = weekRangeDisplay
+            ? `<div class="ua-week-title">${escapeHtml(weekLabelUpper)}</div><div class="ua-week-range">${escapeHtml(weekRangeDisplay)}</div>`
+            : escapeHtml(weekLabelUpper);
+    }
+
+    // Agregasi penjumlahan seluruh HM Diff harian (Shift 1 + Shift 2) pada semua tanggal di rentang Week aktif
+    const weeklyAcvMap = new Map();
+    const hasDailyInWeek = new Set();
+    if (activeWeek) {
+        const startIso = toLocalIsoDate(activeWeek.startDate);
+        const endIso = toLocalIsoDate(activeWeek.endDate);
+        const allHmRecs = Object.values(hmUaRecordsState || {});
+        for (let i = 0; i < allHmRecs.length; i++) {
+            const rec = allHmRecs[i];
+            if (!rec || !rec.date) continue;
+            const recIso = String(rec.date).trim().slice(0, 10);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(recIso)) continue;
+            if (recIso < startIso || recIso > endIso) continue;
+
+            let diffVal = null;
+            if (rec.hm_diff !== null && rec.hm_diff !== undefined && rec.hm_diff !== '' && !isNaN(Number(rec.hm_diff))) {
+                diffVal = Number(rec.hm_diff);
+            } else if (rec.hm_stop !== null && rec.hm_stop !== undefined && rec.hm_start !== null && rec.hm_start !== undefined
+                && !isNaN(Number(rec.hm_stop)) && !isNaN(Number(rec.hm_start)) && Number(rec.hm_stop) >= Number(rec.hm_start)) {
+                diffVal = Number((Number(rec.hm_stop) - Number(rec.hm_start)).toFixed(2));
+            }
+            if (diffVal === null) continue;
+
+            const uKey = normalizeUnitKey(rec.unit);
+            if (!uKey) continue;
+            hasDailyInWeek.add(uKey);
+            weeklyAcvMap.set(uKey, Number(((weeklyAcvMap.get(uKey) || 0) + diffVal).toFixed(2)));
+        }
+        // Gunakan upload UA Weekly hanya sebagai fallback bila unit belum punya data harian di rentang Week tersebut
+        const weekSuffix = `::${activeWeek.key}`;
+        Object.entries(uaWeeklyUploadState || {}).forEach(([aggKey, val]) => {
+            if (!val || !aggKey.endsWith(weekSuffix)) return;
+            const rawUnitPart = aggKey.slice(0, aggKey.length - weekSuffix.length);
+            const uKey = normalizeUnitKey(rawUnitPart);
+            if (uKey && !hasDailyInWeek.has(uKey) && Number.isFinite(Number(val.total))) {
+                weeklyAcvMap.set(uKey, Number(val.total));
+            }
+        });
+    }
+
+    const q = String(uaQuery || '').trim().toLowerCase();
+    const reportRows = (Array.isArray(komisioningState) ? komisioningState : [])
+        .filter(unit => uaCatFilter === 'all' || getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) === uaCatFilter)
+        .filter(unit => {
+            if (!q) return true;
+            return `${unit.no_unit || ''} ${unit.model_tipe || ''}`.toLowerCase().includes(q);
+        })
+        .map(unit => {
+            const uKey = normalizeUnitKey(unit.no_unit);
+            const meta = getUaReportUnitGroupMeta(unit.no_unit, unit.model_tipe);
+            const rawRate = (unit.hm_rate !== undefined && unit.hm_rate !== null && !isNaN(Number(unit.hm_rate)))
+                ? Number(unit.hm_rate)
+                : 10;
+            const isNoTarget = meta.isNoTarget || !(rawRate > 0);
+            const dayTarget = isNoTarget ? null : rawRate;
+
+            const dayEntries = (dayRecordsByUnit && dayRecordsByUnit.get(uKey)) || [];
+            let s1 = 0;
+            let s2 = 0;
+            for (let i = 0; i < dayEntries.length; i++) {
+                const rec = dayEntries[i][1];
+                if (!rec || rec.hm_diff === null || rec.hm_diff === undefined || isNaN(Number(rec.hm_diff))) continue;
+                const val = Number(rec.hm_diff);
+                if (rec.shift === 'D') s1 += val;
+                else if (rec.shift === 'N') s2 += val;
+            }
+            s1 = Number(s1.toFixed(2));
+            s2 = Number(s2.toFixed(2));
+            const dayActual = Number((s1 + s2).toFixed(2));
+            const dayDev = isNoTarget ? dayActual : Number((dayActual - dayTarget).toFixed(2));
+
+            const weekAcv = Number((weeklyAcvMap.get(uKey) || 0).toFixed(2));
+            const weekTarget = isNoTarget ? null : Number((dayTarget * weekDaysCount).toFixed(2));
+            const weekDev = isNoTarget ? null : Number((weekAcv - weekTarget).toFixed(2));
+
+            return {
+                unit: String(unit.no_unit || uKey).trim(),
+                uKey,
+                rank: meta.rank,
+                grpClass: meta.grpClass,
+                isNoTarget,
+                s1,
+                s2,
+                dayTarget,
+                dayDev,
+                weekAcv,
+                weekTarget,
+                weekDev
+            };
+        })
+        .sort((a, b) => {
+            if (a.rank !== b.rank) return a.rank - b.rank;
+            return a.unit.localeCompare(b.unit, 'en', { numeric: true, sensitivity: 'base' });
+        });
+
+    const count = reportRows.length;
+    [totalBadge, toggleBadge, handleBadge].forEach(el => {
+        if (el) el.textContent = String(count);
+    });
+    if (handleBadge) {
+        handleBadge.classList.toggle('hidden', uaReportPanelOpen || count <= 0);
+    }
+    if (metaEl) {
+        metaEl.textContent = activeWeek
+            ? `${activeWeek.fullLabel} • ${count} unit`
+            : `${dateTitle} • ${count} unit`;
+    }
+
+    if (count === 0) {
+        tbodyEl.innerHTML = `
+            <tr>
+                <td colspan="8" class="ua-report-empty-cell">Tidak ada data unit untuk ditampilkan.</td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbodyEl.innerHTML = reportRows.map(r => {
+        const dayDevCls = r.isNoTarget
+            ? 'ua-dev-neutral'
+            : (r.dayDev < 0 ? 'ua-dev-neg' : 'ua-dev-pos');
+        const weekDevCls = r.isNoTarget
+            ? 'ua-dev-pos'
+            : (r.weekDev < 0 ? 'ua-dev-neg' : 'ua-dev-pos');
+        const dayTargetText = r.isNoTarget ? '-' : formatUaReportNum(r.dayTarget);
+        const dayDevText = formatUaReportNum(r.dayDev);
+        const weekTargetText = r.isNoTarget ? '-' : formatUaReportNum(r.weekTarget);
+        const weekDevText = r.isNoTarget ? '-' : formatUaReportNum(r.weekDev);
+
+        return `
+            <tr>
+                <td class="ua-td-unit ${r.grpClass}">${escapeHtml(r.unit)}</td>
+                <td class="ua-td-num">${formatUaReportNum(r.s1)}</td>
+                <td class="ua-td-num">${formatUaReportNum(r.s2)}</td>
+                <td class="ua-td-num">${dayTargetText}</td>
+                <td class="ua-td-num ${dayDevCls}">${dayDevText}</td>
+                <td class="ua-td-num ua-td-wk-start">${formatUaReportNum(r.weekAcv)}</td>
+                <td class="ua-td-num">${weekTargetText}</td>
+                <td class="ua-td-num ${weekDevCls}">${weekDevText}</td>
+            </tr>
+        `;
+    }).join('');
 }
 
 function toggleUaMtdSort(column) {
@@ -3068,7 +3729,11 @@ function renderUaWeeklyTable() {
     });
     Object.entries(uaWeeklyUploadState).forEach(([aggKey, val]) => {
         if (val && aggKey.includes(`::${year}-W`)) {
-            weeklyMap[aggKey] = { total: Number(val.total || 0), count: Number(val.count || 1) };
+            const sepIdx = aggKey.indexOf('::');
+            const normKey = sepIdx > 0 ? `${normalizeUnitKey(aggKey.slice(0, sepIdx))}${aggKey.slice(sepIdx)}` : aggKey;
+            if (!weeklyMap[normKey]) {
+                weeklyMap[normKey] = { total: Number(val.total || 0), count: Number(val.count || 1) };
+            }
         }
     });
 

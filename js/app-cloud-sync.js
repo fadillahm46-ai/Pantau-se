@@ -1122,59 +1122,60 @@ async function pushRosterPicToSupabase(entries = null) {
     }
 }
 
-async function pushDocLinksConfigToSupabase(configObj, onlyDocKey = null) {
+async function pushDocLinksConfigToSupabase(configObj) {
     if (!isSupabaseConfigured() || !configObj) return { ok: false, reason: 'not_configured' };
     const actorName = (typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor()?.nama : '') || 'Admin SE';
     const nowIso = new Date().toISOString();
-    const targetKeys = (onlyDocKey && ['PERMIT_BIB', 'PERMIT_TIA'].includes(String(onlyDocKey).toUpperCase()))
-        ? [String(onlyDocKey).toUpperCase()]
-        : ['PERMIT_BIB', 'PERMIT_TIA'];
-
-    const dedicatedRows = targetKeys.map(k => ({
+    const dedicatedRows = ['PERMIT_BIB', 'PERMIT_TIA'].map(k => ({
         doc_key: k,
         label: String(configObj[k]?.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')),
         url: String(configObj[k]?.url || '').trim(),
         note: String(configObj[k]?.note || '').trim(),
-        updated_by: actorName,
-        updated_at: configObj[k]?.updatedAt || nowIso
+        updated_by: actorName
     }));
+    const mirrorPayload = {
+        PERMIT_BIB: { ...dedicatedRows[0], updatedAt: configObj.PERMIT_BIB?.updatedAt || nowIso },
+        PERMIT_TIA: { ...dedicatedRows[1], updatedAt: configObj.PERMIT_TIA?.updatedAt || nowIso }
+    };
+    const mirrorRow = {
+        submenu_key: '__cfg_doc_links_v1',
+        pic_nrp: 'v1',
+        pic_nama: JSON.stringify(mirrorPayload),
+        updated_by: actorName
+    };
 
-    let dedicatedOk = false;
+    let savedDedicated = false;
+    let savedMirror = false;
     let lastErr = null;
+
     try {
-        await supabaseUpsert('master_link_dokumen', dedicatedRows, 'doc_key', { returnData: false });
+        await supabaseUpsert('master_link_dokumen', dedicatedRows, 'doc_key', { returnData: false, keepalive: true });
         dedicatedRows.forEach((r) => emitPantauRealtimeBroadcast('master_link_dokumen', 'UPSERT', r));
-        dedicatedOk = true;
+        savedDedicated = true;
     } catch (err) {
         lastErr = err;
-        console.warn('Upsert master_link_dokumen gagal, mencoba fallback roster_pic:', err);
+        console.warn('Upsert master_link_dokumen gagal, lanjut fallback roster_pic:', err);
     }
 
-    // Ikut perbarui baris __cfg_doc_links_v1 di roster_pic agar data legacy tidak pernah menimpa balik saat refresh
-    let fallbackOk = false;
+    // Selalu sinkronkan juga baris mirror di roster_pic agar data lama di roster_pic tidak pernah menimpa link baru saat refresh
     try {
-        const row = {
-            submenu_key: '__cfg_doc_links_v1',
-            pic_nrp: 'v1',
-            pic_nama: JSON.stringify(configObj),
-            updated_by: actorName,
-            updated_at: nowIso
-        };
-        await supabaseUpsert('roster_pic', [row], 'submenu_key', { returnData: false });
-        if (!dedicatedOk) emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', row);
-        fallbackOk = true;
+        await supabaseUpsert('roster_pic', [mirrorRow], 'submenu_key', { returnData: false, keepalive: true });
+        emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', mirrorRow);
+        savedMirror = true;
     } catch (err2) {
-        if (!dedicatedOk) {
-            lastErr = err2;
-            console.warn('Gagal menyinkronkan Link Tautan Dokumen ke Supabase:', err2);
-        }
+        if (!lastErr) lastErr = err2;
+        console.warn('Upsert mirror __cfg_doc_links_v1 di roster_pic gagal:', err2);
     }
 
-    schedulePersistLocalCache();
-    if (dedicatedOk || fallbackOk) {
-        return { ok: true, target: dedicatedOk ? 'master_link_dokumen' : 'roster_pic' };
+    if (savedDedicated || savedMirror) {
+        if (typeof persistLocalCacheNow === 'function') {
+            try { persistLocalCacheNow(); } catch (_) { schedulePersistLocalCache(); }
+        } else {
+            schedulePersistLocalCache();
+        }
+        return { ok: true, savedDedicated, savedMirror };
     }
-    return { ok: false, error: lastErr ? String(lastErr.message || lastErr) : 'unknown_error' };
+    return { ok: false, error: lastErr };
 }
 
 async function pushPermitSubmissionToSupabase(subKey, subObj) {
@@ -2904,6 +2905,9 @@ function persistLocalCacheNow() {
 }
 
 function schedulePersistLocalCache() {
+    if (typeof window.invalidatePantauRenderCache === 'function') {
+        window.invalidatePantauRenderCache();
+    }
     persistBerandaCacheNow();
     if (_pantauCacheSaveTimer) clearTimeout(_pantauCacheSaveTimer);
     _pantauCacheSaveTimer = setTimeout(() => {
@@ -3376,54 +3380,44 @@ function safeCallView(fnName) {
 }
 
 function refreshViewsForGroup(group) {
+    // Tandai seluruh cache render modul lain agar otomatis diperbarui saat nanti dibuka (lazy render)
+    if (typeof window.invalidatePantauRenderCache === 'function') {
+        window.invalidatePantauRenderCache();
+    }
+
+    const activeSec = typeof currentSection !== 'undefined' ? currentSection : 'informasi';
+    const activeSub = typeof currentSubSection !== 'undefined' ? currentSubSection : '';
+
     if (group === 'beranda') {
-        renderInformasiPreservingComposer();
-        safeCallView('scheduleMobileUserNotificationCheck', 500);
-    } else if (group === 'core') {
+        if (activeSec === 'informasi') {
+            renderInformasiPreservingComposer();
+        } else if (typeof updateInformasiUnreadBadges === 'function') {
+            safeCallView('updateInformasiUnreadBadges');
+        }
+        safeCallView('scheduleMobileUserNotificationCheck');
+        return;
+    }
+
+    // Pembaruan ringan untuk dropdown master, modal terbuka, & badge sidebar
+    if (group === 'core' || group === 'utilitas') {
         safeCallView('syncMasterDropdownOptions');
-        safeCallView('renderManpowerTable');
-        safeCallView('renderManpowerPengajuanPermitTab');
+    }
+    if (group === 'core') {
+        safeCallView('updateManpowerSyncBadges');
+        safeCallView('updateSidebarPermitBadge');
         safeCallView('refreshOpenManpowerDetailModal');
-        safeCallView('renderMasterDataAll');
-        safeCallView('renderMasterDataSection');
-        safeCallView('renderRosterTable');
-        safeCallView('renderRosterLegend');
-        safeCallView('renderRosterPersonalCalendar');
-        safeCallView('renderRosterDailyView');
-        safeCallView('renderInputKpiPengawasTable');
-        safeCallView('renderDashboardKpiPengawas');
-        safeCallView('renderDokumenAnalisis');
-        safeCallView('renderProfilSection');
-        safeCallView('scheduleMobileUserNotificationCheck', 600);
-    } else if (group === 'performa') {
-        safeCallView('renderPerformaManpower');
-        safeCallView('renderAtrWeeklyTable');
-        safeCallView('renderAtrMonthlyTable');
-        safeCallView('renderPunishmentHistoryTable');
-        safeCallView('renderInputKpiPengawasTable');
-        safeCallView('renderDashboardKpiPengawas');
-        safeCallView('renderAllKpiSeSubDashboards');
-    } else if (group === 'utilitas') {
-        safeCallView('syncMasterDropdownOptions');
-        safeCallView('renderMasterUnitTable');
-        safeCallView('renderKomisioningTable');
-        safeCallView('renderHmUaTables');
-        safeCallView('renderUaWeeklyTable');
-        safeCallView('renderUaMtdTable');
-        safeCallView('renderRentalBibTable');
-        safeCallView('renderBigCraneTimeframeTable');
-        safeCallView('renderBigCraneTable');
-        safeCallView('renderMasterDataAll');
-        safeCallView('renderMasterDataSection');
-        safeCallView('renderDokumenAnalisis');
-        safeCallView('renderRosterTable');
-        safeCallView('renderRosterDailyView');
-        safeCallView('renderAllKpiSeSubDashboards');
-    } else if (group === 'operasional') {
-        safeCallView('renderOpsLtWtTable');
-        safeCallView('renderOpsLiftingTable');
-        safeCallView('renderRentalBibTable');
-        safeCallView('renderAllKpiSeSubDashboards');
+        safeCallView('scheduleMobileUserNotificationCheck');
+    }
+
+    // HANYA render ulang 1 halaman yang sedang dilihat pengguna saat ini (bukan 15 halaman tersembunyi sekaligus!)
+    if (activeSec === 'informasi') {
+        if (group === 'core') renderInformasiPreservingComposer();
+    } else if (typeof navigateTo === 'function') {
+        navigateTo(activeSec, activeSub || null, {
+            skipHistory: true,
+            forceRender: true,
+            preservePerson: true
+        });
     }
 }
 
@@ -3609,7 +3603,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             if (!masterFresh) {
                 tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah');
             }
-            tables.push('manpower', 'roster_bulanan', 'roster_pic', 'master_link_dokumen', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
+            tables.push('master_link_dokumen', 'manpower', 'roster_bulanan', 'roster_pic', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
         } else if (group === 'performa') {
             tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas', 'kpi_pengawas_board'];
         } else if (group === 'utilitas') {

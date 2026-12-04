@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.164';
+const CACHE_VERSION = 'v1.0.172';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -20,6 +20,11 @@ const APP_SHELL_ASSETS = [
   './icons/icon-512.png',
   './icons/icon-maskable-192.png',
   './icons/icon-maskable-512.png',
+  './icons/login-logo-light.png',
+  './icons/login-logo-dark.png',
+  './icons/login-hero-bg.jpg',
+  './icons/brand-logo-light.png',
+  './icons/brand-logo-dark.png',
   './js/app-core.js',
   './js/app-manpower-performa.js',
   './js/app-atr-punishment.js',

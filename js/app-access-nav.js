@@ -396,7 +396,8 @@ function positionMobileNavActivePill(animate = true) {
     const grid = document.getElementById('mobile-bottom-nav-grid');
     if (!grid) return;
     const pill = document.getElementById('mobile-nav-active-pill');
-    const activeBtn = grid.querySelector('.mob-nav-btn.is-active');
+    const navWrap = document.getElementById('mobile-bottom-nav');
+    const activeBtn = grid.querySelector('.mob-nav-btn[data-mob-active="1"], .mob-nav-btn.is-active');
     if (!pill || !activeBtn) {
         if (pill) pill.style.opacity = '0';
         return;
@@ -405,29 +406,30 @@ function positionMobileNavActivePill(animate = true) {
     const w = activeBtn.offsetWidth;
     const x = activeBtn.offsetLeft;
     if (!w) return;
+    if (pill.style.opacity) pill.style.opacity = '';
 
-    const wasReady = pill.classList.contains('is-ready');
+    const wasReady = pill.dataset.pillReady === '1';
     if (!animate || !wasReady) {
-        pill.classList.remove('is-ready', 'is-sliding');
+        pill.dataset.pillSliding = '0';
+        pill.style.transition = 'none';
         pill.style.width = `${w}px`;
         pill.style.transform = `translate3d(${x}px, 0, 0)`;
-        // Aktifkan transisi mulus pada frame berikutnya setelah posisi awal terpasang
+        pill.dataset.pillReady = '1';
+        if (navWrap) navWrap.dataset.pillReady = '1';
         requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                pill.classList.add('is-ready');
-            });
+            pill.style.transition = '';
         });
         return;
     }
 
-    pill.classList.add('is-sliding');
+    pill.dataset.pillSliding = '1';
     pill.style.width = `${w}px`;
     pill.style.transform = `translate3d(${x}px, 0, 0)`;
     if (_mobDockSlidingTimer) clearTimeout(_mobDockSlidingTimer);
     _mobDockSlidingTimer = setTimeout(() => {
-        pill.classList.remove('is-sliding');
+        pill.dataset.pillSliding = '0';
         _mobDockSlidingTimer = null;
-    }, 420);
+    }, 280);
 }
 
 function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAccessRole()) {
@@ -447,30 +449,33 @@ function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAcces
     return false;
 }
 
+const PANTAU_BRAND_LOGO_LIGHT = 'icons/brand-logo-light.png';
+const PANTAU_BRAND_LOGO_DARK = 'icons/brand-logo-dark.png';
+
 function buildPantauBrandWordmarkHtml(extraClass = '') {
     return `
         <span class="pantau-brand-wordmark ${extraClass} select-none" aria-label="PANTAU SE">
-            <span class="pantau-brand-wordmark-text">PANTAU</span>
-            <img src="icons/icon-192.png"
-                onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
-                alt="SE" class="pantau-brand-wordmark-se select-none" draggable="false">
+            <img src="${PANTAU_BRAND_LOGO_LIGHT}"
+                alt="PANTAU SE" class="pantau-brand-img pantau-brand-img-light select-none" draggable="false" decoding="async">
+            <img src="${PANTAU_BRAND_LOGO_DARK}"
+                alt="PANTAU SE" class="pantau-brand-img pantau-brand-img-dark select-none" draggable="false" decoding="async">
         </span>
     `;
 }
 
 function ensureUnifiedLocalBrandLogos() {
-    // 1. Desktop sidebar full wordmark: ganti <img> eksternal (rawan background hitam JPEG) dengan wordmark lokal transparan
+    // 1. Desktop sidebar full wordmark: gunakan aset logo lokal resmi adaptif tema (terang & dark glass)
     const sidebarFull = document.getElementById('sidebar-brand-full');
-    if (sidebarFull && sidebarFull.tagName === 'IMG') {
+    if (sidebarFull && (sidebarFull.tagName === 'IMG' || !sidebarFull.querySelector('.pantau-brand-img-light'))) {
         const span = document.createElement('span');
         span.id = 'sidebar-brand-full';
         span.className = 'sidebar-brand-full pantau-brand-wordmark select-none';
         span.setAttribute('aria-label', 'PANTAU SE — Support Equipment Hub');
         span.innerHTML = `
-            <span class="pantau-brand-wordmark-text">PANTAU</span>
-            <img src="icons/icon-192.png"
-                onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
-                alt="SE" class="pantau-brand-wordmark-se select-none" draggable="false">
+            <img src="${PANTAU_BRAND_LOGO_LIGHT}"
+                alt="PANTAU SE" class="pantau-brand-img pantau-brand-img-light select-none" draggable="false" decoding="async">
+            <img src="${PANTAU_BRAND_LOGO_DARK}"
+                alt="PANTAU SE" class="pantau-brand-img pantau-brand-img-dark select-none" draggable="false" decoding="async">
         `;
         sidebarFull.replaceWith(span);
     }
@@ -506,7 +511,7 @@ function ensureMobileHeaderBrandLogo() {
         brandWrap.setAttribute('aria-label', 'PANTAU SE');
         header.appendChild(brandWrap);
     }
-    if (!brandWrap.querySelector('.pantau-brand-wordmark')) {
+    if (!brandWrap.querySelector('.pantau-brand-img-light')) {
         brandWrap.innerHTML = buildPantauBrandWordmarkHtml('pantau-brand-wordmark-mobile');
     }
 }
@@ -525,15 +530,29 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
     const dockEl = document.getElementById('mobile-bottom-nav-dock');
     const backBtnEl = document.getElementById('mobile-subpage-back-btn');
     const isSubMenu = isMobileSubMenuPage(activeSection, activeSub, role);
-    const wasDockHidden = dockEl ? dockEl.classList.contains('hidden') : false;
+    const isDesktopNow = typeof window !== 'undefined' && window.innerWidth >= 1024;
+    const wasDockHidden = dockEl ? (dockEl.dataset.mobHidden === '1' || dockEl.style.display === 'none' || dockEl.classList.contains('hidden')) : false;
 
-    if (dockEl) dockEl.classList.toggle('hidden', isSubMenu);
-    if (backBtnEl) {
-        backBtnEl.classList.toggle('hidden', !isSubMenu);
-        backBtnEl.classList.toggle('flex', isSubMenu);
+    if (dockEl && dockEl.dataset.mobHidden !== (isSubMenu ? '1' : '0')) {
+        dockEl.dataset.mobHidden = isSubMenu ? '1' : '0';
+        if (dockEl.classList.contains('hidden')) dockEl.classList.remove('hidden');
+        dockEl.style.display = isSubMenu ? 'none' : '';
     }
-    if (document.body) {
-        document.body.classList.toggle('is-mobile-subpage', isSubMenu);
+    if (backBtnEl && backBtnEl.dataset.mobShow !== (isSubMenu ? '1' : '0')) {
+        backBtnEl.dataset.mobShow = isSubMenu ? '1' : '0';
+        if (backBtnEl.classList.contains('hidden')) backBtnEl.classList.remove('hidden');
+        if (!backBtnEl.classList.contains('flex')) backBtnEl.classList.add('flex');
+        backBtnEl.style.display = isSubMenu ? 'flex' : 'none';
+    }
+    // Hindari mutasi class/atribut pada <body> atau <main> (agar browser tidak me-recalc style 15.000 node tabel)
+    if (!isDesktopNow) {
+        const mainEl = document.querySelector('#app-main-shell > main');
+        if (mainEl) {
+            const nextPb = isSubMenu ? 'calc(0.65rem + env(safe-area-inset-bottom, 0px))' : '';
+            if (mainEl.style.paddingBottom !== nextPb) {
+                mainEl.style.paddingBottom = nextPb;
+            }
+        }
     }
 
     if (grid) {
@@ -544,21 +563,18 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
             ? 'profil'
             : activeSection;
 
-        if (dockEl) {
-            dockEl.classList.toggle('is-3-cols', items.length === 3);
-            dockEl.classList.toggle('is-4-cols', items.length === 4);
-        }
-
         const signature = `${role}:${teamInfo.team || 'all'}:${items.map(i => i.id).join(',')}`;
         const needsRebuild = _mobDockRenderedSignature !== signature || !grid.querySelector('#mobile-nav-active-pill');
-
-        const gridColsCls = items.length === 3 ? 'grid-cols-3' : (items.length === 4 ? 'grid-cols-4' : 'grid-cols-5');
-        grid.className = `relative z-[1] grid ${gridColsCls} items-center gap-0.5`;
-
         const unreadInfoCount = typeof getUnreadInformasiCount === 'function' ? getUnreadInformasiCount() : 0;
 
         if (needsRebuild) {
             _mobDockRenderedSignature = signature;
+            const gridColsCls = items.length === 3 ? 'grid-cols-3' : (items.length === 4 ? 'grid-cols-4' : 'grid-cols-5');
+            grid.className = `relative z-[1] grid ${gridColsCls} items-center gap-0.5`;
+            if (dockEl) {
+                dockEl.classList.toggle('is-3-cols', items.length === 3);
+                dockEl.classList.toggle('is-4-cols', items.length === 4);
+            }
             const buttonsHtml = items.map(item => {
                 const isAct = highlightedTab === item.id;
                 const onclickCall = item.sub
@@ -566,12 +582,12 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
                     : `navigateTo('${item.section}')`;
 
                 const mobBadgeHtml = item.id === 'informasi'
-                    ? `<span id="mobile-informasi-badge" class="${unreadInfoCount > 0 ? 'inline-flex' : 'hidden'} items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full text-[8px] font-bold leading-none absolute -top-1.5 -right-2.5 ${isAct ? 'bg-white text-gray-900' : 'bg-gray-900 text-white'} shadow-xs transition-colors duration-200">${unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? unreadInfoCount : '')}</span>`
+                    ? `<span id="mobile-informasi-badge" data-badge-active="${isAct ? '1' : '0'}" style="display:${unreadInfoCount > 0 ? 'inline-flex' : 'none'}" class="items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full text-[8px] font-bold leading-none absolute -top-1.5 -right-2.5 shadow-xs transition-colors duration-200">${unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? unreadInfoCount : '')}</span>`
                     : '';
 
                 return `
-                    <button type="button" onclick="${onclickCall}" data-mobnav="${item.id}"
-                        class="mob-nav-btn ${isAct ? 'is-active' : ''} flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full bg-transparent focus:outline-none">
+                    <button type="button" onclick="${onclickCall}" data-mobnav="${item.id}" data-mob-active="${isAct ? '1' : '0'}"
+                        class="mob-nav-btn flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full bg-transparent focus:outline-none">
                         <span class="mob-nav-icon flex items-center justify-center relative">
                             <i class="fa-solid ${item.icon} text-[15.5px]"></i>
                             ${mobBadgeHtml}
@@ -582,43 +598,51 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
             }).join('');
 
             grid.innerHTML = `<div id="mobile-nav-active-pill" aria-hidden="true"></div>${buttonsHtml}`;
-            positionMobileNavActivePill(false);
-            setTimeout(() => positionMobileNavActivePill(false), 120);
+            if (!isDesktopNow) {
+                positionMobileNavActivePill(false);
+                setTimeout(() => positionMobileNavActivePill(false), 120);
+            }
         } else {
-            // Update kelas aktif in-place tanpa rebuild DOM agar pill meluncur mulus
+            // Update data-mob-active in-place (ZERO mutasi classList -> bebas trigger cdn.tailwindcss.com!)
             grid.querySelectorAll('.mob-nav-btn[data-mobnav]').forEach(btn => {
-                const isAct = btn.getAttribute('data-mobnav') === highlightedTab;
-                btn.classList.toggle('is-active', isAct);
+                const nextAct = btn.getAttribute('data-mobnav') === highlightedTab ? '1' : '0';
+                if (btn.dataset.mobActive !== nextAct) {
+                    btn.dataset.mobActive = nextAct;
+                }
             });
 
             const badgeEl = document.getElementById('mobile-informasi-badge');
             if (badgeEl) {
-                const infoActive = highlightedTab === 'informasi';
-                badgeEl.classList.toggle('hidden', unreadInfoCount <= 0);
-                badgeEl.classList.toggle('inline-flex', unreadInfoCount > 0);
-                badgeEl.textContent = unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? String(unreadInfoCount) : '');
-                badgeEl.classList.toggle('bg-white', infoActive);
-                badgeEl.classList.toggle('text-gray-900', infoActive);
-                badgeEl.classList.toggle('bg-gray-900', !infoActive);
-                badgeEl.classList.toggle('text-white', !infoActive);
+                const nextDisp = unreadInfoCount > 0 ? 'inline-flex' : 'none';
+                if (badgeEl.style.display !== nextDisp) badgeEl.style.display = nextDisp;
+                const nextTxt = unreadInfoCount > 99 ? '99+' : (unreadInfoCount > 0 ? String(unreadInfoCount) : '');
+                if (badgeEl.textContent !== nextTxt) badgeEl.textContent = nextTxt;
+                const nextBA = highlightedTab === 'informasi' ? '1' : '0';
+                if (badgeEl.dataset.badgeActive !== nextBA) badgeEl.dataset.badgeActive = nextBA;
             }
 
-            if (!isSubMenu) {
+            if (!isSubMenu && !isDesktopNow) {
                 positionMobileNavActivePill(!wasDockHidden);
             }
         }
     }
 
-    // Tombol Sidebar Sub-Menu di Pojok Kanan Atas HP (tampil HANYA jika menu aktif punya sub-menu)
+    // Tombol Sidebar Sub-Menu di Pojok Kanan Atas HP via style.display (ZERO classList mutation!)
     const subMenus = getSectionSubMenusForRole(activeSection, role);
     const subBtn = document.getElementById('btn-mobile-submenu-drawer');
     if (subBtn) {
         const showBtn = subMenus.length > 0;
-        subBtn.classList.toggle('hidden', !showBtn);
-        subBtn.classList.toggle('flex', showBtn);
+        const nextSubShow = showBtn ? '1' : '0';
+        if (subBtn.dataset.subBtnShow !== nextSubShow) {
+            subBtn.dataset.subBtnShow = nextSubShow;
+            if (subBtn.classList.contains('hidden')) subBtn.classList.remove('hidden');
+            if (!subBtn.classList.contains('flex')) subBtn.classList.add('flex');
+            subBtn.style.display = showBtn ? '' : 'none';
+        }
         if (showBtn) {
             const secMeta = getSectionDisplayMeta(activeSection, role);
-            subBtn.title = `Sub-menu ${secMeta.title}`;
+            const nextTitle = `Sub-menu ${secMeta.title}`;
+            if (subBtn.title !== nextTitle) subBtn.title = nextTitle;
         }
     }
 
@@ -629,11 +653,23 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
         else renderMobileSubmenuDrawerContent(activeSection, activeSub);
     }
 
-    // Tutup tray aksi panah > dan filter slide jika sedang berpindah halaman
-    if (typeof closeAllMobileActionGroups === 'function') closeAllMobileActionGroups();
-    if (typeof closeMobileFilterDrawer === 'function') closeMobileFilterDrawer(true);
-    if (typeof syncMobileActionGroupVisibility === 'function') syncMobileActionGroupVisibility();
-    if (typeof syncMobileDockScrollState === 'function') syncMobileDockScrollState();
+    // Tutup tray aksi & filter slide HANYA jika benar-benar sedang terbuka (cegah mutasi class sia-sia yang memicu cdn.tailwindcss.com!)
+    if (!isDesktopNow) {
+        if (typeof closeAllMobileActionGroups === 'function' && document.querySelector('.mob-act-wrap.is-open')) {
+            closeAllMobileActionGroups();
+        }
+        if (typeof closeMobileFilterDrawer === 'function' && activeMobileFilterDrawerState) {
+            closeMobileFilterDrawer(true);
+        }
+        if (typeof syncMobileActionGroupVisibility === 'function') {
+            syncMobileActionGroupVisibility();
+        }
+        if (typeof syncMobileDockScrollState === 'function') {
+            syncMobileDockScrollState();
+        }
+    } else if (typeof closeMobileFilterDrawer === 'function' && activeMobileFilterDrawerState) {
+        closeMobileFilterDrawer(true);
+    }
 }
 
 function renderMobileSubmenuDrawerContent(section = currentSection, subSection = currentSubSection) {
@@ -2351,6 +2387,7 @@ function closeMobileFilterDrawer(immediate = false) {
     const portal = document.getElementById('mob-filter-sheet-portal');
     const panel = document.getElementById('mob-filter-sheet-panel');
     if (!portal || !panel) return;
+    if (!activeMobileFilterDrawerState && !_mobFilterCloseTimer && portal.classList.contains('hidden')) return;
 
     if (_mobFilterCloseTimer) {
         clearTimeout(_mobFilterCloseTimer);
@@ -2579,7 +2616,8 @@ function hasActiveSectionScrolledContent() {
     const winY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
     if (winY > 4) return true;
 
-    const activeSec = document.querySelector('main section.spa-section:not(.hidden)');
+    const activeSec = (typeof currentSection !== 'undefined' && document.getElementById(`section-${currentSection}`))
+        || document.querySelector('main section.spa-section:not(.hidden)');
     if (!activeSec) return false;
 
     const scrollables = activeSec.querySelectorAll('.overflow-y-auto, .overflow-auto');
@@ -2904,7 +2942,10 @@ function applyPantauTheme(themeId, persist = true) {
     document.documentElement.style.backgroundColor = meta.themeColor;
     if (typeof syncMobileThemeColor === 'function') syncMobileThemeColor('app');
     if (typeof syncChartJsColorsForTheme === 'function') syncChartJsColorsForTheme(Boolean(meta.isDark));
-    if (document.getElementById('kpi-ltwt-pica-pareto') && typeof renderKpiSeLtWtDashboard === 'function') {
+    if (persist && typeof window.invalidatePantauRenderCache === 'function') {
+        window.invalidatePantauRenderCache();
+    }
+    if (document.getElementById('kpi-ltwt-pica-pareto') && typeof isFastPanelVisible === 'function' && isFastPanelVisible(document.getElementById('sub-kpi-se')) && isFastPanelVisible(document.getElementById('section-dashboard')) && typeof renderKpiSeLtWtDashboard === 'function') {
         renderKpiSeLtWtDashboard();
     }
 
@@ -3243,6 +3284,9 @@ function applyRoleAccessAndNavigationUi() {
     syncDesktopSidebarForRole(role);
 
     if (isUserChanged) {
+        if (typeof window.invalidatePantauRenderCache === 'function') {
+            window.invalidatePantauRenderCache();
+        }
         if (typeof activeRosterSubMenu !== 'undefined') {
             activeRosterSubMenu = teamInfo.isManpower ? teamInfo.defaultRosterSubTab : 'all';
         }
@@ -3251,16 +3295,16 @@ function applyRoleAccessAndNavigationUi() {
         }
     }
 
-    if (typeof syncKpiSeTabsForUser === 'function') {
-        syncKpiSeTabsForUser(isUserChanged);
+    if (isUserChanged && typeof syncKpiSeTabsForUser === 'function' && typeof isFastPanelVisible === 'function' && isFastPanelVisible(document.getElementById('sub-kpi-se'))) {
+        syncKpiSeTabsForUser(true);
     }
     if (typeof syncRosterCategoryBarForUser === 'function') {
         syncRosterCategoryBarForUser();
     }
-    if (typeof syncRosterDailyFormatsForUser === 'function') {
-        syncRosterDailyFormatsForUser(isUserChanged);
+    if (isUserChanged && typeof syncRosterDailyFormatsForUser === 'function') {
+        syncRosterDailyFormatsForUser(true);
     }
-    if (typeof refreshAllBulkSelectTablesForRole === 'function') {
+    if (isUserChanged && typeof refreshAllBulkSelectTablesForRole === 'function') {
         refreshAllBulkSelectTablesForRole();
     }
 
@@ -3575,7 +3619,7 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
                     </div>
                     <div class="min-w-0 flex-1">
                         <p class="text-[12.5px] lg:text-[10.5px] font-bold text-emerald-700 leading-snug">
-                            Berkas terima PPD dan akan di infokan admin jika permit jadi
+                            Berkas diterima PPD. Admin akan menginfokan jika permit sudah terbit.
                         </p>
                         ${subRec?.proofTimestampText ? `<p class="text-[10.5px] lg:text-[9px] text-gray-500 font-mono mt-1"><i class="fa-regular fa-clock mr-1"></i>Diunggah: ${escapeHtml(subRec.proofTimestampText)}</p>` : ''}
                     </div>
@@ -4588,119 +4632,145 @@ if (typeof window !== 'undefined') {
             positionMobileNavActivePill(false);
         }
     });
-}
 
+    /* =====================================================================
+     * MODE HP: GESER JARI KIRI / KANAN ANTAR HALAMAN UTAMA (DOCK BAWAH)
+     * ===================================================================== */
+    let _mobMainSwipeBound = false;
+    function initMobileMainTabSwipeNavigation() {
+        if (_mobMainSwipeBound || typeof document === 'undefined') return;
+        _mobMainSwipeBound = true;
 
-/* =====================================================================
- * MOBILE SWIPE NAVIGASI MENU UTAMA (GESER KIRI / KANAN KE MENU SEBELAH)
- * ===================================================================== */
-let _pantauMobileSwipeBound = false;
+        const swipe = {
+            tracking: false,
+            startX: 0,
+            startY: 0,
+            startTime: 0,
+            canceled: false
+        };
 
-function hasHorizontalScrollableAncestor(startEl, stopEl) {
-    let el = startEl;
-    while (el && el !== stopEl && el !== document.body && el !== document.documentElement) {
-        if (el.nodeType === 1) {
-            const style = window.getComputedStyle(el);
-            const ox = style ? style.overflowX : '';
-            if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 6) {
+        const isBlockingOverlayOpen = () => {
+            const auth = document.getElementById('pantau-auth-screen');
+            if (auth && !auth.classList.contains('hidden')) return true;
+            const modalOpen = document.querySelector('div[id^="modal-"]:not(.hidden)');
+            if (modalOpen) return true;
+            const overlays = [
+                'mobile-submenu-drawer-overlay',
+                'mob-filter-sheet-overlay',
+                'pantau-notif-drawer-overlay'
+            ];
+            for (let i = 0; i < overlays.length; i++) {
+                const el = document.getElementById(overlays[i]);
+                if (el && !el.classList.contains('hidden') && el.style.display !== 'none') return true;
+            }
+            return false;
+        };
+
+        const isInsideHorizontalScrollerOrControl = (target) => {
+            if (!target || typeof target.closest !== 'function') return true;
+            if (target.closest('input, textarea, select, [contenteditable="true"], canvas, #mobile-bottom-nav')) {
                 return true;
             }
-        }
-        el = el.parentElement;
+            let node = target;
+            while (node && node !== document.body && node !== document.documentElement) {
+                if (node.tagName === 'MAIN' || node.id === 'app-main-shell') break;
+                const style = window.getComputedStyle(node);
+                const ox = style ? style.overflowX : '';
+                if ((ox === 'auto' || ox === 'scroll') && node.scrollWidth > node.clientWidth + 6) {
+                    return true;
+                }
+                node = node.parentElement;
+            }
+            return false;
+        };
+
+        const getSwipeableMainTabs = () => {
+            const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+            if (typeof isMobileSubMenuPage === 'function' && isMobileSubMenuPage(currentSection, currentSubSection, role)) {
+                return null;
+            }
+            const items = typeof getMobileDockItemsForRole === 'function' ? getMobileDockItemsForRole(role) : [];
+            if (!items || items.length < 2) return null;
+            const curIdx = items.findIndex(it => it.id === currentSection);
+            if (curIdx < 0) return null;
+            return { items, curIdx };
+        };
+
+        document.addEventListener('touchstart', (ev) => {
+            swipe.tracking = false;
+            swipe.canceled = false;
+            if (window.innerWidth >= 1024) return;
+            if (!ev.touches || ev.touches.length !== 1) return;
+            if (isBlockingOverlayOpen()) return;
+            if (!getSwipeableMainTabs()) return;
+            if (isInsideHorizontalScrollerOrControl(ev.target)) return;
+
+            const t = ev.touches[0];
+            // Abaikan edge swipe paling pinggir (<= 16px) agar tidak bentrok dengan gestur Back OS HP
+            if (t.clientX <= 16 || t.clientX >= window.innerWidth - 16) return;
+
+            swipe.tracking = true;
+            swipe.startX = t.clientX;
+            swipe.startY = t.clientY;
+            swipe.startTime = Date.now();
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (ev) => {
+            if (!swipe.tracking || swipe.canceled) return;
+            if (!ev.touches || ev.touches.length !== 1) {
+                swipe.canceled = true;
+                return;
+            }
+            const t = ev.touches[0];
+            const dx = t.clientX - swipe.startX;
+            const dy = t.clientY - swipe.startY;
+            // Jika gerakan dominan vertikal (user sedang scroll ke atas/bawah), batalkan swipe horizontal
+            if (Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(dx)) {
+                swipe.canceled = true;
+            }
+        }, { passive: true });
+
+        document.addEventListener('touchend', (ev) => {
+            if (!swipe.tracking || swipe.canceled) {
+                swipe.tracking = false;
+                return;
+            }
+            swipe.tracking = false;
+            if (window.innerWidth >= 1024) return;
+            const t = ev.changedTouches && ev.changedTouches[0];
+            if (!t) return;
+
+            const elapsed = Date.now() - swipe.startTime;
+            const dx = t.clientX - swipe.startX;
+            const dy = t.clientY - swipe.startY;
+            if (elapsed > 580) return;
+            if (Math.abs(dx) < 62) return;
+            if (Math.abs(dx) < Math.abs(dy) * 1.55) return;
+
+            const ctx = getSwipeableMainTabs();
+            if (!ctx) return;
+
+            // Geser jari ke kiri (dx < 0) -> menu sebelah kanan; geser jari ke kanan (dx > 0) -> menu sebelah kiri
+            const nextIdx = dx < 0 ? (ctx.curIdx + 1) : (ctx.curIdx - 1);
+            if (nextIdx < 0 || nextIdx >= ctx.items.length) return;
+
+            const target = ctx.items[nextIdx];
+            if (!target) return;
+            if (typeof navigateTo === 'function') {
+                if (target.sub) navigateTo(target.section, target.sub);
+                else navigateTo(target.section);
+            }
+        }, { passive: true });
+
+        document.addEventListener('touchcancel', () => {
+            swipe.tracking = false;
+            swipe.canceled = true;
+        }, { passive: true });
     }
-    return false;
-}
 
-function initMobileMainSwipeNavigation() {
-    if (_pantauMobileSwipeBound || typeof document === 'undefined') return;
-    _pantauMobileSwipeBound = true;
-
-    let startX = 0;
-    let startY = 0;
-    let startTime = 0;
-    let eligible = false;
-
-    const canSwipeMainNav = (target) => {
-        if (window.innerWidth >= 1024) return false;
-        const dockEl = document.getElementById('mobile-bottom-nav-dock');
-        if (!dockEl || dockEl.classList.contains('hidden')) return false;
-        if (document.body?.classList.contains('is-mobile-subpage')) return false;
-        if (typeof isMobileSubMenuPage === 'function' && typeof currentSection !== 'undefined') {
-            const sub = typeof currentSubSection !== 'undefined' ? currentSubSection : '';
-            if (isMobileSubMenuPage(currentSection, sub)) return false;
-        }
-        // Jangan aktif jika ada modal, layar login, atau filter sheet terbuka
-        if (document.querySelector('div[id^="modal-"]:not(.hidden), #pantau-auth-screen:not(.hidden), #mob-filter-sheet:not(.hidden)')) {
-            return false;
-        }
-        if (!target || target.closest('input, textarea, select, [contenteditable="true"], #mobile-bottom-nav, .no-swipe')) {
-            return false;
-        }
-        const mainShell = document.getElementById('app-main-shell');
-        if (mainShell && !mainShell.contains(target)) return false;
-        if (hasHorizontalScrollableAncestor(target, mainShell || document.body)) return false;
-        return true;
-    };
-
-    document.addEventListener('touchstart', (e) => {
-        if (!e.touches || e.touches.length !== 1) {
-            eligible = false;
-            return;
-        }
-        if (!canSwipeMainNav(e.target)) {
-            eligible = false;
-            return;
-        }
-        const t = e.touches[0];
-        startX = t.clientX;
-        startY = t.clientY;
-        startTime = Date.now();
-        eligible = true;
-    }, { passive: true });
-
-    document.addEventListener('touchcancel', () => {
-        eligible = false;
-    }, { passive: true });
-
-    document.addEventListener('touchend', (e) => {
-        if (!eligible) return;
-        eligible = false;
-        if (!e.changedTouches || e.changedTouches.length !== 1) return;
-
-        const dt = Date.now() - startTime;
-        if (dt > 650) return;
-
-        const t = e.changedTouches[0];
-        const dx = t.clientX - startX;
-        const dy = t.clientY - startY;
-
-        // Harus gestur geser horizontal yang tegas agar tidak bentrok dengan scroll vertikal
-        if (Math.abs(dx) < 65) return;
-        if (Math.abs(dx) < Math.abs(dy) * 1.45) return;
-
-        const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
-        const items = typeof getMobileDockItemsForRole === 'function' ? getMobileDockItemsForRole(role) : [];
-        if (!items.length) return;
-
-        const curSec = typeof currentSection !== 'undefined' ? currentSection : 'informasi';
-        const curIdx = items.findIndex(item => item.id === curSec || item.section === curSec);
-        if (curIdx === -1) return;
-
-        // Geser jari ke kiri (dx < 0) -> menu sebelah kanan (+1); geser ke kanan (dx > 0) -> menu sebelah kiri (-1)
-        const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
-        if (nextIdx < 0 || nextIdx >= items.length) return;
-
-        const targetItem = items[nextIdx];
-        if (!targetItem) return;
-
-        if (typeof navigateTo === 'function') {
-            navigateTo(targetItem.section, targetItem.sub || null);
-        }
-    }, { passive: true });
-}
-
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initMobileMainSwipeNavigation, { once: true });
-} else {
-    initMobileMainSwipeNavigation();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initMobileMainTabSwipeNavigation, { once: true });
+    } else {
+        initMobileMainTabSwipeNavigation();
+    }
 }

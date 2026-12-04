@@ -439,12 +439,20 @@ function renderManpowerTable(skipDependentViews = false) {
 
     if (skipDependentViews === true) return;
 
-    renderDokumenAnalisis();
-    renderPerformaManpower();
-    renderInputKpiPengawasTable();
-    renderDashboardKpiPengawas();
-    if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
-        renderProfilSection();
+    // Tandai cache tampilan lain kotor (lazy re-render saat dibuka) & cukup perbarui tampilan yang sedang terlihat sekarang
+    if (typeof window.invalidatePantauRenderCache === 'function') {
+        window.invalidatePantauRenderCache();
+    }
+    if (typeof currentSection !== 'undefined') {
+        if (currentSection === 'dashboard' && currentSubSection === 'dokumen-analisis') renderDokumenAnalisis();
+        else if (currentSection === 'dashboard' && currentSubSection === 'kpi-pengawas') renderDashboardKpiPengawas();
+        else if (currentSection === 'performa') {
+            if (currentSubSection === 'input-kpi-pengawas') renderInputKpiPengawasTable();
+            else if (currentSubSection === 'absensi') renderPerformaManpower('absensi-monitoring');
+            else renderPerformaManpower('atr-monitoring');
+        } else if (currentSection === 'profil' && typeof renderProfilSection === 'function') {
+            renderProfilSection();
+        }
     }
 }
 
@@ -691,7 +699,7 @@ function switchAtrSubView(view) {
 
     syncAtrUploadButtonLabel();
 
-    if (activeAtrSubView === 'monitoring') renderPerformaManpower();
+    if (activeAtrSubView === 'monitoring') renderPerformaManpower('atr-monitoring');
     if (activeAtrSubView === 'weekly') renderAtrWeeklyTable();
     if (activeAtrSubView === 'monthly') renderAtrMonthlyTable();
     if (activeAtrSubView === 'punishment' && typeof renderPunishmentHistoryTable === 'function') renderPunishmentHistoryTable();
@@ -805,20 +813,27 @@ function switchAbsensiSubView(view) {
     });
 
     ensureAbsensiDownloadButton();
+    ensureAbsensiReportSidePanel();
     syncAbsensiDownloadButtonLabel();
 
-    // Sembunyikan tombol Upload Absensi saat berada di tab Absensi Monthly (Download tetap selalu tampil)
+    // Sembunyikan tombol Upload Absensi & toggle Report Absensi saat berada di tab Absensi Monthly (Download tetap selalu tampil)
     const uploadBtn = document.getElementById('btn-absensi-open-upload');
     if (uploadBtn) {
         const showUpload = activeAbsensiSubView === 'monitoring';
         uploadBtn.classList.toggle('hidden', !showUpload);
         uploadBtn.classList.toggle('inline-flex', showUpload);
     }
+    const reportToggleBtn = document.getElementById('btn-toggle-absensi-report');
+    if (reportToggleBtn) {
+        const showReportBtn = activeAbsensiSubView === 'monitoring';
+        reportToggleBtn.classList.toggle('hidden', !showReportBtn);
+        reportToggleBtn.classList.toggle('inline-flex', showReportBtn);
+    }
     if (typeof syncMobileActionGroupVisibility === 'function') {
         syncMobileActionGroupVisibility();
     }
 
-    if (activeAbsensiSubView === 'monitoring') renderPerformaManpower();
+    if (activeAbsensiSubView === 'monitoring') renderPerformaManpower('absensi-monitoring');
     if (activeAbsensiSubView === 'monthly') renderAbsensiMonthlyTable();
 }
 
@@ -1000,8 +1015,6 @@ function commitBapakAsuhEdit(mpId, scope = 'monitoring') {
         }
     }
     syncAllBapakAsuhCellsForMp(mpId, nextVal);
-    if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
-    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
 }
 
 let absensiColorFilter = 'all';
@@ -1155,10 +1168,33 @@ function renderPerformaManpower(targetScope = 'all') {
         }
 
         if (atrTbody) {
+            const atrTableEl = atrTbody.closest('table');
+            if (atrTableEl) atrTableEl.dataset.manualPagination = 'true';
+            if (typeof window._atrMonPage !== 'number') window._atrMonPage = 1;
+            if (typeof window._atrMonPageSize === 'undefined') window._atrMonPageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+
             if (atrRows.length === 0) {
+                window._atrMonPage = 1;
                 atrTbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR yang cocok.</td></tr>';
+                if (atrTableEl && typeof renderSharedPaginationBar === 'function') {
+                    renderSharedPaginationBar(atrTableEl, 0, 1, window._atrMonPageSize, () => { });
+                }
             } else {
-                atrTbody.innerHTML = atrRows.map(r => {
+                const atrPageSig = `${atrMode}|${atrRoleFilter}|${atrQuery}|${selectedWeekKey}|${selectedMonthIdx}|${selectedYear}|${atrRows.length}`;
+                if (window._atrMonLastSig !== atrPageSig) {
+                    window._atrMonPage = 1;
+                    window._atrMonLastSig = atrPageSig;
+                }
+                const effAtrSize = typeof resolveEffectivePageSize === 'function'
+                    ? resolveEffectivePageSize(window._atrMonPageSize, atrRows.length)
+                    : (window._atrMonPageSize === 'all' ? Math.max(1, atrRows.length) : (parseInt(window._atrMonPageSize, 10) || 50));
+                const totalAtrPages = Math.max(1, Math.ceil(atrRows.length / effAtrSize));
+                if (window._atrMonPage > totalAtrPages) window._atrMonPage = totalAtrPages;
+                if (window._atrMonPage < 1) window._atrMonPage = 1;
+                const atrStart = (window._atrMonPage - 1) * effAtrSize;
+                const pageAtrRows = atrRows.slice(atrStart, atrStart + effAtrSize);
+
+                atrTbody.innerHTML = pageAtrRows.map(r => {
                     const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
                     const atrOnClick = atrMode === 'monthly' && typeof openAtrMonthlyCellDetail === 'function'
                         ? `openAtrMonthlyCellDetail(${Number(r.mp.id)}, ${selectedYear}, ${selectedMonthIdx})`
@@ -1195,6 +1231,21 @@ function renderPerformaManpower(targetScope = 'all') {
                             </tr>
                         `;
                 }).join('');
+
+                if (atrTableEl && typeof renderSharedPaginationBar === 'function') {
+                    renderSharedPaginationBar(atrTableEl, atrRows.length, window._atrMonPage, window._atrMonPageSize, (nextPage) => {
+                        window._atrMonPage = nextPage;
+                        renderPerformaManpower('atr-monitoring');
+                        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(atrTableEl);
+                        if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(atrTableEl);
+                    }, (nextSize) => {
+                        window._atrMonPageSize = nextSize;
+                        window._atrMonPage = 1;
+                        renderPerformaManpower('atr-monitoring');
+                        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(atrTableEl);
+                        if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(atrTableEl);
+                    });
+                }
             }
         }
     }
@@ -1202,6 +1253,7 @@ function renderPerformaManpower(targetScope = 'all') {
     // --- 2. RENDER MONITORING ABSENSI HARIAN ---
     if (shouldRenderAbsensi) {
         ensureAbsensiDownloadButton();
+        ensureAbsensiReportSidePanel();
         syncAbsensiColorFilterButtons();
         const dateInput = document.getElementById('absensi-monitoring-date');
         if (dateInput && !dateInput.value) {
@@ -1276,10 +1328,33 @@ function renderPerformaManpower(targetScope = 'all') {
 
         const absTbody = document.getElementById('performa-absensi-tbody');
         if (absTbody) {
+            const absTableEl = absTbody.closest('table');
+            if (absTableEl) absTableEl.dataset.manualPagination = 'true';
+            if (typeof window._absMonPage !== 'number') window._absMonPage = 1;
+            if (typeof window._absMonPageSize === 'undefined') window._absMonPageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
+
             if (absRows.length === 0) {
+                window._absMonPage = 1;
                 absTbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada data absensi yang cocok.</td></tr>';
+                if (absTableEl && typeof renderSharedPaginationBar === 'function') {
+                    renderSharedPaginationBar(absTableEl, 0, 1, window._absMonPageSize, () => { });
+                }
             } else {
-                absTbody.innerHTML = absRows.map(r => {
+                const absPageSig = `${activeDateIso}|${shiftFilter}|${absensiColorFilter}|${absQuery}|${absRows.length}`;
+                if (window._absMonLastSig !== absPageSig) {
+                    window._absMonPage = 1;
+                    window._absMonLastSig = absPageSig;
+                }
+                const effAbsSize = typeof resolveEffectivePageSize === 'function'
+                    ? resolveEffectivePageSize(window._absMonPageSize, absRows.length)
+                    : (window._absMonPageSize === 'all' ? Math.max(1, absRows.length) : (parseInt(window._absMonPageSize, 10) || 50));
+                const totalAbsPages = Math.max(1, Math.ceil(absRows.length / effAbsSize));
+                if (window._absMonPage > totalAbsPages) window._absMonPage = totalAbsPages;
+                if (window._absMonPage < 1) window._absMonPage = 1;
+                const absStart = (window._absMonPage - 1) * effAbsSize;
+                const pageAbsRows = absRows.slice(absStart, absStart + effAbsSize);
+
+                absTbody.innerHTML = pageAbsRows.map(r => {
                     const outBadge = isPersonOutOfRoster(r.mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
                     const stBadgeCls = getAbsensiStatusBadgeClass(r.absensi_status);
                     const isRedAbs = r.absensi_status === 'Telat Absensi' || r.absensi_status === 'NC';
@@ -1308,8 +1383,26 @@ function renderPerformaManpower(targetScope = 'all') {
                             </tr>
                         `;
                 }).join('');
+
+                if (absTableEl && typeof renderSharedPaginationBar === 'function') {
+                    renderSharedPaginationBar(absTableEl, absRows.length, window._absMonPage, window._absMonPageSize, (nextPage) => {
+                        window._absMonPage = nextPage;
+                        renderPerformaManpower('absensi-monitoring');
+                        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(absTableEl);
+                        if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(absTableEl);
+                    }, (nextSize) => {
+                        window._absMonPageSize = nextSize;
+                        window._absMonPage = 1;
+                        renderPerformaManpower('absensi-monitoring');
+                        if (typeof syncBulkCheckboxesState === 'function') syncBulkCheckboxesState(absTableEl);
+                        if (typeof scrollTableContainerTop === 'function') scrollTableContainerTop(absTableEl);
+                    });
+                }
             }
         }
+
+        // Render Layar Report Absensi Kanan (Khusus Karyawan Abnormal: NC -> Izin -> Sakit -> Telat, A-Z)
+        renderAbsensiReportPanel(baseAbsRows, activeDateIso, shiftFilter);
     }
 
     if (targetScope !== 'all') return;
@@ -1318,6 +1411,366 @@ function renderPerformaManpower(targetScope = 'all') {
     renderAtrWeeklyTable();
     renderAtrMonthlyTable();
     renderAbsensiMonthlyTable();
+}
+
+/* =====================================================================
+ * LAYAR KANAN REPORT ABSENSI HARIAN (SEPERTI PANEL KANAN ROSTER)
+ * - Menampilkan khusus karyawan dengan absensi abnormal:
+ *   Prioritas urutan: NC -> Izin -> Sakit -> Telat (-> Alpha), lalu Nama A-Z
+ * - Format tabel rapi siap screenshot untuk laporan ke grup atasan
+ * ===================================================================== */
+let absensiReportPanelOpen = true;
+const absensiReportSwipeState = { active: false, startX: 0, moved: false, suppressClick: false };
+
+function formatReportDateLongID(isoDate, upperCase = false) {
+    const clean = String(isoDate || '').trim();
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) {
+        const fallback = typeof formatDateID === 'function' ? formatDateID(clean) : clean;
+        return upperCase ? String(fallback || '-').toUpperCase() : String(fallback || '-');
+    }
+    const day = m[3];
+    const monthIdx = Math.max(0, Math.min(11, parseInt(m[2], 10) - 1));
+    const year = m[1];
+    const monthNames = (typeof MONTH_NAMES_ID !== 'undefined' && Array.isArray(MONTH_NAMES_ID))
+        ? MONTH_NAMES_ID
+        : ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const monthName = monthNames[monthIdx] || m[2];
+    const text = `${day} ${monthName} ${year}`;
+    return upperCase ? text.toUpperCase() : text;
+}
+
+function getAbsensiAbnormalPriority(status) {
+    const clean = String(status || '').trim().toLowerCase();
+    if (clean === 'nc') return 1;
+    if (clean === 'izin') return 2;
+    if (clean === 'sakit') return 3;
+    if (clean === 'telat absensi' || clean === 'telat') return 4;
+    if (clean === 'alpha') return 5;
+    return 0;
+}
+
+function formatAbsensiReportStatusLabel(status) {
+    const clean = String(status || '').trim();
+    const low = clean.toLowerCase();
+    if (low === 'nc') return 'NC';
+    if (low === 'izin') return 'Izin';
+    if (low === 'sakit') return 'Sakit';
+    if (low === 'telat absensi' || low === 'telat') return 'Telat';
+    if (low === 'alpha') return 'Alpha';
+    return clean || '-';
+}
+
+function getAbsensiReportStatusClass(status) {
+    const low = String(status || '').trim().toLowerCase();
+    if (low === 'nc') return 'abs-rep-st-nc';
+    if (low === 'izin') return 'abs-rep-st-izin';
+    if (low === 'sakit') return 'abs-rep-st-sakit';
+    if (low === 'telat absensi' || low === 'telat') return 'abs-rep-st-telat';
+    if (low === 'alpha') return 'abs-rep-st-alpha';
+    return '';
+}
+
+function ensureAbsensiReportSidePanel() {
+    if (typeof document === 'undefined') return null;
+
+    // 1. Pastikan tombol toggle di bar header Monitoring Absensi tersedia (langsung terlihat 1-tap di Desktop & HP)
+    let toggleBtn = document.getElementById('btn-toggle-absensi-report');
+    if (!toggleBtn) {
+        const totalEl = document.getElementById('absensi-count-total');
+        const uploadBtn = document.getElementById('btn-absensi-open-upload');
+        const host = totalEl?.parentNode || uploadBtn?.parentNode;
+        if (host) {
+            toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.id = 'btn-toggle-absensi-report';
+            toggleBtn.setAttribute('onclick', 'toggleAbsensiReportPanel()');
+            toggleBtn.title = 'Tampilkan / Sembunyikan Layar Report Absensi Abnormal';
+            toggleBtn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold transition-colors';
+            toggleBtn.innerHTML = `
+                <i class="fa-solid fa-table-list"></i>
+                <span>Report Absensi</span>
+                <span id="absensi-report-toggle-badge" class="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[9.5px] font-bold">0</span>
+            `;
+            host.appendChild(toggleBtn);
+        }
+    }
+
+    // 2. Pastikan struktur split (kiri: tabel monitoring, kanan: drawer report) di #absensi-view-monitoring
+    const monWrap = document.getElementById('absensi-view-monitoring');
+    if (!monWrap) return null;
+
+    let drawerWrap = document.getElementById('absensi-report-drawer-wrap');
+    if (!drawerWrap) {
+        const isHiddenNow = monWrap.classList.contains('hidden');
+        // Ubah container #absensi-view-monitoring menjadi split layout seperti Roster
+        monWrap.className = `${isHiddenNow ? 'hidden' : 'flex'} flex-1 flex-col xl:flex-row gap-3 min-h-0`;
+
+        const leftCard = document.createElement('div');
+        leftCard.id = 'absensi-monitoring-table-card';
+        leftCard.className = 'flex-1 min-w-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden';
+        while (monWrap.firstChild) {
+            leftCard.appendChild(monWrap.firstChild);
+        }
+        monWrap.appendChild(leftCard);
+
+        drawerWrap = document.createElement('div');
+        drawerWrap.id = 'absensi-report-drawer-wrap';
+        drawerWrap.className = 'pantau-side-report-wrap pantau-abs-report-wrap relative xl:sticky xl:top-[58px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[82vh] xl:max-h-[calc(100vh-110px)]';
+        drawerWrap.innerHTML = `
+            <button type="button" id="absensi-report-slide-handle"
+                onmousedown="handleAbsensiReportSlideStart(event)"
+                ontouchstart="handleAbsensiReportSlideStart(event)"
+                onclick="handleAbsensiReportSlideClick(event)"
+                title="Klik atau geser ke kanan untuk menutup / ke kiri untuk membuka Layar Report Absensi"
+                class="pantau-side-report-handle hidden xl:flex flex-col items-center justify-center gap-1.5 self-center -mr-px z-10 w-6 py-4 rounded-l-xl bg-white hover:bg-blue-50 border border-r-0 border-gray-200 hover:border-blue-300 shadow-sm text-gray-500 hover:text-blue-700 cursor-ew-resize transition-colors shrink-0">
+                <i id="absensi-report-slide-icon" class="fa-solid fa-chevron-right text-[10px] transition-transform duration-300"></i>
+                <span id="absensi-report-handle-badge" class="hidden px-1 py-0.5 rounded-full bg-red-500 text-white text-[8px] font-bold leading-none">0</span>
+            </button>
+
+            <div id="absensi-report-panel-clip"
+                class="pantau-side-report-clip w-full xl:w-[465px] 2xl:w-[500px] max-h-[82vh] xl:max-h-[calc(100vh-110px)] opacity-100 overflow-hidden flex">
+                <aside id="absensi-report-panel"
+                    class="pantau-side-report-panel w-full xl:w-[465px] xl:min-w-[465px] 2xl:w-[500px] 2xl:min-w-[500px] shrink-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden max-h-[82vh] xl:max-h-[calc(100vh-110px)] translate-x-0">
+                    <div onmousedown="handleAbsensiReportSlideStart(event)"
+                        ontouchstart="handleAbsensiReportSlideStart(event)"
+                        class="pantau-side-report-chrome px-3.5 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 shrink-0 select-none cursor-grab active:cursor-grabbing">
+                        <div class="min-w-0">
+                            <h3 class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-clipboard-list text-blue-600"></i>
+                                <span class="truncate">Layar Report Absensi</span>
+                            </h3>
+                            <p id="absensi-report-meta-label" class="text-[9.5px] text-gray-500 truncate mt-0.5">
+                                Khusus karyawan abnormal (NC, Izin, Sakit, Telat)
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="absensi-report-total-badge"
+                                class="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold shrink-0">0</span>
+                            <button type="button" onclick="setAbsensiReportPanelOpen(false)"
+                                title="Geser tutup ke kanan"
+                                class="w-6 h-6 rounded-lg bg-white hover:bg-gray-200 border border-gray-200 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-angles-right text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-3">
+                        <div id="absensi-report-capture-card" class="abs-report-capture-card">
+                            <div id="absensi-report-title" class="abs-report-title">
+                                REPORT ABSENSI -
+                            </div>
+                            <div class="abs-report-table-wrap">
+                                <table id="table-absensi-report" data-manual-pagination="true" class="abs-report-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="col-no">NO</th>
+                                            <th class="col-nama">NAMA</th>
+                                            <th class="col-jabatan">JABATAN</th>
+                                            <th class="col-cekin">CEKIN</th>
+                                            <th class="col-status">STATUS</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="absensi-report-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        `;
+        monWrap.appendChild(drawerWrap);
+        setAbsensiReportPanelOpen(absensiReportPanelOpen);
+    }
+
+    return drawerWrap;
+}
+
+function setAbsensiReportPanelOpen(isOpen) {
+    absensiReportPanelOpen = Boolean(isOpen);
+    const wrap = document.getElementById('absensi-report-drawer-wrap');
+    const icon = document.getElementById('absensi-report-slide-icon');
+    const handle = document.getElementById('absensi-report-slide-handle');
+    const handleBadge = document.getElementById('absensi-report-handle-badge');
+    const toggleBtn = document.getElementById('btn-toggle-absensi-report');
+
+    if (wrap) wrap.classList.toggle('is-collapsed', !absensiReportPanelOpen);
+    if (icon) icon.classList.toggle('rotate-180', !absensiReportPanelOpen);
+    if (handle) {
+        handle.title = absensiReportPanelOpen
+            ? 'Klik atau geser ke kanan untuk menutup Layar Report Absensi'
+            : 'Klik atau geser ke kiri untuk membuka Layar Report Absensi';
+    }
+    if (handleBadge) {
+        const count = Number(handleBadge.textContent || '0') || 0;
+        handleBadge.classList.toggle('hidden', absensiReportPanelOpen || count <= 0);
+    }
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('ring-2', absensiReportPanelOpen);
+        toggleBtn.classList.toggle('ring-blue-300', absensiReportPanelOpen);
+    }
+}
+
+function scrollMainContainerToElement(el) {
+    if (!el) return;
+    const scroller = el.closest('main') || document.querySelector('#app-main-shell > main') || document.querySelector('main');
+    if (scroller) {
+        const sRect = scroller.getBoundingClientRect();
+        const eRect = el.getBoundingClientRect();
+        const targetTop = Math.max(0, scroller.scrollTop + (eRect.top - sRect.top) - 10);
+        scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+    }
+}
+
+function toggleAbsensiReportPanel() {
+    ensureAbsensiReportSidePanel();
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1280;
+    if (isNarrow && absensiReportPanelOpen) {
+        const wrap = document.getElementById('absensi-report-drawer-wrap');
+        if (wrap) {
+            const rect = wrap.getBoundingClientRect();
+            if (rect.top > window.innerHeight * 0.72 || rect.bottom < 0) {
+                scrollMainContainerToElement(wrap);
+                return;
+            }
+        }
+    }
+    setAbsensiReportPanelOpen(!absensiReportPanelOpen);
+    if (isNarrow && absensiReportPanelOpen) {
+        setTimeout(() => {
+            scrollMainContainerToElement(document.getElementById('absensi-report-drawer-wrap'));
+        }, 80);
+    }
+}
+
+function handleAbsensiReportSlideStart(event) {
+    if (event.target?.closest('button[onclick*="setAbsensiReportPanelOpen"]')) return;
+    const pt = event.touches ? event.touches[0] : event;
+    if (!pt) return;
+    absensiReportSwipeState.active = true;
+    absensiReportSwipeState.startX = pt.clientX;
+    absensiReportSwipeState.moved = false;
+}
+
+function handleAbsensiReportSlideClick(event) {
+    if (absensiReportSwipeState.suppressClick) {
+        absensiReportSwipeState.suppressClick = false;
+        event.preventDefault();
+        return;
+    }
+    toggleAbsensiReportPanel();
+}
+
+function processAbsensiReportSwipeMove(clientX) {
+    if (!absensiReportSwipeState.active) return;
+    const dx = clientX - absensiReportSwipeState.startX;
+    if (Math.abs(dx) < 30) return;
+    absensiReportSwipeState.moved = true;
+    absensiReportSwipeState.active = false;
+    absensiReportSwipeState.suppressClick = true;
+    setTimeout(() => { absensiReportSwipeState.suppressClick = false; }, 120);
+    if (dx > 0 && absensiReportPanelOpen) setAbsensiReportPanelOpen(false);
+    else if (dx < 0 && !absensiReportPanelOpen) setAbsensiReportPanelOpen(true);
+}
+
+document.addEventListener('mousemove', (event) => {
+    if (!absensiReportSwipeState.active) return;
+    if ((event.buttons & 1) === 0) { absensiReportSwipeState.active = false; return; }
+    processAbsensiReportSwipeMove(event.clientX);
+});
+document.addEventListener('mouseup', () => { absensiReportSwipeState.active = false; });
+document.addEventListener('touchmove', (event) => {
+    if (!absensiReportSwipeState.active) return;
+    const touch = event.touches && event.touches[0];
+    if (touch) processAbsensiReportSwipeMove(touch.clientX);
+}, { passive: true });
+document.addEventListener('touchend', () => { absensiReportSwipeState.active = false; });
+
+function renderAbsensiReportPanel(baseRows, activeDateIso, shiftFilter) {
+    ensureAbsensiReportSidePanel();
+    const titleEl = document.getElementById('absensi-report-title');
+    const tbodyEl = document.getElementById('absensi-report-tbody');
+    const totalBadge = document.getElementById('absensi-report-total-badge');
+    const toggleBadge = document.getElementById('absensi-report-toggle-badge');
+    const handleBadge = document.getElementById('absensi-report-handle-badge');
+    const metaEl = document.getElementById('absensi-report-meta-label');
+    if (!tbodyEl) return;
+
+    const dateUpper = formatReportDateLongID(activeDateIso, true);
+    let shiftTitlePart = '';
+    if (shiftFilter === 'S1') shiftTitlePart = ' SHIFT 1';
+    else if (shiftFilter === 'S2') shiftTitlePart = ' SHIFT 2';
+    else if (shiftFilter === '-') shiftTitlePart = ' NON-SHIFT';
+
+    if (titleEl) {
+        titleEl.textContent = `REPORT ABSENSI ${dateUpper}${shiftTitlePart}`;
+    }
+
+    const abnormalRows = (Array.isArray(baseRows) ? baseRows : [])
+        .filter(r => getAbsensiAbnormalPriority(r.absensi_status) > 0)
+        .sort((a, b) => {
+            const pa = getAbsensiAbnormalPriority(a.absensi_status);
+            const pb = getAbsensiAbnormalPriority(b.absensi_status);
+            if (pa !== pb) return pa - pb;
+            return String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' });
+        });
+
+    const count = abnormalRows.length;
+    [totalBadge, toggleBadge, handleBadge].forEach(el => {
+        if (!el) return;
+        el.textContent = String(count);
+    });
+    if (handleBadge) {
+        handleBadge.classList.toggle('hidden', absensiReportPanelOpen || count <= 0);
+    }
+    if (totalBadge) {
+        totalBadge.className = count > 0
+            ? 'px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold shrink-0'
+            : 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold shrink-0';
+    }
+    if (toggleBadge) {
+        toggleBadge.className = count > 0
+            ? 'px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[9.5px] font-bold'
+            : 'px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[9.5px] font-bold';
+    }
+    if (metaEl) {
+        const ncCount = abnormalRows.filter(r => getAbsensiAbnormalPriority(r.absensi_status) === 1).length;
+        const izinCount = abnormalRows.filter(r => getAbsensiAbnormalPriority(r.absensi_status) === 2).length;
+        const sakitCount = abnormalRows.filter(r => getAbsensiAbnormalPriority(r.absensi_status) === 3).length;
+        const telatCount = abnormalRows.filter(r => getAbsensiAbnormalPriority(r.absensi_status) === 4).length;
+        metaEl.textContent = count > 0
+            ? `NC: ${ncCount} • Izin: ${izinCount} • Sakit: ${sakitCount} • Telat: ${telatCount}`
+            : 'Tidak ada karyawan abnormal pada filter aktif';
+    }
+
+    if (count === 0) {
+        tbodyEl.innerHTML = `
+            <tr>
+                <td colspan="5" class="abs-report-empty-cell">
+                    <i class="fa-solid fa-circle-check text-emerald-500 mr-1.5"></i>
+                    <span>Seluruh karyawan hadir sesuai (0 abnormal)</span>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbodyEl.innerHTML = abnormalRows.map((r, idx) => {
+        const cekinDisplay = (r.cekin && String(r.cekin).trim() !== '' && String(r.cekin).trim() !== '-')
+            ? String(r.cekin).trim()
+            : '-';
+        const statusLabel = formatAbsensiReportStatusLabel(r.absensi_status);
+        const statusCls = getAbsensiReportStatusClass(r.absensi_status);
+        return `
+            <tr>
+                <td class="col-no">${idx + 1}</td>
+                <td class="col-nama">${escapeHtml(r.nama)}</td>
+                <td class="col-jabatan">${escapeHtml(r.jabatan || '-')}</td>
+                <td class="col-cekin">${escapeHtml(cekinDisplay)}</td>
+                <td class="col-status"><span class="abs-rep-status-pill ${statusCls}">${escapeHtml(statusLabel)}</span></td>
+            </tr>
+        `;
+    }).join('');
 }
 
 function getAbsensiStatusBadgeClass(status) {
@@ -2430,8 +2883,6 @@ async function applyPendingAtrUpload() {
         resetAtrUploadState();
         closeAtrUploadModal();
         renderPerformaManpower();
-        if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
-        if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
         if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
         switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
         showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
@@ -3398,6 +3849,59 @@ function getGroupLeaderManpowerList(includeHidden = false) {
     return filtered;
 }
 
+function normalizeKpiNameForMatch(raw) {
+    const clean = (typeof stripLegacyTiaSuffix === 'function') ? stripLegacyTiaSuffix(raw) : String(raw || '');
+    return clean.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function computeKpiPengawasAtrFromWeekly(mp, weekObj) {
+    const result = { atrIndividu: null, atrAnakAsuh: null, totalAnakAsuh: 0, validAtrAnakCount: 0 };
+    if (!mp || !weekObj || !weekObj.key) return result;
+    const weeklyMap = (typeof atrWeeklyState !== 'undefined' && atrWeeklyState) ? atrWeeklyState : {};
+
+    // 1. ATR Individu langsung dari atrWeeklyState pada weekObj.key
+    const selfRec = weeklyMap[`${mp.id}::${weekObj.key}`];
+    if (selfRec && selfRec.atr !== null && selfRec.atr !== undefined && selfRec.atr !== '' && !isNaN(Number(selfRec.atr))) {
+        result.atrIndividu = Number(Number(selfRec.atr).toFixed(1));
+    }
+
+    // 2. ATR Anak Asuh = rata-rata ATR Weekly seluruh manpower dengan bapak_asuh = pengawas ini
+    const mpNameNorm = normalizeKpiNameForMatch(mp.nama);
+    const mpNrpNorm = String(mp.nrp || '').trim().toLowerCase();
+    const list = Array.isArray(manpowerState) ? manpowerState : [];
+    const anakAsuhVals = [];
+
+    for (let i = 0; i < list.length; i++) {
+        const child = list[i];
+        if (!child || Number(child.id) === Number(mp.id)) continue;
+        const baNorm = normalizeKpiNameForMatch(child.bapak_asuh);
+        if (!baNorm) continue;
+        const isMatch = (mpNameNorm && baNorm === mpNameNorm)
+            || (mpNrpNorm && baNorm === mpNrpNorm)
+            || (mpNameNorm.length >= 4 && baNorm.includes(mpNameNorm))
+            || (baNorm.length >= 4 && mpNameNorm && mpNameNorm.includes(baNorm));
+        if (!isMatch) continue;
+        result.totalAnakAsuh += 1;
+        const childRec = weeklyMap[`${child.id}::${weekObj.key}`];
+        if (childRec && childRec.atr !== null && childRec.atr !== undefined && childRec.atr !== '' && !isNaN(Number(childRec.atr))) {
+            anakAsuhVals.push(Number(childRec.atr));
+        }
+    }
+
+    result.validAtrAnakCount = anakAsuhVals.length;
+    if (anakAsuhVals.length > 0) {
+        const sum = anakAsuhVals.reduce((acc, v) => acc + v, 0);
+        result.atrAnakAsuh = Number((sum / anakAsuhVals.length).toFixed(1));
+    }
+    return result;
+}
+
+function formatKpiFreeNumber(val) {
+    if (val === null || val === undefined || val === '' || isNaN(Number(val))) return '-';
+    const rounded = Number(Number(val).toFixed(2));
+    return Object.is(rounded, -0) ? '0' : String(rounded);
+}
+
 function getOrInitKpiRecord(mp, weekObj) {
     const key = `${mp.id}::${weekObj.key}`;
     if (!kpiPengawasStore[key]) {
@@ -3413,7 +3917,13 @@ function getOrInitKpiRecord(mp, weekObj) {
             updatedAt: '-'
         };
     }
-    return kpiPengawasStore[key];
+    const rec = kpiPengawasStore[key];
+    // Sinkronkan ATR Individu & ATR Anak Asuh otomatis dari ATR Weekly untuk weekObj ini
+    const autoAtr = computeKpiPengawasAtrFromWeekly(mp, weekObj);
+    if (autoAtr.atrIndividu !== null) rec.atr_individu = autoAtr.atrIndividu;
+    if (autoAtr.atrAnakAsuh !== null) rec.atr_anak_asuh = autoAtr.atrAnakAsuh;
+    rec._autoAtrMeta = autoAtr;
+    return rec;
 }
 
 function populateKpiWeekFilters() {
@@ -3459,106 +3969,7 @@ function toggleDashKpiSort(column) {
     renderDashboardKpiPengawas();
 }
 
-function normalizeKpiPersonMatch(val) {
-    return String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-function formatKpiPlainNumber(val) {
-    if (val === null || val === undefined || val === '' || isNaN(Number(val))) return '-';
-    const num = Number(val);
-    if (Number.isInteger(num)) return String(num);
-    return String(Number(num.toFixed(4)));
-}
-
-function resolveWeekPrimaryMonths(weekObj) {
-    if (!weekObj) return [];
-    const counts = new Map();
-    if (weekObj.startDate && weekObj.endDate) {
-        const cursor = new Date(weekObj.startDate);
-        const end = new Date(weekObj.endDate);
-        while (cursor <= end) {
-            const m = cursor.getMonth();
-            counts.set(m, (counts.get(m) || 0) + 1);
-            cursor.setDate(cursor.getDate() + 1);
-        }
-    }
-    if (counts.size > 0) {
-        return Array.from(counts.entries())
-            .sort((a, b) => (b[1] - a[1]) || (b[0] - a[0]))
-            .map(([m]) => m);
-    }
-    if (Array.isArray(weekObj.months) && weekObj.months.length > 0) {
-        return weekObj.months.slice().reverse();
-    }
-    return [new Date(getTodayISO() + 'T00:00:00').getMonth()];
-}
-
-// Ambil ATR Individu pengawas otomatis dari data ATR Weekly
-function getAutoKpiAtrIndividuInfo(mp, weekObj) {
-    const weekKey = weekObj?.key || '';
-    const atrMap = (typeof atrWeeklyState !== 'undefined' && atrWeeklyState) ? atrWeeklyState : {};
-    const rec = atrMap[`${mp.id}::${weekKey}`];
-    const hasVal = rec && rec.atr !== null && rec.atr !== undefined && rec.atr !== '' && !isNaN(Number(rec.atr));
-    return {
-        value: hasVal ? Number(Number(rec.atr).toFixed(1)) : null,
-        weekKey,
-        sourceLabel: weekObj?.label || weekKey || '-'
-    };
-}
-
-// Hitung rata-rata ATR Anak Asuh otomatis dari data ATR Weekly berdasarkan Bapak Asuh
-function getAutoKpiAtrAnakAsuhInfo(mp, weekObj) {
-    const namaKey = normalizeKpiPersonMatch(mp?.nama);
-    const nrpKey = normalizeKpiPersonMatch(mp?.nrp);
-    const atrMap = (typeof atrWeeklyState !== 'undefined' && atrWeeklyState) ? atrWeeklyState : {};
-    const weekKey = weekObj?.key || '';
-
-    const children = (Array.isArray(manpowerState) ? manpowerState : []).filter(child => {
-        if (!child || Number(child.id) === Number(mp.id)) return false;
-        const baKey = normalizeKpiPersonMatch(child.bapak_asuh);
-        if (!baKey) return false;
-        return (namaKey && baKey === namaKey) || (nrpKey && baKey === nrpKey);
-    });
-
-    const validVals = [];
-    children.forEach(child => {
-        const rec = atrMap[`${child.id}::${weekKey}`];
-        if (rec && rec.atr !== null && rec.atr !== undefined && rec.atr !== '' && !isNaN(Number(rec.atr))) {
-            validVals.push(Number(rec.atr));
-        }
-    });
-
-    const avg = validVals.length > 0
-        ? Number((validVals.reduce((acc, v) => acc + v, 0) / validVals.length).toFixed(1))
-        : null;
-
-    return {
-        value: avg,
-        totalChildren: children.length,
-        countedChildren: validVals.length
-    };
-}
-
-function getEffectiveKpiRecord(mp, weekObj) {
-    const base = getOrInitKpiRecord(mp, weekObj);
-    const atrIndInfo = getAutoKpiAtrIndividuInfo(mp, weekObj);
-    const atrAnakInfo = getAutoKpiAtrAnakAsuhInfo(mp, weekObj);
-    const isClosed = base.status === 'Closed';
-
-    const hasStoredInd = base.atr_individu !== null && base.atr_individu !== undefined && base.atr_individu !== '' && !isNaN(Number(base.atr_individu));
-    const hasStoredAnak = base.atr_anak_asuh !== null && base.atr_anak_asuh !== undefined && base.atr_anak_asuh !== '' && !isNaN(Number(base.atr_anak_asuh));
-
-    return {
-        ...base,
-        atr_individu: (isClosed && hasStoredInd) ? Number(base.atr_individu) : atrIndInfo.value,
-        atr_anak_asuh: (isClosed && hasStoredAnak) ? Number(base.atr_anak_asuh) : atrAnakInfo.value,
-        _atrIndInfo: atrIndInfo,
-        _atrAnakInfo: atrAnakInfo
-    };
-}
-
 function updateKpiField(mpId, weekKey, field, rawValue) {
-    if (field === 'atr_individu' || field === 'atr_anak_asuh') return;
     const weeks = getAvailableCalendarWeeks();
     const weekObj = weeks.find(w => w.key === weekKey) || getCurrentCalendarWeekInfo();
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
@@ -3574,18 +3985,42 @@ function updateKpiField(mpId, weekKey, field, rawValue) {
         const num = parseFloat(trimmed);
         if (!Number.isFinite(num)) {
             rec[field] = null;
+        } else if (field === 'sap' || field === 'closing_rate' || field === 'sqi') {
+            // Angka bebas tanpa batasan min/max & bukan persenan
+            rec[field] = Number(num.toFixed(2));
         } else {
-            // SAP, Closing Rate, SQI: angka biasa tanpa batas min/max
-            rec[field] = Number(num);
+            rec[field] = Number(Math.max(0, Math.min(100, num)).toFixed(1));
         }
     }
     rec.updatedAt = formatDateID(getTodayISO());
     renderDashboardKpiPengawas();
 }
 
-function renderKpiCellDisplayHtml(mpId, weekKey, field, val, isClosed, cellUid) {
+function renderKpiCellDisplayHtml(mpId, weekKey, field, val, isClosed, cellUid, autoMeta = null) {
+    const isFreeNumField = field === 'sap' || field === 'closing_rate' || field === 'sqi';
+    const isAutoAtrField = field === 'atr_individu' || field === 'atr_anak_asuh';
     const hasVal = val !== null && val !== undefined && val !== '' && !isNaN(Number(val));
-    const label = hasVal ? formatKpiPlainNumber(val) : '-';
+    const label = isFreeNumField
+        ? formatKpiFreeNumber(val)
+        : (hasVal ? `${Number(val).toFixed(1)}%` : '-');
+
+    if (isAutoAtrField) {
+        const subHint = field === 'atr_anak_asuh'
+            ? (autoMeta && autoMeta.totalAnakAsuh > 0
+                ? `${autoMeta.validAtrAnakCount}/${autoMeta.totalAnakAsuh} anak asuh`
+                : 'Belum ada anak asuh')
+            : 'Auto ATR Weekly';
+        const valColor = hasVal
+            ? (Number(val) >= 98.5 ? 'text-emerald-600 font-semibold' : 'text-amber-600 font-semibold')
+            : 'text-gray-400';
+        return `
+            <div class="leading-tight" title="Otomatis dari ATR Weekly (${escapeHtml(subHint)})">
+                <span class="font-mono ${valColor}">${label}</span>
+                <p class="text-[8px] text-gray-400 mt-0.5">${escapeHtml(subHint)}</p>
+            </div>
+        `;
+    }
+
     if (isClosed) {
         return `<span class="font-mono ${hasVal ? 'text-gray-500' : 'text-gray-400'}">${label}</span>`;
     }
@@ -3602,13 +4037,6 @@ function renderKpiCellDisplayHtml(mpId, weekKey, field, val, isClosed, cellUid) 
             `;
 }
 
-function renderKpiAutoAtrCellHtml(val, tooltipText) {
-    const hasVal = val !== null && val !== undefined && val !== '' && !isNaN(Number(val));
-    const label = hasVal ? `${Number(val).toFixed(1)}%` : '-';
-    const cls = hasVal ? getAtrColorClass(val) : 'text-gray-400';
-    return `<span title="${escapeHtml(tooltipText || '')}" class="font-mono font-medium ${cls} cursor-help">${label}</span>`;
-}
-
 function startEditKpiCell(mpId, weekKey, field, cellUid) {
     if (field === 'atr_individu' || field === 'atr_anak_asuh') return;
     const cellEl = document.getElementById(`kpi-cell-${cellUid}`);
@@ -3623,7 +4051,7 @@ function startEditKpiCell(mpId, weekKey, field, cellUid) {
 
     const curVal = rec[field];
     const prevAttr = (curVal !== null && curVal !== undefined && curVal !== '' && !isNaN(Number(curVal)))
-        ? String(Number(curVal))
+        ? formatKpiFreeNumber(curVal)
         : '';
 
     cellEl.innerHTML = `
@@ -3637,7 +4065,7 @@ function startEditKpiCell(mpId, weekKey, field, cellUid) {
                     oninput="updateKpiField(${Number(mpId)}, '${escapeJsString(weekKey)}', '${escapeJsString(field)}', this.value)"
                     onkeydown="handleKpiCellKeydown(event, ${Number(mpId)}, '${escapeJsString(weekKey)}', '${escapeJsString(field)}', '${cellUid}')"
                     onblur="commitKpiCellEdit(${Number(mpId)}, '${escapeJsString(weekKey)}', '${escapeJsString(field)}', '${cellUid}')"
-                    class="w-24 px-2 py-0.5 rounded-lg border border-teal-400 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    class="w-20 px-2 py-0.5 rounded-lg border border-teal-400 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
             `;
     const inputEl = document.getElementById(`kpi-input-${cellUid}`);
@@ -3682,11 +4110,7 @@ function commitKpiCellEdit(mpId, weekKey, field, cellUid) {
     const weekObj = weeks.find(w => w.key === weekKey) || getCurrentCalendarWeekInfo();
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (mp && typeof pushKpiPengawasRecordToSupabase === 'function') {
-        const effRec = getEffectiveKpiRecord(mp, weekObj);
-        const storedRec = getOrInitKpiRecord(mp, weekObj);
-        storedRec.atr_individu = effRec.atr_individu;
-        storedRec.atr_anak_asuh = effRec.atr_anak_asuh;
-        pushKpiPengawasRecordToSupabase(mp, weekKey, storedRec);
+        pushKpiPengawasRecordToSupabase(mp, weekKey, getOrInitKpiRecord(mp, weekObj));
     }
 }
 
@@ -3697,13 +4121,7 @@ function toggleCloseKpiWeek(mpId, weekKey) {
     if (!mp) return;
 
     const rec = getOrInitKpiRecord(mp, weekObj);
-    const effBefore = getEffectiveKpiRecord(mp, weekObj);
     rec.status = rec.status === 'Closed' ? 'MTD Daily' : 'Closed';
-    // Simpan snapshot nilai ATR otomatis saat Closing agar arsip mingguan konsisten
-    if (rec.status === 'Closed') {
-        rec.atr_individu = effBefore.atr_individu;
-        rec.atr_anak_asuh = effBefore.atr_anak_asuh;
-    }
     rec.updatedAt = formatDateID(getTodayISO());
 
     if (typeof pushKpiPengawasRecordToSupabase === 'function') {
@@ -3715,10 +4133,23 @@ function toggleCloseKpiWeek(mpId, weekKey) {
     showToast(`${mp.nama} (${weekObj.label}) diubah ke status ${rec.status}.`, rec.status === 'Closed' ? 'success' : 'info');
 }
 
+function syncInputKpiHeaderLabels() {
+    const tableEl = document.getElementById('input-kpi-pengawas-tbody')?.closest('table');
+    if (!tableEl || tableEl.dataset.kpiHdrSynced === '1') return;
+    tableEl.dataset.kpiHdrSynced = '1';
+    tableEl.querySelectorAll('thead th span').forEach(sp => {
+        const t = String(sp.textContent || '').trim();
+        if (t === 'SAP (%)') sp.textContent = 'SAP';
+        else if (t === 'Closing Rate (%)') sp.textContent = 'Closing Rate';
+        else if (t === 'SQI (0-5)') sp.textContent = 'SQI';
+    });
+}
+
 function renderInputKpiPengawasTable() {
     const tbody = document.getElementById('input-kpi-pengawas-tbody');
     const weekSel = document.getElementById('input-kpi-week-filter');
     if (!tbody) return;
+    syncInputKpiHeaderLabels();
     if (weekSel && weekSel.options.length === 0) populateKpiWeekFilters();
 
     const selectedWeekKey = weekSel?.value || getCurrentCalendarWeekInfo().key;
@@ -3735,7 +4166,7 @@ function renderInputKpiPengawasTable() {
 
     let rows = visibleGlList.map(mp => ({
         mp,
-        rec: getEffectiveKpiRecord(mp, weekObj)
+        rec: getOrInitKpiRecord(mp, weekObj)
     })).filter(({ mp }) => {
         if (!query) return true;
         return `${mp.nama} ${mp.nrp} ${mp.perusahaan}`.toLowerCase().includes(query);
@@ -3748,7 +4179,7 @@ function renderInputKpiPengawasTable() {
             if (col === 'nama') return a.mp.nama.localeCompare(b.mp.nama, 'id') * dir;
             if (col === 'week') return 0;
             if (col === 'status') return a.rec.status.localeCompare(b.rec.status, 'id') * dir;
-            return ((a.rec[col] ?? -Infinity) - (b.rec[col] ?? -Infinity)) * dir;
+            return ((a.rec[col] ?? -1) - (b.rec[col] ?? -1)) * dir;
         });
     }
 
@@ -3770,12 +4201,6 @@ function renderInputKpiPengawasTable() {
             ? `<button type="button" onclick="toggleCloseKpiWeek(${Number(mp.id)}, '${weekObj.key}')" class="px-2 py-0.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 text-[9px] font-semibold">Buka</button>`
             : `<button type="button" onclick="toggleCloseKpiWeek(${Number(mp.id)}, '${weekObj.key}')" class="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white border border-teal-200 text-[9px] font-semibold transition-colors">Closing</button>`;
 
-        const atrIndTooltip = `Otomatis dari data ATR Weekly (${rec._atrIndInfo?.sourceLabel || weekObj.label})`;
-        const atrAnakInfo = rec._atrAnakInfo || { totalChildren: 0, countedChildren: 0 };
-        const atrAnakTooltip = atrAnakInfo.totalChildren > 0
-            ? `Otomatis rata-rata ATR Weekly (${weekObj.label}) dari ${atrAnakInfo.countedChildren}/${atrAnakInfo.totalChildren} anak asuh`
-            : `Belum ada anak asuh terdaftar dengan Bapak Asuh ${mp.nama}`;
-
         return `
                     <tr data-kpi-mp-id="${Number(mp.id)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-3 whitespace-nowrap">
@@ -3789,8 +4214,8 @@ function renderInputKpiPengawasTable() {
                         <td id="kpi-cell-${Number(mp.id)}-sap" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'sap', rec.sap, isClosed, `${Number(mp.id)}-sap`)}</td>
                         <td id="kpi-cell-${Number(mp.id)}-closing_rate" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'closing_rate', rec.closing_rate, isClosed, `${Number(mp.id)}-closing_rate`)}</td>
                         <td id="kpi-cell-${Number(mp.id)}-sqi" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'sqi', rec.sqi, isClosed, `${Number(mp.id)}-sqi`)}</td>
-                        <td id="kpi-cell-${Number(mp.id)}-atr_individu" class="py-3 px-3 whitespace-nowrap">${renderKpiAutoAtrCellHtml(rec.atr_individu, atrIndTooltip)}</td>
-                        <td id="kpi-cell-${Number(mp.id)}-atr_anak_asuh" class="py-3 px-3 whitespace-nowrap">${renderKpiAutoAtrCellHtml(rec.atr_anak_asuh, atrAnakTooltip)}</td>
+                        <td id="kpi-cell-${Number(mp.id)}-atr_individu" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'atr_individu', rec.atr_individu, true, `${Number(mp.id)}-atr_individu`, rec._autoAtrMeta)}</td>
+                        <td id="kpi-cell-${Number(mp.id)}-atr_anak_asuh" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'atr_anak_asuh', rec.atr_anak_asuh, true, `${Number(mp.id)}-atr_anak_asuh`, rec._autoAtrMeta)}</td>
                         <td class="py-3 px-3 whitespace-nowrap">
                             <div class="flex items-center gap-1.5">${statusBadge}${toggleBtn}</div>
                             <p class="text-[8px] text-gray-400 mt-1">Update: ${escapeHtml(rec.updatedAt)}</p>
@@ -3813,21 +4238,20 @@ function renderDashboardKpiPengawas() {
 
     let rows = getGroupLeaderManpowerList().map(mp => ({
         mp,
-        rec: getEffectiveKpiRecord(mp, weekObj)
+        rec: getOrInitKpiRecord(mp, weekObj)
     }));
 
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     if (rows.length > 0) {
-        const avgFormatted = (fn, suffix, isPlain = false) => {
-            const vals = rows.map(fn).filter(v => v !== null && v !== undefined && v !== '' && !isNaN(Number(v)));
+        const avgFormatted = (fn, suffix) => {
+            const vals = rows.map(fn).filter(v => v !== null && v !== undefined && !isNaN(Number(v)));
             if (vals.length === 0) return '-';
             const mean = vals.reduce((acc, v) => acc + Number(v), 0) / vals.length;
-            if (isPlain) return formatKpiPlainNumber(Number(mean.toFixed(1)));
             return `${mean.toFixed(1)}${suffix}`;
         };
-        setTxt('kpi-pengawas-avg-sap', avgFormatted(r => r.rec.sap, '', true));
-        setTxt('kpi-pengawas-avg-closing', avgFormatted(r => r.rec.closing_rate, '', true));
-        setTxt('kpi-pengawas-avg-sqi', avgFormatted(r => r.rec.sqi, '', true));
+        setTxt('kpi-pengawas-avg-sap', avgFormatted(r => r.rec.sap, ''));
+        setTxt('kpi-pengawas-avg-closing', avgFormatted(r => r.rec.closing_rate, ''));
+        setTxt('kpi-pengawas-avg-sqi', avgFormatted(r => r.rec.sqi, ''));
         setTxt('kpi-pengawas-avg-atr-ind', avgFormatted(r => r.rec.atr_individu, '%'));
         setTxt('kpi-pengawas-avg-atr-anak', avgFormatted(r => r.rec.atr_anak_asuh, '%'));
     } else {
@@ -3852,7 +4276,7 @@ function renderDashboardKpiPengawas() {
             if (col === 'nama') return a.mp.nama.localeCompare(b.mp.nama, 'id') * dir;
             if (col === 'jabatan') return a.mp.jabatan.localeCompare(b.mp.jabatan, 'id') * dir;
             if (col === 'week') return a.rec.status.localeCompare(b.rec.status, 'id') * dir;
-            return ((a.rec[col] ?? -Infinity) - (b.rec[col] ?? -Infinity)) * dir;
+            return ((a.rec[col] ?? -1) - (b.rec[col] ?? -1)) * dir;
         });
     }
 
@@ -3861,7 +4285,7 @@ function renderDashboardKpiPengawas() {
         return;
     }
 
-    const fmtVal = (v, suffix) => (v !== null && v !== undefined && v !== '' && !isNaN(Number(v))) ? `${Number(v).toFixed(1)}${suffix}` : '-';
+    const fmtVal = (v, suffix) => (v !== null && v !== undefined && !isNaN(Number(v))) ? `${Number(v).toFixed(1)}${suffix}` : '-';
 
     tbody.innerHTML = rows.map(({ mp, rec }) => {
         const outBadge = isPersonOutOfRoster(mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
@@ -3879,10 +4303,10 @@ function renderDashboardKpiPengawas() {
                             <span class="ml-1.5 px-2 py-0.5 rounded-full text-[8.5px] ${stBadge}">${escapeHtml(rec.status)}</span>
                         </td>
                         <td class="py-3 px-4 font-mono whitespace-nowrap">
-                            <p class="text-gray-800">SAP: ${formatKpiPlainNumber(rec.sap)}</p>
-                            <p class="text-gray-500 text-[9px] mt-0.5">Closing: ${formatKpiPlainNumber(rec.closing_rate)}</p>
+                            <p class="text-gray-800">SAP: ${formatKpiFreeNumber(rec.sap)}</p>
+                            <p class="text-gray-500 text-[9px] mt-0.5">Closing: ${formatKpiFreeNumber(rec.closing_rate)}</p>
                         </td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${formatKpiPlainNumber(rec.sqi)}</td>
+                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${formatKpiFreeNumber(rec.sqi)}</td>
                         <td class="py-3 px-4 font-mono whitespace-nowrap">
                             <p class="text-emerald-600">Ind: ${fmtVal(rec.atr_individu, '%')}</p>
                             <p class="text-teal-600 text-[9px] mt-0.5">Anak Asuh: ${fmtVal(rec.atr_anak_asuh, '%')}</p>

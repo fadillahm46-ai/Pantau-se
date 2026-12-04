@@ -274,9 +274,9 @@ CREATE TABLE IF NOT EXISTS public.kpi_pengawas (
     mp_id            BIGINT REFERENCES public.manpower(id) ON DELETE CASCADE,
     nrp              TEXT NOT NULL DEFAULT '',
     week_key         TEXT NOT NULL,
-    sap              NUMERIC,
-    closing_rate     NUMERIC,
-    sqi              NUMERIC,
+    sap              NUMERIC(5,2),
+    closing_rate     NUMERIC(5,2),
+    sqi              NUMERIC(4,2),
     atr_individu     NUMERIC(5,2),
     atr_anak_asuh    NUMERIC(5,2),
     status           TEXT NOT NULL DEFAULT 'MTD Daily',  -- MTD Daily | Closed

@@ -1,0 +1,88 @@
+﻿<!DOCTYPE html><html><head><meta charset="utf-8"><script>
+localStorage.setItem('pantau_se_theme_v1', 'obsidian-glass');
+localStorage.setItem('pantau_se_auth_session_v1', JSON.stringify({
+    loggedIn: true, profileKey: 'admin', type: 'admin', username: 'admin',
+    nrp: 'ADMIN', nama: 'Admin SE', jabatan: 'Admin', roleLabel: 'Admin Support Equipment', avatar: 'AD'
+}));
+</script></head><body>
+<iframe id="f" src="http://127.0.0.1:18771/index.html" style="width:1280px;height:800px;border:0"></iframe>
+<div id="bench-json">INIT</div>
+<script>
+const f = document.getElementById('f');
+f.onload = async () => {
+    const w = f.contentWindow;
+    const d = f.contentDocument;
+    // Wait a tick for initial scripts
+    await new Promise(r => setTimeout(r, 150));
+
+    // Seed realistic production-scale dataset (385 MP, 385 Roster, 1800 LTWT, 500 Lifting)
+    if (Array.isArray(w.manpowerState) && w.manpowerState.length < 350) {
+        const baseMp = w.manpowerState[0] || { id: 1, nrp: '81230001', nama: 'OPERATOR TEST', jabatan: 'Rigger', perusahaan: 'BJM', domisili: 'Mess', kontak: '08123', atr: 100, docs: {} };
+        for (let i = w.manpowerState.length + 1; i <= 385; i++) {
+            w.manpowerState.push({ ...baseMp, id: i, nrp: String(81230000 + i), nama: 'MANPOWER ' + i, docs: { ...(baseMp.docs || {}) } });
+        }
+    }
+    if (Array.isArray(w.rosterState) && w.rosterState.length < 350) {
+        const sched = {};
+        for (let day = 1; day <= 31; day++) sched[day] = day % 7 === 0 ? 'OOFF' : (day % 2 === 0 ? 'DWS' : 'N503');
+        for (let i = w.rosterState.length + 1; i <= 385; i++) {
+            w.rosterState.push({
+                id: i, nrp: String(81230000 + i), nama: 'MANPOWER ' + i, jabatan: i % 3 === 0 ? 'Operator Crane' : 'Rigger',
+                unit: 'MC7001', lokasi: 'Area Se', offDay: 'Minggu',
+                scheduleByMonth: { '2026-10': { ...sched }, '2026-11': { ...sched } }
+            });
+        }
+    }
+    if (Array.isArray(w.opsLtWtState) && w.opsLtWtState.length < 1500) {
+        for (let i = 1; i <= 1800; i++) {
+            w.opsLtWtState.push({
+                id: 'lt-' + i, noId: String(i), timestamp: '04/12/2026 08:00', jenisJob: i % 2 === 0 ? 'GREASING' : 'WASHING COAL',
+                plan: '04/12/2026', shift: 'Shift 1', typeUnit: 'EXCA', noUnit: 'EX' + (100 + (i % 40)),
+                tglAction: '2026-12-04', status: 'DONE', armada: 'LT52506', opt: 'OPT ' + (i % 20)
+            });
+        }
+    }
+
+    const targets = [
+        ['dashboard', 'kpi-se'],
+        ['dashboard', 'dokumen-analisis'],
+        ['manpower', 'dokumen'],
+        ['performa', 'atr'],
+        ['performa', 'absensi'],
+        ['utilitas', 'hm'],
+        ['operasional', 'lt-wt'],
+        ['roster', 'roster-personal'],
+        ['roster', 'roster-all'],
+        ['roster', 'roster-daily'],
+        ['master', 'manpower'],
+        ['searching', ''],
+        ['profil', ''],
+        ['informasi', ''],
+        // Re-visit pass (switching back to already-visited menus!)
+        ['dashboard', 'kpi-se'],
+        ['manpower', 'dokumen'],
+        ['roster', 'roster-all'],
+        ['operasional', 'lt-wt'],
+        ['performa', 'atr'],
+        ['performa', 'absensi'],
+        ['dashboard', 'dokumen-analisis']
+    ];
+
+    const out = [];
+    for (let i = 0; i < targets.length; i++) {
+        const [sec, sub] = targets[i];
+        const t0 = performance.now();
+        w.navigateTo(sec, sub || null, { syncRender: true });
+        const tJs = performance.now() - t0;
+        // Force layout read to measure style + layout cost!
+        void d.body.offsetHeight;
+        // Let microtasks (MutationObservers!) run
+        await Promise.resolve();
+        await Promise.resolve();
+        void d.body.offsetHeight;
+        const tFull = performance.now() - t0;
+        out.push({ p: i < 14 ? 1 : 2, m: sec + (sub ? ':' + sub : ''), js: Number(tJs.toFixed(1)), full: Number(tFull.toFixed(1)) });
+    }
+    document.getElementById('bench-json').textContent = JSON.stringify(out);
+};
+</script></body></html>

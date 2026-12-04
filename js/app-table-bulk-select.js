@@ -53,7 +53,20 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
     if (!tr) return '';
     if (tr.dataset.rowId) return String(tr.dataset.rowId);
 
-    const html = tr.innerHTML || '';
+    // Hindari tr.innerHTML pada tabel 30+ kolom — baca atribut onclick/id secara ringan & lazy
+    let _cachedActStr = null;
+    const getActionStr = () => {
+        if (_cachedActStr !== null) return _cachedActStr;
+        const parts = [];
+        const nodes = tr.querySelectorAll('[onclick], [id^="roster-nrp-cell-"]');
+        for (let i = 0; i < nodes.length; i++) {
+            const oc = nodes[i].getAttribute('onclick');
+            if (oc) parts.push(oc);
+            if (nodes[i].id) parts.push(nodes[i].id);
+        }
+        _cachedActStr = parts.join(' ');
+        return _cachedActStr;
+    };
     const firstTd = tr.querySelector('td:not([data-bulk-col])');
     const getCellText = (idx) => {
         const cells = Array.from(tr.children).filter(el => el.tagName === 'TD' && !el.hasAttribute('data-bulk-col'));
@@ -68,31 +81,34 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
 
     switch (tbodyId) {
         case 'manpower-table-body': {
-            const m = html.match(/openManpowerDetailModal\((\d+)\)/);
+            const m = getActionStr().match(/openManpowerDetailModal\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'komisioning-table-body': {
-            const m = html.match(/openKomisioningDetailModal\((\d+)\)/);
+            const m = getActionStr().match(/openKomisioningDetailModal\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'rental-bib-tbody': {
-            const m = html.match(/openRentalDetailModal\((?:'([^']+)'|"([^"]+)"|(\d+))\)/);
+            const m = getActionStr().match(/openRentalDetailModal\((?:'([^']+)'|"([^"]+)"|(\d+))\)/);
             return m ? (m[1] || m[2] || m[3] || '') : '';
         }
         case 'crane-timeframe-tbody': {
-            const m = html.match(/openCraneScheduleDetailModal\((\d+)\)/);
+            const m = getActionStr().match(/openCraneScheduleDetailModal\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'punishment-history-tbody': {
-            const m = html.match(/confirmDeletePunishmentRecord\((\d+)\)/);
+            const m = getActionStr().match(/confirmDeletePunishmentRecord\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'roster-table-body': {
-            const m = html.match(/roster-nrp-cell-(\d+)/);
+            const nrpEl = tr.querySelector('[id^="roster-nrp-cell-"]');
+            if (nrpEl) return nrpEl.id.replace('roster-nrp-cell-', '');
+            const m = getActionStr().match(/openRosterPersonInlineEdit\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'master-manpower-tbody': {
-            const m = html.match(/confirmDeleteMasterManpower\((\d+)\)/) || html.match(/openManpowerDetailModal\((\d+)\)/);
+            const s = getActionStr();
+            const m = s.match(/confirmDeleteMasterManpower\((\d+)\)/) || s.match(/openManpowerDetailModal\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'master-jabatan-tbody':
@@ -101,27 +117,30 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
         case 'master-kode-roster-tbody':
         case 'master-kode-spi-tbody':
         case 'master-tgl-merah-tbody': {
-            const m = html.match(/confirmDeleteMasterItem\([^,]+,\s*(\d+)\)/) || html.match(/openMasterItemModal\([^,]+,\s*(\d+)\)/);
+            const s = getActionStr();
+            const m = s.match(/confirmDeleteMasterItem\([^,]+,\s*(\d+)\)/) || s.match(/openMasterItemModal\([^,]+,\s*(\d+)\)/);
             return m ? m[1] : '';
         }
         case 'performa-atr-tbody': {
-            const m = html.match(/startEditBapakAsuhCell\((\d+)\)/) || html.match(/openAtrDetailModal\((\d+)/);
+            const s = getActionStr();
+            const m = s.match(/startEditBapakAsuhCell\((\d+)\)/) || s.match(/openAtrDetailModal\((\d+)/);
             return m ? m[1] : findMpIdByNrpText(getCellText(0));
         }
         case 'atr-weekly-tbody':
         case 'atr-monthly-tbody': {
-            const m = html.match(/openAtrDetailModal\((\d+)/) || html.match(/openAtrMonthlyCellDetail\((\d+)/);
+            const s = getActionStr();
+            const m = s.match(/openAtrDetailModal\((\d+)/) || s.match(/openAtrMonthlyCellDetail\((\d+)/);
             return m ? m[1] : findMpIdByNrpText(getCellText(0));
         }
         case 'performa-absensi-tbody':
         case 'absensi-monthly-tbody': {
-            const m = html.match(/openEditAbsensiModal\((\d+)/);
+            const m = getActionStr().match(/openEditAbsensiModal\((\d+)/);
             return m ? m[1] : findMpIdByNrpText(getCellText(0));
         }
         case 'input-kpi-pengawas-tbody': {
             const attrId = tr.getAttribute('data-kpi-mp-id');
             if (attrId) return attrId;
-            const m = html.match(/(?:toggleCloseKpiWeek|startEditKpiCell|updateKpiField)\((\d+)/);
+            const m = getActionStr().match(/(?:toggleCloseKpiWeek|startEditKpiCell|updateKpiField)\((\d+)/);
             return m ? m[1] : findMpIdByNrpText(getCellText(0));
         }
         case 'dashboard-kpi-pengawas-tbody': {
@@ -130,7 +149,7 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
             return findMpIdByNrpText(getCellText(0));
         }
         case 'hm-unit-tbody': {
-            const m = html.match(/startEditHmAktualCell\('([^']+)'/);
+            const m = getActionStr().match(/startEditHmAktualCell\('([^']+)'/);
             if (m) return m[1];
             const unitTxt = getCellText(0);
             return unitTxt ? `unit::${unitTxt}` : '';
@@ -803,9 +822,60 @@ function decorateTableHeaderWithBulkSelect(tableEl) {
     });
 }
 
+function ensureBulkTbodyDelegation(tableEl, tbody) {
+    if (!tbody || tbody.dataset.bulkDelegated === '1') return;
+    tbody.dataset.bulkDelegated = '1';
+
+    tbody.addEventListener('click', (e) => {
+        const td = e.target.closest('td[data-bulk-col="1"]');
+        if (!td || !tbody.contains(td)) return;
+        e.stopPropagation();
+        const rowCb = td.querySelector('input.bulk-row-cb');
+        if (!rowCb) return;
+
+        if (e.target !== rowCb) {
+            rowCb.checked = !rowCb.checked;
+            rowCb.dispatchEvent(new Event('change', { bubbles: true }));
+            return;
+        }
+
+        const rowKey = rowCb.dataset.bulkKey || '';
+        const st = getBulkTableState(tableEl);
+        if (e.shiftKey && st.lastClickedKey) {
+            const visibleCbs = getVisibleRowCheckboxes(tableEl);
+            const idxA = visibleCbs.findIndex(c => c.dataset.bulkKey === st.lastClickedKey);
+            const idxB = visibleCbs.findIndex(c => c === rowCb);
+            if (idxA >= 0 && idxB >= 0) {
+                const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+                for (let i = lo; i <= hi; i++) {
+                    const k = visibleCbs[i].dataset.bulkKey;
+                    if (!k) continue;
+                    if (rowCb.checked) st.selected.add(k);
+                    else st.selected.delete(k);
+                }
+                st.lastClickedKey = rowKey;
+                syncBulkCheckboxesState(tableEl);
+            }
+        }
+    });
+
+    tbody.addEventListener('change', (e) => {
+        const rowCb = e.target;
+        if (!rowCb || !rowCb.classList || !rowCb.classList.contains('bulk-row-cb')) return;
+        const rowKey = rowCb.dataset.bulkKey || '';
+        if (!rowKey) return;
+        const st = getBulkTableState(tableEl);
+        if (rowCb.checked) st.selected.add(rowKey);
+        else st.selected.delete(rowKey);
+        st.lastClickedKey = rowKey;
+        syncBulkCheckboxesState(tableEl);
+    });
+}
+
 function decorateTableBodyWithBulkSelect(tableEl) {
     const tbody = tableEl?.querySelector('tbody');
     if (!tbody) return;
+    ensureBulkTbodyDelegation(tableEl, tbody);
     const tbodyId = getBulkTbodyId(tableEl);
     const isSticky = hasAnyStickyLeftCol(tableEl);
     const allTrs = Array.from(tbody.children).filter(el => el.tagName === 'TR');
@@ -850,43 +920,6 @@ function decorateTableBodyWithBulkSelect(tableEl) {
         td.className = `py-2 px-2 text-center align-middle w-[36px] min-w-[36px] max-w-[36px] border-b border-r border-gray-100 select-none ${isSticky ? `sticky left-0 z-10 ${stickyBg} group-hover:bg-teal-50 transition-colors` : ''}`;
         td.innerHTML = `<input type="checkbox" class="bulk-row-cb w-4 h-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500 cursor-pointer accent-teal-600 align-middle" data-bulk-key="${escapeHtml(rowKey)}" title="Pilih baris ini">`;
         firstTr.insertBefore(td, firstTr.firstChild);
-
-        const rowCb = td.querySelector('input.bulk-row-cb');
-        td.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (e.target !== rowCb) {
-                rowCb.checked = !rowCb.checked;
-                rowCb.dispatchEvent(new Event('change'));
-            }
-        });
-        rowCb.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const st = getBulkTableState(tableEl);
-            if (e.shiftKey && st.lastClickedKey) {
-                const visibleCbs = getVisibleRowCheckboxes(tableEl);
-                const idxA = visibleCbs.findIndex(c => c.dataset.bulkKey === st.lastClickedKey);
-                const idxB = visibleCbs.findIndex(c => c === rowCb);
-                if (idxA >= 0 && idxB >= 0) {
-                    const [lo, hi] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
-                    for (let i = lo; i <= hi; i++) {
-                        const k = visibleCbs[i].dataset.bulkKey;
-                        if (!k) continue;
-                        if (rowCb.checked) st.selected.add(k);
-                        else st.selected.delete(k);
-                    }
-                    st.lastClickedKey = rowKey;
-                    syncBulkCheckboxesState(tableEl);
-                }
-            }
-        });
-        rowCb.addEventListener('change', () => {
-            const st = getBulkTableState(tableEl);
-            if (!rowKey) return;
-            if (rowCb.checked) st.selected.add(rowKey);
-            else st.selected.delete(rowKey);
-            st.lastClickedKey = rowKey;
-            syncBulkCheckboxesState(tableEl);
-        });
     });
 
     // Bersihkan selected key yang sudah tidak ada di daftar data aktif
