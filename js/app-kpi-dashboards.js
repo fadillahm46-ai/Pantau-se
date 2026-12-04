@@ -3616,6 +3616,12 @@ function renderKpiGlVisualBoard(rows, weekObj) {
         </div>
     ` : '';
 
+    const shCount = memberEntries.filter(e => /section|\bsh\b/i.test(String(e?.mp?.jabatan || ''))).length;
+    const glCount = Math.max(0, memberEntries.length - shCount);
+    const pengawasCountLabel = (shCount > 0 && glCount > 0)
+        ? `${shCount} SH dan ${glCount} GL`
+        : (shCount > 0 ? `${shCount} SH` : (glCount > 0 ? `${glCount} GL` : '0 Pengawas'));
+
     board.innerHTML = `
         <div class="kpi-gl-board-shell rounded-2xl p-3.5 sm:p-5 space-y-4">
             <!-- Banner Judul Dominan Merah di atas Latar Glossy -->
@@ -3624,7 +3630,7 @@ function renderKpiGlVisualBoard(rows, weekObj) {
                     <h3 class="text-sm sm:text-base font-black uppercase tracking-widest leading-none">Monitoring KPI Pengawas</h3>
                 </div>
                 <p class="text-[10px] font-bold text-gray-500">
-                    ${escapeHtml(weekObj?.fullLabel || 'Weekly')} • ${memberEntries.length} Pengawas / Group Leader
+                    ${escapeHtml(weekObj?.fullLabel || 'Weekly')} • ${pengawasCountLabel}
                 </p>
             </div>
 
@@ -3688,7 +3694,10 @@ const DOC_TYPE_VISUAL_META = {
 function buildDokumenAnalisisDataset() {
     const records = [];
     const mpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
-    const unitList = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
+    const rawUnitList = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
+    const unitList = typeof isKomisioningLtwtOrLiftingUnit === 'function'
+        ? rawUnitList.filter(isKomisioningLtwtOrLiftingUnit)
+        : rawUnitList;
 
     const classifyRecord = (docKey, dateStr) => {
         const cleanDate = String(dateStr || '').trim();

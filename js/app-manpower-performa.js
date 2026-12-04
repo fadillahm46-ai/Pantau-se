@@ -5118,6 +5118,9 @@ function handleManpowerSubmit(event) {
                 docs: { ...(manpowerState[idx].docs || {}), ...payload.docs }
             };
             if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([manpowerState[idx]]);
+            if (typeof autoClearUpdatedPermitSubmissions === 'function') {
+                autoClearUpdatedPermitSubmissions([manpowerState[idx]]);
+            }
         }
         closeManpowerModal();
         if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
@@ -5421,6 +5424,9 @@ async function handleManpowerExcelImport() {
             }
         }
 
+        if (typeof autoClearUpdatedPermitSubmissions === 'function') {
+            autoClearUpdatedPermitSubmissions();
+        }
         if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Manpower tersimpan!');
         closeManpowerModal();
         if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);

@@ -5766,13 +5766,22 @@ function updateKomisioningSortIndicators() {
     });
 }
 
+function isKomisioningLtwtOrLiftingUnit(unit) {
+    if (!unit) return false;
+    const grp = typeof getUnitCategoryGroup === 'function'
+        ? getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit)
+        : '';
+    return grp === 'lt_wt' || grp === 'lifting';
+}
+
 function renderKomisioningTable() {
     const tbody = document.getElementById('komisioning-table-body');
     if (!tbody) return;
 
     const query = (document.getElementById('komisioning-search')?.value || '').trim().toLowerCase();
     let rows = komisioningState.filter(u =>
-        !query || `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query)
+        isKomisioningLtwtOrLiftingUnit(u) &&
+        (!query || `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query))
     );
 
     if (komisioningSortState.column && komisioningSortState.direction !== 'none') {
@@ -6034,7 +6043,8 @@ function downloadKomisioningExcel() {
 
     const query = (document.getElementById('komisioning-search')?.value || '').trim().toLowerCase();
     let rows = komisioningState.filter(u =>
-        !query || `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query)
+        isKomisioningLtwtOrLiftingUnit(u) &&
+        (!query || `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query))
     );
 
     if (komisioningSortState.column && komisioningSortState.direction !== 'none') {

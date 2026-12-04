@@ -7668,6 +7668,9 @@ function hydratePengajuanPermitFromTable(rows, replaceAll = false) {
 
     permitSubmissionsState = nextMap;
     savePermitSubmissionsLocal();
+    if (typeof autoClearUpdatedPermitSubmissions === 'function') {
+        autoClearUpdatedPermitSubmissions(null, { skipRenderTab: true });
+    }
     updateSidebarPermitBadge();
     if (typeof currentSection !== 'undefined' && currentSection === 'manpower' && typeof currentSubSection !== 'undefined' && currentSubSection === 'pengajuan-permit') {
         renderManpowerPengajuanPermitTab();
@@ -7868,6 +7871,74 @@ function openMasterDocLinkTest(docKey) {
         return;
     }
     window.open(cfg.url, '_blank', 'noopener,noreferrer');
+}
+
+function autoClearUpdatedPermitSubmissions(targetMps = null, opts = {}) {
+    ensureDocLinksAndPermitLoaded();
+    const entries = Object.entries(permitSubmissionsState || {});
+    if (!entries.length) return [];
+
+    const mpPool = Array.isArray(targetMps) && targetMps.length
+        ? targetMps
+        : (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState) ? manpowerState : []);
+    if (!mpPool.length) return [];
+
+    const byNrp = new Map();
+    const byId = new Map();
+    mpPool.forEach(m => {
+        if (!m) return;
+        const n = String(m.nrp || '').trim().toLowerCase();
+        if (n) byNrp.set(n, m);
+        if (m.id !== undefined && m.id !== null) byId.set(String(m.id), m);
+    });
+
+    const clearedKeys = [];
+    entries.forEach(([subKey, rec]) => {
+        if (!rec || !rec.docKey) return;
+        const docKey = String(rec.docKey || '').trim().toUpperCase();
+        const recNrp = String(rec.nrp || '').trim().toLowerCase();
+        const mp = (recNrp && byNrp.get(recNrp)) || (rec.mpId != null && byId.get(String(rec.mpId))) || null;
+        if (!mp) return;
+
+        const currDate = String(mp.docs?.[docKey] || '').trim();
+        const submitDate = String(rec.docDateAtSubmit || '').trim();
+        let isUpdated = false;
+
+        // 1. Tanggal dokumen permit berubah dari tanggal saat pengajuan (atau tadinya kosong kini terisi)
+        if (currDate && currDate !== submitDate) {
+            isUpdated = true;
+        }
+        // 2. Fallback bila docDateAtSubmit tidak terekam, namun dokumen kini sudah aktif aman (> 30 hari)
+        if (!isUpdated && currDate && !submitDate && typeof getDocStatus === 'function') {
+            const st = getDocStatus(currDate);
+            if (st === 'active' || st === 'valid' || st === 'ok') {
+                isUpdated = true;
+            }
+        }
+
+        if (isUpdated) {
+            delete permitSubmissionsState[subKey];
+            clearedKeys.push(subKey);
+            if (typeof deletePermitSubmissionFromSupabase === 'function') {
+                deletePermitSubmissionFromSupabase(subKey).catch(() => { });
+            }
+        }
+    });
+
+    if (clearedKeys.length > 0) {
+        savePermitSubmissionsLocal();
+        updateSidebarPermitBadge();
+        if (!opts.skipRenderTab && typeof currentSection !== 'undefined' && currentSection === 'manpower' && typeof currentSubSection !== 'undefined' && currentSubSection === 'pengajuan-permit') {
+            renderManpowerPengajuanPermitTab();
+        }
+        if (typeof currentSection !== 'undefined' && currentSection === 'master' && typeof currentSubSection !== 'undefined' && currentSubSection === 'link-dokumen') {
+            renderMasterDocLinksTab();
+        }
+        if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+            renderProfilSection();
+        }
+    }
+    return clearedKeys;
 }
 
 async function resetPermitSubmissionByAdmin(subKey) {
@@ -8133,6 +8204,7 @@ function renderManpowerPengajuanPermitTableBody() {
     const tbody = document.getElementById('mp-permit-tbody');
     if (!tbody) return;
     ensureDocLinksAndPermitLoaded();
+    autoClearUpdatedPermitSubmissions(null, { skipRenderTab: true });
 
     const formatTs = (iso) => {
         if (!iso) return '-';
