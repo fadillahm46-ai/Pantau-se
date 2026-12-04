@@ -1000,6 +1000,8 @@ function commitBapakAsuhEdit(mpId, scope = 'monitoring') {
         }
     }
     syncAllBapakAsuhCellsForMp(mpId, nextVal);
+    if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
+    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
 }
 
 let absensiColorFilter = 'all';
@@ -2428,6 +2430,8 @@ async function applyPendingAtrUpload() {
         resetAtrUploadState();
         closeAtrUploadModal();
         renderPerformaManpower();
+        if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
+        if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
         if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
         switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
         showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
@@ -3455,7 +3459,106 @@ function toggleDashKpiSort(column) {
     renderDashboardKpiPengawas();
 }
 
+function normalizeKpiPersonMatch(val) {
+    return String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function formatKpiPlainNumber(val) {
+    if (val === null || val === undefined || val === '' || isNaN(Number(val))) return '-';
+    const num = Number(val);
+    if (Number.isInteger(num)) return String(num);
+    return String(Number(num.toFixed(4)));
+}
+
+function resolveWeekPrimaryMonths(weekObj) {
+    if (!weekObj) return [];
+    const counts = new Map();
+    if (weekObj.startDate && weekObj.endDate) {
+        const cursor = new Date(weekObj.startDate);
+        const end = new Date(weekObj.endDate);
+        while (cursor <= end) {
+            const m = cursor.getMonth();
+            counts.set(m, (counts.get(m) || 0) + 1);
+            cursor.setDate(cursor.getDate() + 1);
+        }
+    }
+    if (counts.size > 0) {
+        return Array.from(counts.entries())
+            .sort((a, b) => (b[1] - a[1]) || (b[0] - a[0]))
+            .map(([m]) => m);
+    }
+    if (Array.isArray(weekObj.months) && weekObj.months.length > 0) {
+        return weekObj.months.slice().reverse();
+    }
+    return [new Date(getTodayISO() + 'T00:00:00').getMonth()];
+}
+
+// Ambil ATR Individu pengawas otomatis dari data ATR Weekly
+function getAutoKpiAtrIndividuInfo(mp, weekObj) {
+    const weekKey = weekObj?.key || '';
+    const atrMap = (typeof atrWeeklyState !== 'undefined' && atrWeeklyState) ? atrWeeklyState : {};
+    const rec = atrMap[`${mp.id}::${weekKey}`];
+    const hasVal = rec && rec.atr !== null && rec.atr !== undefined && rec.atr !== '' && !isNaN(Number(rec.atr));
+    return {
+        value: hasVal ? Number(Number(rec.atr).toFixed(1)) : null,
+        weekKey,
+        sourceLabel: weekObj?.label || weekKey || '-'
+    };
+}
+
+// Hitung rata-rata ATR Anak Asuh otomatis dari data ATR Weekly berdasarkan Bapak Asuh
+function getAutoKpiAtrAnakAsuhInfo(mp, weekObj) {
+    const namaKey = normalizeKpiPersonMatch(mp?.nama);
+    const nrpKey = normalizeKpiPersonMatch(mp?.nrp);
+    const atrMap = (typeof atrWeeklyState !== 'undefined' && atrWeeklyState) ? atrWeeklyState : {};
+    const weekKey = weekObj?.key || '';
+
+    const children = (Array.isArray(manpowerState) ? manpowerState : []).filter(child => {
+        if (!child || Number(child.id) === Number(mp.id)) return false;
+        const baKey = normalizeKpiPersonMatch(child.bapak_asuh);
+        if (!baKey) return false;
+        return (namaKey && baKey === namaKey) || (nrpKey && baKey === nrpKey);
+    });
+
+    const validVals = [];
+    children.forEach(child => {
+        const rec = atrMap[`${child.id}::${weekKey}`];
+        if (rec && rec.atr !== null && rec.atr !== undefined && rec.atr !== '' && !isNaN(Number(rec.atr))) {
+            validVals.push(Number(rec.atr));
+        }
+    });
+
+    const avg = validVals.length > 0
+        ? Number((validVals.reduce((acc, v) => acc + v, 0) / validVals.length).toFixed(1))
+        : null;
+
+    return {
+        value: avg,
+        totalChildren: children.length,
+        countedChildren: validVals.length
+    };
+}
+
+function getEffectiveKpiRecord(mp, weekObj) {
+    const base = getOrInitKpiRecord(mp, weekObj);
+    const atrIndInfo = getAutoKpiAtrIndividuInfo(mp, weekObj);
+    const atrAnakInfo = getAutoKpiAtrAnakAsuhInfo(mp, weekObj);
+    const isClosed = base.status === 'Closed';
+
+    const hasStoredInd = base.atr_individu !== null && base.atr_individu !== undefined && base.atr_individu !== '' && !isNaN(Number(base.atr_individu));
+    const hasStoredAnak = base.atr_anak_asuh !== null && base.atr_anak_asuh !== undefined && base.atr_anak_asuh !== '' && !isNaN(Number(base.atr_anak_asuh));
+
+    return {
+        ...base,
+        atr_individu: (isClosed && hasStoredInd) ? Number(base.atr_individu) : atrIndInfo.value,
+        atr_anak_asuh: (isClosed && hasStoredAnak) ? Number(base.atr_anak_asuh) : atrAnakInfo.value,
+        _atrIndInfo: atrIndInfo,
+        _atrAnakInfo: atrAnakInfo
+    };
+}
+
 function updateKpiField(mpId, weekKey, field, rawValue) {
+    if (field === 'atr_individu' || field === 'atr_anak_asuh') return;
     const weeks = getAvailableCalendarWeeks();
     const weekObj = weeks.find(w => w.key === weekKey) || getCurrentCalendarWeekInfo();
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
@@ -3468,13 +3571,12 @@ function updateKpiField(mpId, weekKey, field, rawValue) {
     if (trimmed === '') {
         rec[field] = null;
     } else {
-        let num = parseFloat(trimmed);
-        if (isNaN(num)) {
+        const num = parseFloat(trimmed);
+        if (!Number.isFinite(num)) {
             rec[field] = null;
         } else {
-            if (field === 'sqi') num = Math.max(0, Math.min(5, num));
-            else num = Math.max(0, Math.min(100, num));
-            rec[field] = Number(num.toFixed(1));
+            // SAP, Closing Rate, SQI: angka biasa tanpa batas min/max
+            rec[field] = Number(num);
         }
     }
     rec.updatedAt = formatDateID(getTodayISO());
@@ -3482,8 +3584,8 @@ function updateKpiField(mpId, weekKey, field, rawValue) {
 }
 
 function renderKpiCellDisplayHtml(mpId, weekKey, field, val, isClosed, cellUid) {
-    const hasVal = val !== null && val !== undefined && !isNaN(Number(val));
-    const label = hasVal ? Number(val).toFixed(1) : '-';
+    const hasVal = val !== null && val !== undefined && val !== '' && !isNaN(Number(val));
+    const label = hasVal ? formatKpiPlainNumber(val) : '-';
     if (isClosed) {
         return `<span class="font-mono ${hasVal ? 'text-gray-500' : 'text-gray-400'}">${label}</span>`;
     }
@@ -3500,7 +3602,15 @@ function renderKpiCellDisplayHtml(mpId, weekKey, field, val, isClosed, cellUid) 
             `;
 }
 
+function renderKpiAutoAtrCellHtml(val, tooltipText) {
+    const hasVal = val !== null && val !== undefined && val !== '' && !isNaN(Number(val));
+    const label = hasVal ? `${Number(val).toFixed(1)}%` : '-';
+    const cls = hasVal ? getAtrColorClass(val) : 'text-gray-400';
+    return `<span title="${escapeHtml(tooltipText || '')}" class="font-mono font-medium ${cls} cursor-help">${label}</span>`;
+}
+
 function startEditKpiCell(mpId, weekKey, field, cellUid) {
+    if (field === 'atr_individu' || field === 'atr_anak_asuh') return;
     const cellEl = document.getElementById(`kpi-cell-${cellUid}`);
     if (!cellEl) return;
 
@@ -3512,25 +3622,22 @@ function startEditKpiCell(mpId, weekKey, field, cellUid) {
     if (rec.status === 'Closed') return;
 
     const curVal = rec[field];
-    const prevAttr = (curVal !== null && curVal !== undefined && !isNaN(Number(curVal)))
-        ? Number(curVal).toFixed(1)
+    const prevAttr = (curVal !== null && curVal !== undefined && curVal !== '' && !isNaN(Number(curVal)))
+        ? String(Number(curVal))
         : '';
-    const maxVal = field === 'sqi' ? '5' : '100';
 
     cellEl.innerHTML = `
                 <input
                     id="kpi-input-${cellUid}"
                     type="number"
-                    step="0.1"
-                    min="0"
-                    max="${maxVal}"
+                    step="any"
                     data-prev-val="${prevAttr}"
                     value="${prevAttr}"
-                    placeholder="0.0"
+                    placeholder="0"
                     oninput="updateKpiField(${Number(mpId)}, '${escapeJsString(weekKey)}', '${escapeJsString(field)}', this.value)"
                     onkeydown="handleKpiCellKeydown(event, ${Number(mpId)}, '${escapeJsString(weekKey)}', '${escapeJsString(field)}', '${cellUid}')"
                     onblur="commitKpiCellEdit(${Number(mpId)}, '${escapeJsString(weekKey)}', '${escapeJsString(field)}', '${cellUid}')"
-                    class="w-20 px-2 py-0.5 rounded-lg border border-teal-400 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    class="w-24 px-2 py-0.5 rounded-lg border border-teal-400 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
             `;
     const inputEl = document.getElementById(`kpi-input-${cellUid}`);
@@ -3575,7 +3682,11 @@ function commitKpiCellEdit(mpId, weekKey, field, cellUid) {
     const weekObj = weeks.find(w => w.key === weekKey) || getCurrentCalendarWeekInfo();
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (mp && typeof pushKpiPengawasRecordToSupabase === 'function') {
-        pushKpiPengawasRecordToSupabase(mp, weekKey, getOrInitKpiRecord(mp, weekObj));
+        const effRec = getEffectiveKpiRecord(mp, weekObj);
+        const storedRec = getOrInitKpiRecord(mp, weekObj);
+        storedRec.atr_individu = effRec.atr_individu;
+        storedRec.atr_anak_asuh = effRec.atr_anak_asuh;
+        pushKpiPengawasRecordToSupabase(mp, weekKey, storedRec);
     }
 }
 
@@ -3586,7 +3697,13 @@ function toggleCloseKpiWeek(mpId, weekKey) {
     if (!mp) return;
 
     const rec = getOrInitKpiRecord(mp, weekObj);
+    const effBefore = getEffectiveKpiRecord(mp, weekObj);
     rec.status = rec.status === 'Closed' ? 'MTD Daily' : 'Closed';
+    // Simpan snapshot nilai ATR otomatis saat Closing agar arsip mingguan konsisten
+    if (rec.status === 'Closed') {
+        rec.atr_individu = effBefore.atr_individu;
+        rec.atr_anak_asuh = effBefore.atr_anak_asuh;
+    }
     rec.updatedAt = formatDateID(getTodayISO());
 
     if (typeof pushKpiPengawasRecordToSupabase === 'function') {
@@ -3618,7 +3735,7 @@ function renderInputKpiPengawasTable() {
 
     let rows = visibleGlList.map(mp => ({
         mp,
-        rec: getOrInitKpiRecord(mp, weekObj)
+        rec: getEffectiveKpiRecord(mp, weekObj)
     })).filter(({ mp }) => {
         if (!query) return true;
         return `${mp.nama} ${mp.nrp} ${mp.perusahaan}`.toLowerCase().includes(query);
@@ -3631,7 +3748,7 @@ function renderInputKpiPengawasTable() {
             if (col === 'nama') return a.mp.nama.localeCompare(b.mp.nama, 'id') * dir;
             if (col === 'week') return 0;
             if (col === 'status') return a.rec.status.localeCompare(b.rec.status, 'id') * dir;
-            return ((a.rec[col] ?? -1) - (b.rec[col] ?? -1)) * dir;
+            return ((a.rec[col] ?? -Infinity) - (b.rec[col] ?? -Infinity)) * dir;
         });
     }
 
@@ -3653,6 +3770,12 @@ function renderInputKpiPengawasTable() {
             ? `<button type="button" onclick="toggleCloseKpiWeek(${Number(mp.id)}, '${weekObj.key}')" class="px-2 py-0.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 text-[9px] font-semibold">Buka</button>`
             : `<button type="button" onclick="toggleCloseKpiWeek(${Number(mp.id)}, '${weekObj.key}')" class="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white border border-teal-200 text-[9px] font-semibold transition-colors">Closing</button>`;
 
+        const atrIndTooltip = `Otomatis dari data ATR Weekly (${rec._atrIndInfo?.sourceLabel || weekObj.label})`;
+        const atrAnakInfo = rec._atrAnakInfo || { totalChildren: 0, countedChildren: 0 };
+        const atrAnakTooltip = atrAnakInfo.totalChildren > 0
+            ? `Otomatis rata-rata ATR Weekly (${weekObj.label}) dari ${atrAnakInfo.countedChildren}/${atrAnakInfo.totalChildren} anak asuh`
+            : `Belum ada anak asuh terdaftar dengan Bapak Asuh ${mp.nama}`;
+
         return `
                     <tr data-kpi-mp-id="${Number(mp.id)}" class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                         <td class="py-3 px-3 whitespace-nowrap">
@@ -3666,8 +3789,8 @@ function renderInputKpiPengawasTable() {
                         <td id="kpi-cell-${Number(mp.id)}-sap" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'sap', rec.sap, isClosed, `${Number(mp.id)}-sap`)}</td>
                         <td id="kpi-cell-${Number(mp.id)}-closing_rate" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'closing_rate', rec.closing_rate, isClosed, `${Number(mp.id)}-closing_rate`)}</td>
                         <td id="kpi-cell-${Number(mp.id)}-sqi" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'sqi', rec.sqi, isClosed, `${Number(mp.id)}-sqi`)}</td>
-                        <td id="kpi-cell-${Number(mp.id)}-atr_individu" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'atr_individu', rec.atr_individu, isClosed, `${Number(mp.id)}-atr_individu`)}</td>
-                        <td id="kpi-cell-${Number(mp.id)}-atr_anak_asuh" class="py-3 px-3 whitespace-nowrap">${renderKpiCellDisplayHtml(mp.id, weekObj.key, 'atr_anak_asuh', rec.atr_anak_asuh, isClosed, `${Number(mp.id)}-atr_anak_asuh`)}</td>
+                        <td id="kpi-cell-${Number(mp.id)}-atr_individu" class="py-3 px-3 whitespace-nowrap">${renderKpiAutoAtrCellHtml(rec.atr_individu, atrIndTooltip)}</td>
+                        <td id="kpi-cell-${Number(mp.id)}-atr_anak_asuh" class="py-3 px-3 whitespace-nowrap">${renderKpiAutoAtrCellHtml(rec.atr_anak_asuh, atrAnakTooltip)}</td>
                         <td class="py-3 px-3 whitespace-nowrap">
                             <div class="flex items-center gap-1.5">${statusBadge}${toggleBtn}</div>
                             <p class="text-[8px] text-gray-400 mt-1">Update: ${escapeHtml(rec.updatedAt)}</p>
@@ -3690,26 +3813,27 @@ function renderDashboardKpiPengawas() {
 
     let rows = getGroupLeaderManpowerList().map(mp => ({
         mp,
-        rec: getOrInitKpiRecord(mp, weekObj)
+        rec: getEffectiveKpiRecord(mp, weekObj)
     }));
 
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     if (rows.length > 0) {
-        const avgFormatted = (fn, suffix) => {
-            const vals = rows.map(fn).filter(v => v !== null && v !== undefined && !isNaN(Number(v)));
+        const avgFormatted = (fn, suffix, isPlain = false) => {
+            const vals = rows.map(fn).filter(v => v !== null && v !== undefined && v !== '' && !isNaN(Number(v)));
             if (vals.length === 0) return '-';
             const mean = vals.reduce((acc, v) => acc + Number(v), 0) / vals.length;
+            if (isPlain) return formatKpiPlainNumber(Number(mean.toFixed(1)));
             return `${mean.toFixed(1)}${suffix}`;
         };
-        setTxt('kpi-pengawas-avg-sap', avgFormatted(r => r.rec.sap, '%'));
-        setTxt('kpi-pengawas-avg-closing', avgFormatted(r => r.rec.closing_rate, '%'));
-        setTxt('kpi-pengawas-avg-sqi', avgFormatted(r => r.rec.sqi, '/5'));
+        setTxt('kpi-pengawas-avg-sap', avgFormatted(r => r.rec.sap, '', true));
+        setTxt('kpi-pengawas-avg-closing', avgFormatted(r => r.rec.closing_rate, '', true));
+        setTxt('kpi-pengawas-avg-sqi', avgFormatted(r => r.rec.sqi, '', true));
         setTxt('kpi-pengawas-avg-atr-ind', avgFormatted(r => r.rec.atr_individu, '%'));
         setTxt('kpi-pengawas-avg-atr-anak', avgFormatted(r => r.rec.atr_anak_asuh, '%'));
     } else {
-        setTxt('kpi-pengawas-avg-sap', '0%');
-        setTxt('kpi-pengawas-avg-closing', '0%');
-        setTxt('kpi-pengawas-avg-sqi', '0/5');
+        setTxt('kpi-pengawas-avg-sap', '0');
+        setTxt('kpi-pengawas-avg-closing', '0');
+        setTxt('kpi-pengawas-avg-sqi', '0');
         setTxt('kpi-pengawas-avg-atr-ind', '0%');
         setTxt('kpi-pengawas-avg-atr-anak', '0%');
     }
@@ -3728,7 +3852,7 @@ function renderDashboardKpiPengawas() {
             if (col === 'nama') return a.mp.nama.localeCompare(b.mp.nama, 'id') * dir;
             if (col === 'jabatan') return a.mp.jabatan.localeCompare(b.mp.jabatan, 'id') * dir;
             if (col === 'week') return a.rec.status.localeCompare(b.rec.status, 'id') * dir;
-            return ((a.rec[col] ?? -1) - (b.rec[col] ?? -1)) * dir;
+            return ((a.rec[col] ?? -Infinity) - (b.rec[col] ?? -Infinity)) * dir;
         });
     }
 
@@ -3737,7 +3861,7 @@ function renderDashboardKpiPengawas() {
         return;
     }
 
-    const fmtVal = (v, suffix) => (v !== null && v !== undefined && !isNaN(Number(v))) ? `${Number(v).toFixed(1)}${suffix}` : '-';
+    const fmtVal = (v, suffix) => (v !== null && v !== undefined && v !== '' && !isNaN(Number(v))) ? `${Number(v).toFixed(1)}${suffix}` : '-';
 
     tbody.innerHTML = rows.map(({ mp, rec }) => {
         const outBadge = isPersonOutOfRoster(mp) ? ' <span class="text-red-600 font-semibold">(out)</span>' : '';
@@ -3755,10 +3879,10 @@ function renderDashboardKpiPengawas() {
                             <span class="ml-1.5 px-2 py-0.5 rounded-full text-[8.5px] ${stBadge}">${escapeHtml(rec.status)}</span>
                         </td>
                         <td class="py-3 px-4 font-mono whitespace-nowrap">
-                            <p class="text-gray-800">SAP: ${fmtVal(rec.sap, '%')}</p>
-                            <p class="text-gray-500 text-[9px] mt-0.5">Closing: ${fmtVal(rec.closing_rate, '%')}</p>
+                            <p class="text-gray-800">SAP: ${formatKpiPlainNumber(rec.sap)}</p>
+                            <p class="text-gray-500 text-[9px] mt-0.5">Closing: ${formatKpiPlainNumber(rec.closing_rate)}</p>
                         </td>
-                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${fmtVal(rec.sqi, ' / 5.0')}</td>
+                        <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${formatKpiPlainNumber(rec.sqi)}</td>
                         <td class="py-3 px-4 font-mono whitespace-nowrap">
                             <p class="text-emerald-600">Ind: ${fmtVal(rec.atr_individu, '%')}</p>
                             <p class="text-teal-600 text-[9px] mt-0.5">Anak Asuh: ${fmtVal(rec.atr_anak_asuh, '%')}</p>

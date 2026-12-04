@@ -7602,6 +7602,27 @@ function savePermitSubmissionsLocal() {
     } catch (_) { /* abaikan */ }
 }
 
+function parseDocLinkTimeMs(ts) {
+    if (!ts) return 0;
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+function shouldApplyIncomingDocLink(curItem, incomingUrl, incomingUpdatedAt, isLegacySource = false) {
+    const curUrl = String(curItem?.url || '').trim();
+    const curMs = parseDocLinkTimeMs(curItem?.updatedAt);
+    const incMs = parseDocLinkTimeMs(incomingUpdatedAt);
+    if (isLegacySource) {
+        // Jangan biarkan baris legacy roster_pic menimpa data yang lebih baru atau menghapus URL aktif
+        if (curMs > 0 && incMs > 0 && incMs < curMs) return false;
+        if (curUrl && !incomingUrl && curMs >= incMs) return false;
+    } else {
+        // Jika data di tabel utama lebih lama dari yang baru disimpan lokal/state, jangan timpa mundur
+        if (curMs > 0 && incMs > 0 && incMs < curMs) return false;
+    }
+    return true;
+}
+
 function hydrateMasterDocLinksFromTable(rows) {
     ensureDocLinksAndPermitLoaded();
     if (!Array.isArray(rows) || !rows.length) return;
@@ -7609,11 +7630,14 @@ function hydrateMasterDocLinksFromTable(rows) {
     rows.forEach(r => {
         const k = String(r?.doc_key || '').trim().toUpperCase();
         if (!PERMIT_LINK_DOC_KEYS.includes(k)) return;
+        const incUrl = String(r.url || '').trim();
+        const incUpdatedAt = String(r.updated_at || r.created_at || '');
+        if (!shouldApplyIncomingDocLink(docLinksConfigState[k], incUrl, incUpdatedAt, false)) return;
         docLinksConfigState[k] = {
-            url: String(r.url || '').trim(),
+            url: incUrl,
             label: String(r.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')).trim(),
             note: String(r.note || '').trim(),
-            updatedAt: String(r.updated_at || r.created_at || '')
+            updatedAt: incUpdatedAt
         };
         changed = true;
     });
@@ -7683,15 +7707,18 @@ function hydrateDocumentLinkAndPermitRecords(cfgRows) {
                 if (parsed && typeof parsed === 'object') {
                     PERMIT_LINK_DOC_KEYS.forEach(k => {
                         if (parsed[k] && typeof parsed[k] === 'object') {
+                            const incUrl = String(parsed[k].url || '').trim();
+                            const incUpdatedAt = String(parsed[k].updatedAt || r.updated_at || '');
+                            if (!shouldApplyIncomingDocLink(docLinksConfigState[k], incUrl, incUpdatedAt, true)) return;
                             docLinksConfigState[k] = {
-                                url: String(parsed[k].url || '').trim(),
+                                url: incUrl,
                                 label: String(parsed[k].label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')).trim(),
                                 note: String(parsed[k].note || '').trim(),
-                                updatedAt: String(parsed[k].updatedAt || r.updated_at || '')
+                                updatedAt: incUpdatedAt
                             };
+                            linksChanged = true;
                         }
                     });
-                    linksChanged = true;
                 }
             } catch (_) { /* abaikan */ }
             return;
@@ -7825,15 +7852,20 @@ async function saveMasterDocLinkForm(docKey) {
         updatedAt: new Date().toISOString()
     };
     saveDocLinksConfigLocal();
+    let syncRes = null;
     if (typeof pushDocLinksConfigToSupabase === 'function') {
-        await pushDocLinksConfigToSupabase(docLinksConfigState);
+        syncRes = await pushDocLinksConfigToSupabase(docLinksConfigState, k);
     }
     renderMasterDocLinksTab();
     if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
         renderProfilSection();
     }
     if (typeof showToast === 'function') {
-        showToast(`Link ${docLinksConfigState[k].label} berhasil disimpan & disinkronkan.`, 'success');
+        if (syncRes && syncRes.ok === false && syncRes.reason !== 'not_configured') {
+            showToast(`Link tersimpan lokal, namun gagal sinkron ke Supabase: ${syncRes.error || 'periksa koneksi / tabel master_link_dokumen'}`, 'error');
+        } else {
+            showToast(`Link ${docLinksConfigState[k].label} berhasil disimpan & disinkronkan.`, 'success');
+        }
     }
 }
 

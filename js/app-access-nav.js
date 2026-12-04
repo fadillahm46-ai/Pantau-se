@@ -4589,3 +4589,118 @@ if (typeof window !== 'undefined') {
         }
     });
 }
+
+
+/* =====================================================================
+ * MOBILE SWIPE NAVIGASI MENU UTAMA (GESER KIRI / KANAN KE MENU SEBELAH)
+ * ===================================================================== */
+let _pantauMobileSwipeBound = false;
+
+function hasHorizontalScrollableAncestor(startEl, stopEl) {
+    let el = startEl;
+    while (el && el !== stopEl && el !== document.body && el !== document.documentElement) {
+        if (el.nodeType === 1) {
+            const style = window.getComputedStyle(el);
+            const ox = style ? style.overflowX : '';
+            if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 6) {
+                return true;
+            }
+        }
+        el = el.parentElement;
+    }
+    return false;
+}
+
+function initMobileMainSwipeNavigation() {
+    if (_pantauMobileSwipeBound || typeof document === 'undefined') return;
+    _pantauMobileSwipeBound = true;
+
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let eligible = false;
+
+    const canSwipeMainNav = (target) => {
+        if (window.innerWidth >= 1024) return false;
+        const dockEl = document.getElementById('mobile-bottom-nav-dock');
+        if (!dockEl || dockEl.classList.contains('hidden')) return false;
+        if (document.body?.classList.contains('is-mobile-subpage')) return false;
+        if (typeof isMobileSubMenuPage === 'function' && typeof currentSection !== 'undefined') {
+            const sub = typeof currentSubSection !== 'undefined' ? currentSubSection : '';
+            if (isMobileSubMenuPage(currentSection, sub)) return false;
+        }
+        // Jangan aktif jika ada modal, layar login, atau filter sheet terbuka
+        if (document.querySelector('div[id^="modal-"]:not(.hidden), #pantau-auth-screen:not(.hidden), #mob-filter-sheet:not(.hidden)')) {
+            return false;
+        }
+        if (!target || target.closest('input, textarea, select, [contenteditable="true"], #mobile-bottom-nav, .no-swipe')) {
+            return false;
+        }
+        const mainShell = document.getElementById('app-main-shell');
+        if (mainShell && !mainShell.contains(target)) return false;
+        if (hasHorizontalScrollableAncestor(target, mainShell || document.body)) return false;
+        return true;
+    };
+
+    document.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length !== 1) {
+            eligible = false;
+            return;
+        }
+        if (!canSwipeMainNav(e.target)) {
+            eligible = false;
+            return;
+        }
+        const t = e.touches[0];
+        startX = t.clientX;
+        startY = t.clientY;
+        startTime = Date.now();
+        eligible = true;
+    }, { passive: true });
+
+    document.addEventListener('touchcancel', () => {
+        eligible = false;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+        if (!eligible) return;
+        eligible = false;
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+
+        const dt = Date.now() - startTime;
+        if (dt > 650) return;
+
+        const t = e.changedTouches[0];
+        const dx = t.clientX - startX;
+        const dy = t.clientY - startY;
+
+        // Harus gestur geser horizontal yang tegas agar tidak bentrok dengan scroll vertikal
+        if (Math.abs(dx) < 65) return;
+        if (Math.abs(dx) < Math.abs(dy) * 1.45) return;
+
+        const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+        const items = typeof getMobileDockItemsForRole === 'function' ? getMobileDockItemsForRole(role) : [];
+        if (!items.length) return;
+
+        const curSec = typeof currentSection !== 'undefined' ? currentSection : 'informasi';
+        const curIdx = items.findIndex(item => item.id === curSec || item.section === curSec);
+        if (curIdx === -1) return;
+
+        // Geser jari ke kiri (dx < 0) -> menu sebelah kanan (+1); geser ke kanan (dx > 0) -> menu sebelah kiri (-1)
+        const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+        if (nextIdx < 0 || nextIdx >= items.length) return;
+
+        const targetItem = items[nextIdx];
+        if (!targetItem) return;
+
+        if (typeof navigateTo === 'function') {
+            navigateTo(targetItem.section, targetItem.sub || null);
+        }
+    }, { passive: true });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initMobileMainSwipeNavigation, { once: true });
+} else {
+    initMobileMainSwipeNavigation();
+}

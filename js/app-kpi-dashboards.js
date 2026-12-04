@@ -3394,7 +3394,7 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
     const photoUrl = isUploading ? (localPhotoUrl || cloudPhotoUrl) : (cloudPhotoUrl || localPhotoUrl);
     const initials = typeof buildInitialsFromName === 'function' ? buildInitialsFromName(mp.nama || 'GL') : String(mp.nama || 'GL').slice(0, 2).toUpperCase();
 
-    const parseMetric = (raw, isSqi = false, isPct = false) => {
+    const parseMetric = (raw, isPct = false) => {
         if (raw === null || raw === undefined || raw === '') {
             return { label: '-', pct: 0, isCuti: false, isZero: true };
         }
@@ -3404,22 +3404,17 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
         }
         const num = Number(raw);
         if (!Number.isFinite(num)) return { label: '-', pct: 0, isCuti: false, isZero: true };
-        if (isSqi) {
-            const pct = num <= 5 ? Math.min(100, Math.max(0, (num / 5) * 100)) : Math.min(100, Math.max(0, num));
-            const disp = num <= 5 ? Math.round(pct) : (Number.isInteger(num) ? num : num.toFixed(1));
-            return { label: String(disp), pct, isCuti: false, isZero: num <= 0 };
-        }
         const pct = Math.min(100, Math.max(0, num));
-        const numFmt = Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
-        return { label: isPct ? `${numFmt}%` : numFmt, pct, isCuti: false, isZero: num <= 0 };
+        const numFmt = Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+        return { label: isPct ? `${num.toFixed(1)}%` : numFmt, pct, isCuti: false, isZero: num <= 0 };
     };
 
     const metricRows = [
-        { name: 'SAP', ...parseMetric(rec?.sap, false, false) },
-        { name: 'CLOSING RATE', ...parseMetric(rec?.closing_rate, false, false) },
-        { name: 'SQI', ...parseMetric(rec?.sqi, true, false) },
-        { name: 'ATR INDIVIDU', ...parseMetric(rec?.atr_individu, false, false) },
-        { name: 'ATR ANAK', ...parseMetric(rec?.atr_anak_asuh, false, true) }
+        { name: 'SAP', ...parseMetric(rec?.sap, false) },
+        { name: 'CLOSING RATE', ...parseMetric(rec?.closing_rate, false) },
+        { name: 'SQI', ...parseMetric(rec?.sqi, false) },
+        { name: 'ATR INDIVIDU', ...parseMetric(rec?.atr_individu, true) },
+        { name: 'ATR ANAK', ...parseMetric(rec?.atr_anak_asuh, true) }
     ];
 
     const renderedBars = metricRows.map(m => {
@@ -3528,7 +3523,9 @@ function renderKpiGlVisualBoard(rows, weekObj) {
     const memberEntries = allMembers.map(mp => {
         const existing = rowById.get(Number(mp.id));
         if (existing) return existing;
-        const rec = typeof getOrInitKpiRecord === 'function' ? getOrInitKpiRecord(mp, weekObj) : {};
+        const rec = typeof getEffectiveKpiRecord === 'function'
+            ? getEffectiveKpiRecord(mp, weekObj)
+            : (typeof getOrInitKpiRecord === 'function' ? getOrInitKpiRecord(mp, weekObj) : {});
         return { mp, rec };
     });
 
@@ -3537,22 +3534,21 @@ function renderKpiGlVisualBoard(rows, weekObj) {
         if (!vals.length) return 0;
         return vals.reduce((a, b) => a + b, 0) / vals.length;
     };
+    const fmtPlainAvg = (v) => {
+        const rounded = Number(v.toFixed(1));
+        return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+    };
     const avgSap = meanOf(r => (r.rec?.sap !== null && r.rec?.sap !== undefined && r.rec?.sap !== '' && !isNaN(Number(r.rec.sap))) ? Number(r.rec.sap) : null);
-    const avgSqi = meanOf(r => {
-        const v = r.rec?.sqi;
-        if (v === null || v === undefined || v === '' || isNaN(Number(v))) return null;
-        const n = Number(v);
-        return n <= 5 ? (n / 5) * 100 : n;
-    });
+    const avgSqi = meanOf(r => (r.rec?.sqi !== null && r.rec?.sqi !== undefined && r.rec?.sqi !== '' && !isNaN(Number(r.rec.sqi))) ? Number(r.rec.sqi) : null);
     const avgCr = meanOf(r => (r.rec?.closing_rate !== null && r.rec?.closing_rate !== undefined && r.rec?.closing_rate !== '' && !isNaN(Number(r.rec.closing_rate))) ? Number(r.rec.closing_rate) : null);
     const avgAtrInd = meanOf(r => (r.rec?.atr_individu !== null && r.rec?.atr_individu !== undefined && r.rec?.atr_individu !== '' && !isNaN(Number(r.rec.atr_individu))) ? Number(r.rec.atr_individu) : null);
     const avgAtrAnak = meanOf(r => (r.rec?.atr_anak_asuh !== null && r.rec?.atr_anak_asuh !== undefined && r.rec?.atr_anak_asuh !== '' && !isNaN(Number(r.rec.atr_anak_asuh))) ? Number(r.rec.atr_anak_asuh) : null);
 
     const summaryCols = [
-        { key: 'SAP', val: avgSap, text: `${avgSap.toFixed(avgSap % 1 === 0 ? 0 : 1)}%` },
-        { key: 'SQI', val: avgSqi, text: `${avgSqi.toFixed(1)}` },
-        { key: 'CR', val: avgCr, text: `${avgCr.toFixed(1)}%` },
-        { key: 'ATR INDIVIDU', val: avgAtrInd, text: `${avgAtrInd.toFixed(avgAtrInd % 1 === 0 ? 0 : 1)}%` },
+        { key: 'SAP', val: avgSap, text: fmtPlainAvg(avgSap) },
+        { key: 'SQI', val: avgSqi, text: fmtPlainAvg(avgSqi) },
+        { key: 'CR', val: avgCr, text: fmtPlainAvg(avgCr) },
+        { key: 'ATR INDIVIDU', val: avgAtrInd, text: `${avgAtrInd.toFixed(1)}%` },
         { key: 'ATR ANAK', val: avgAtrAnak, text: `${avgAtrAnak.toFixed(1)}%` }
     ];
 

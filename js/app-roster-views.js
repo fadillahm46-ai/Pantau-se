@@ -521,10 +521,13 @@ let _rosterPersonalListenersBound = false;
 function isBuiltInAdminAccount() {
     const session = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
     const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
-    const pKey = String(session?.profileKey || actor?.profileKey || '').trim().toLowerCase();
-    const uname = String(session?.username || '').trim().toLowerCase();
+    if (typeof session?.isBuiltInAdmin === 'boolean') return session.isBuiltInAdmin;
     const nrp = String(session?.nrp || actor?.nrp || '').trim().toUpperCase();
-    return pKey === 'admin' || uname === 'admin' || nrp === 'ADMIN';
+    const uname = String(session?.username || '').trim().toLowerCase();
+    // Jika login memakai NRP manpower asli (meskipun jabatannya Admin), BUKAN pure built-in admin
+    if (nrp && nrp !== 'ADMIN') return false;
+    const pKey = String(session?.profileKey || actor?.profileKey || '').trim().toLowerCase();
+    return nrp === 'ADMIN' || uname === 'admin' || pKey === 'admin';
 }
 
 function resetRosterPersonalForAdminEmpty() {

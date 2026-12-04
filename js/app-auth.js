@@ -231,6 +231,7 @@ function buildSessionFromManpower(mp) {
         kontak: String(mp.kontak || '').trim(),
         email: String(mp.email || '').trim(),
         roleLabel,
+        isBuiltInAdmin: false,
         signedInAt: new Date().toISOString()
     };
 }
@@ -276,11 +277,12 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
                         nama: acc.nama,
                         jabatan: acc.jabatan,
                         roleLabel: acc.roleLabel,
+                        isBuiltInAdmin: true,
                         signedInAt: new Date().toISOString()
                     }
                 };
             }
-            return { ok: false, error: 'Password Admin SE tidak sesuai.' };
+            return { ok: false, error: 'NRP atau password salah' };
         }
     }
 
@@ -360,12 +362,12 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
     }
 
     if (!matchedMp) {
-        return { ok: false, error: 'NRP / Username tidak ditemukan. Pastikan NRP terdaftar di Data Manpower.' };
+        return { ok: false, error: 'NRP atau password salah' };
     }
 
     const expectedPassword = String(matchedMp.password || '').trim() || String(matchedMp.nrp || '').trim();
     if (password !== expectedPassword) {
-        return { ok: false, error: 'Password salah. Gunakan password akun Anda (default: NRP Anda).' };
+        return { ok: false, error: 'NRP atau password salah' };
     }
 
     return {
@@ -438,15 +440,23 @@ function ensurePantauLoginScreenElement() {
     screen.innerHTML = `
         <div id="auth-card-shell" class="w-full max-w-full min-h-[100dvh] md:min-h-0 md:w-auto md:max-w-[860px] flex flex-col md:flex-row md:items-stretch bg-transparent md:bg-white rounded-none md:rounded-[28px] shadow-none md:shadow-[0_24px_64px_-16px_rgba(15,76,92,0.2)] border-0 md:border md:border-gray-100 overflow-hidden">
 
-            <!-- KIRI (Desktop: latar bersih seperti referensi) / ATAS (HP: PNG transparan tanpa kotak latar) -->
-            <div id="auth-hero-col" class="flex-1 md:flex-none w-full max-w-full md:w-[400px] lg:w-[430px] shrink-0 bg-transparent md:bg-[#F7F8F8] flex items-center justify-center px-5 md:px-0 py-6 md:py-0 overflow-hidden">
-                <img
-                    id="auth-hero-image"
-                    src="${PANTAU_AUTH_HERO_URL}"
-                    onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${PANTAU_AUTH_HERO_FALLBACK}';}"
-                    alt="PANTAU SE — Support Equipment"
-                    class="block w-full max-w-[340px] sm:max-w-[370px] md:max-w-full h-[175px] sm:h-[200px] md:h-auto object-cover object-center select-none"
-                >
+            <!-- KIRI (Desktop) / ATAS (HP): Wordmark PANTAU SE adaptif tema tanpa background kotak -->
+            <div id="auth-hero-col" class="flex-1 md:flex-none w-full max-w-full md:w-[400px] lg:w-[430px] shrink-0 bg-transparent md:bg-[#F7F8F8] flex items-center justify-center px-5 md:px-6 py-8 md:py-10 overflow-hidden">
+                <div id="auth-hero-brand" class="auth-hero-brand flex flex-col items-center justify-center text-center select-none">
+                    <span class="pantau-brand-wordmark auth-hero-wordmark" aria-label="PANTAU SE">
+                        <span class="pantau-brand-wordmark-text auth-hero-wordmark-text">PANTAU</span>
+                        <img
+                            src="icons/icon-192.png"
+                            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
+                            alt="SE"
+                            class="pantau-brand-wordmark-se auth-hero-wordmark-se select-none"
+                            draggable="false"
+                        >
+                    </span>
+                    <p class="auth-hero-subtitle mt-2.5 text-[10.5px] sm:text-[11.5px] font-medium tracking-[0.06em] uppercase leading-snug text-[#4B5563]">
+                        PUSAT ADMINISTRASI &amp; NAVIGASI TERPADU<br>AKTIVITAS UNIT SUPPORT EQUIPMENT
+                    </p>
+                </div>
             </div>
 
             <!-- KANAN (Desktop, tinggi otomatis ikut foto) / BAWAH (HP, menyatu tanpa pembatas) -->
@@ -462,12 +472,6 @@ function ensurePantauLoginScreenElement() {
                         <span id="auth-success-text"></span>
                     </div>
 
-                    <!-- Inline Error Alert -->
-                    <div id="auth-error-box" class="hidden mt-4 px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-[12px] font-medium text-red-700 flex items-start gap-2">
-                        <i class="fa-solid fa-circle-exclamation mt-0.5 text-red-500 shrink-0"></i>
-                        <span id="auth-error-text"></span>
-                    </div>
-
                     <!-- Sign In Form -->
                     <form id="pantau-login-form" onsubmit="handlePantauLoginSubmit(event)" class="mt-5 space-y-3.5" novalidate>
                         <div>
@@ -476,6 +480,7 @@ function ensurePantauLoginScreenElement() {
                                 type="text"
                                 autocomplete="username"
                                 enterkeyhint="next"
+                                oninput="setPantauLoginError('')"
                                 onkeydown="handlePantauEnterFocusNext(event, 'auth-input-password')"
                                 required
                                 placeholder="User Name / NRP"
@@ -489,6 +494,7 @@ function ensurePantauLoginScreenElement() {
                                 type="password"
                                 autocomplete="current-password"
                                 enterkeyhint="done"
+                                oninput="setPantauLoginError('')"
                                 required
                                 placeholder="Password"
                                 class="w-full pl-4 pr-12 py-3.5 rounded-2xl border border-gray-200 bg-white text-[14px] text-gray-800 placeholder:text-gray-400 focus:outline-none focus:border-[#1B7361] focus:ring-2 focus:ring-[#1B7361]/20 transition-all"
@@ -503,6 +509,12 @@ function ensurePantauLoginScreenElement() {
                             >
                                 <i id="auth-toggle-pwd-icon" class="fa-regular fa-eye text-[15px]"></i>
                             </button>
+                        </div>
+
+                        <!-- Inline Error Alert (Di bawah kolom Password, hilang otomatis saat mengetik) -->
+                        <div id="auth-error-box" class="hidden px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-[12px] font-medium text-red-700 flex items-start gap-2">
+                            <i class="fa-solid fa-circle-exclamation mt-0.5 text-red-500 shrink-0"></i>
+                            <span id="auth-error-text"></span>
                         </div>
 
                         <!-- Forgot Password Link (Rata Kanan) -->

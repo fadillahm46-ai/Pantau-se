@@ -4170,19 +4170,32 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #a
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-hero-col {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(241, 242, 246, 0.84) 100%);
-    border-right-color: rgba(255, 255, 255, 0.16);
+    background: transparent !important;
+    border-right-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-hero-image {
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-form-col {
     background: linear-gradient(160deg, rgba(50, 48, 55, 0.78) 0%, rgba(32, 31, 36, 0.84) 100%);
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-view-signin h1,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-view-reset h2 {
+    color: #F4F4F5 !important;
+}
+
 @media (max-width: 767px) {
     html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-hero-image {
-        background: rgba(255, 255, 255, 0.92) !important;
-        padding: 10px 18px !important;
-        border-radius: 16px !important;
+        background: transparent !important;
+        padding: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
     }
 
     html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen #auth-form-col {
@@ -5409,4 +5422,91 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-notif-drawer-b
 .domisili-badge-gray {
     background-color: #6b7280 !important;
     color: #ffffff !important;
+}
+
+/* =========================================================================
+ * PAPAN NAMA DETAIL MANPOWER (#mp-header-profile) MENGIKUTI TEMA AKTIF
+ * ========================================================================= */
+body.theme-glass #mp-header-profile {
+    background: var(--glass-primary-grad) !important;
+    color: #FFFFFF !important;
+}
+
+body.theme-glass #mp-header-profile > div:first-child {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.38) !important;
+    color: #FFFFFF !important;
+}
+
+body.theme-glass #mp-header-profile #mp-profile-name {
+    color: #FFFFFF !important;
+}
+
+body.theme-glass #mp-header-profile #mp-profile-nrp {
+    color: rgba(255, 255, 255, 0.90) !important;
+}
+
+body.theme-glass #mp-header-profile #mp-profile-role-meta {
+    color: rgba(255, 255, 255, 0.76) !important;
+}
+
+body.theme-glass #mp-header-profile #mp-profile-wa-wrap a {
+    color: rgba(255, 255, 255, 0.92) !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass #mp-header-profile {
+    background: linear-gradient(135deg, #272734 0%, #1B1B24 100%) !important;
+}
+
+/* =========================================================================
+ * DARK GLASS (obsidian-glass): KONTRAS TEKS PINTASAN & HASIL SEARCHING
+ * ========================================================================= */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white p.text-gray-800,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white p.text-gray-900,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white p.text-gray-700,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white span.text-gray-800 {
+    color: #F5F5F7 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white p.text-gray-400,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white p.text-gray-500 {
+    color: #A6A5B4 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white .text-teal-600,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white .text-teal-700,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #global-search-results button.bg-white .text-teal-600 i {
+    color: #C6F097 !important;
+}
+
+
+/* Wordmark Login PANTAU SE (Adaptif Tema) */
+.auth-hero-wordmark-text {
+    font-size: clamp(34px, 9.5vw, 44px) !important;
+    font-weight: 900;
+    letter-spacing: -0.045em;
+    line-height: 1;
+    color: #374151;
+}
+
+.auth-hero-wordmark-se {
+    height: clamp(50px, 14vw, 64px) !important;
+    width: auto;
+    margin-left: -3px !important;
+    margin-top: -2px !important;
+}
+
+.auth-hero-subtitle {
+    color: #4B5563;
+}
+
+html[data-pantau-theme="obsidian-glass"] .auth-hero-wordmark-text,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen .auth-hero-wordmark-text {
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] .auth-hero-subtitle,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #pantau-auth-screen .auth-hero-subtitle {
+    color: rgba(255, 255, 255, 0.92) !important;
 }

@@ -1122,38 +1122,59 @@ async function pushRosterPicToSupabase(entries = null) {
     }
 }
 
-async function pushDocLinksConfigToSupabase(configObj) {
-    if (!isSupabaseConfigured() || !configObj) return null;
+async function pushDocLinksConfigToSupabase(configObj, onlyDocKey = null) {
+    if (!isSupabaseConfigured() || !configObj) return { ok: false, reason: 'not_configured' };
     const actorName = (typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor()?.nama : '') || 'Admin SE';
-    const dedicatedRows = ['PERMIT_BIB', 'PERMIT_TIA'].map(k => ({
+    const nowIso = new Date().toISOString();
+    const targetKeys = (onlyDocKey && ['PERMIT_BIB', 'PERMIT_TIA'].includes(String(onlyDocKey).toUpperCase()))
+        ? [String(onlyDocKey).toUpperCase()]
+        : ['PERMIT_BIB', 'PERMIT_TIA'];
+
+    const dedicatedRows = targetKeys.map(k => ({
         doc_key: k,
         label: String(configObj[k]?.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')),
         url: String(configObj[k]?.url || '').trim(),
         note: String(configObj[k]?.note || '').trim(),
-        updated_by: actorName
+        updated_by: actorName,
+        updated_at: configObj[k]?.updatedAt || nowIso
     }));
+
+    let dedicatedOk = false;
+    let lastErr = null;
     try {
-        const res = await supabaseUpsert('master_link_dokumen', dedicatedRows, 'doc_key', { returnData: false });
+        await supabaseUpsert('master_link_dokumen', dedicatedRows, 'doc_key', { returnData: false });
         dedicatedRows.forEach((r) => emitPantauRealtimeBroadcast('master_link_dokumen', 'UPSERT', r));
-        schedulePersistLocalCache();
-        return res;
+        dedicatedOk = true;
     } catch (err) {
-        try {
-            const row = {
-                submenu_key: '__cfg_doc_links_v1',
-                pic_nrp: 'v1',
-                pic_nama: JSON.stringify(configObj),
-                updated_by: actorName
-            };
-            const resFb = await supabaseUpsert('roster_pic', [row], 'submenu_key', { returnData: false });
-            emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', row);
-            schedulePersistLocalCache();
-            return resFb;
-        } catch (err2) {
+        lastErr = err;
+        console.warn('Upsert master_link_dokumen gagal, mencoba fallback roster_pic:', err);
+    }
+
+    // Ikut perbarui baris __cfg_doc_links_v1 di roster_pic agar data legacy tidak pernah menimpa balik saat refresh
+    let fallbackOk = false;
+    try {
+        const row = {
+            submenu_key: '__cfg_doc_links_v1',
+            pic_nrp: 'v1',
+            pic_nama: JSON.stringify(configObj),
+            updated_by: actorName,
+            updated_at: nowIso
+        };
+        await supabaseUpsert('roster_pic', [row], 'submenu_key', { returnData: false });
+        if (!dedicatedOk) emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', row);
+        fallbackOk = true;
+    } catch (err2) {
+        if (!dedicatedOk) {
+            lastErr = err2;
             console.warn('Gagal menyinkronkan Link Tautan Dokumen ke Supabase:', err2);
-            return null;
         }
     }
+
+    schedulePersistLocalCache();
+    if (dedicatedOk || fallbackOk) {
+        return { ok: true, target: dedicatedOk ? 'master_link_dokumen' : 'roster_pic' };
+    }
+    return { ok: false, error: lastErr ? String(lastErr.message || lastErr) : 'unknown_error' };
 }
 
 async function pushPermitSubmissionToSupabase(subKey, subObj) {
@@ -3586,9 +3607,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                 (now - Number(_pantauWatermarks._masterSavedAt) < PANTAU_MASTER_TTL_MS) &&
                 Array.isArray(masterJabatanState) && masterJabatanState.length > 0;
             if (!masterFresh) {
-                tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah', 'master_link_dokumen');
+                tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah');
             }
-            tables.push('manpower', 'roster_bulanan', 'roster_pic', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
+            tables.push('manpower', 'roster_bulanan', 'roster_pic', 'master_link_dokumen', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
         } else if (group === 'performa') {
             tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas', 'kpi_pengawas_board'];
         } else if (group === 'utilitas') {
