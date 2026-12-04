@@ -4053,18 +4053,51 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .pica-pareto-table .pi
 
 /* Tables, Sticky Columns, & Pagination */
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main :where(table) th,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main :where(table) td {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main :where(table) td,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] :where(table) th,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] :where(table) td {
     border-bottom-color: rgba(255, 255, 255, 0.08);
     border-right-color: rgba(255, 255, 255, 0.06);
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(.kpi-red-table) thead th {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(.kpi-red-table) thead th,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table:not(.kpi-red-table) thead th {
     color: #F2F2F7;
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table:not(.kpi-red-table) thead tr,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table:not(.kpi-red-table) thead th {
+    background-color: var(--glass-sticky-head-bg) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table:not(.kpi-red-table) thead th:hover {
+    background-color: var(--glass-thead-hover-bg) !important;
+}
+
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(#table-roster) tbody tr,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(#table-roster) tbody td {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main table:not(#table-roster) tbody td,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody td {
     color: #EAE9F0;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr:is(.bg-white, .bg-gray-50, .bg-slate-50, [class*="even:bg-gray-50"]),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr:not([class*="bg-"]),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr:not([class^="bg-"]):not([class*=" bg-"]) {
+    background-color: var(--glass-row-bg) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr:is(.bg-white, .bg-gray-50, .bg-slate-50, [class*="even:bg-gray-50"]):nth-child(even),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr:not([class^="bg-"]):not([class*=" bg-"]):nth-child(even) {
+    background-color: var(--glass-row-alt-bg) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody td:not(.sticky):not([class*="sm:sticky"]):is(.bg-white, .bg-gray-50, .bg-slate-50) {
+    background-color: transparent !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] table tbody tr:hover {
+    background-color: var(--glass-row-hover-bg) !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main table tbody tr.\!bg-teal-50\/70,

@@ -5351,6 +5351,29 @@ async function handleManpowerExcelImport() {
         const rowsToImport = [...pendingExcelManpower];
         pendingExcelManpower = [];
 
+        const mergeManpowerOverwrite = (prev, item) => {
+            const prevDocs = (prev && prev.docs && typeof prev.docs === 'object') ? prev.docs : {};
+            const itemDocs = (item && item.docs && typeof item.docs === 'object') ? item.docs : {};
+            const mergedDocs = { ...prevDocs };
+            Object.keys(itemDocs).forEach((k) => {
+                if (itemDocs[k]) mergedDocs[k] = itemDocs[k];
+            });
+            const hasExplicitExcelPass = Boolean(item.password && String(item.password).trim() !== String(item.nrp || '').trim());
+            return {
+                ...prev,
+                ...item,
+                jabatan: item.jabatan || prev.jabatan || 'Oilman',
+                perusahaan: item.perusahaan || prev.perusahaan || 'PPA',
+                domisili: item.domisili || prev.domisili || 'Mess',
+                password: hasExplicitExcelPass ? item.password : (prev.password || item.password || item.nrp),
+                kontak: item.kontak || prev.kontak || '',
+                email: item.email || prev.email || '',
+                mcu_awal: item.mcu_awal || prev.mcu_awal || '',
+                mcu_ulang: item.mcu_ulang || prev.mcu_ulang || '',
+                docs: mergedDocs
+            };
+        };
+
         if (saveMode === 'replace_all') {
             const prevMap = new Map();
             const prevNrps = [];
@@ -5372,7 +5395,7 @@ async function handleManpowerExcelImport() {
             dedupNew.forEach((item, key) => {
                 const prev = prevMap.get(key);
                 if (prev) {
-                    replacedList.push({ ...prev, ...item });
+                    replacedList.push(mergeManpowerOverwrite(prev, item));
                     updated++;
                 } else {
                     replacedList.push({ id: nextId++, atr: 100.0, ...item });
@@ -5403,7 +5426,7 @@ async function handleManpowerExcelImport() {
                         skipped++;
                         return;
                     }
-                    manpowerState[existingIdx] = { ...manpowerState[existingIdx], ...item };
+                    manpowerState[existingIdx] = mergeManpowerOverwrite(manpowerState[existingIdx], item);
                     updated++;
                 } else {
                     const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;

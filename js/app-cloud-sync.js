@@ -1882,9 +1882,15 @@ async function deleteAtrMonthlyFromSupabase(recordKeys = []) {
 
 async function pushHmUaDailyToSupabase(entries = null) {
     if (!isSupabaseConfigured()) return null;
-    const sourceList = Array.isArray(entries)
+    const rawList = Array.isArray(entries)
         ? entries
         : Object.entries(typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
+    const sourceList = rawList.map((entry) => {
+        if (Array.isArray(entry) && entry.length >= 2 && entry[1] && typeof entry[1] === 'object') {
+            return { recordKey: entry[0], ...entry[1] };
+        }
+        return entry;
+    }).filter(Boolean);
     const toNumOrNull = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
     const payload = dedupSupabaseRowsByKey(
         sourceList.map((rec) => {

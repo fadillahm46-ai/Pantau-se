@@ -2690,8 +2690,15 @@ function commitHmAktualEdit(recordKey, unit, dateIso, shift, rowUid) {
 
     const rec = hmUaRecordsState[recordKey];
     const nextStr = (rec && rec.hm_aktual !== null && rec.hm_aktual !== undefined) ? Number(rec.hm_aktual).toFixed(2) : '';
-    if (nextStr !== prevRaw && rec && typeof pushHmUaDailyToSupabase === 'function') {
-        pushHmUaDailyToSupabase([[recordKey, rec]]);
+    if (nextStr !== prevRaw && rec) {
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushHmUaDailyToSupabase === 'function') {
+            pushHmUaDailyToSupabase([{ recordKey, ...rec }]).then((ok) => {
+                if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof showToast === 'function') {
+                    showToast('Peringatan: HM Awal Aktual gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
+                }
+            });
+        }
     }
 
     const cellEl = document.getElementById(`hm-act-cell-${rowUid}`);
@@ -4406,10 +4413,18 @@ async function applyPendingHmUaUpload() {
 
         let latestDate = '';
         const rowsToSync = [];
+        const fallbackKeysToDelete = [];
         pendingHmUaUpload.forEach(item => {
             const uKey = normalizeUnitKey(item.unit);
             const key = `${uKey}::${item.dateIso}::${item.shift}`;
+            const fallbackKey = `${uKey}::${item.dateIso}::-`;
             const existing = hmUaRecordsState[key];
+            const fallbackExisting = (fallbackKey !== key) ? hmUaRecordsState[fallbackKey] : null;
+            const preservedHmAktual = (existing && existing.hm_aktual !== null && existing.hm_aktual !== undefined)
+                ? existing.hm_aktual
+                : ((fallbackExisting && fallbackExisting.hm_aktual !== null && fallbackExisting.hm_aktual !== undefined)
+                    ? fallbackExisting.hm_aktual
+                    : null);
             const hasExisting = mode === 'hm'
                 ? Boolean(existing && existing.hm_start !== null && existing.hm_start !== undefined)
                 : Boolean(existing && existing.hm_diff !== null && existing.hm_diff !== undefined);
@@ -4423,7 +4438,7 @@ async function applyPendingHmUaUpload() {
 
             let rec;
             if (mode === 'hm') {
-                // HM Daily: fokus mengambil unit, nama karyawan (+ NRP), shift, dan hm_start
+                // HM Daily: fokus update unit, nama karyawan (+ NRP), shift, dan hm_start (SS6); JANGAN timpa hm_aktual manual!
                 const effectiveNrp = (item.nrp && item.nrp !== '-')
                     ? item.nrp
                     : (existing?.nrp && existing.nrp !== '-' ? existing.nrp : (item.operator || '-'));
@@ -4436,10 +4451,10 @@ async function applyPendingHmUaUpload() {
                     hm_start: item.hm_start,
                     hm_stop: existing?.hm_stop ?? null,
                     hm_diff: existing?.hm_diff ?? null,
-                    hm_aktual: existing?.hm_aktual ?? null
+                    hm_aktual: preservedHmAktual
                 };
             } else {
-                // UA Unit: fokus mengambil shift, unit, dan hm_diff (pertahankan nama/hm_start dari HM Daily)
+                // UA Unit: fokus update shift, unit, dan hm_diff (pertahankan nama, hm_start, dan hm_aktual manual)
                 rec = {
                     unit: item.unit,
                     date: item.dateIso,
@@ -4449,10 +4464,14 @@ async function applyPendingHmUaUpload() {
                     hm_start: existing?.hm_start ?? null,
                     hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
                     hm_diff: item.hm_diff,
-                    hm_aktual: existing?.hm_aktual ?? null
+                    hm_aktual: preservedHmAktual
                 };
             }
             hmUaRecordsState[key] = rec;
+            if (fallbackExisting && fallbackKey !== key) {
+                delete hmUaRecordsState[fallbackKey];
+                fallbackKeysToDelete.push(fallbackKey);
+            }
             rowsToSync.push({ recordKey: key, unitKey: uKey, ...rec });
             if (!latestDate || item.dateIso > latestDate) latestDate = item.dateIso;
         });
@@ -4462,6 +4481,9 @@ async function applyPendingHmUaUpload() {
             if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
                 alert('Peringatan: Data HM/UA Daily gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
+        }
+        if (fallbackKeysToDelete.length > 0 && typeof deleteHmUaDailyFromSupabase === 'function') {
+            await deleteHmUaDailyFromSupabase(fallbackKeysToDelete).catch(() => { });
         }
 
         if (latestDate) {
@@ -6263,9 +6285,9 @@ async function handleKomisioningExcelImport() {
                     kategori_unit: item.kategori_unit || prev.kategori_unit || getUnitCategoryGroup(item.no_unit, nextModel),
                     hm_rate: item.hm_rate !== null ? item.hm_rate : Number(prev.hm_rate ?? 10.0),
                     rental_rate: item.rental_rate !== null ? item.rental_rate : Number(prev.rental_rate ?? 0),
-                    KOMISIONING_BIB: item.KOMISIONING_BIB,
-                    KOMISIONING_TIA: item.KOMISIONING_TIA,
-                    KOMISIONING_TMA: item.KOMISIONING_TMA
+                    KOMISIONING_BIB: item.KOMISIONING_BIB || prev.KOMISIONING_BIB || '',
+                    KOMISIONING_TIA: item.KOMISIONING_TIA || prev.KOMISIONING_TIA || '',
+                    KOMISIONING_TMA: item.KOMISIONING_TMA || prev.KOMISIONING_TMA || ''
                 };
                 komisioningState[existingIdx] = merged;
                 affectedUnits.push(merged);
