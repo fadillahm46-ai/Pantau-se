@@ -1782,9 +1782,11 @@ function collectRosterDailySnapshotForFormat(formatKey) {
         // Rules Keterangan:
         // - B. TIDAK HADIR diisi manual (CUTI, TR, OFF, dll. TIDAK dimasukkan ke B)
         // - C. MCU diisi otomatis dari kode MCU
-        // - D. INDUKSI diisi otomatis dari kode INDK / INDUKSI
+        // - D. INDUKSI diisi otomatis dari kode INDK / INDUKSI (khusus Shift 1 / DWS; Shift 2 / NWS tidak tampil)
         if (arti === 'INDUKSI' || rawCode.startsWith('INDK') || rawCode.startsWith('INDUKSI')) {
-            induksiAuto.push(ketLine);
+            if (shiftCode !== 'NWS') {
+                induksiAuto.push(ketLine);
+            }
             return;
         }
         if (arti === 'MCU' || rawCode.startsWith('MCU')) {
@@ -2216,7 +2218,7 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
         // - A. STANDBY / DRIVER STANDBY -> otomatis sejumlah karyawan STB
         // - B. TIDAK HADIR -> pertahankan bila diisi manual oleh user
         // - C. *MCU* -> hanya tampil bila ada karyawan MCU pada tanggal tsb
-        // - D. INDUKSI -> hanya tampil bila ada karyawan INDUKSI pada tanggal tsb
+        // - D. INDUKSI -> hanya tampil pada Shift 1 (DWS) bila ada karyawan INDUKSI pada tanggal tsb; Shift 2 (NWS) tidak ditampilkan
         if (section === 'keterangan') {
             if (/^\s*B\.\s*TIDAK\s+HADIR/i.test(line)) {
                 out.push(line);
