@@ -1171,12 +1171,22 @@ function renderGlobalSearchResults() {
  * ===================================================================== */
 
 function toggleProfilMenuDropdown(menuKey) {
-    profilMenuOpenState[menuKey] = !profilMenuOpenState[menuKey];
+    const nextOpen = !profilMenuOpenState[menuKey];
+    if (nextOpen) {
+        Object.keys(profilMenuOpenState).forEach((otherKey) => {
+            if (otherKey === menuKey || !profilMenuOpenState[otherKey]) return;
+            profilMenuOpenState[otherKey] = false;
+            const otherSub = document.getElementById(`profil-submenu-${otherKey}`);
+            const otherChev = document.getElementById(`profil-chevron-${otherKey}`);
+            if (otherSub) otherSub.classList.add('hidden');
+            if (otherChev) otherChev.classList.remove('rotate-90');
+        });
+    }
+    profilMenuOpenState[menuKey] = nextOpen;
     const subEl = document.getElementById(`profil-submenu-${menuKey}`);
     const chevEl = document.getElementById(`profil-chevron-${menuKey}`);
-    const isOpen = Boolean(profilMenuOpenState[menuKey]);
-    if (subEl) subEl.classList.toggle('hidden', !isOpen);
-    if (chevEl) chevEl.classList.toggle('rotate-90', isOpen);
+    if (subEl) subEl.classList.toggle('hidden', !nextOpen);
+    if (chevEl) chevEl.classList.toggle('rotate-90', nextOpen);
 }
 
 function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
@@ -1651,12 +1661,12 @@ function renderProfilSection() {
     const savedPhoto = readLocalProfilePhotoSync(ctx.storageKey);
     const avatarInnerHtml = savedPhoto
         ? `<img src="${savedPhoto}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`
-        : `<i class="fa-solid fa-user-tie text-[26px] text-zinc-100"></i>`;
+        : `<i class="fa-solid fa-user-tie text-[34px] lg:text-[26px] text-zinc-100"></i>`;
 
     const metaTokens = [ctx.jabatan || roleMeta.label, ctx.perusahaan, ctx.domisili].filter(Boolean);
     const roleMetaLine = metaTokens.join(' • ');
     const nrpLineHtml = (ctx.nrp && ctx.nrp.toUpperCase() !== 'ADMIN')
-        ? `<p class="text-[16.5px] lg:text-[12.5px] font-bold text-zinc-300 mt-0.5 font-mono truncate">NRP: ${escapeHtml(ctx.nrp)}</p>`
+        ? `<p class="text-[13px] lg:text-[12.5px] font-bold text-zinc-300 mt-0.5 font-mono truncate">${escapeHtml(ctx.nrp)}</p>`
         : '';
 
     const kontakDisplay = ctx.kontak ? escapeHtml(ctx.kontak) : '<span class="italic text-zinc-400 font-normal">Belum diisi</span>';
@@ -1664,13 +1674,13 @@ function renderProfilSection() {
 
     const contactLinesHtml = (ctx.isMpAccount || ctx.kontak || ctx.email)
         ? `
-            <div class="mt-1.5 space-y-0.5">
-                <p class="flex items-center gap-1.5 text-[15px] lg:text-[11.5px] font-semibold text-emerald-300 font-mono truncate">
-                    <i class="fa-brands fa-whatsapp text-[16px] lg:text-[13px] text-emerald-400 shrink-0"></i>
+            <div class="mt-1 space-y-0.5">
+                <p class="flex items-center gap-1.5 text-[10.5px] lg:text-[11.5px] font-semibold text-emerald-300 font-mono truncate">
+                    <i class="fa-brands fa-whatsapp text-[11.5px] lg:text-[13px] text-emerald-400 shrink-0"></i>
                     <span class="truncate pr-1">${kontakDisplay}</span>
                 </p>
-                <p class="flex items-center gap-1.5 text-[14.5px] lg:text-[11px] font-medium text-zinc-200 truncate">
-                    <i class="fa-regular fa-envelope text-[14.5px] lg:text-[11px] text-zinc-400 shrink-0"></i>
+                <p class="flex items-center gap-1.5 text-[10px] lg:text-[11px] font-medium text-zinc-200 truncate">
+                    <i class="fa-regular fa-envelope text-[10.5px] lg:text-[11px] text-zinc-400 shrink-0"></i>
                     <span class="truncate pr-1">${emailDisplay}</span>
                 </p>
             </div>
@@ -1711,20 +1721,20 @@ function renderProfilSection() {
                 <button type="button" onclick="triggerProfilPhotoPicker()"
                     title="Ketuk untuk ubah foto profil (tersimpan di local cache)"
                     aria-label="Ubah foto profil"
-                    class="relative w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full bg-white/12 border-2 border-white/35 text-zinc-100 flex items-center justify-center shrink-0 shadow-inner group focus:outline-none">
+                    class="relative w-[84px] h-[84px] sm:w-[88px] sm:h-[88px] lg:w-[68px] lg:h-[68px] rounded-full bg-white/12 border-2 border-white/35 text-zinc-100 flex items-center justify-center shrink-0 shadow-inner group focus:outline-none">
                     <span id="profil-hero-avatar-media" class="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
                         ${avatarInnerHtml}
                     </span>
-                    <span class="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white text-[#18181B] border-2 border-[#1E2026] shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
-                        <i class="fa-solid fa-camera text-[9.5px]"></i>
+                    <span class="absolute -bottom-0.5 -right-0.5 w-7 h-7 lg:w-6 lg:h-6 rounded-full bg-white text-[#18181B] border-2 border-[#1E2026] shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
+                        <i class="fa-solid fa-camera text-[11px] lg:text-[9.5px]"></i>
                     </span>
                 </button>
                 <div class="min-w-0 flex-1">
-                    <h3 class="text-[22px] sm:text-[23px] lg:text-[18px] font-extrabold tracking-wide text-white uppercase truncate leading-tight">
+                    <h3 class="text-[17.5px] sm:text-[18.5px] lg:text-[18px] font-extrabold tracking-wide text-white uppercase truncate leading-tight">
                         ${escapeHtml(ctx.nama || 'Pengguna')}
                     </h3>
                     ${nrpLineHtml}
-                    <p class="text-[14px] lg:text-[10.5px] font-medium text-zinc-300 uppercase tracking-wide mt-0.5 truncate">
+                    <p class="text-[10px] lg:text-[10.5px] font-medium text-zinc-300 uppercase tracking-wide mt-0.5 truncate">
                         ${escapeHtml(roleMetaLine)}
                     </p>
                     ${contactLinesHtml}

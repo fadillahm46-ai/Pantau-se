@@ -635,6 +635,15 @@ body.theme-glass #desktop-sidebar [data-sub-active="1"] {
     box-shadow: 0 3px 10px -4px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
+body.theme-glass #desktop-sidebar .subnav-item>span>span:first-child,
+body.theme-glass #desktop-sidebar .subnav-manpower-item>span>span:first-child,
+body.theme-glass #desktop-sidebar .subnav-performa-item>span>span:first-child,
+body.theme-glass #desktop-sidebar .subnav-utilitas-item>span>span:first-child,
+body.theme-glass #desktop-sidebar .subnav-operasional-item>span>span:first-child,
+body.theme-glass #desktop-sidebar .subnav-roster-item>span>span:first-child {
+    background-color: #D1D5DB;
+}
+
 body.theme-glass #desktop-sidebar [data-sub-active="1"]>span>span:first-child {
     background-color: var(--theme-accent-500, #14B8A6) !important;
 }

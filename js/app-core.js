@@ -1325,8 +1325,13 @@ function navigateTo(section, subSection = null, opts = {}) {
             if (btn.dataset.subStripped !== '1') {
                 btn.dataset.subStripped = '1';
                 btn.classList.remove('font-semibold', 'text-teal-600', 'bg-teal-50');
+                if (!btn.classList.contains('font-medium')) btn.classList.add('font-medium');
+                if (!btn.classList.contains('text-gray-600')) btn.classList.add('text-gray-600');
                 const dot = btn.querySelector('span > span:first-child');
-                if (dot) dot.classList.remove('bg-teal-500');
+                if (dot) {
+                    dot.classList.remove('bg-teal-500');
+                    if (!dot.classList.contains('bg-gray-300')) dot.classList.add('bg-gray-300');
+                }
             }
             const nextVal = isAct ? '1' : '0';
             if (btn.dataset.subActive !== nextVal) {
