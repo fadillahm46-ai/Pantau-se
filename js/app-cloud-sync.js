@@ -13,6 +13,8 @@
  *   3. Google Spreadsheet           -> Pencatatan otomatis kode link media (PSE-...)
  * ===================================================================== */
 
+const DEFAULT_PANTAU_VAPID_PUBLIC_KEY = 'BOsE7MFo2PuMyMzT82V0sThUqYdoLOhjp6kr6QGGAphvuJsu3_fAiCO-YijKSaMc3QkSjMQFZKwtgjmfzNth_A0';
+
 function getPantauSeConfig() {
     const winCfg = (typeof window !== 'undefined' && window.PANTAU_SE_CONFIG) ? window.PANTAU_SE_CONFIG : {};
     const appCfg = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG) ? APP_CONFIG : {};
@@ -20,7 +22,8 @@ function getPantauSeConfig() {
         SUPABASE_URL: String(winCfg.SUPABASE_URL || appCfg.SUPABASE_URL || '').trim().replace(/\/+$/, ''),
         SUPABASE_ANON_KEY: String(winCfg.SUPABASE_ANON_KEY || appCfg.SUPABASE_ANON_KEY || '').trim(),
         GAS_UPLOAD_URL: String(winCfg.GAS_UPLOAD_URL || appCfg.GAS_UPLOAD_URL || '').trim(),
-        GAS_API_TOKEN: String(winCfg.GAS_API_TOKEN || appCfg.GAS_API_TOKEN || '').trim()
+        GAS_API_TOKEN: String(winCfg.GAS_API_TOKEN || appCfg.GAS_API_TOKEN || '').trim(),
+        VAPID_PUBLIC_KEY: String(winCfg.VAPID_PUBLIC_KEY || appCfg.VAPID_PUBLIC_KEY || DEFAULT_PANTAU_VAPID_PUBLIC_KEY).trim()
     };
 }
 
@@ -4008,7 +4011,7 @@ async function syncKomisioningUnitQuickFromSupabase() {
             safeCallView('syncMasterDropdownOptions');
             safeCallView('renderMasterUnitTable');
             safeCallView('renderMasterDataAll');
-        safeCallView('renderMasterDataSection');
+            safeCallView('renderMasterDataSection');
             safeCallView('renderKomisioningTable');
             safeCallView('renderHmUaTables');
             safeCallView('renderDokumenAnalisis');

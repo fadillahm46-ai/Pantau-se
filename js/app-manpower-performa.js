@@ -1703,7 +1703,7 @@ function renderAbsensiReportPanel(baseRows, activeDateIso, shiftFilter) {
     else if (shiftFilter === '-') shiftTitlePart = ' NON-SHIFT';
 
     if (titleEl) {
-        titleEl.textContent = `REPORT ABSENSI ${dateUpper}${shiftTitlePart}`;
+        titleEl.innerHTML = `<span class="block leading-tight">REPORT ABSENSI${escapeHtml(shiftTitlePart)}</span><span class="block leading-tight mt-0.5">${escapeHtml(dateUpper)}</span>`;
     }
 
     const abnormalRows = (Array.isArray(baseRows) ? baseRows : [])

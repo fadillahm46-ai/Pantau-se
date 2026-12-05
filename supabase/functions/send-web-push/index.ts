@@ -196,15 +196,44 @@ Deno.serve(async (req) => {
       const judul = String(rec.judul || 'Ada informasi baru di Beranda').trim();
       const kategori = String(rec.kategori || 'Umum').trim();
       const infoId = Number(rec.id || 0);
+      const audiensAll = rec.audiens_all !== false;
+      const audiensList: string[] = Array.isArray(rec.audiens)
+        ? rec.audiens.map((x: unknown) => String(x || '').trim().toLowerCase()).filter(Boolean)
+        : [];
 
       const { data: subs, error: subErr } = await supabase
         .from('push_subscriptions')
-        .select('id, endpoint, nrp, p256dh, auth')
+        .select('id, endpoint, nrp, role, p256dh, auth')
         .eq('is_active', true);
 
       if (subErr) throw subErr;
       if (!subs || subs.length === 0) {
         return new Response(JSON.stringify({ ok: true, mode, sent: 0, note: 'Belum ada perangkat terdaftar.' }), {
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
+        });
+      }
+
+      let targetSubs = subs;
+      if (!audiensAll && audiensList.length > 0) {
+        const { data: mpRows } = await supabase.from('manpower').select('nrp, jabatan');
+        const jabatanByNrp = new Map<string, string>();
+        (mpRows || []).forEach((m: { nrp?: string; jabatan?: string }) => {
+          const k = String(m.nrp || '').trim().toUpperCase();
+          if (k) jabatanByNrp.set(k, String(m.jabatan || '').trim().toLowerCase());
+        });
+
+        targetSubs = subs.filter((s: { nrp?: string; role?: string }) => {
+          const role = String(s.role || '').trim().toLowerCase();
+          if (role === 'admin') return true;
+          const nrpKey = String(s.nrp || '').trim().toUpperCase();
+          const jab = jabatanByNrp.get(nrpKey) || '';
+          if (!jab) return false;
+          return audiensList.some((aud) => jab === aud || jab.includes(aud) || aud.includes(jab));
+        });
+      }
+
+      if (targetSubs.length === 0) {
+        return new Response(JSON.stringify({ ok: true, mode, sent: 0, note: 'Tidak ada perangkat sesuai target audiens.' }), {
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
         });
       }
@@ -218,7 +247,7 @@ Deno.serve(async (req) => {
         data: { targetSection: 'informasi', infoId }
       };
 
-      const res = await sendToSubscriptions(supabase, subs, targetPayload);
+      const res = await sendToSubscriptions(supabase, targetSubs, targetPayload);
       return new Response(JSON.stringify({ ok: true, mode, ...res }), {
         headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
       });

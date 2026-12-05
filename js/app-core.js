@@ -3332,7 +3332,7 @@ function renderUaReportPanel(activeDateIso, uaCatFilter, uaQuery, dayRecordsByUn
     else if (uaCatFilter === 'driver_elf') unitScopeLabel = 'UNIT DRIVER ELF';
 
     if (titleEl) {
-        titleEl.textContent = `REPORT UA ${unitScopeLabel} ${dateUpper}`;
+        titleEl.innerHTML = `<span class="block leading-tight">REPORT UA ${escapeHtml(unitScopeLabel)}</span><span class="block leading-tight mt-0.5">${escapeHtml(dateUpper)}</span>`;
     }
     if (dateThEl) {
         dateThEl.textContent = dateTitle;
