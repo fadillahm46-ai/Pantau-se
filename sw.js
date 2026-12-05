@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.189';
+const CACHE_VERSION = 'v1.0.190';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -164,8 +164,9 @@ self.addEventListener('push', (event) => {
     icon: payload.icon || './icons/icon-192.png',
     badge: payload.badge || './icons/icon-192.png',
     tag: payload.tag || `pantau-se-push-${Date.now()}`,
-    renotify: Boolean(payload.renotify),
-    vibrate: [90, 40, 90],
+    renotify: payload.renotify !== false,
+    silent: false,
+    vibrate: [120, 50, 120],
     data: payload.data || { targetSection: 'informasi' }
   };
   event.waitUntil(self.registration.showNotification(title, options));
