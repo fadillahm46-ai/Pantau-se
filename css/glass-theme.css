@@ -6407,3 +6407,141 @@ body.theme-glass #table-ua-report td.ua-report-empty-cell {
         margin-bottom: -0.75rem;
     }
 }
+
+/* =====================================================================
+   CLEAN TRANSPARENT ICON BUTTONS (HEADER, FILTER, & PROFIL HAMBURGER)
+   ===================================================================== */
+body.theme-glass #app-main-shell > header > div:has(#btn-mobile-submenu-drawer),
+body.theme-glass #app-main-shell > header > div:has(#btn-mobile-notif-bell) {
+    gap: 2px !important;
+}
+
+body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"],
+body.theme-glass #app-main-shell > header #btn-mobile-notif-bell,
+body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer {
+    width: 26px !important;
+    min-width: 26px !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+
+body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"],
+body.theme-glass #app-main-shell > header #btn-mobile-notif-bell,
+body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer,
+body.theme-glass .mob-flt-trigger,
+body.theme-glass #btn-profil-hero-menu {
+    background: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"],
+body.theme-glass #app-main-shell > header #btn-mobile-notif-bell,
+body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer,
+body.theme-glass .mob-flt-trigger {
+    color: #18181B !important;
+}
+
+body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"] i,
+body.theme-glass #app-main-shell > header #btn-mobile-notif-bell i,
+body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer i,
+body.theme-glass .mob-flt-trigger i {
+    color: inherit !important;
+}
+
+body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"]:hover,
+body.theme-glass #app-main-shell > header #btn-mobile-notif-bell:hover,
+body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer:hover,
+body.theme-glass .mob-flt-trigger:hover {
+    background: rgba(24, 24, 27, 0.06) !important;
+    color: #18181B !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"],
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header #btn-mobile-notif-bell,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .mob-flt-trigger {
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"]:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header #btn-mobile-notif-bell:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .mob-flt-trigger:hover {
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass #btn-profil-hero-menu {
+    color: #18181B !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #profil-hero-action-menu {
+    background: rgba(34, 33, 40, 0.96) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #profil-hero-action-menu button {
+    color: #EAE9F0 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #profil-hero-action-menu button:hover {
+    background: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #profil-hero-action-menu button[onclick*="confirmPantauLogout"] {
+    color: #FCA5A5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #profil-hero-action-menu .border-t {
+    border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+/* Mobile Bottom Nav Auto-Hide on Scroll Down & Instant Reveal on Scroll Up */
+#mobile-bottom-nav {
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+    will-change: transform, opacity;
+}
+
+#mobile-bottom-nav.mob-dock-scroll-hidden {
+    transform: translate3d(0, calc(100% + 36px), 0) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+#mobile-bottom-nav.mob-dock-scroll-hidden #mobile-bottom-nav-dock {
+    pointer-events: none !important;
+}
+
+/* Beranda Post 9-Line Clamp + Selengkapnya */
+.info-desc-clamped {
+    display: -webkit-box;
+    -webkit-line-clamp: 9;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+body.theme-glass .mob-flt-trigger svg {
+    color: inherit !important;
+}
+
+/* Desktop Beranda (Pusat Informasi): Centered feed adaptif terhadap mode sidebar auto-hide ON/OFF */
+@media (min-width: 1024px) {
+    body.theme-glass #section-informasi {
+        width: 100%;
+        max-width: 820px;
+        margin-left: auto;
+        margin-right: auto;
+        transition: max-width 280ms cubic-bezier(0.22, 1, 0.36, 1), margin 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.theme-glass #section-informasi #informasi-feed-view,
+    body.theme-glass #section-informasi #informasi-chat-view {
+        width: 100%;
+    }
+    body.theme-glass #informasi-list-container article > div {
+        max-width: 100%;
+    }
+}

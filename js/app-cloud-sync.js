@@ -988,6 +988,22 @@ function normalizeInformasiPhotosList(rawPhotos, primaryFallback = null) {
     return out.slice(0, 6);
 }
 
+function formatWitaDateTimeFromIso(isoStr) {
+    if (!isoStr) return '';
+    const dt = new Date(isoStr);
+    if (isNaN(dt.getTime())) return '';
+    const wita = new Date(dt.getTime() + (8 * 3600 * 1000));
+    const months = (typeof MONTH_SHORT_ID !== 'undefined' && Array.isArray(MONTH_SHORT_ID))
+        ? MONTH_SHORT_ID
+        : ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const dd = String(wita.getUTCDate()).padStart(2, '0');
+    const mon = months[wita.getUTCMonth()] || '';
+    const yyyy = wita.getUTCFullYear();
+    const hh = String(wita.getUTCHours()).padStart(2, '0');
+    const mm = String(wita.getUTCMinutes()).padStart(2, '0');
+    return `${dd} ${mon} ${yyyy}, ${hh}:${mm} WITA`;
+}
+
 function mapSupabaseToInformasi(r, existingComments = []) {
     const audiens = parseMaybeJson(r.audiens, []);
     const links = parseMaybeJson(r.links, []);
@@ -1019,7 +1035,8 @@ function mapSupabaseToInformasi(r, existingComments = []) {
         chatCooldownValue: Number(r.chat_cooldown_value ?? 0),
         chatCooldownUnit: String(r.chat_cooldown_unit || 'minutes'),
         createdBy: String(r.created_by || 'Admin SE'),
-        createdAtLabel: String(r.created_at_label || ''),
+        createdAt: String(r.created_at || ''),
+        createdAtLabel: formatWitaDateTimeFromIso(r.created_at) || String(r.created_at_label || ''),
         editedBy: String(r.edited_by || ''),
         likes: Array.isArray(likes) ? likes : [],
         reactions: (reactions && typeof reactions === 'object' && !Array.isArray(reactions)) ? reactions : {},
@@ -3016,9 +3033,9 @@ const TABLE_SELECT_QUERIES = {
     master_kode_spi: 'select=id,tahun,bulan,kode_pengawas,kode_operator,keterangan,updated_at&order=tahun.asc,bulan.asc',
     master_tgl_merah: 'select=id,tanggal,updated_at&order=tanggal.asc',
     // Priority #1: Beranda
-    pusat_informasi: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,photo_media_code,photo_url,photo_drive_file_id,photo_name,photos,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at_label,edited_by,likes,reactions,shares,updated_at&order=id.desc&limit=120',
-    pusat_informasi_no_photo: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at_label,edited_by,likes,reactions,shares,updated_at&order=id.desc&limit=120',
-    pusat_informasi_fallback: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at_label,edited_by,updated_at&order=id.desc&limit=120',
+    pusat_informasi: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,photo_media_code,photo_url,photo_drive_file_id,photo_name,photos,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at,created_at_label,edited_by,likes,reactions,shares,updated_at&order=id.desc&limit=120',
+    pusat_informasi_no_photo: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at,created_at_label,edited_by,likes,reactions,shares,updated_at&order=id.desc&limit=120',
+    pusat_informasi_fallback: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at,created_at_label,edited_by,updated_at&order=id.desc&limit=120',
     pusat_informasi_komentar: 'select=id,informasi_id,author_key,author_name,author_role,author_type,text,time_label,media_code,media_url&order=id.asc&limit=500',
     // Core (Semua role)
     manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc&limit=2000',

@@ -1209,7 +1209,10 @@ function navigateTo(section, subSection = null, opts = {}) {
     const prevSubSection = currentSubSection;
     const prevChatId = (prevSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
 
-    const defaultSubs = { dashboard: 'kpi-se', manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-personal', master: 'manpower' };
+    const isMobileGlOrSection = (typeof window !== 'undefined' && window.innerWidth < 1024)
+        && (typeof getNormalizedAccessRole === 'function')
+        && ['gl', 'section'].includes(getNormalizedAccessRole());
+    const defaultSubs = { dashboard: isMobileGlOrSection ? 'kpi-pengawas' : 'kpi-se', manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-personal', master: 'manpower' };
     const nextChatId = (section === 'informasi' && subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
     const nextSubSection = section === 'informasi'
         ? (nextChatId !== null ? String(nextChatId) : '')
@@ -2814,18 +2817,81 @@ function renderHmUaTables(targetScope = 'all') {
     }
 
     // Bangun daftar baris untuk tanggal aktif berbasis patokan unit dari komisioningState
-    const buildRowsForView = (searchId, shiftId, categoryId) => {
+    const buildRowsForView = (searchId, shiftId, categoryId, isHmDailyMode = false) => {
         const query = (document.getElementById(searchId)?.value || '').trim().toLowerCase();
         const shiftFilter = document.getElementById(shiftId)?.value || 'all';
         const categoryFilter = document.getElementById(categoryId)?.value || 'all';
         const result = [];
 
         komisioningState.forEach(unit => {
-            if (categoryFilter !== 'all' && getUnitCategoryGroup(unit.no_unit, unit.model_tipe) !== categoryFilter) {
+            const unitCat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe);
+            if (isHmDailyMode && unitCat !== 'lifting' && unitCat !== 'lt_wt') {
+                return;
+            }
+            if (categoryFilter !== 'all' && unitCat !== categoryFilter) {
                 return;
             }
             const uKey = normalizeUnitKey(unit.no_unit);
             const matchingRecords = dayRecordsByUnit.get(uKey) || [];
+
+            if (isHmDailyMode) {
+                // HM Daily: selalu tampilkan Shift 1 (D) & Shift 2 (N) untuk seluruh unit Lifting & LT/WT di Master Data
+                const byShift = new Map();
+                matchingRecords.forEach(([recKey, rec]) => {
+                    const sh = String(rec.shift || '').trim().toUpperCase();
+                    if (sh === 'D' || sh === 'N') {
+                        byShift.set(sh, [recKey, rec]);
+                    }
+                });
+
+                ['D', 'N'].forEach(sh => {
+                    const found = byShift.get(sh);
+                    if (found) {
+                        const [recKey, rec] = found;
+                        const operator = resolveHmOperatorName(rec.nrp, rec.operator);
+                        const hmAktual = rec.hm_aktual ?? null;
+                        const devInfo = computeHmDeviationInfo(rec.hm_start, hmAktual);
+                        result.push({
+                            recordKey: recKey,
+                            unit: unit.no_unit,
+                            model_tipe: unit.model_tipe,
+                            operator,
+                            tanggal: rec.date,
+                            tanggalText: formatDateID(rec.date),
+                            shift: sh,
+                            nrp: rec.nrp || '-',
+                            hm_start: rec.hm_start,
+                            hm_stop: rec.hm_stop,
+                            hm_diff: rec.hm_diff,
+                            hm_aktual: hmAktual,
+                            deviasi: devInfo.deviasi,
+                            status: devInfo.statusKey,
+                            devInfo
+                        });
+                    } else {
+                        const shiftKey = `${uKey}::${activeDateIso}::${sh}`;
+                        const devInfo = computeHmDeviationInfo(null, null);
+                        result.push({
+                            recordKey: shiftKey,
+                            unit: unit.no_unit,
+                            model_tipe: unit.model_tipe,
+                            operator: '-',
+                            tanggal: activeDateIso,
+                            tanggalText: activeDateLabel,
+                            shift: sh,
+                            nrp: '-',
+                            hm_start: null,
+                            hm_stop: null,
+                            hm_diff: null,
+                            hm_aktual: null,
+                            deviasi: null,
+                            status: '',
+                            devInfo
+                        });
+                    }
+                });
+                return;
+            }
 
             if (matchingRecords.length > 0) {
                 matchingRecords.forEach(([recKey, rec]) => {
@@ -2893,7 +2959,7 @@ function renderHmUaTables(targetScope = 'all') {
     // 1. Render HM Unit (Unit, Operator, Tgl, Shift, HM Awal SS6, HM Awal Aktual, Deviasi, Status)
     const hmTbody = shouldRenderHm ? document.getElementById('hm-unit-tbody') : null;
     if (hmTbody) {
-        let hmRows = buildRowsForView('hm-unit-search', 'hm-unit-shift-filter', 'hm-unit-category-filter');
+        let hmRows = buildRowsForView('hm-unit-search', 'hm-unit-shift-filter', 'hm-unit-category-filter', true);
         if (hmUnitSortState.column && hmUnitSortState.direction !== 'none') {
             const col = hmUnitSortState.column;
             const dir = hmUnitSortState.direction === 'asc' ? 1 : -1;

@@ -380,9 +380,10 @@ function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
             { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
         ];
     }
+    const defaultDashSub = (role === 'gl' || role === 'section') ? 'kpi-pengawas' : 'kpi-se';
     return [
         { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
-        { id: 'dashboard', label: 'KPI', icon: 'fa-chart-pie', section: 'dashboard', sub: 'kpi-se' },
+        { id: 'dashboard', label: 'KPI', icon: 'fa-chart-pie', section: 'dashboard', sub: defaultDashSub },
         { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
         { id: 'searching', label: 'Searching', icon: 'fa-magnifying-glass', section: 'searching', sub: '' },
         { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
@@ -528,6 +529,9 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
     const role = getNormalizedAccessRole();
     const grid = document.getElementById('mobile-bottom-nav-grid');
     const dockEl = document.getElementById('mobile-bottom-nav-dock');
+    if (typeof window.__pantauMobDockSetHidden === 'function') {
+        window.__pantauMobDockSetHidden(false);
+    }
     const backBtnEl = document.getElementById('mobile-subpage-back-btn');
     const isSubMenu = isMobileSubMenuPage(activeSection, activeSub, role);
     const isDesktopNow = typeof window !== 'undefined' && window.innerWidth >= 1024;
@@ -631,6 +635,11 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
     const subMenus = getSectionSubMenusForRole(activeSection, role);
     const subBtn = document.getElementById('btn-mobile-submenu-drawer');
     if (subBtn) {
+        const subIcon = subBtn.querySelector('i.fa-bars-staggered');
+        if (subIcon) {
+            subIcon.classList.remove('fa-bars-staggered');
+            subIcon.classList.add('fa-bars');
+        }
         const showBtn = subMenus.length > 0;
         const nextSubShow = showBtn ? '1' : '0';
         if (subBtn.dataset.subBtnShow !== nextSubShow) {
@@ -1649,6 +1658,31 @@ async function handleSaveProfilContact(event) {
     }
 }
 
+function toggleProfilHeroMenu(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById('profil-hero-action-menu');
+    const btn = document.getElementById('btn-profil-hero-menu');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !willOpen);
+    if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+}
+
+function closeProfilHeroMenu() {
+    const menu = document.getElementById('profil-hero-action-menu');
+    const btn = document.getElementById('btn-profil-hero-menu');
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('profil-hero-action-menu');
+    if (!menu || menu.classList.contains('hidden')) return;
+    if (!e.target.closest('#profil-hero-action-menu') && !e.target.closest('#btn-profil-hero-menu')) {
+        closeProfilHeroMenu();
+    }
+});
+
 function renderProfilSection() {
     const host = document.getElementById('profil-content-host');
     if (!host) return;
@@ -1661,7 +1695,7 @@ function renderProfilSection() {
     const savedPhoto = readLocalProfilePhotoSync(ctx.storageKey);
     const avatarInnerHtml = savedPhoto
         ? `<img src="${savedPhoto}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`
-        : `<i class="fa-solid fa-user-tie text-[34px] lg:text-[26px] text-zinc-100"></i>`;
+        : `<i class="fa-solid fa-user-tie text-[44px] lg:text-[34px] text-zinc-100"></i>`;
 
     const metaTokens = [ctx.jabatan || roleMeta.label, ctx.perusahaan, ctx.domisili].filter(Boolean);
     const roleMetaLine = metaTokens.join(' • ');
@@ -1687,48 +1721,55 @@ function renderProfilSection() {
         `
         : '';
 
-    // 1. Kartu Hero Akun Pengguna (Mengikuti Palet Tema Aktif + Edit Pensil & Edit Foto Lokal)
-    const heroRoleBadgeHtml = role === 'karyawan'
-        ? '<span></span>'
-        : `
-            <span class="inline-flex items-center gap-1.5 px-3 py-1 lg:px-2.5 lg:py-0.5 rounded-full border text-[12.5px] lg:text-[9px] font-bold ${roleMeta.heroBadgeCls} truncate">
-                <i class="fa-solid ${roleMeta.icon} text-[11.5px] lg:text-[8.5px] shrink-0"></i>
-                <span class="truncate">${escapeHtml(roleMeta.fullLabel)}</span>
-            </span>
-        `;
+    const isManpowerOnly = role === 'karyawan';
+    const heroThemeMenuItemHtml = isManpowerOnly
+        ? `
+                        <button type="button" onclick="closeProfilHeroMenu(); openPantauThemeModal();"
+                            class="w-full px-3.5 py-2.5 text-left text-[13px] lg:text-xs font-semibold text-gray-700 hover:bg-gray-100 flex items-center gap-2.5 transition-colors">
+                            <i class="fa-solid fa-palette text-[12px] text-teal-600 w-4 text-center shrink-0"></i>
+                            <span>Tema</span>
+                        </button>
+        `
+        : '';
+
+    // 1. Kartu Hero Akun Pengguna (Bersih tanpa role badge + Menu Garis 3 Simetris di pojok kanan atas)
     const heroHtml = `
-        <div class="pantau-profil-hero rounded-2xl bg-gradient-to-r from-[#141418] via-[#1E2026] to-[#2B2D35] text-white p-4 sm:p-5 shadow-md space-y-3.5">
-            <!-- Baris Atas: Role Badge (Admin/GL/Section) + Tombol Pensil Edit + Tombol Keluar -->
-            <div class="flex items-center justify-between gap-2">
-                ${heroRoleBadgeHtml}
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="openProfilEditContactModal()"
-                        title="Edit Foto, No HP & Email"
-                        aria-label="Edit Foto, No HP dan Email"
-                        class="w-9 h-9 lg:w-8 lg:h-8 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white inline-flex items-center justify-center transition-colors">
-                        <i class="fa-solid fa-pen text-[14px] lg:text-[11px]"></i>
+        <div class="pantau-profil-hero relative rounded-2xl bg-gradient-to-r from-[#141418] via-[#1E2026] to-[#2B2D35] text-white p-4 sm:p-5 shadow-md">
+            <!-- Pojok Kanan Atas: Menu Garis 3 Simetris (Edit Profil, [Tema utk Manpower], & Keluar) -->
+            <div class="absolute top-3 right-3 z-30">
+                <div class="relative">
+                    <button type="button" id="btn-profil-hero-menu" onclick="toggleProfilHeroMenu(event)"
+                        title="Menu Profil"
+                        aria-label="Menu Profil"
+                        aria-expanded="false"
+                        class="w-9 h-9 lg:w-8 lg:h-8 rounded-xl bg-transparent border-0 shadow-none text-white/90 hover:text-white inline-flex items-center justify-center transition-opacity focus:outline-none">
+                        <i class="fa-solid fa-bars text-[18px] lg:text-[15px]"></i>
                     </button>
-                    <button type="button" onclick="confirmPantauLogout()"
-                        class="inline-flex items-center gap-1.5 px-3.5 py-2 lg:px-3 lg:py-1.5 rounded-xl bg-white/15 hover:bg-red-500/90 border border-white/20 text-white text-[14.5px] lg:text-[11px] font-semibold transition-colors">
-                        <i class="fa-solid fa-right-from-bracket text-[14px] lg:text-[11px]"></i>
-                        <span>Keluar</span>
-                    </button>
+                    <div id="profil-hero-action-menu"
+                        class="hidden absolute right-0 top-full mt-1.5 w-44 rounded-xl bg-white text-gray-800 border border-gray-200/90 shadow-xl py-1.5 z-40">
+                        <button type="button" onclick="closeProfilHeroMenu(); openProfilEditContactModal();"
+                            class="w-full px-3.5 py-2.5 text-left text-[13px] lg:text-xs font-semibold text-gray-700 hover:bg-gray-100 flex items-center gap-2.5 transition-colors">
+                            <i class="fa-solid fa-pen text-[12px] text-teal-600 w-4 text-center shrink-0"></i>
+                            <span>Edit Profil</span>
+                        </button>
+                        ${heroThemeMenuItemHtml}
+                        <div class="my-1 border-t border-gray-100"></div>
+                        <button type="button" onclick="closeProfilHeroMenu(); confirmPantauLogout();"
+                            class="w-full px-3.5 py-2.5 text-left text-[13px] lg:text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition-colors">
+                            <i class="fa-solid fa-right-from-bracket text-[12px] w-4 text-center shrink-0"></i>
+                            <span>Keluar</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
-            <!-- Baris Identitas Detail MP (Avatar Bulat + Kamera Lokal + Nama, NRP, Jabatan•Perusahaan•Domisili, WA, Email) -->
-            <div class="flex items-center gap-3.5 sm:gap-4 min-w-0">
-                <button type="button" onclick="triggerProfilPhotoPicker()"
-                    title="Ketuk untuk ubah foto profil (tersimpan di local cache)"
-                    aria-label="Ubah foto profil"
-                    class="relative w-[84px] h-[84px] sm:w-[88px] sm:h-[88px] lg:w-[68px] lg:h-[68px] rounded-full bg-white/12 border-2 border-white/35 text-zinc-100 flex items-center justify-center shrink-0 shadow-inner group focus:outline-none">
+            <!-- Baris Identitas Detail MP (Avatar Bulat Lebih Besar Tanpa Kamera + Nama, NRP, Jabatan•Perusahaan•Domisili, WA, Email) -->
+            <div class="flex items-center gap-3.5 sm:gap-4 min-w-0 pr-8">
+                <div class="relative w-[108px] h-[108px] sm:w-[114px] sm:h-[114px] lg:w-[88px] lg:h-[88px] rounded-full bg-white/12 border-2 border-white/35 text-zinc-100 flex items-center justify-center shrink-0 shadow-inner">
                     <span id="profil-hero-avatar-media" class="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
                         ${avatarInnerHtml}
                     </span>
-                    <span class="absolute -bottom-0.5 -right-0.5 w-7 h-7 lg:w-6 lg:h-6 rounded-full bg-white text-[#18181B] border-2 border-[#1E2026] shadow-md flex items-center justify-center group-hover:scale-105 transition-transform">
-                        <i class="fa-solid fa-camera text-[11px] lg:text-[9.5px]"></i>
-                    </span>
-                </button>
+                </div>
                 <div class="min-w-0 flex-1">
                     <h3 class="text-[17.5px] sm:text-[18.5px] lg:text-[18px] font-extrabold tracking-wide text-white uppercase truncate leading-tight">
                         ${escapeHtml(ctx.nama || 'Pengguna')}
@@ -1743,48 +1784,67 @@ function renderProfilSection() {
         </div>
     `;
 
-    // 2. Menu Lainnya untuk Admin, GL, & Section (dengan panah bawah dropdown seperti Sidebar Desktop)
+    const activeThemeMeta = typeof getActivePantauThemeMeta === 'function'
+        ? getActivePantauThemeMeta()
+        : { id: 'porcelain-obsidian', name: 'Porcelain Glossy', swatches: ['#F3F4F6', '#FFFFFF', '#18181B'] };
+
+    const themeItemCardHtml = `
+        <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
+            <button type="button" onclick="openPantauThemeModal()"
+                class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
+                <span class="min-w-0">
+                    <span class="block text-[14.5px] lg:text-xs font-bold text-gray-800 truncate">Tema</span>
+                    <span id="profil-theme-active-name" class="block text-[13px] lg:text-[10px] text-gray-500 truncate mt-0.5">${escapeHtml(activeThemeMeta.name)}</span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                    <span id="profil-theme-active-dots" class="inline-flex items-center -space-x-1">
+                        ${(activeThemeMeta.swatches || []).slice(0, 3).map(c => `<span class="w-4 h-4 lg:w-3.5 lg:h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`).join('')}
+                    </span>
+                    <i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>
+                </span>
+            </button>
+        </div>
+    `;
+
+    // 2. Daftar Menu (Admin, GL, Section + Tema tepat di bawah Master Data, tanpa caption "Menu Lainnya" / "Tampilan")
     const overflowGroups = getProfilOverflowMenuGroups(role);
-    let overflowMenuHtml = '';
-    if (overflowGroups.length > 0) {
-        const cardsHtml = overflowGroups.map(grp => {
-            const hasSub = grp.subMenus && grp.subMenus.length > 0;
-            const isOpen = Boolean(profilMenuOpenState[grp.key]);
-            const subHtml = hasSub
-                ? `
-                    <div id="profil-submenu-${grp.key}" class="${isOpen ? '' : 'hidden'} mt-1.5 ml-3 pl-3 border-l-2 border-teal-100 space-y-1 pb-1">
-                        ${grp.subMenus.map(sm => `
-                            <button type="button" onclick="navigateTo('${grp.key}', '${sm.key}')"
-                                class="w-full flex items-center justify-between gap-2 px-3 py-2.5 lg:py-2 rounded-xl text-[13.5px] lg:text-xs font-medium text-gray-700 hover:bg-teal-50 hover:text-teal-700 text-left transition-colors">
-                                <span class="truncate">${escapeHtml(sm.label)}</span>
-                                <i class="fa-solid fa-chevron-right text-[12px] lg:text-[9px] text-gray-300 shrink-0"></i>
-                            </button>
-                        `).join('')}
-                    </div>
-                `
-                : '';
-
-            return `
-                <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
-                    <button type="button" onclick="${hasSub ? `toggleProfilMenuDropdown('${grp.key}')` : `navigateTo('${grp.key}')`}"
-                        class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
-                        <span class="text-[14.5px] lg:text-xs font-bold text-gray-800 truncate min-w-0">${escapeHtml(grp.title)}</span>
-                        ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-[14px] lg:text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>`}
-                    </button>
-                    ${subHtml}
+    const cardsHtml = overflowGroups.map(grp => {
+        const hasSub = grp.subMenus && grp.subMenus.length > 0;
+        const isOpen = Boolean(profilMenuOpenState[grp.key]);
+        const subHtml = hasSub
+            ? `
+                <div id="profil-submenu-${grp.key}" class="${isOpen ? '' : 'hidden'} mt-1.5 ml-3 pl-3 border-l-2 border-teal-100 space-y-1 pb-1">
+                    ${grp.subMenus.map(sm => `
+                        <button type="button" onclick="navigateTo('${grp.key}', '${sm.key}')"
+                            class="w-full flex items-center justify-between gap-2 px-3 py-2.5 lg:py-2 rounded-xl text-[13.5px] lg:text-xs font-medium text-gray-700 hover:bg-teal-50 hover:text-teal-700 text-left transition-colors">
+                            <span class="truncate">${escapeHtml(sm.label)}</span>
+                            <i class="fa-solid fa-chevron-right text-[12px] lg:text-[9px] text-gray-300 shrink-0"></i>
+                        </button>
+                    `).join('')}
                 </div>
-            `;
-        }).join('');
+            `
+            : '';
 
-        overflowMenuHtml = `
-            <div class="space-y-2.5 lg:space-y-2">
-                <p class="px-1 text-[13.5px] lg:text-[10px] font-bold uppercase tracking-wider text-gray-400">Menu Lainnya</p>
-                <div class="space-y-2">
-                    ${cardsHtml}
-                </div>
+        return `
+            <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
+                <button type="button" onclick="${hasSub ? `toggleProfilMenuDropdown('${grp.key}')` : `navigateTo('${grp.key}')`}"
+                    class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
+                    <span class="text-[14.5px] lg:text-xs font-bold text-gray-800 truncate min-w-0">${escapeHtml(grp.title)}</span>
+                    ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-[14px] lg:text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>`}
+                </button>
+                ${subHtml}
             </div>
         `;
-    }
+    }).join('');
+
+    const overflowMenuHtml = isManpowerOnly
+        ? ''
+        : `
+        <div class="space-y-2">
+            ${cardsHtml}
+            ${themeItemCardHtml}
+        </div>
+    `;
 
     // 3. Info Legalitas Pribadi & Pintasan Roster Personal (jika akun terdaftar di Data Manpower)
     let personalCardHtml = '';
@@ -1840,37 +1900,11 @@ function renderProfilSection() {
         `;
     }
 
-    const activeThemeMeta = typeof getActivePantauThemeMeta === 'function'
-        ? getActivePantauThemeMeta()
-        : { id: 'porcelain-obsidian', name: 'Porcelain Glossy', swatches: ['#F3F4F6', '#FFFFFF', '#18181B'] };
-
-    const themeMenuCardHtml = `
-        <div class="space-y-2.5 lg:space-y-2">
-            <p class="px-1 text-[13.5px] lg:text-[10px] font-bold uppercase tracking-wider text-gray-400">Tampilan</p>
-            <div class="rounded-xl bg-white border border-gray-200/90 p-2 shadow-2xs">
-                <button type="button" onclick="openPantauThemeModal()"
-                    class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
-                    <span class="min-w-0">
-                        <span class="block text-[14.5px] lg:text-xs font-bold text-gray-800 truncate">Tema</span>
-                        <span id="profil-theme-active-name" class="block text-[13px] lg:text-[10px] text-gray-500 truncate mt-0.5">${escapeHtml(activeThemeMeta.name)}</span>
-                    </span>
-                    <span class="flex items-center gap-2 shrink-0">
-                        <span id="profil-theme-active-dots" class="inline-flex items-center -space-x-1">
-                            ${(activeThemeMeta.swatches || []).slice(0, 3).map(c => `<span class="w-4 h-4 lg:w-3.5 lg:h-3.5 rounded-full border border-white shadow-2xs" style="background:${c};"></span>`).join('')}
-                        </span>
-                        <i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>
-                    </span>
-                </button>
-            </div>
-        </div>
-    `;
-
     host.innerHTML = `
         <div class="max-w-2xl mx-auto w-full space-y-4">
             ${heroHtml}
             ${overflowMenuHtml}
             ${personalCardHtml}
-            ${themeMenuCardHtml}
             <p class="lg:hidden text-center text-[14px] italic font-normal text-[#D2CBC0] pt-4 pb-1 select-none tracking-wide">created by @fadilm</p>
         </div>
     `;
@@ -1929,7 +1963,8 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'beranda-filter',
         title: 'Filter Beranda',
         items: [
-            { selector: '#info-category-filter', label: 'Kategori Informasi' }
+            { selector: '#info-category-filter', label: 'Kategori Informasi' },
+            { selector: '#info-date-filter', label: 'Tanggal Posting' }
         ]
     },
     {
@@ -2503,6 +2538,7 @@ function initMobileMinimalToolbars() {
     });
 
     // 3. Bangun Grup Logo Filter -> Slide Drawer dari Kanan ke Kiri
+    if (typeof ensureBerandaDateFilterInput === 'function') ensureBerandaDateFilterInput();
     MOBILE_FILTER_GROUP_SPECS.forEach(spec => {
         const resolvedItems = [];
         spec.items.forEach(it => {
@@ -2531,14 +2567,19 @@ function initMobileMinimalToolbars() {
 
         if (!resolvedItems.length) return;
 
-        // Buat tombol Logo Filter khusus mode HP
+        // Buat tombol Logo Filter khusus mode HP (ikon 2 garis slider vertikal)
         const triggerBtn = document.createElement('button');
         triggerBtn.type = 'button';
         triggerBtn.className = 'mob-flt-trigger lg:hidden inline-flex items-center justify-center relative w-8 h-8 rounded-full border border-gray-200 bg-white hover:bg-teal-50 text-gray-600 hover:text-teal-700 shadow-2xs transition-colors shrink-0';
         triggerBtn.dataset.mobFltKey = spec.key;
         triggerBtn.title = spec.title || 'Filter';
         triggerBtn.innerHTML = `
-            <i class="fa-solid fa-filter text-[11px]"></i>
+            <svg viewBox="0 0 24 24" class="w-[16px] h-[16px]" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="7" y1="4" x2="7" y2="14"></line>
+                <circle cx="7" cy="17.5" r="3.2"></circle>
+                <circle cx="17" cy="6.5" r="3.2"></circle>
+                <line x1="17" y1="10" x2="17" y2="20"></line>
+            </svg>
             <span class="mob-flt-dot hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-teal-500 ring-2 ring-white"></span>
         `;
         triggerBtn.addEventListener('click', (e) => {
@@ -2742,9 +2783,11 @@ function initDesktopHoverSidebar() {
     applyDesktopSidebarAutoHoverUi(readDesktopSidebarAutoHoverPref());
 
     let isPointerInside = false;
+    let suppressExpandUntil = 0;
 
     const expandSidebar = () => {
         if (!isDesktopViewport()) return;
+        if (Date.now() < suppressExpandUntil) return;
         if (!sidebar.classList.contains('is-sidebar-expanded')) {
             sidebar.classList.add('is-sidebar-expanded');
         }
@@ -2757,7 +2800,18 @@ function initDesktopHoverSidebar() {
         }
     };
 
+    const forceResetClosedOnReturn = () => {
+        isPointerInside = false;
+        suppressExpandUntil = Date.now() + 400;
+        if (!_desktopSidebarAutoHover) return;
+        if (sidebar.contains(document.activeElement) && document.activeElement?.id !== 'desktop-sidebar-menu-search') {
+            try { document.activeElement.blur(); } catch (_) { /* ignore */ }
+        }
+        collapseSidebar();
+    };
+
     sidebar.addEventListener('mouseenter', () => {
+        if (Date.now() < suppressExpandUntil) return;
         isPointerInside = true;
         if (!_desktopSidebarAutoHover) return;
         expandSidebar();
@@ -2769,10 +2823,18 @@ function initDesktopHoverSidebar() {
         collapseSidebar();
     });
 
+    document.addEventListener('mouseleave', () => {
+        isPointerInside = false;
+        if (!_desktopSidebarAutoHover) return;
+        collapseSidebar();
+    });
+
     // Proximity trigger instan tanpa delay: langsung buka saat mendekat & langsung tutup saat menjauh
     document.addEventListener('mousemove', (e) => {
         if (!isDesktopViewport() || !_desktopSidebarAutoHover) return;
         if (document.body.classList.contains('table-drag-panning')) return;
+        if (Date.now() < suppressExpandUntil) return;
+        if ((e.clientX === 0 && e.clientY === 0) || e.clientY < 8) return;
         const expanded = sidebar.classList.contains('is-sidebar-expanded');
         if (!expanded) {
             if (e.clientX <= 76 || (e.clientX <= 92 && e.movementX < 0)) {
@@ -2789,6 +2851,7 @@ function initDesktopHoverSidebar() {
     // Aksesibilitas keyboard (hanya untuk Tab keyboard :focus-visible agar klik mouse tidak menahan close)
     sidebar.addEventListener('focusin', (e) => {
         if (!_desktopSidebarAutoHover) return;
+        if (Date.now() < suppressExpandUntil) return;
         if (e.target && typeof e.target.matches === 'function' && e.target.matches(':focus-visible')) {
             expandSidebar();
         }
@@ -2803,9 +2866,64 @@ function initDesktopHoverSidebar() {
     });
 
     window.addEventListener('blur', () => {
-        isPointerInside = false;
-        collapseSidebar();
+        forceResetClosedOnReturn();
     });
+
+    window.addEventListener('focus', () => {
+        forceResetClosedOnReturn();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        forceResetClosedOnReturn();
+    });
+}
+
+function initMobileBottomNavScrollAutoHide() {
+    if (typeof window === 'undefined' || window.__pantauMobDockScrollInit) return;
+    window.__pantauMobDockScrollInit = true;
+
+    let lastY = window.scrollY || window.pageYOffset || 0;
+    let rafId = 0;
+    let isHidden = false;
+
+    const setHidden = (nextHidden) => {
+        if (isHidden === nextHidden) return;
+        isHidden = nextHidden;
+        const nav = document.getElementById('mobile-bottom-nav');
+        if (!nav) return;
+        nav.classList.toggle('mob-dock-scroll-hidden', nextHidden);
+    };
+    window.__pantauMobDockSetHidden = setHidden;
+
+    const onScrollTick = () => {
+        rafId = 0;
+        if (window.innerWidth >= 1024) {
+            setHidden(false);
+            lastY = window.scrollY || 0;
+            return;
+        }
+        const currY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+        const delta = currY - lastY;
+
+        if (currY <= 24) {
+            setHidden(false);
+        } else if (delta > 10 && currY > 48) {
+            setHidden(true);
+        } else if (delta < -3) {
+            setHidden(false);
+        }
+        lastY = currY;
+    };
+
+    window.addEventListener('scroll', () => {
+        if (!rafId) rafId = window.requestAnimationFrame(onScrollTick);
+    }, { passive: true });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initMobileBottomNavScrollAutoHide);
+} else {
+    initMobileBottomNavScrollAutoHide();
 }
 
 /* =====================================================================
@@ -4364,7 +4482,7 @@ function ensureMobileNotifBellButton() {
         btn.id = 'btn-mobile-notif-bell';
         btn.title = 'Notifikasi Informasi & Masa Berlaku Dokumen';
         btn.setAttribute('onclick', 'togglePantauNotifDrawer()');
-        btn.className = 'w-8 h-8 rounded-xl border border-gray-200 bg-white/80 hover:bg-gray-50 text-gray-600 inline-flex items-center justify-center transition-colors shrink-0';
+        btn.className = 'w-8 h-8 rounded-xl bg-transparent border-0 text-gray-700 inline-flex items-center justify-center transition-colors shrink-0';
         btn.innerHTML = '<i class="fa-regular fa-bell text-xs"></i><span id="mobile-notif-badge" class="hidden">0</span>';
     }
 

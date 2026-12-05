@@ -5370,11 +5370,18 @@ function getUnembeddedLegacyInfoLinks(item) {
     });
 }
 
-function formatNowWitaLabel() {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    return `Hari ini, ${hh}:${mm} WITA`;
+function formatNowWitaLabel(dateObj = new Date()) {
+    const dt = (dateObj instanceof Date && !isNaN(dateObj.getTime())) ? dateObj : new Date();
+    const wita = new Date(dt.getTime() + (8 * 3600 * 1000));
+    const months = (typeof MONTH_SHORT_ID !== 'undefined' && Array.isArray(MONTH_SHORT_ID))
+        ? MONTH_SHORT_ID
+        : ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const dd = String(wita.getUTCDate()).padStart(2, '0');
+    const mon = months[wita.getUTCMonth()] || '';
+    const yyyy = wita.getUTCFullYear();
+    const hh = String(wita.getUTCHours()).padStart(2, '0');
+    const mm = String(wita.getUTCMinutes()).padStart(2, '0');
+    return `${dd} ${mon} ${yyyy}, ${hh}:${mm} WITA`;
 }
 
 function getInfoCooldownMs(item) {
@@ -6599,6 +6606,90 @@ function syncInformasiUnreadBadges(visibleItems = null) {
     return unreadCount;
 }
 
+const expandedInfoDescIds = new Set();
+
+function ensureBerandaDateFilterInput() {
+    const catSel = document.getElementById('info-category-filter');
+    if (!catSel || !catSel.parentNode) return document.getElementById('info-date-filter');
+    let dateInp = document.getElementById('info-date-filter');
+    if (!dateInp) {
+        dateInp = document.createElement('input');
+        dateInp.type = 'date';
+        dateInp.id = 'info-date-filter';
+        dateInp.title = 'Filter Tanggal Posting';
+        dateInp.setAttribute('aria-label', 'Filter Tanggal Posting');
+        dateInp.className = 'rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500';
+        dateInp.addEventListener('change', () => {
+            renderInformasiSection();
+            if (typeof syncMobileFilterTriggerDots === 'function') syncMobileFilterTriggerDots();
+        });
+        catSel.insertAdjacentElement('afterend', dateInp);
+    }
+    return dateInp;
+}
+
+function getInfoItemWitaDateIso(item) {
+    if (item && item.createdAt) {
+        const dt = new Date(item.createdAt);
+        if (!isNaN(dt.getTime())) {
+            const wita = new Date(dt.getTime() + (8 * 3600 * 1000));
+            return wita.toISOString().slice(0, 10);
+        }
+    }
+    const lbl = String(item?.createdAtLabel || '').trim();
+    const m = lbl.match(/(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})/);
+    if (m) {
+        const monMap = { jan: '01', feb: '02', mar: '03', apr: '04', mei: '05', may: '05', jun: '06', jul: '07', agu: '08', aug: '08', sep: '09', okt: '10', oct: '10', nov: '11', des: '12', dec: '12' };
+        const mm = monMap[m[2].slice(0, 3).toLowerCase()];
+        if (mm) return `${m[3]}-${mm}-${m[1].padStart(2, '0')}`;
+    }
+    return '';
+}
+
+function toggleInfoPostDesc(postId, forceExpand = null, event = null) {
+    if (event && event.target && event.target.closest('a')) return;
+    const idKey = String(postId);
+    const pEl = document.getElementById(`info-desc-${idKey}`);
+    const moreBtn = document.getElementById(`info-desc-more-${idKey}`);
+    if (!pEl) return;
+    if (forceExpand === false && pEl.dataset.canCollapse !== '1') return;
+    const nextExpanded = (forceExpand === null) ? !expandedInfoDescIds.has(idKey) : Boolean(forceExpand);
+    if (nextExpanded) {
+        expandedInfoDescIds.add(idKey);
+        pEl.classList.remove('info-desc-clamped');
+        if (pEl.dataset.canCollapse === '1') pEl.classList.add('cursor-pointer');
+        if (moreBtn) moreBtn.classList.add('hidden');
+    } else {
+        expandedInfoDescIds.delete(idKey);
+        pEl.classList.add('info-desc-clamped');
+        pEl.classList.remove('cursor-pointer');
+        if (moreBtn && pEl.dataset.canCollapse === '1') moreBtn.classList.remove('hidden');
+    }
+}
+
+function syncInfoDescClampOverflow() {
+    document.querySelectorAll('[data-info-desc-id]').forEach((pEl) => {
+        const idKey = pEl.getAttribute('data-info-desc-id');
+        const moreBtn = document.getElementById(`info-desc-more-${idKey}`);
+        if (!moreBtn) return;
+        const wasExpanded = expandedInfoDescIds.has(idKey);
+        if (wasExpanded) pEl.classList.add('info-desc-clamped');
+        const overflows = (pEl.scrollHeight - pEl.clientHeight) > 3;
+        if (wasExpanded) pEl.classList.remove('info-desc-clamped');
+        pEl.dataset.canCollapse = overflows ? '1' : '0';
+        if (overflows && !wasExpanded) {
+            moreBtn.classList.remove('hidden');
+            pEl.classList.remove('cursor-pointer');
+        } else if (overflows && wasExpanded) {
+            moreBtn.classList.add('hidden');
+            pEl.classList.add('cursor-pointer');
+        } else {
+            moreBtn.classList.add('hidden');
+            pEl.classList.remove('cursor-pointer');
+        }
+    });
+}
+
 function renderInformasiSection() {
     const feedView = document.getElementById('informasi-feed-view');
     const chatView = document.getElementById('informasi-chat-view');
@@ -6641,11 +6732,14 @@ function renderInformasiSection() {
     if (titleEl && currentSection === 'informasi') titleEl.textContent = 'Beranda';
     if (!container) return;
 
+    ensureBerandaDateFilterInput();
     const query = (document.getElementById('info-search')?.value || '').trim().toLowerCase();
     const catFilter = document.getElementById('info-category-filter')?.value || 'all';
+    const dateFilter = String(document.getElementById('info-date-filter')?.value || '').trim();
 
     const filtered = visibleAll.filter(item => {
         if (catFilter !== 'all' && item.kategori !== catFilter) return false;
+        if (dateFilter && getInfoItemWitaDateIso(item) !== dateFilter) return false;
         if (!query) return true;
         const audText = item.audiensAll ? 'semua karyawan' : (item.audiens || []).join(' ').toLowerCase();
         return (
@@ -6774,9 +6868,10 @@ function renderInformasiSection() {
                                     </div>
                                 </div>
 
-                                <!-- Konten Postingan (Proporsional & Kompak) -->
+                                <!-- Konten Postingan (Proporsional & Kompak; clamp 9 baris + Selengkapnya...) -->
                                 <h4 class="text-[11px] sm:text-[11.5px] font-bold text-gray-900 leading-snug tracking-tight mt-1.5">${escapeHtml(item.judul)}</h4>
-                                <p class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line break-words">${linkifyInfoText(item.deskripsi, 'light')}</p>
+                                <p id="info-desc-${item.id}" data-info-desc-id="${item.id}" onclick="if(expandedInfoDescIds.has('${item.id}')) toggleInfoPostDesc('${item.id}', false, event)" class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line break-words ${expandedInfoDescIds.has(String(item.id)) ? 'cursor-pointer' : 'info-desc-clamped'}">${linkifyInfoText(item.deskripsi, 'light')}</p>
+                                <button type="button" id="info-desc-more-${item.id}" onclick="toggleInfoPostDesc('${item.id}', true, event)" class="hidden mt-0.5 text-[10px] sm:text-[10.5px] font-semibold text-teal-600 hover:underline focus:outline-none">Selengkapnya...</button>
                                 ${photosHtml}
                                 ${linksHtml}
 
@@ -6797,6 +6892,7 @@ function renderInformasiSection() {
     }).join('');
 
     syncInfoCooldownTicker();
+    requestAnimationFrame(syncInfoDescClampOverflow);
 }
 
 function openInfoChatRoom(infoId) {
@@ -7224,6 +7320,7 @@ async function handleInformasiSubmit(event) {
                 chatCooldownValue: rawCooldown,
                 chatCooldownUnit,
                 createdBy: profile.nama,
+                createdAt: new Date().toISOString(),
                 createdAtLabel: formatNowWitaLabel(),
                 editedBy: '',
                 likes: [],
