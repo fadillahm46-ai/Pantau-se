@@ -130,7 +130,7 @@ async function sendToSubscriptions(
             keys: { p256dh: sub.p256dh, auth: sub.auth }
           },
           bodyStr,
-          { TTL: 86400 }
+          { TTL: 86400, urgency: 'high' }
         );
         sent++;
       } catch (err: unknown) {
@@ -244,6 +244,7 @@ Deno.serve(async (req) => {
         icon: './icons/icon-192.png',
         badge: './icons/icon-192.png',
         tag: `beranda-${infoId || Date.now()}`,
+        renotify: true,
         data: { targetSection: 'informasi', infoId }
       };
 

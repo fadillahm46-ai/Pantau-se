@@ -560,7 +560,7 @@ function classifyLiftingDeptGroup(row) {
     return 'Non Plant PPA';
 }
 
-const LIFTING_SCHEDULE_RULE_HOURS = 6;
+const LIFTING_SCHEDULE_RULE_HOURS = 4;
 const LIFTING_SCHEDULE_RULE_MS = LIFTING_SCHEDULE_RULE_HOURS * 60 * 60 * 1000;
 
 function isLiftingPpaPlantRow(row) {
@@ -612,19 +612,19 @@ function classifyLiftingDelay(row) {
         }
     }
 
-    // Aturan 6 jam dari jam request:
-    //   targetMs = max(planMs, reqMs + 6 jam)
-    //   - Jika user req jam 10:00 dan planning 13:00 (< 6 jam -> Unschedule),
-    //     batas no-delay mengikuti aturan 6 jam (16:00): dikerjakan jam 15:00 = NO DELAY;
-    //     dikerjakan jam 16:30 = DELAY <1 HOUR (+30m); dikerjakan jam 17:15 = DELAY BY CT (+1:15).
-    const rule6hMs = reqMs !== null ? (reqMs + LIFTING_SCHEDULE_RULE_MS) : null;
+    // Aturan 4 jam dari jam request:
+    //   targetMs = max(planMs, reqMs + 4 jam)
+    //   - Jika user req jam 10:00 dan planning 12:00 (< 4 jam -> Unschedule),
+    //     batas no-delay mengikuti aturan 4 jam (14:00): dikerjakan jam 13:30 = NO DELAY;
+    //     dikerjakan jam 14:30 = DELAY <1 HOUR (+30m); dikerjakan jam 15:15 = DELAY BY CT (+1:15).
+    const rule4hMs = reqMs !== null ? (reqMs + LIFTING_SCHEDULE_RULE_MS) : null;
     let targetMs = null;
-    if (planMs !== null && rule6hMs !== null) {
-        targetMs = Math.max(planMs, rule6hMs);
+    if (planMs !== null && rule4hMs !== null) {
+        targetMs = Math.max(planMs, rule4hMs);
     } else if (planMs !== null) {
         targetMs = planMs;
-    } else if (rule6hMs !== null) {
-        targetMs = rule6hMs;
+    } else if (rule4hMs !== null) {
+        targetMs = rule4hMs;
     }
 
     if (actMs !== null && targetMs !== null) {
@@ -858,9 +858,11 @@ function renderKpiSeLiftingDashboard() {
                                     <tbody class="divide-y divide-gray-100">
                                         ${topComp.length ? topComp.map((c, i) => `
                                             <tr>
-                                                <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap">
-                                                    <span class="w-2 h-2 rounded-xs shrink-0" style="background:${compColors[i % compColors.length]}"></span>
-                                                    <span>${escapeHtml(c.name)}</span>
+                                                <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">
+                                                    <span class="inline-flex items-center gap-1.5">
+                                                        <span class="w-2 h-2 rounded-xs shrink-0" style="background:${compColors[i % compColors.length]}"></span>
+                                                        <span>${escapeHtml(c.name)}</span>
+                                                    </span>
                                                 </td>
                                                 <td class="py-1.5 px-1.5 text-right font-semibold text-gray-600">${Math.round((c.count / totalCompOrders) * 100)}%</td>
                                                 <td class="py-1.5 px-1.5 text-right font-mono font-bold text-gray-800">${(c.mins / 60).toFixed(1)}J</td>
@@ -936,7 +938,7 @@ function renderKpiSeLiftingDashboard() {
                             </div>
                         </div>
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between">
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&ge; 6 Jam) vs Unscheduled (&lt; 6 Jam)</p>
+                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&ge; 4 Jam) vs Unscheduled (&lt; 4 Jam)</p>
                             <div class="relative h-32 w-full flex-1">
                                 <canvas id="kpi-lift-sch-bar"></canvas>
                             </div>
@@ -971,21 +973,21 @@ function renderKpiSeLiftingDashboard() {
                                     </thead>
                                     <tbody class="divide-y divide-gray-100">
                                         <tr>
-                                            <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap"><span class="w-2 h-2 rounded-xs bg-[#16A34A]"></span>NO DELAY</td>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#16A34A] shrink-0"></span><span>NO DELAY</span></span></td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.nodelay.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.nodelay.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${wkDelay.pctNoDelay.toFixed(1)}%</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${mtdDelay.pctNoDelay.toFixed(1)}%</td>
                                         </tr>
                                         <tr>
-                                            <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap"><span class="w-2 h-2 rounded-xs bg-[#EA580C]"></span>DELAY &lt;1 HOUR</td>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#EA580C] shrink-0"></span><span>DELAY &lt;1 HOUR</span></span></td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.under1h.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.under1h.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-orange-600">${wkDelay.pctUnder1h.toFixed(1)}%</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-orange-600">${mtdDelay.pctUnder1h.toFixed(1)}%</td>
                                         </tr>
                                         <tr>
-                                            <td class="py-1.5 px-2 font-bold text-gray-800 flex items-center gap-1.5 whitespace-nowrap"><span class="w-2 h-2 rounded-xs bg-[#EF4444]"></span>DELAY BY CT</td>
+                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#EF4444] shrink-0"></span><span>DELAY BY CT</span></span></td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.delayct.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.delayct.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-red-600">${wkDelay.pctDelayCt.toFixed(1)}%</td>
@@ -1174,7 +1176,7 @@ function renderKpiSeLiftingDashboard() {
         kpiSeChartInstances.liftSchBar = new Chart(c5.getContext('2d'), {
             type: 'bar',
             data: {
-                labels: ['SCH (≥ 6 JAM)', 'UNSCH (< 6 JAM)'],
+                labels: ['SCH (≥ 4 JAM)', 'UNSCH (< 4 JAM)'],
                 datasets: [{
                     data: [schCount, unschCount],
                     backgroundColor: ['#10B981', '#F43F5E'],
