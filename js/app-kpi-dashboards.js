@@ -580,63 +580,18 @@ function getLiftingRequestAndPlanMs(row) {
     let planMs = null;
     if (baseDateIso && kpiParseTimeToMinutes(row?.jamPelaksanaan) !== null) {
         planMs = kpiParseFullDateTimeMs(baseDateIso, row.jamPelaksanaan);
-        // Shift 2 lintas tengah malam (mis. req 28 Nov 21:00, plan 01:00 -> 29 Nov 01:00)
-        if (reqMs !== null && planMs !== null && planMs < reqMs - (60 * 60 * 1000)) {
-            planMs += 86400000;
-        }
     }
     return { reqMs, planMs, baseDateIso };
 }
 
 function classifyLiftingDelay(row) {
     const actTimeMin = kpiParseTimeToMinutes(row?.jamStartAktual);
-    if (actTimeMin === null) {
-        return { bucket: 'nodelay', delayMin: 0 };
-    }
-
-    const { reqMs, planMs, baseDateIso } = getLiftingRequestAndPlanMs(row);
-
-    // Hitung timestamp mulai aktual (mendukung format tanggal+jam maupun jam saja + shift malam lintas tengah malam)
-    let actMs = null;
-    if (kpiParseDateIso(row.jamStartAktual)) {
-        actMs = kpiParseFullDateTimeMs(row.jamStartAktual);
-    } else if (baseDateIso) {
-        actMs = kpiParseFullDateTimeMs(baseDateIso, row.jamStartAktual);
-        if (actMs !== null) {
-            if (reqMs !== null && actMs < reqMs - (60 * 60 * 1000)) {
-                actMs += 86400000;
-            } else if (reqMs === null && planMs !== null) {
-                if (actMs < planMs - (12 * 60 * 60 * 1000)) actMs += 86400000;
-                else if (actMs > planMs + (12 * 60 * 60 * 1000)) actMs -= 86400000;
-            }
-        }
-    }
-
-    // Aturan 4 jam dari jam request:
-    //   targetMs = max(planMs, reqMs + 4 jam)
-    //   - Jika user req jam 10:00 dan planning 12:00 (< 4 jam -> Unschedule),
-    //     batas no-delay mengikuti aturan 4 jam (14:00): dikerjakan jam 13:30 = NO DELAY;
-    //     dikerjakan jam 14:30 = DELAY <1 HOUR (+30m); dikerjakan jam 15:15 = DELAY BY CT (+1:15).
-    const rule4hMs = reqMs !== null ? (reqMs + LIFTING_SCHEDULE_RULE_MS) : null;
-    let targetMs = null;
-    if (planMs !== null && rule4hMs !== null) {
-        targetMs = Math.max(planMs, rule4hMs);
-    } else if (planMs !== null) {
-        targetMs = planMs;
-    } else if (rule4hMs !== null) {
-        targetMs = rule4hMs;
-    }
-
-    if (actMs !== null && targetMs !== null) {
-        const diffMin = Math.round((actMs - targetMs) / 60000);
-        if (diffMin <= 0) return { bucket: 'nodelay', delayMin: 0 };
-        if (diffMin < 60) return { bucket: 'under1h', delayMin: diffMin };
-        return { bucket: 'delayct', delayMin: diffMin };
-    }
-
-    // Fallback bila tanggal tidak lengkap: bandingkan jam saja
     const planMin = kpiParseTimeToMinutes(row?.jamPelaksanaan);
-    if (planMin === null) return { bucket: 'nodelay', delayMin: 0 };
+    if (actTimeMin === null || planMin === null) {
+        return null;
+    }
+
+    // Bandingkan langsung Jam Start Aktual terhadap Jam Pelaksanaan (selaras dengan aplikasi utama)
     let diff = actTimeMin - planMin;
     if (diff < -720) diff += 1440;
     if (diff > 720) diff -= 1440;
@@ -649,7 +604,7 @@ function isLiftingScheduled(row) {
     const { reqMs, planMs } = getLiftingRequestAndPlanMs(row);
     if (reqMs !== null && planMs !== null) {
         const diffHrs = (planMs - reqMs) / (1000 * 60 * 60);
-        return diffHrs >= LIFTING_SCHEDULE_RULE_HOURS;
+        return diffHrs > LIFTING_SCHEDULE_RULE_HOURS;
     }
     const kat = String(row.kategori || '').toLowerCase();
     if (kat.includes('unsched') || kat.includes('urgent') || kat.includes('dadak')) return false;
@@ -767,13 +722,17 @@ function renderKpiSeLiftingDashboard() {
             under1h: { count: 0, mins: 0 },
             delayct: { count: 0, mins: 0 }
         };
+        let counted = 0;
         active.forEach(r => {
-            const { bucket, delayMin } = classifyLiftingDelay(r);
+            const res = classifyLiftingDelay(r);
+            if (!res) return;
+            const { bucket, delayMin } = res;
             const durMin = kpiParseDurationToMinutes(r.durasiAktual || r.durasiRequest, r.jamStartAktual, r.jamEndAktual);
             out[bucket].count++;
             out[bucket].mins += bucket === 'nodelay' ? durMin : delayMin;
+            counted++;
         });
-        const total = active.length;
+        const total = counted;
         const pct = (n) => total > 0 ? Number(((n / total) * 100).toFixed(1)) : 0;
         const totalDelayMins = out.under1h.mins + out.delayct.mins;
         const avgDelayMin = total > 0 ? Math.round(totalDelayMins / total) : 0;
