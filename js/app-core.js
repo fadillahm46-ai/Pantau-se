@@ -6332,3 +6332,170 @@ async function handleKomisioningExcelImport() {
         await task();
     }
 }
+
+/* ============================================================
+   DESKTOP SIDEBAR MENU SEARCH (DI BAWAH LOGO PANTAUSE)
+   ============================================================ */
+function filterDesktopSidebarMenu(rawQuery) {
+    const sidebar = document.getElementById('desktop-sidebar');
+    const nav = sidebar ? sidebar.querySelector('nav.sidebar-nav-scroll') : null;
+    if (!nav) return;
+
+    const q = String(rawQuery || '').trim().toLowerCase();
+    const clearBtn = document.getElementById('desktop-sidebar-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', q.length === 0);
+
+    const caption = nav.querySelector('.sidebar-menu-caption');
+    const emptyEl = document.getElementById('desktop-sidebar-search-empty');
+    const children = Array.from(nav.children).filter(el =>
+        el !== caption && el !== emptyEl && !el.matches('hr')
+    );
+
+    if (!q) {
+        children.forEach(el => {
+            el.removeAttribute('data-menu-search-hidden');
+            el.querySelectorAll('[data-menu-search-hidden]').forEach(n => n.removeAttribute('data-menu-search-hidden'));
+            el.querySelectorAll('[data-menu-search-expanded]').forEach(n => n.removeAttribute('data-menu-search-expanded'));
+        });
+        if (emptyEl) emptyEl.classList.add('hidden');
+        return;
+    }
+
+    let visibleCount = 0;
+    children.forEach(el => {
+        if (el.classList.contains('hidden')) return;
+
+        // Top-level standalone button (Beranda, Master Data, Tema, dll.)
+        if (el.tagName === 'BUTTON') {
+            const label = String(el.textContent || '').toLowerCase();
+            const isMatch = label.includes(q);
+            if (isMatch) {
+                el.removeAttribute('data-menu-search-hidden');
+                visibleCount++;
+            } else {
+                el.setAttribute('data-menu-search-hidden', '1');
+            }
+            return;
+        }
+
+        // Expandable sidebar group (Dashboard, Data Manpower, Performa, Utilitas, Operasional, Roster)
+        const mainBtn = el.querySelector(':scope > button.nav-sidebar-item');
+        const submenu = el.querySelector(':scope > [id$="-submenu"]');
+        if (!mainBtn || mainBtn.classList.contains('hidden')) return;
+
+        const parentLabel = String(mainBtn.textContent || '').toLowerCase();
+        const parentMatch = parentLabel.includes(q);
+        const subBtns = submenu
+            ? Array.from(submenu.querySelectorAll('button')).filter(b => !b.classList.contains('hidden'))
+            : [];
+
+        let matchedSubCount = 0;
+        subBtns.forEach(subBtn => {
+            const subLabel = String(subBtn.textContent || '').toLowerCase();
+            const subMatch = parentMatch || subLabel.includes(q);
+            if (subMatch) {
+                subBtn.removeAttribute('data-menu-search-hidden');
+                matchedSubCount++;
+            } else {
+                subBtn.setAttribute('data-menu-search-hidden', '1');
+            }
+        });
+
+        if (parentMatch || matchedSubCount > 0) {
+            el.removeAttribute('data-menu-search-hidden');
+            if (submenu && subBtns.length > 0) {
+                submenu.setAttribute('data-menu-search-expanded', '1');
+            }
+            visibleCount++;
+        } else {
+            el.setAttribute('data-menu-search-hidden', '1');
+            if (submenu) submenu.removeAttribute('data-menu-search-expanded');
+        }
+    });
+
+    if (emptyEl) emptyEl.classList.toggle('hidden', visibleCount > 0);
+}
+
+function clearDesktopSidebarMenuSearch(focusBack = false) {
+    const input = document.getElementById('desktop-sidebar-menu-search');
+    if (input) {
+        input.value = '';
+        if (focusBack) input.focus();
+    }
+    filterDesktopSidebarMenu('');
+}
+
+function initDesktopSidebarMenuSearch() {
+    const sidebar = document.getElementById('desktop-sidebar');
+    if (!sidebar || document.getElementById('desktop-sidebar-search-wrap')) return;
+    const nav = sidebar.querySelector('nav.sidebar-nav-scroll');
+    if (!nav) return;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'desktop-sidebar-search-wrap';
+    wrap.className = 'sidebar-menu-search-wrap shrink-0 px-2.5 pt-2.5 pb-1';
+    wrap.innerHTML = `
+        <div class="sidebar-menu-search-box relative flex items-center">
+            <i class="fa-solid fa-magnifying-glass sidebar-menu-search-icon absolute left-2.5 text-[11px] pointer-events-none"></i>
+            <input id="desktop-sidebar-menu-search" type="text" autocomplete="off" spellcheck="false"
+                placeholder="Cari menu..." aria-label="Cari menu sidebar"
+                class="sidebar-menu-search-input w-full pl-7 pr-6 py-1.5 rounded-xl text-xs focus:outline-none transition-all">
+            <button type="button" id="desktop-sidebar-search-clear" title="Hapus pencarian"
+                class="hidden absolute right-1.5 w-4 h-4 rounded-full inline-flex items-center justify-center text-[10px] opacity-70 hover:opacity-100 focus:outline-none">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+    `;
+    sidebar.insertBefore(wrap, nav);
+
+    let emptyEl = document.getElementById('desktop-sidebar-search-empty');
+    if (!emptyEl) {
+        emptyEl = document.createElement('div');
+        emptyEl.id = 'desktop-sidebar-search-empty';
+        emptyEl.className = 'hidden px-2.5 py-4 text-center text-[11px] text-gray-400';
+        emptyEl.innerHTML = '<i class="fa-solid fa-magnifying-glass block mb-1 opacity-50"></i>Menu tidak ditemukan';
+        nav.appendChild(emptyEl);
+    }
+
+    const input = document.getElementById('desktop-sidebar-menu-search');
+    const clearBtn = document.getElementById('desktop-sidebar-search-clear');
+    if (input) {
+        input.addEventListener('input', (e) => filterDesktopSidebarMenu(e.target.value));
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                clearDesktopSidebarMenuSearch(false);
+                input.blur();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const firstSub = nav.querySelector('[data-menu-search-expanded="1"] button:not(.hidden):not([data-menu-search-hidden="1"])');
+                const firstMain = nav.querySelector(':scope > button.nav-sidebar-item:not(.hidden):not([data-menu-search-hidden="1"]), :scope > div:not(.hidden):not([data-menu-search-hidden="1"]) > button.nav-sidebar-item:not(.hidden)');
+                const target = firstSub || firstMain;
+                if (target) {
+                    target.click();
+                    clearDesktopSidebarMenuSearch(false);
+                }
+            }
+        });
+    }
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => clearDesktopSidebarMenuSearch(true));
+    }
+
+    // Otomatis bersihkan pencarian saat salah satu submenu atau tombol navigasi diklik
+    nav.addEventListener('click', (e) => {
+        const inp = document.getElementById('desktop-sidebar-menu-search');
+        if (!inp || !inp.value.trim()) return;
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        if (btn.matches('[data-subnav], [data-subnav-manpower], [data-subnav-performa], [data-subnav-utilitas], [data-subnav-operasional], [data-subnav-roster]') || !btn.querySelector('i[id$="-chevron"]')) {
+            setTimeout(() => clearDesktopSidebarMenuSearch(false), 60);
+        }
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDesktopSidebarMenuSearch);
+} else {
+    initDesktopSidebarMenuSearch();
+}

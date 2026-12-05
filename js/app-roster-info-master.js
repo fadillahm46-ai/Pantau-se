@@ -814,6 +814,19 @@ function matchesRosterSubMenu(jabatan, subMenuKey) {
     return cfg.match(String(jabatan || '').trim().toLowerCase());
 }
 
+const OILMAN_REQUIRED_AREA_UNITS = [
+    { no_unit: 'W1', model_tipe: 'Oil Storage / Workshop Wheel 1', minMp: 2, isArea: true },
+    { no_unit: 'W2', model_tipe: 'Oil Storage / Workshop Wheel 2', minMp: 2, isArea: true },
+    { no_unit: 'HL', model_tipe: 'Workshop Hauling', minMp: 2, isArea: true },
+    { no_unit: 'PU', model_tipe: 'Pitstop KGU Utara', minMp: 2, isArea: true },
+    { no_unit: 'HU', model_tipe: 'Pitstop Hauling KGU Utara', minMp: 1, isArea: true },
+    { no_unit: 'PT', model_tipe: 'Pitstop KGU Tengah', minMp: 2, isArea: true },
+    { no_unit: 'PR', model_tipe: 'Pitstop Track KGU Tengah', minMp: 1, isArea: true },
+    { no_unit: 'PS', model_tipe: 'Pitstop KGU Selatan', minMp: 1, isArea: true },
+    { no_unit: 'SP', model_tipe: 'WS Support Temp', minMp: 1, isArea: true },
+    { no_unit: 'TA', model_tipe: 'WS Track Assembly', minMp: 2, isArea: true }
+];
+
 function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
     const normKey = normalizeRosterSubMenuKey(subMenuKey);
     const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
@@ -826,10 +839,25 @@ function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
             .filter(k => k && k !== '-')
     );
 
-    return komisioningState.filter(u => {
+    const matched = komisioningState.filter(u => {
         const uKey = normalizeUnitKey(u.no_unit);
         return assignedKeys.has(uKey) || (typeof cfg.unitMatch === 'function' && cfg.unitMatch(u));
     });
+
+    if (normKey === 'oilman') {
+        const existingKeys = new Set(matched.map(u => normalizeUnitKey(u.no_unit)));
+        const withAreas = [...matched];
+        OILMAN_REQUIRED_AREA_UNITS.forEach(area => {
+            const aKey = normalizeUnitKey(area.no_unit);
+            if (!existingKeys.has(aKey)) {
+                existingKeys.add(aKey);
+                withAreas.push(area);
+            }
+        });
+        return withAreas;
+    }
+
+    return matched;
 }
 
 function getRosterActiveMonthYear() {
@@ -948,6 +976,53 @@ function getFilteredRosterRows() {
     });
 }
 
+function ensureRosterDayFilterSelect(daysInMonth, monthIdx, year) {
+    const yearSel = document.getElementById('roster-filter-year');
+    if (!yearSel || !yearSel.parentNode) return null;
+    let daySel = document.getElementById('roster-filter-day');
+    if (!daySel) {
+        daySel = document.createElement('select');
+        daySel.id = 'roster-filter-day';
+        daySel.title = 'Filter kolom tanggal tertentu di Roster ALL';
+        daySel.className = 'rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-[10px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500';
+        daySel.addEventListener('change', () => renderRosterTable());
+        yearSel.insertAdjacentElement('afterend', daySel);
+    }
+    const sig = `${year}-${monthIdx}-${daysInMonth}`;
+    if (daySel.dataset.optionsSig !== sig) {
+        const prevVal = daySel.value || 'all';
+        const dayNames = (typeof DAYS_SHORT_ID !== 'undefined' && Array.isArray(DAYS_SHORT_ID))
+            ? DAYS_SHORT_ID
+            : ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+        let html = '<option value="all">Semua Tgl</option>';
+        for (let d = 1; d <= daysInMonth; d++) {
+            const dow = new Date(year, monthIdx, d).getDay();
+            html += `<option value="${d}">Tgl ${d} (${dayNames[dow] || ''})</option>`;
+        }
+        daySel.innerHTML = html;
+        daySel.dataset.optionsSig = sig;
+        const prevNum = parseInt(prevVal, 10);
+        if (prevVal !== 'all' && Number.isInteger(prevNum) && prevNum >= 1 && prevNum <= daysInMonth) {
+            daySel.value = String(prevNum);
+        } else {
+            daySel.value = 'all';
+        }
+    }
+    return daySel;
+}
+
+function getRosterVisibleDays(daysInMonth) {
+    const daySel = document.getElementById('roster-filter-day');
+    const raw = daySel ? String(daySel.value || 'all') : 'all';
+    if (raw !== 'all') {
+        const num = parseInt(raw, 10);
+        if (Number.isInteger(num) && num >= 1 && num <= daysInMonth) {
+            return [num];
+        }
+    }
+    return Array.from({ length: daysInMonth }, (_, i) => i + 1);
+}
+
 function renderRosterShiftSummaryFooter(displayRows = null) {
     const tfoot = document.getElementById('roster-table-foot');
     if (!tfoot) return;
@@ -960,7 +1035,7 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const monthName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[monthIdx]) ? MONTH_NAMES_ID[monthIdx] : '';
-    const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+    const days = getRosterVisibleDays(daysInMonth);
 
     const shift1Counts = new Array(daysInMonth + 1).fill(0);
     const shift2Counts = new Array(daysInMonth + 1).fill(0);
@@ -1408,7 +1483,8 @@ function renderRosterTable() {
     if (tableEl) tableEl.dataset.manualPagination = 'true';
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
-    const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+    ensureRosterDayFilterSelect(daysInMonth, monthIdx, year);
+    const days = getRosterVisibleDays(daysInMonth);
 
     renderRosterLegend();
 
@@ -1499,7 +1575,7 @@ function renderRosterTable() {
         rosterTablePage = 1;
         const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'kategori ini';
         const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
-        tbody.innerHTML = `<tr><td colspan="${daysInMonth + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>.${isViewOnlyUser ? '' : ' Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.'}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${days.length + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>.${isViewOnlyUser ? '' : ' Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.'}</td></tr>`;
         renderRosterShiftSummaryFooter([]);
         if (tableEl && typeof renderSharedPaginationBar === 'function') {
             renderSharedPaginationBar(tableEl, 0, 1, rosterTablePageSize, () => { });
@@ -1510,7 +1586,8 @@ function renderRosterTable() {
     }
 
     const searchQuery = (document.getElementById('roster-search')?.value || '').trim().toLowerCase();
-    const pageSig = `${ymKey}|${activeRosterSubMenu}|${searchQuery}|${rosterSortState.column || ''}|${rosterSortState.direction || ''}|${rows.length}`;
+    const daySig = days.length === 1 ? `d${days[0]}` : 'all';
+    const pageSig = `${ymKey}|${daySig}|${activeRosterSubMenu}|${searchQuery}|${rosterSortState.column || ''}|${rosterSortState.direction || ''}|${rows.length}`;
     if (pageSig !== rosterTableLastSig) {
         rosterTablePage = 1;
         rosterTableLastSig = pageSig;
@@ -2332,50 +2409,81 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
             }
         });
 
-        // Cek 2A: Unit Kosong sesuai kategori menu bar aktif
+        // Cek 2A: Unit / Area Kosong atau Kurang Manpower sesuai kategori menu bar aktif
         if (isAll || cfg.usesUnit) {
             scopedUnits.forEach(u => {
                 const uKey = canonicalizeRosterUnitKey(u.no_unit, scopeKey);
                 const skipShift2 = ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
                     || (scopeKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
                     || (scopeKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
-                const hasS1 = (unitCoverageByShift[uKey]?.['Shift 1']?.length || 0) > 0;
-                const hasS2 = skipShift2
-                    ? true
-                    : ((unitCoverageByShift[uKey]?.['Shift 2']?.length || 0) > 0);
+                const minRequired = (scopeKey === 'oilman' && Number(u.minMp) > 1) ? Number(u.minMp) : 1;
+                const s1List = unitCoverageByShift[uKey]?.['Shift 1'] || [];
+                const s2List = unitCoverageByShift[uKey]?.['Shift 2'] || [];
+                const countS1 = s1List.length;
+                const countS2 = s2List.length;
+                const hasS1 = countS1 >= minRequired;
+                const hasS2 = skipShift2 ? true : (countS2 >= minRequired);
+                const entityNoun = u.isArea ? 'area' : 'unit';
+                const reqSuffix = minRequired >= 2 ? ` (wajib ${minRequired} MP/shift)` : '';
 
                 if (!hasS1 && !hasS2) {
+                    const isPartial = minRequired >= 2 && (countS1 > 0 || countS2 > 0);
+                    const desc = isPartial
+                        ? `Manpower ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) kurang dari wajib ${minRequired} orang — Shift 1: ${countS1}/${minRequired} MP, Shift 2: ${countS2}/${minRequired} MP.`
+                        : `Tidak ada ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 & Shift 2${reqSuffix}.`;
                     alerts.push({
                         key: `${ymKey}::${scopeKey}::unit_kosong::${d}::ALL::${uKey}`,
                         type: 'unit_kosong',
+                        isPartial,
+                        quotaCount: minRequired >= 2 ? Math.min(countS1, countS2) : undefined,
+                        quotaMax: minRequired >= 2 ? minRequired : undefined,
+                        subInfo: isPartial ? `S1: ${countS1}/${minRequired} MP • S2: ${countS2}/${minRequired} MP (wajib ${minRequired} MP/shift)` : '',
                         day: d,
                         dayLabel,
                         unit: u.no_unit,
                         shift: 'Shift 1 & 2',
                         title: `${u.no_unit}`,
-                        desc: `Tidak ada ${roleWord} di unit ${u.no_unit} (${u.model_tipe}) pada Shift 1 & Shift 2.`
+                        desc
                     });
                 } else if (!hasS1) {
+                    const isPartial = minRequired >= 2 && countS1 > 0;
+                    const namesS1 = s1List.map(o => o.nama).join(', ');
+                    const desc = isPartial
+                        ? `Kurang ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 (Siang): baru ${countS1}/${minRequired} MP (${namesS1}) — wajib ${minRequired} orang.`
+                        : `Belum ada ${roleWord} aktif di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 (Siang)${minRequired >= 2 ? ` (wajib ${minRequired} MP)` : ''}.`;
                     alerts.push({
                         key: `${ymKey}::${scopeKey}::unit_kosong::${d}::S1::${uKey}`,
                         type: 'unit_kosong',
+                        isPartial,
+                        quotaCount: minRequired >= 2 ? countS1 : undefined,
+                        quotaMax: minRequired >= 2 ? minRequired : undefined,
+                        subInfo: isPartial ? `Terisi: ${namesS1} (kurang ${minRequired - countS1} MP)` : '',
                         day: d,
                         dayLabel,
                         unit: u.no_unit,
                         shift: 'Shift 1',
                         title: `${u.no_unit}`,
-                        desc: `Belum ada ${roleWord} aktif di unit ${u.no_unit} (${u.model_tipe}) pada Shift 1 (Siang).`
+                        desc
                     });
                 } else if (!hasS2) {
+                    const isPartial = minRequired >= 2 && countS2 > 0;
+                    const namesS2 = s2List.map(o => o.nama).join(', ');
+                    const desc = isPartial
+                        ? `Kurang ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 2 (Malam): baru ${countS2}/${minRequired} MP (${namesS2}) — wajib ${minRequired} orang.`
+                        : `Belum ada ${roleWord} aktif di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 2 (Malam)${minRequired >= 2 ? ` (wajib ${minRequired} MP)` : ''}.`;
                     alerts.push({
                         key: `${ymKey}::${scopeKey}::unit_kosong::${d}::S2::${uKey}`,
                         type: 'unit_kosong',
+                        isPartial,
+                        quotaCount: minRequired >= 2 ? countS2 : undefined,
+                        quotaMax: minRequired >= 2 ? minRequired : undefined,
+                        subInfo: isPartial ? `Terisi: ${namesS2} (kurang ${minRequired - countS2} MP)` : '',
                         day: d,
                         dayLabel,
                         unit: u.no_unit,
                         shift: 'Shift 2',
                         title: `${u.no_unit}`,
-                        desc: `Belum ada ${roleWord} aktif di unit ${u.no_unit} (${u.model_tipe}) pada Shift 2 (Malam).`
+                        desc
                     });
                 }
             });
@@ -2541,17 +2649,22 @@ function renderRosterInfoPanel() {
 
     listEl.innerHTML = visibleSlice.map(a => {
         const st = ALERT_STYLE[a.type] || ALERT_STYLE.unit_kosong;
-        const quotaBadge = a.type === 'double_setting' && Number.isFinite(a.quotaCount) && Number.isFinite(a.quotaMax)
-            ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300/70 text-amber-900 font-mono text-[8.5px] font-bold">${a.quotaCount}/${a.quotaMax} MP</span>`
+        const badgeLabel = (a.type === 'unit_kosong' && a.isPartial) ? 'Kurang MP' : st.label;
+        const quotaBadge = Number.isFinite(a.quotaCount) && Number.isFinite(a.quotaMax)
+            ? (a.type === 'double_setting'
+                ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300/70 text-amber-900 font-mono text-[8.5px] font-bold">${a.quotaCount}/${a.quotaMax} MP</span>`
+                : `<span class="px-1.5 py-0.5 rounded bg-red-100 border border-red-300/70 text-red-900 font-mono text-[8.5px] font-bold">${a.quotaCount}/${a.quotaMax} MP</span>`)
             : '';
         const compactSub = a.type === 'double_setting' && a.desc
             ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(String(a.desc).replace(/^(?:Bentrok|Melebihi kuota[^:]*)\s*(?:pada [^:]+)?:\s*/i, ''))}</p>`
-            : '';
+            : (a.subInfo
+                ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(a.subInfo)}</p>`
+                : '');
         return `
                     <div title="${escapeHtml(a.desc || '')}" class="p-2 rounded-xl border border-l-4 ${st.card} shadow-xs space-y-1">
                         <div class="flex items-start justify-between gap-1.5">
                             <div class="flex flex-wrap items-center gap-1 min-w-0">
-                                <span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${st.badge}">${st.label}</span>
+                                <span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${st.badge}">${badgeLabel}</span>
                                 <span class="px-1.5 py-0.5 rounded bg-white/80 border border-black/5 text-gray-600 font-mono text-[8.5px]">${escapeHtml(a.dayLabel)}</span>
                                 <span class="px-1.5 py-0.5 rounded bg-white/85 border border-teal-200/60 text-teal-700 text-[8.5px] font-semibold">${escapeHtml(a.shift)}</span>
                                 ${quotaBadge}

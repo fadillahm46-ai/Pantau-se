@@ -611,6 +611,51 @@ body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) [id$="-submenu"] {
     pointer-events: none !important;
 }
 
+/* Desktop Sidebar Menu Search Bar (di bawah logo PANTAUSE) */
+#desktop-sidebar [data-menu-search-hidden="1"] {
+    display: none !important;
+}
+
+#desktop-sidebar [data-menu-search-expanded="1"] {
+    display: block !important;
+}
+
+body.theme-glass #desktop-sidebar .sidebar-menu-search-wrap {
+    overflow: hidden;
+    max-height: 54px;
+    opacity: 1;
+    transition: max-height 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, padding 220ms ease;
+}
+
+body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-menu-search-wrap {
+    max-height: 0 !important;
+    opacity: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    pointer-events: none !important;
+}
+
+body.theme-glass #desktop-sidebar .sidebar-menu-search-input {
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(24, 24, 27, 0.10);
+    color: #18181B;
+}
+
+body.theme-glass #desktop-sidebar .sidebar-menu-search-input::placeholder {
+    color: #9CA3AF;
+}
+
+body.theme-glass #desktop-sidebar .sidebar-menu-search-input:focus {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: var(--theme-accent-500, #14B8A6);
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.16);
+}
+
+body.theme-glass #desktop-sidebar .sidebar-menu-search-icon,
+body.theme-glass #desktop-sidebar #desktop-sidebar-search-clear {
+    color: #6B7280;
+}
+
 body.theme-glass #desktop-sidebar .subnav-item,
 body.theme-glass #desktop-sidebar .subnav-manpower-item,
 body.theme-glass #desktop-sidebar .subnav-performa-item,
@@ -3319,6 +3364,27 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .subn
     background: rgba(255, 255, 255, 0.10);
     border-color: rgba(255, 255, 255, 0.14);
     color: #FFFFFF;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .sidebar-menu-search-input {
+    background: rgba(255, 255, 255, 0.07) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .sidebar-menu-search-input::placeholder {
+    color: #9CA3AF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .sidebar-menu-search-input:focus {
+    background: rgba(255, 255, 255, 0.11) !important;
+    border-color: rgba(182, 230, 130, 0.55) !important;
+    box-shadow: 0 0 0 2px rgba(182, 230, 130, 0.16) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .sidebar-menu-search-icon,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar #desktop-sidebar-search-clear {
+    color: #A1A1AA !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #desktop-sidebar .sidebar-footer-wrap {
