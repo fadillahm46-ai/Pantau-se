@@ -1203,13 +1203,12 @@ function renderRosterPersonalCalendar() {
             : `<p class="mt-0.5 text-[11px] lg:text-xs text-gray-400">Tidak ada tanggal merah nasional di bulan ini.</p>`;
 
         const indexNoteText = hasMasterHolidayInMonth
-            ? 'Note : jika ada izin atau sakit silahkan hitung secara manual.'
-            : 'Note : jika ada izin atau sakit dan tanggal merah nasional silahkan hitung secara manual.';
+            ? 'Catatan : jika ada izin atau sakit, silahkan dihitung secara manual.'
+            : 'Catatan : jika ada izin atau sakit dan tanggal merah nasional, silahkan dihitung secara manual.';
 
         const indexCardHtml = showIndexCard
             ? `<div id="roster-personal-index-card" class="rounded-xl bg-gray-50/90 border border-gray-200/80 px-3 py-2.5 text-[11px] lg:text-xs text-gray-700 leading-relaxed">
-                <p class="text-gray-600">Sesuai dengan roster</p>
-                <p class="text-gray-800 mt-0.5">Total indeks adalah <strong class="font-extrabold text-gray-950 font-mono text-[13px] lg:text-[14px]">${escapeHtml(totalIdxStr)}</strong></p>
+                <p class="text-gray-800">Total indeks adalah <strong class="font-extrabold text-gray-950 font-mono text-[13px] lg:text-[14px]">${escapeHtml(totalIdxStr)}</strong></p>
                 <p class="text-[10px] lg:text-[11px] text-gray-500 italic mt-1">${escapeHtml(indexNoteText)}</p>
             </div>`
             : '';
