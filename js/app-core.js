@@ -9,6 +9,15 @@ const APP_CONFIG = {
     GAS_API_TOKEN: _PANTAU_ENV.GAS_API_TOKEN || ''
 };
 
+// Muat modul P2H Siaga secara otomatis tanpa mengubah index.html
+if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
+    const p2hScript = document.createElement('script');
+    p2hScript.src = 'js/app-p2h.js?v=257';
+    p2hScript.defer = true;
+    p2hScript.setAttribute('data-pantau-p2h', '1');
+    document.head.appendChild(p2hScript);
+}
+
 /* =====================================================================
  * STATE APLIKASI GLOBAL
  * ===================================================================== */
@@ -911,6 +920,7 @@ const PAGE_META = {
     'utilitas:rental': { title: 'Utilitas & Operasi Unit — Rental BIB', subtitle: 'Pencatatan utilisasi & jadwal sewa unit lifting area BIB' },
     'utilitas:crane': { title: 'Utilitas & Operasi Unit — Time Frame Big Crane', subtitle: 'Monitoring status operasi, standby, dan maintenance Big Crane' },
     'utilitas:komisioning': { title: 'Utilitas & Operasi Unit — Data Komisioning Unit', subtitle: 'Monitoring masa berlaku komisioning BIB, TIA, dan TMA unit SE' },
+    'utilitas:p2h': { title: 'Utilitas & Operasi Unit — Approval P2H Siaga', subtitle: 'Pantau, pratinjau PDF, dan approval pemeriksaan P2H harian operator' },
     'operasional': { title: 'Operasional SE — Lubetruck / Watertruck', subtitle: 'Data operasional gabungan multi-sheet Lubetruck & Watertruck' },
     'operasional:lt-wt': { title: 'Operasional SE — Lubetruck / Watertruck', subtitle: 'Data operasional gabungan multi-sheet Lubetruck & Watertruck' },
     'operasional:lifting': { title: 'Operasional SE — Lifting', subtitle: 'Data WO & realisasi pekerjaan operasional Lifting SE' },
@@ -938,7 +948,7 @@ const PAGE_META = {
     'master:kode-spi': { title: 'Master Data — Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
     'master:tgl-merah': { title: 'Master Data — Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
     'master:link-dokumen': { title: 'Master Data — Link Tautan Dokumen', subtitle: 'Atur link tautan pengajuan Permit BIB & Permit TIA serta pantau bukti pengajuan karyawan' },
-    'searching': { title: 'Searching', subtitle: 'Cari menu, sub-menu, dan data karyawan lintas seluruh modul' },
+    'searching': { title: 'Cari', subtitle: 'Cari menu, sub-menu, tautan cepat, dan data lintas modul' },
     'profil': { title: 'Profil', subtitle: 'Informasi akun pengguna dan akses menu lainnya' }
 };
 
@@ -947,28 +957,106 @@ let activeRosterViewMode = 'roster-personal'; // 'roster-personal' | 'roster-all
 
 /* =====================================================================
  * 1B. NATIVE MOBILE BACK-GESTURE & BROWSER HISTORY STACK (SPA)
- *     - Beranda (depth 0) = Halaman Utama -> swipe back langsung tutup app
- *     - Setiap perpindahan menu/sub-menu/chat di-push agar swipe back
- *       kembali berurutan ke menu terakhir hingga Beranda.
+ *     - Mode HP di Halaman Utama (Beranda): 2x gesek/ketuk kembali untuk keluar
+ *       dengan pesan kecil "Ketuk lagi untuk keluar" sesuai tema (tidak mundur
+ *       ke menu-menu sebelumnya).
+ *     - Saat berada di menu selain Beranda, gesek kembali tetap mundur normal
+ *       hingga kembali ke Beranda.
  * ===================================================================== */
 let _pantauHistoryInitialized = false;
 let _pantauHistoryPushSupported = false;
 let _pantauHistoryDepth = 0;
 let _pantauHandlingPopState = false;
+let _pantauRewindingToHome = false;
+let _pantauExitConfirmTimer = null;
+let _pantauExitConfirmUntil = 0;
 let _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+
+function isPantauOnHomeRoot() {
+    return currentSection === 'informasi' && (typeof activeInfoChatId === 'undefined' || activeInfoChatId === null);
+}
+
+function isPantauMobileBackMode() {
+    return typeof window !== 'undefined' && window.innerWidth < 1024;
+}
+
+function showPantauExitHintToast(text = 'Ketuk lagi untuk keluar') {
+    if (typeof document === 'undefined') return;
+    let el = document.getElementById('pantau-exit-hint-toast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'pantau-exit-hint-toast';
+        el.className = 'pantau-exit-hint-toast';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        document.body.appendChild(el);
+    }
+    el.textContent = text;
+    // Paksa reflow agar transisi muncul selalu mulus
+    void el.offsetWidth;
+    el.classList.add('is-visible');
+}
+
+function hidePantauExitHintToast() {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('pantau-exit-hint-toast');
+    if (el) el.classList.remove('is-visible');
+}
+
+function cancelPantauExitConfirmAndRearm(shouldRearmHomeGuard = false) {
+    if (_pantauExitConfirmTimer) {
+        clearTimeout(_pantauExitConfirmTimer);
+        _pantauExitConfirmTimer = null;
+    }
+    _pantauExitConfirmUntil = 0;
+    hidePantauExitHintToast();
+    if (shouldRearmHomeGuard && _pantauHistoryPushSupported && isPantauMobileBackMode() && isPantauOnHomeRoot() && _pantauHistoryDepth === 0) {
+        const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+        try {
+            window.history.pushState(homeGuard, '');
+            _pantauHistoryDepth = 1;
+        } catch (_) { /* abaikan */ }
+    }
+}
+
+function armPantauDoubleBackExit() {
+    if (_pantauExitConfirmTimer) clearTimeout(_pantauExitConfirmTimer);
+    _pantauExitConfirmUntil = Date.now() + 2200;
+    showPantauExitHintToast('Ketuk lagi untuk keluar');
+    _pantauExitConfirmTimer = setTimeout(() => {
+        _pantauExitConfirmTimer = null;
+        _pantauExitConfirmUntil = 0;
+        hidePantauExitHintToast();
+        // Jika pengguna batal keluar dalam 2.2 detik dan masih di Halaman Utama, pasang lagi guard depth 1
+        if (_pantauHistoryPushSupported && isPantauMobileBackMode() && isPantauOnHomeRoot() && _pantauHistoryDepth === 0) {
+            const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+            try {
+                window.history.pushState(homeGuard, '');
+                _pantauHistoryDepth = 1;
+            } catch (_) { /* abaikan */ }
+        }
+    }, 2200);
+}
 
 function initPantauSpaHistory() {
     if (_pantauHistoryInitialized || typeof window === 'undefined') return;
     _pantauHistoryInitialized = true;
 
-    const rootState = { pantauNav: true, depth: 0, section: 'informasi', subSection: '', chatId: null };
+    const exitSentinel = { pantauNav: true, depth: 0, exitSentinel: true, section: 'informasi', subSection: '', chatId: null };
+    const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
     try {
-        window.history.replaceState(rootState, '');
+        window.history.replaceState(exitSentinel, '');
+        if (isPantauMobileBackMode()) {
+            window.history.pushState(homeGuard, '');
+            _pantauHistoryDepth = 1;
+        } else {
+            _pantauHistoryDepth = 0;
+        }
         _pantauHistoryPushSupported = true;
     } catch (_) {
         _pantauHistoryPushSupported = false;
+        _pantauHistoryDepth = 0;
     }
-    _pantauHistoryDepth = 0;
     _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
 
     window.addEventListener('popstate', (event) => {
@@ -978,6 +1066,29 @@ function initPantauSpaHistory() {
         if (typeof closePantauThemeModal === 'function') closePantauThemeModal();
 
         const st = event.state;
+
+        // Jika popstate berasal dari rewind internal kembali ke Halaman Utama, jangan tampilkan toast keluar
+        if (_pantauRewindingToHome) {
+            _pantauRewindingToHome = false;
+            const rewDepth = (st && st.pantauNav && Number.isFinite(Number(st.depth))) ? Math.max(0, Number(st.depth)) : (isPantauMobileBackMode() ? 1 : 0);
+            _pantauHistoryDepth = rewDepth;
+            return;
+        }
+
+        // Mode HP saat sedang di Halaman Utama (Beranda): jangan mundur ke menu lama; langsung aktifkan 2x gesek untuk keluar
+        if (isPantauMobileBackMode() && isPantauOnHomeRoot()) {
+            const stDepth = (st && st.pantauNav && Number.isFinite(Number(st.depth))) ? Math.max(0, Number(st.depth)) : 0;
+            _pantauHistoryDepth = stDepth;
+            if (stDepth > 0 && _pantauHistoryPushSupported) {
+                // Pastikan posisi history langsung ke dasar (depth 0 / exitSentinel) agar gesekan ke-2 langsung keluar app
+                _pantauRewindingToHome = true;
+                try { window.history.go(-stDepth); } catch (_) { _pantauRewindingToHome = false; }
+                _pantauHistoryDepth = 0;
+            }
+            armPantauDoubleBackExit();
+            return;
+        }
+
         const targetSec = (st && st.pantauNav && st.section) ? st.section : 'informasi';
         const targetChat = (st && st.pantauNav && st.chatId !== null && st.chatId !== undefined) ? Number(st.chatId) : null;
         const targetSub = targetChat !== null
@@ -990,7 +1101,7 @@ function initPantauSpaHistory() {
             _pantauNavFallbackStack.length = nextDepth + 1;
         }
 
-        // Jika UI sudah persis berada di halaman target (mis. hasil rewind history.go(-N)), lewati render ulang
+        // Jika UI sudah persis berada di halaman target, lewati render ulang
         const curChat = (currentSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
         const sameSec = currentSection === targetSec;
         const sameSub = targetSec === 'informasi'
@@ -1003,6 +1114,14 @@ function initPantauSpaHistory() {
             navigateTo(targetSec, targetSub, { fromPopState: true });
         } finally {
             _pantauHandlingPopState = false;
+        }
+
+        // Jika hasil popstate mendarat di Halaman Utama pada mode HP di depth 0, pasang guard depth 1 agar gesek berikut 2x keluar
+        if (isPantauMobileBackMode() && isPantauOnHomeRoot() && _pantauHistoryDepth === 0 && _pantauHistoryPushSupported) {
+            try {
+                window.history.pushState(homeGuard, '');
+                _pantauHistoryDepth = 1;
+            } catch (_) { /* abaikan */ }
         }
     });
 }
@@ -1220,18 +1339,36 @@ function navigateTo(section, subSection = null, opts = {}) {
 
     const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
 
-    // Kelola stack Browser History agar geser-kembali HP (Android/iOS) mundur ke menu terakhir -> Beranda -> tutup app
+    // Kelola stack Browser History:
+    // - Saat kembali ke Halaman Utama (Beranda) pada mode HP: reset ke depth 1 (homeGuard) agar
+    //   geser-kembali langsung menampilkan "Ketuk lagi untuk keluar" (2x gesek keluar app) tanpa memutar menu lama.
     if (!opts.fromPopState && !_pantauHandlingPopState && !opts.skipHistory) {
         if (isChanged) {
+            cancelPantauExitConfirmAndRearm(false);
             const isGoingToRootHome = (section === 'informasi' && nextChatId === null);
+            const targetHomeDepth = isPantauMobileBackMode() ? 1 : 0;
             if (isGoingToRootHome) {
-                const rewindSteps = _pantauHistoryDepth;
-                _pantauHistoryDepth = 0;
+                const rewindSteps = _pantauHistoryDepth - targetHomeDepth;
+                _pantauHistoryDepth = targetHomeDepth;
                 _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
-                if (_pantauHistoryPushSupported && rewindSteps > 0) {
-                    try { window.history.go(-rewindSteps); } catch (_) { /* ignore */ }
+                if (_pantauHistoryPushSupported) {
+                    if (rewindSteps > 0) {
+                        _pantauRewindingToHome = true;
+                        try { window.history.go(-rewindSteps); } catch (_) { _pantauRewindingToHome = false; }
+                    } else if (rewindSteps < 0) {
+                        const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+                        try { window.history.pushState(homeGuard, ''); } catch (_) { /* ignore */ }
+                    }
                 }
             } else {
+                // Jika mode HP dan sempat di depth 0 (setelah toast keluar), pastikan guard home ada dulu
+                if (_pantauHistoryPushSupported && isPantauMobileBackMode() && _pantauHistoryDepth === 0) {
+                    const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+                    try {
+                        window.history.pushState(homeGuard, '');
+                        _pantauHistoryDepth = 1;
+                    } catch (_) { /* ignore */ }
+                }
                 _pantauHistoryDepth += 1;
                 const nextState = { pantauNav: true, depth: _pantauHistoryDepth, section, subSection: nextSubSection, chatId: nextChatId };
                 _pantauNavFallbackStack.push({ section, subSection: nextSubSection, chatId: nextChatId });
@@ -1259,7 +1396,9 @@ function navigateTo(section, subSection = null, opts = {}) {
     let rosterTeamInfo = null;
     if (section === 'informasi') {
         activeInfoChatId = (subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
-    } else if (section === 'roster') {
+    }
+    if (typeof syncMobileInfoAddFab === 'function') syncMobileInfoAddFab();
+    if (section === 'roster') {
         rosterTeamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
         const isViewSwitch = ['roster-all', 'roster-personal', 'roster-daily'].includes(currentSubSection);
         if (isViewSwitch) {
@@ -1373,7 +1512,8 @@ function navigateTo(section, subSection = null, opts = {}) {
             setFastFlexVisibility(document.getElementById(`performa-tab-${tab}`), tab === currentSubSection);
         });
     } else if (section === 'utilitas') {
-        ['hm', 'rental', 'crane', 'komisioning'].forEach(tab => {
+        if (typeof ensureUtilitasP2hDom === 'function') ensureUtilitasP2hDom();
+        ['hm', 'rental', 'crane', 'komisioning', 'p2h'].forEach(tab => {
             setFastFlexVisibility(document.getElementById(`utilitas-tab-${tab}`), tab === currentSubSection);
         });
     } else if (section === 'operasional') {
@@ -1496,6 +1636,7 @@ function navigateTo(section, subSection = null, opts = {}) {
             if (currentSubSection === 'rental') renderRentalBibTable();
             if (currentSubSection === 'crane') renderBigCraneTimeframeTable();
             if (currentSubSection === 'komisioning') renderKomisioningTable();
+            if (currentSubSection === 'p2h' && typeof renderUtilitasP2hTab === 'function') renderUtilitasP2hTab();
         } else if (section === 'operasional') {
             if (typeof renderOperasionalSeSection === 'function') renderOperasionalSeSection(currentSubSection);
         } else if (section === 'roster') {
@@ -2034,7 +2175,7 @@ function syncKpiSeWeeklyDatasets(selectedWeekKey) {
     const allWeeks = typeof getAvailableCalendarWeeks === 'function' ? getAvailableCalendarWeeks() : [];
     const currInfo = typeof getCurrentCalendarWeekInfo === 'function' ? getCurrentCalendarWeekInfo() : null;
     let idx = allWeeks.findIndex(w => w.key === selectedWeekKey);
-    if (idx < 0) idx = allWeeks.length - 1;
+    if (idx < 0) idx = allWeeks.length >= 2 ? (allWeeks.length - 2) : (allWeeks.length - 1);
     const selectedWeek = allWeeks[idx] || currInfo || { key: '', weekNum: 1, label: 'Week 1', shortRange: '' };
 
     const windowWeeks = allWeeks.length

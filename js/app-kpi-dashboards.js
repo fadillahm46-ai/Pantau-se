@@ -53,7 +53,7 @@ function kpiGetSelectedWeekContext() {
     }
     const weekKey = weekSel?.value || '';
     let idx = allWeeks.findIndex(w => w.key === weekKey);
-    if (idx < 0) idx = allWeeks.length - 1;
+    if (idx < 0) idx = allWeeks.length >= 2 ? (allWeeks.length - 2) : (allWeeks.length - 1);
     const selectedWeek = allWeeks[idx] || currInfo || {
         key: '',
         weekNum: 1,
@@ -252,41 +252,7 @@ function kpiJumpToWeekKey(weekKey) {
 }
 
 function kpiAutoSelectLatestDataWeekIfNeeded() {
-    if (window.__kpiSeWeekManualPick) return false;
-    const weekSel = document.getElementById('filter-kpi-se-week');
-    if (!weekSel) return false;
-    const { allWeeks, selectedWeek } = kpiGetSelectedWeekContext();
-    if (!allWeeks.length || !selectedWeek) return false;
-
-    const liftRows = kpiGetOpsLiftingRows();
-    const ltwtRows = kpiGetOpsLtWtRows();
-    const hasLiftInSel = liftRows.some(r => kpiIsInWeek(kpiGetLiftingRowDateIso(r), selectedWeek));
-    const hasLtWtInSel = ltwtRows.some(r => kpiIsInWeek(kpiGetLtWtRowDateIso(r), selectedWeek));
-
-    // Jika minggu aktif (mis. Week 49 baru berganti hari Minggu) belum punya data sama sekali,
-    // otomatis arahkan ke minggu terbaru yang memiliki data Operasional agar dashboard langsung sinkron.
-    const activeEmpty = (activeKpiSeTab === 'lifting')
-        ? !hasLiftInSel
-        : (activeKpiSeTab === 'ltwt' ? !hasLtWtInSel : (!hasLiftInSel && !hasLtWtInSel));
-    if (!activeEmpty) return false;
-
-    let candidateWeek = null;
-    if (activeKpiSeTab === 'ltwt') {
-        candidateWeek = kpiFindLatestWeekWithData(ltwtRows, kpiGetLtWtRowDateIso, allWeeks)
-            || kpiFindLatestWeekWithData(liftRows, kpiGetLiftingRowDateIso, allWeeks);
-    } else {
-        candidateWeek = kpiFindLatestWeekWithData(liftRows, kpiGetLiftingRowDateIso, allWeeks)
-            || kpiFindLatestWeekWithData(ltwtRows, kpiGetLtWtRowDateIso, allWeeks);
-    }
-
-    if (candidateWeek && candidateWeek.key && candidateWeek.key !== selectedWeek.key) {
-        if (Array.from(weekSel.options).some(o => o.value === candidateWeek.key)) {
-            weekSel.value = candidateWeek.key;
-            const badgeEl = document.getElementById('kpi-se-live-badge');
-            if (badgeEl) badgeEl.textContent = `W${candidateWeek.weekNum}`;
-            return true;
-        }
-    }
+    // Default KPI SE selalu mengunci ke week minggu lalu (mis. hari ini W50 -> W49) tanpa melompat otomatis ke week lain
     return false;
 }
 
@@ -1609,7 +1575,7 @@ function renderKpiSeLtWtDashboard() {
                             <table class="kpi-red-table w-full text-left border-collapse text-[15px] min-w-[740px]">
                                 <thead>
                                     <tr class="text-[13.5px] uppercase">
-                                        <th rowspan="2" class="py-3 px-4">Schedule</th>
+                                        <th rowspan="2" class="py-3 px-4 text-[19px] leading-tight tracking-wide" style="font-size: 19px;">Schedule</th>
                                         <th colspan="2" class="py-2 px-3 text-center">ACH. KPI LT/WT</th>
                                         <th colspan="4" class="py-2 px-3 text-center">Problem LT/WT (%)</th>
                                     </tr>

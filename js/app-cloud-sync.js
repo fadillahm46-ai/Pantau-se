@@ -1146,16 +1146,29 @@ async function pushDocLinksConfigToSupabase(configObj) {
     if (!isSupabaseConfigured() || !configObj) return { ok: false, reason: 'not_configured' };
     const actorName = (typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor()?.nama : '') || 'Admin SE';
     const nowIso = new Date().toISOString();
-    const dedicatedRows = ['PERMIT_BIB', 'PERMIT_TIA'].map(k => ({
-        doc_key: k,
-        label: String(configObj[k]?.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')),
-        url: String(configObj[k]?.url || '').trim(),
-        note: String(configObj[k]?.note || '').trim(),
-        updated_by: actorName
-    }));
+    const customLinks = Array.isArray(configObj.customLinks) ? configObj.customLinks : [];
+    const customLinksUpdatedAt = configObj.customLinksUpdatedAt || nowIso;
+    const dedicatedRows = [
+        ...['PERMIT_BIB', 'PERMIT_TIA'].map(k => ({
+            doc_key: k,
+            label: String(configObj[k]?.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA')),
+            url: String(configObj[k]?.url || '').trim(),
+            note: String(configObj[k]?.note || '').trim(),
+            updated_by: actorName
+        })),
+        {
+            doc_key: 'MENU_CARI_LINKS',
+            label: 'Daftar Link Menu Cari',
+            url: '',
+            note: JSON.stringify(customLinks),
+            updated_by: actorName
+        }
+    ];
     const mirrorPayload = {
         PERMIT_BIB: { ...dedicatedRows[0], updatedAt: configObj.PERMIT_BIB?.updatedAt || nowIso },
-        PERMIT_TIA: { ...dedicatedRows[1], updatedAt: configObj.PERMIT_TIA?.updatedAt || nowIso }
+        PERMIT_TIA: { ...dedicatedRows[1], updatedAt: configObj.PERMIT_TIA?.updatedAt || nowIso },
+        customLinks,
+        customLinksUpdatedAt
     };
     const mirrorRow = {
         submenu_key: '__cfg_doc_links_v1',
@@ -2815,8 +2828,9 @@ function schedulePatchInformasiSocial(item) {
 const PANTAU_CLOUD_CACHE_KEY = 'pantau_se_cloud_cache_v3';
 const PANTAU_BERANDA_CACHE_KEY = 'pantau_se_beranda_cache_v1';
 const PANTAU_WATERMARK_KEY = 'pantau_se_sync_watermarks_v4';
-const PANTAU_MASTER_TTL_MS = 15 * 60 * 1000; // Master data jarang berubah: cache 15 menit
-const PANTAU_REFRESH_COOLDOWN_MS = 5000;
+const PANTAU_MASTER_TTL_MS = 6 * 60 * 60 * 1000; // Master data jarang berubah: cache 6 jam (update instan tetap masuk via Realtime)
+const PANTAU_FULL_RECONCILE_TTL_MS = 12 * 60 * 60 * 1000; // Rekonsiliasi penuh ringan maks 1x per 12 jam
+const PANTAU_REFRESH_COOLDOWN_MS = 8000;
 
 let _pantauWatermarks = {};
 let _pantauCacheSaveTimer = null;
@@ -2868,17 +2882,18 @@ function updateTableWatermark(table, val) {
 }
 
 function advanceWatermarkFromRows(table, rows) {
-    if (!Array.isArray(rows) || !rows.length) return;
+    if (!Array.isArray(rows)) return;
     if (table === 'pusat_informasi_komentar') {
         let maxId = Number(_pantauWatermarks[table]) || 0;
         rows.forEach((r) => {
             const id = Number(r.id) || 0;
             if (id > maxId) maxId = id;
         });
-        if (maxId > 0) _pantauWatermarks[table] = maxId;
+        _pantauWatermarks[table] = maxId;
         saveSyncWatermarks();
         return;
     }
+    if (!rows.length) return;
     let maxTs = String(_pantauWatermarks[table] || '');
     rows.forEach((r) => {
         const ts = String(r.updated_at || r.created_at || '');
@@ -2945,6 +2960,7 @@ function persistLocalCacheNow() {
             masterTglMerahState: typeof masterTglMerahState !== 'undefined' ? masterTglMerahState : [],
             manpowerState: typeof manpowerState !== 'undefined' ? stripTransientFromArray(manpowerState, 'manpower') : [],
             rosterState: typeof rosterState !== 'undefined' ? rosterState : [],
+            komisioningState: typeof komisioningState !== 'undefined' ? komisioningState : [],
             kpiPengawasStore: typeof kpiPengawasStore !== 'undefined' ? kpiPengawasStore : {},
             kpiPengawasBoardState: typeof getKpiPengawasBoardMap === 'function' ? getKpiPengawasBoardMap() : {},
             informasiState: typeof informasiState !== 'undefined' ? informasiState.slice(0, 120) : []
@@ -3021,6 +3037,10 @@ function hydrateStateFromLocalCache() {
                     rosterState = typeof applySavedRosterCustomOrder === 'function'
                         ? applySavedRosterCustomOrder(snap.rosterState)
                         : snap.rosterState;
+                    hydratedAny = true;
+                }
+                if (Array.isArray(snap.komisioningState) && snap.komisioningState.length && typeof komisioningState !== 'undefined') {
+                    komisioningState = snap.komisioningState;
                     hydratedAny = true;
                 }
                 if (snap.kpiPengawasStore && typeof snap.kpiPengawasStore === 'object' && Object.keys(snap.kpiPengawasStore).length && typeof kpiPengawasStore !== 'undefined') {
@@ -3125,10 +3145,11 @@ function isRoleAllowedForSyncGroup(group) {
 function buildDeltaQuery(table, baseQuery, useDelta) {
     if (!useDelta) return baseQuery;
     const wm = _pantauWatermarks[table];
-    if (!wm) return baseQuery;
     if (table === 'pusat_informasi_komentar') {
+        if (wm === undefined || wm === null || wm === '') return baseQuery;
         return `${baseQuery}&id=gt.${encodeURIComponent(String(wm))}`;
     }
+    if (!wm) return baseQuery;
     return `${baseQuery}&updated_at=gt.${encodeURIComponent(String(wm))}`;
 }
 
@@ -3503,8 +3524,9 @@ async function syncBerandaFromSupabase({ deltaOnly = true, silent = true } = {})
         await flushPendingInformasiToSupabase().catch(() => { });
 
         const hasLocalInfo = Array.isArray(informasiState) && informasiState.some(it => it && Number(it.id) < 1e12);
+        const hasCommentWm = _pantauWatermarks.pusat_informasi_komentar !== undefined && _pantauWatermarks.pusat_informasi_komentar !== null;
         const useDeltaInfo = Boolean(deltaOnly && hasLocalInfo && _pantauWatermarks.pusat_informasi);
-        const useDeltaComment = Boolean(deltaOnly && hasLocalInfo && _pantauWatermarks.pusat_informasi_komentar);
+        const useDeltaComment = Boolean(deltaOnly && hasLocalInfo && hasCommentWm);
 
         const fetchPosts = async () => {
             const pickQuery = () => {
@@ -3627,6 +3649,10 @@ async function syncBerandaFromSupabase({ deltaOnly = true, silent = true } = {})
         }
 
         _pantauSyncedGroups.add('beranda');
+        if (!useDeltaInfo) {
+            _pantauWatermarks._berandaFullAt = Date.now();
+            saveSyncWatermarks();
+        }
         if (changed) {
             persistBerandaCacheNow();
             refreshViewsForGroup('beranda');
@@ -3676,9 +3702,30 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             tables = ['operasional_lt_wt', 'operasional_lifting'];
         }
 
+        if ((group === 'operasional' || group === 'utilitas') && typeof initOperasionalSeState === 'function') {
+            initOperasionalSeState();
+        }
+        if (group === 'core' && typeof ensureDocLinksAndPermitLoaded === 'function') {
+            ensureDocLinksAndPermitLoaded();
+        }
+
+        const needPeriodicFullCore = group === 'core' && (
+            !deltaOnly ||
+            !_pantauWatermarks._coreFullAt ||
+            (now - Number(_pantauWatermarks._coreFullAt) >= PANTAU_FULL_RECONCILE_TTL_MS)
+        );
+
         const hasLocalDataForTable = (tbl) => {
+            if (tbl === 'master_jabatan') return Array.isArray(masterJabatanState) && masterJabatanState.length > 0;
+            if (tbl === 'master_perusahaan') return Array.isArray(masterPerusahaanState) && masterPerusahaanState.length > 0;
+            if (tbl === 'master_kode_roster') return Array.isArray(masterKodeRosterState) && masterKodeRosterState.length > 0;
+            if (tbl === 'master_kode_spi') return Array.isArray(masterKodeSpiState) && masterKodeSpiState.length > 0;
+            if (tbl === 'master_tgl_merah') return Array.isArray(masterTglMerahState) && masterTglMerahState.length > 0;
             if (tbl === 'manpower') return Array.isArray(manpowerState) && manpowerState.length > 0;
             if (tbl === 'roster_bulanan') return Array.isArray(rosterState) && rosterState.length > 0;
+            if (tbl === 'roster_pic') return typeof rosterPicState !== 'undefined' && Object.keys(rosterPicState || {}).length > 0;
+            if (tbl === 'master_link_dokumen') return typeof docLinksConfigState !== 'undefined' && Object.keys(docLinksConfigState || {}).length > 0;
+            if (tbl === 'pengajuan_permit') return typeof permitSubmissionsState !== 'undefined' && permitSubmissionsState !== null;
             if (tbl === 'kpi_pengawas_board') return typeof getKpiPengawasBoardMap === 'function' && Object.keys(getKpiPengawasBoardMap()).length > 0;
             if (tbl === 'kpi_pengawas') return typeof kpiPengawasStore !== 'undefined' && Object.keys(kpiPengawasStore).length > 0;
             if (tbl === 'komisioning_unit') return Array.isArray(komisioningState) && komisioningState.length > 0;
@@ -3692,15 +3739,10 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
 
         const jobs = tables.map((tbl) => {
             const isMaster = tbl.startsWith('master_');
-            // Tabel inti (roster_bulanan, manpower, roster_pic, komisioning_unit) WAJIB full sync otoritatif
-            // agar tidak pernah terpotong oleh delta watermark saat bulk upload/realtime burst atau penghapusan dari perangkat lain.
-            const isFullAuthoritativeTable = isMaster ||
-                tbl === 'roster_bulanan' ||
-                tbl === 'manpower' ||
-                tbl === 'roster_pic' ||
-                tbl === 'pengajuan_permit' ||
-                tbl === 'komisioning_unit';
-            const useDelta = Boolean(deltaOnly && !isFullAuthoritativeTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
+            // True Delta Sync: selama snapshot lokal & watermark sudah ada (dan belum melewati 12 jam rekonsiliasi penuh),
+            // hanya tarik baris yang berubah (updated_at > watermark) -> hemat Egress & Log Ingestion 80%+.
+            const forceFullTable = !deltaOnly || (isMaster ? forceMaster : needPeriodicFullCore);
+            const useDelta = Boolean(!forceFullTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
             const baseQuery = (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
                 ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
                 : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
@@ -3752,6 +3794,10 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
 
         if (masterSynced) {
             _pantauWatermarks._masterSavedAt = Date.now();
+            saveSyncWatermarks();
+        }
+        if (group === 'core' && needPeriodicFullCore) {
+            _pantauWatermarks._coreFullAt = Date.now();
             saveSyncWatermarks();
         }
         _pantauSyncedGroups.add(group);
@@ -3806,8 +3852,7 @@ async function ensureSectionSyncedFromSupabase(section, subSection = '') {
             continue;
         }
         if (!_pantauSyncedGroups.has(grp) || _pantauStaleGroups.has(grp)) {
-            const wasLoaded = _pantauSyncedGroups.has(grp);
-            syncTableGroupFromSupabase(grp, { deltaOnly: wasLoaded }).catch(() => { });
+            syncTableGroupFromSupabase(grp, { deltaOnly: true }).catch(() => { });
         }
     }
 }
@@ -3821,11 +3866,18 @@ async function ensureSectionSyncedFromSupabase(section, subSection = '') {
 async function syncCoreFromSupabase({ forceFull = false } = {}) {
     if (!isSupabaseConfigured()) return { ok: false, source: 'local' };
     try {
-        // Prioritas #1: Beranda penuh (sangat ringan, <=120 baris teks) agar tidak pernah tertinggal saat refresh
-        await syncBerandaFromSupabase({ deltaOnly: false });
-        // Prioritas #2: Core (Master + Manpower + Roster + KPI Pengawas)
+        loadSyncWatermarks();
+        const now = Date.now();
+        const hasCachedBeranda = Array.isArray(informasiState) && informasiState.some(it => it && Number(it.id) < 1e12);
+        const berandaFresh = !forceFull &&
+            hasCachedBeranda &&
+            _pantauWatermarks._berandaFullAt &&
+            (now - Number(_pantauWatermarks._berandaFullAt) < PANTAU_FULL_RECONCILE_TTL_MS);
+        // Prioritas #1: Beranda (delta bila cache masih segar < 12 jam, full bila pertama kali / lewat TTL)
+        await syncBerandaFromSupabase({ deltaOnly: Boolean(berandaFresh) });
+        // Prioritas #2: Core (True Delta Sync untuk Manpower, Roster, Permit, KPI Pengawas)
         await syncTableGroupFromSupabase('core', { deltaOnly: !forceFull, forceMaster: forceFull });
-        // Prioritas #3: Modul yang sedang terbuka sekarang (jika lazy group)
+        // Prioritas #3: Modul yang sedang terbuka sekarang saja
         if (typeof currentSection !== 'undefined') {
             await ensureSectionSyncedFromSupabase(currentSection, typeof currentSubSection !== 'undefined' ? currentSubSection : '');
         }
@@ -3930,10 +3982,11 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
 
 const PANTAU_RT_BROADCAST_TOPIC = 'realtime:pantau-se-broadcast';
 const PANTAU_RT_DB_TOPIC = 'realtime:pantau-se-db';
-const PANTAU_RT_HEARTBEAT_MS = 25000;
-const PANTAU_RT_ZOMBIE_TIMEOUT_MS = 50000;
-const PANTAU_RT_HIDDEN_PAUSE_MS = 90000;
-const PANTAU_RT_FALLBACK_POLL_MS = 20000;
+const PANTAU_RT_HEARTBEAT_MS = 30000;
+const PANTAU_RT_ZOMBIE_TIMEOUT_MS = 65000;
+const PANTAU_RT_HIDDEN_PAUSE_MS = 5 * 60 * 1000; // Jaga WebSocket tetap hidup hingga 5 menit saat pindah aplikasi sebentar
+const PANTAU_RT_FALLBACK_POLL_MS = 60000;
+const PANTAU_RT_CATCHUP_MIN_INTERVAL_MS = 5 * 60 * 1000; // Selama WS sehat, tidak perlu tembak REST API < 5 menit
 
 const PANTAU_RT_LEGACY_DB_TABLES = [
     'pusat_informasi', 'pusat_informasi_komentar', 'roster_bulanan', 'roster_pic', 'manpower',
@@ -3942,13 +3995,13 @@ const PANTAU_RT_LEGACY_DB_TABLES = [
 ];
 const PANTAU_RT_EXTRA_DB_TABLES = [
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah',
-    'master_link_dokumen', 'pengajuan_permit',
+    'master_link_dokumen', 'pengajuan_permit', 'p2h_siaga',
     'roster_daily_log', 'absensi_harian', 'atr_weekly', 'atr_monthly',
     'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload'
 ];
 const PANTAU_RT_DRIVER_TABLES = new Set([
     'pusat_informasi', 'pusat_informasi_komentar', 'roster_bulanan', 'roster_pic',
-    'roster_daily_log', 'manpower', 'komisioning_unit',
+    'roster_daily_log', 'manpower', 'komisioning_unit', 'p2h_siaga',
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah'
 ]);
 
@@ -4068,8 +4121,11 @@ function isSyncGroupCurrentlyViewed(group) {
 async function syncKomisioningUnitQuickFromSupabase() {
     if (!isSupabaseConfigured()) return false;
     try {
-        const rows = await supabaseSelect('komisioning_unit', TABLE_SELECT_QUERIES.komisioning_unit);
-        if (Array.isArray(rows) && applyFetchedTableRows('komisioning_unit', rows, false)) {
+        loadSyncWatermarks();
+        const hasLocal = Array.isArray(komisioningState) && komisioningState.length > 0 && Boolean(_pantauWatermarks.komisioning_unit);
+        const qs = buildDeltaQuery('komisioning_unit', TABLE_SELECT_QUERIES.komisioning_unit, hasLocal);
+        const rows = await supabaseSelect('komisioning_unit', qs);
+        if (Array.isArray(rows) && applyFetchedTableRows('komisioning_unit', rows, hasLocal)) {
             safeCallView('syncMasterDropdownOptions');
             safeCallView('renderMasterUnitTable');
             safeCallView('renderMasterDataAll');
@@ -4146,32 +4202,31 @@ async function syncForegroundCatchupFromSupabase(reason = 'resume', forceFullChe
 
     const now = Date.now();
     const bypassCooldown = reason === 'online' || reason === 'ws_reconnect';
-    if (!bypassCooldown && (now - _pantauRtLastCatchupAt) < 2500) return;
+    if (!bypassCooldown && (now - _pantauRtLastCatchupAt) < 15000) return;
     _pantauRtLastCatchupAt = now;
 
     const tasks = [];
     tasks.push(syncBerandaFromSupabase({ deltaOnly: !forceFullCheck }).catch(() => { }));
-    tasks.push(syncTableGroupFromSupabase('core', { deltaOnly: true, forceMaster: forceFullCheck }).catch(() => { }));
+    tasks.push(syncTableGroupFromSupabase('core', { deltaOnly: !forceFullCheck, forceMaster: forceFullCheck }).catch(() => { }));
 
-    const extraGroups = new Set();
+    // Hanya sinkronkan grup dari halaman yang SEDANG DILIHAT; grup lain yang pernah dibuka cukup ditandai stale
+    const activeViewedGroups = new Set();
     if (typeof currentSection !== 'undefined') {
         getGroupsNeededForSection(currentSection, typeof currentSubSection !== 'undefined' ? currentSubSection : '')
-            .forEach(g => extraGroups.add(g));
+            .forEach(g => activeViewedGroups.add(g));
     }
-    _pantauSyncedGroups.forEach(g => extraGroups.add(g));
-    _pantauStaleGroups.forEach(g => extraGroups.add(g));
-
-    extraGroups.forEach(g => {
-        if (g === 'beranda' || g === 'core' || !isRoleAllowedForSyncGroup(g)) return;
-        const alreadyLoaded = _pantauSyncedGroups.has(g);
-        tasks.push(syncTableGroupFromSupabase(g, { deltaOnly: alreadyLoaded }).catch(() => { }));
+    _pantauSyncedGroups.forEach((g) => {
+        if (g !== 'beranda' && g !== 'core' && !activeViewedGroups.has(g)) {
+            _pantauStaleGroups.add(g);
+        }
     });
 
-    if (!extraGroups.has('utilitas') && (forceFullCheck || (typeof currentSection !== 'undefined' && (currentSection === 'roster' || currentSection === 'master')))) {
-        tasks.push(syncKomisioningUnitQuickFromSupabase());
-    }
+    activeViewedGroups.forEach((g) => {
+        if (g === 'beranda' || g === 'core' || !isRoleAllowedForSyncGroup(g)) return;
+        tasks.push(syncTableGroupFromSupabase(g, { deltaOnly: !forceFullCheck }).catch(() => { }));
+    });
 
-    if (typeof ensureRosterDailyCloudHydrated === 'function' && (typeof rosterDailyState !== 'undefined' && (rosterDailyState.cloudLoaded || (typeof currentSection !== 'undefined' && currentSection === 'roster')))) {
+    if (typeof ensureRosterDailyCloudHydrated === 'function' && typeof currentSection !== 'undefined' && currentSection === 'roster') {
         tasks.push(ensureRosterDailyCloudHydrated(true).catch(() => { }));
     }
 
@@ -4337,8 +4392,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     if (table === 'roster_daily_log') {
         if (typeof applyRealtimeRosterDailyLogEvent === 'function' && record) {
             applyRealtimeRosterDailyLogEvent(cleanOp, record || oldRecord);
-        }
-        if (cleanOp === 'REFRESH' || sourceChannel === 'postgres_changes' || !record) {
+        } else if (cleanOp === 'REFRESH' || !record) {
             scheduleRealtimeTablePull('roster_daily_log', true);
         }
         return;
@@ -4351,17 +4405,20 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         }
         if (cleanOp === 'DELETE') {
             const nrp = String(record?.nrp || oldRecord?.nrp || '').trim();
-            if (nrp) {
-                rosterState = rosterState.filter(r => String(r.nrp || '').trim() !== nrp);
+            const delId = Number(record?.id || oldRecord?.id);
+            if (nrp || delId) {
+                rosterState = rosterState.filter(r => nrp ? String(r.nrp || '').trim() !== nrp : Number(r.id) !== delId);
                 safeCallView('renderRosterTable');
                 safeCallView('renderRosterPersonalCalendar');
                 safeCallView('renderRosterDailyView');
                 schedulePersistLocalCache();
+            } else if (sourceChannel === 'postgres_changes') {
+                scheduleRealtimeTablePull('roster_bulanan', true);
             }
-            if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull('roster_bulanan', true);
             return;
         }
         if (record && record.nrp) {
+            advanceWatermarkFromRows('roster_bulanan', [record]);
             const mapped = mapSupabaseToRoster(record);
             rosterState = mergeArrayByKey(rosterState, [mapped], x => String(x.nrp || x.id));
             if (typeof applySavedRosterCustomOrder === 'function') {
@@ -4380,12 +4437,21 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 _pantauCoreBurstCounts.roster_bulanan = 0;
                 _pantauCoreBurstTimers.roster_bulanan = null;
                 if (count > 5) {
-                    scheduleRealtimeTablePull('roster_bulanan', true);
+                    safeCallView('renderRosterTable');
+                    safeCallView('renderRosterPersonalCalendar');
+                    safeCallView('renderRosterDailyView');
+                    schedulePersistLocalCache();
                 }
-            }, 1200);
-            if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull('roster_bulanan');
+            }, 600);
         } else if (sourceChannel === 'postgres_changes') {
-            scheduleRealtimeTablePull('roster_bulanan', true);
+            scheduleRealtimeTablePull('roster_bulanan');
+        }
+        return;
+    }
+
+    if (table === 'p2h_siaga') {
+        if (typeof hydrateP2hRealtimeEvent === 'function') {
+            hydrateP2hRealtimeEvent(cleanOp, record, oldRecord);
         }
         return;
     }
@@ -4395,6 +4461,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             hydrateMasterDocLinksFromTable([record]);
             safeCallView('renderMasterDocLinksTab');
             safeCallView('renderProfilSection');
+            safeCallView('renderGlobalSearchResults');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull('master_link_dokumen', true);
         }
@@ -4428,14 +4495,15 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             safeCallView('renderMasterDocLinksTab');
             safeCallView('renderManpowerPengajuanPermitTab');
             safeCallView('renderProfilSection');
+            safeCallView('renderGlobalSearchResults');
             return;
         }
         if (record && record.submenu_key && typeof hydrateRosterPicFromSupabase === 'function') {
+            advanceWatermarkFromRows('roster_pic', [record]);
             hydrateRosterPicFromSupabase([record]);
             safeCallView('renderRosterLegend');
             safeCallView('renderRosterTable');
-        }
-        if (cleanOp === 'REFRESH' || sourceChannel === 'postgres_changes' || !record) {
+        } else if (cleanOp === 'REFRESH' || !record) {
             scheduleRealtimeTablePull('roster_pic', true);
         }
         return;
@@ -4457,20 +4525,24 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 safeCallView('renderProfilSection');
                 schedulePersistLocalCache();
             } else {
-                scheduleRealtimeTablePull('manpower', true);
+                scheduleRealtimeTablePull('manpower');
             }
             return;
         }
         if (cleanOp === 'DELETE') {
             const nrp = String(record?.nrp || oldRecord?.nrp || '').trim();
             const delId = Number(record?.id || oldRecord?.id);
-            manpowerState = manpowerState.filter(m => (nrp ? String(m.nrp) !== nrp : Number(m.id) !== delId));
-            refreshViewsForGroup('core');
-            schedulePersistLocalCache();
-            if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull('manpower', true);
+            if (nrp || delId) {
+                manpowerState = manpowerState.filter(m => (nrp ? String(m.nrp) !== nrp : Number(m.id) !== delId));
+                refreshViewsForGroup('core');
+                schedulePersistLocalCache();
+            } else if (sourceChannel === 'postgres_changes') {
+                scheduleRealtimeTablePull('manpower', true);
+            }
             return;
         }
         if (record && record.nrp) {
+            advanceWatermarkFromRows('manpower', [record]);
             const mapped = mapSupabaseToManpower(record);
             manpowerState = mergeArrayByKey(manpowerState, [mapped], x => String(x.nrp || x.id));
             _pantauCoreBurstCounts.manpower = (_pantauCoreBurstCounts.manpower || 0) + 1;
@@ -4484,12 +4556,12 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 _pantauCoreBurstCounts.manpower = 0;
                 _pantauCoreBurstTimers.manpower = null;
                 if (count > 5) {
-                    scheduleRealtimeTablePull('manpower', true);
+                    refreshViewsForGroup('core');
+                    schedulePersistLocalCache();
                 }
-            }, 1200);
-            if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull('manpower');
+            }, 600);
         } else if (sourceChannel === 'postgres_changes') {
-            scheduleRealtimeTablePull('manpower', true);
+            scheduleRealtimeTablePull('manpower');
         }
         return;
     }
@@ -4515,8 +4587,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             safeCallView('renderInputKpiPengawasTable');
             safeCallView('renderDashboardKpiPengawas');
             schedulePersistLocalCache();
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull('kpi_pengawas');
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull('kpi_pengawas');
         return;
     }
 
@@ -4537,8 +4610,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             safeCallView('renderInputKpiPengawasTable');
             safeCallView('renderDashboardKpiPengawas');
             schedulePersistLocalCache();
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull('kpi_pengawas_board');
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull('kpi_pengawas_board');
         return;
     }
 
@@ -4549,16 +4623,18 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             return;
         }
         const unitCode = String(record?.no_unit || oldRecord?.no_unit || '').trim();
-        if (cleanOp === 'DELETE' && unitCode) {
-            komisioningState = komisioningState.filter(u => String(u.no_unit) !== unitCode);
+        const delId = Number(record?.id || oldRecord?.id);
+        if (cleanOp === 'DELETE' && (unitCode || delId)) {
+            komisioningState = komisioningState.filter(u => unitCode ? String(u.no_unit) !== unitCode : Number(u.id) !== delId);
         } else if (record && record.no_unit) {
+            advanceWatermarkFromRows('komisioning_unit', [record]);
             komisioningState = mergeArrayByKey(komisioningState, [mapSupabaseToKomisioning(record)], x => String(x.no_unit));
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull('komisioning_unit');
+            return;
         }
         refreshViewsForGroup('utilitas');
         schedulePersistLocalCache();
-        if (sourceChannel === 'postgres_changes' || !unitCode) {
-            scheduleRealtimeTablePull('komisioning_unit', true);
-        }
         return;
     }
 
@@ -4587,8 +4663,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         if (record && record.record_key) {
             applyFetchedTableRows('absensi_harian', [record], true);
             refreshViewsForGroup('performa');
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull(table);
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull(table);
         return;
     }
 
@@ -4602,11 +4679,13 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             return;
         }
         if (record && record.id) {
+            advanceWatermarkFromRows('atr_punishment_history', [record]);
             const mapped = mapSupabaseToPunishment(record);
             punishmentHistoryState = mergeArrayByKey(punishmentHistoryState, [mapped], x => x.id, true);
             refreshViewsForGroup('performa');
+        } else if (cleanOp === 'REFRESH' || sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull(table);
         }
-        if (cleanOp === 'REFRESH' || sourceChannel === 'postgres_changes') scheduleRealtimeTablePull(table);
         return;
     }
 
@@ -4618,8 +4697,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         if (record && record.record_key) {
             applyFetchedTableRows(table, [record], true);
             refreshViewsForGroup('performa');
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull(table);
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull(table);
         return;
     }
 
@@ -4631,8 +4711,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         if (record && record.record_key) {
             applyFetchedTableRows(table, [record], true);
             refreshViewsForGroup('utilitas');
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull(table);
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull(table);
         return;
     }
 
@@ -4657,8 +4738,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             applyFetchedTableRows(table, [record], true);
             refreshViewsForGroup('operasional');
             if (table === 'operasional_lifting') refreshViewsForGroup('utilitas');
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull(table);
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull(table);
         return;
     }
 
@@ -4676,8 +4758,9 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 applyFetchedTableRows(table, [record], true);
             }
             refreshViewsForGroup('utilitas');
+        } else if (sourceChannel === 'postgres_changes') {
+            scheduleRealtimeTablePull(table);
         }
-        if (sourceChannel === 'postgres_changes') scheduleRealtimeTablePull(table);
     }
 }
 
@@ -4811,9 +4894,16 @@ function ensureRealtimeAliveAndCatchup(reason = 'resume', forceFullCheck = false
         initPantauSupabaseRealtime();
     } else {
         sendRtFrame({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRtRef() });
+        // HEMAT KUOTA EKSTREM: Selama WebSocket sehat & belum lewat 5 menit sejak catch-up terakhir,
+        // TIDAK PERLU menembak REST API sama sekali (0 HTTP Request, 0 Log Ingestion)!
+        if (!forceFullCheck && !_pantauRtWasDisconnected && (now - _pantauRtLastCatchupAt) < PANTAU_RT_CATCHUP_MIN_INTERVAL_MS) {
+            return;
+        }
     }
 
-    syncForegroundCatchupFromSupabase(reason, forceFullCheck || !wsHealthy || _pantauRtWasDisconnected).catch(() => { });
+    // Selalu gunakan Delta Catch-up (forceFullCheck = false kecuali diminta eksplisit), bukan mengunduh seluruh tabel ulang
+    _pantauRtWasDisconnected = false;
+    syncForegroundCatchupFromSupabase(reason, Boolean(forceFullCheck)).catch(() => { });
 }
 
 function bindRealtimeLifecycleListeners() {
@@ -4837,19 +4927,21 @@ function bindRealtimeLifecycleListeners() {
             }
             const awayMs = _pantauRtHiddenAt ? (Date.now() - _pantauRtHiddenAt) : 0;
             _pantauRtHiddenAt = 0;
-            ensureRealtimeAliveAndCatchup('visibility', awayMs >= 15000);
+            if (awayMs >= 5000) {
+                ensureRealtimeAliveAndCatchup('visibility', false);
+            }
         }
     });
 
     window.addEventListener('pageshow', (evt) => {
-        if (evt?.persisted || !document.hidden) {
-            ensureRealtimeAliveAndCatchup('pageshow', Boolean(evt?.persisted));
+        if (evt?.persisted) {
+            ensureRealtimeAliveAndCatchup('pageshow', false);
         }
     });
 
     window.addEventListener('focus', () => {
         if (document.hidden) return;
-        if ((Date.now() - _pantauRtLastCatchupAt) >= 5000) {
+        if ((Date.now() - _pantauRtLastCatchupAt) >= PANTAU_RT_CATCHUP_MIN_INTERVAL_MS) {
             ensureRealtimeAliveAndCatchup('focus', false);
         }
     });
@@ -4859,7 +4951,7 @@ function bindRealtimeLifecycleListeners() {
             _pantauRtWasDisconnected = true;
             _pantauRtReconnectAttempt = 0;
             initPantauSupabaseRealtime(true);
-            syncForegroundCatchupFromSupabase('online', true).catch(() => { });
+            syncForegroundCatchupFromSupabase('online', false).catch(() => { });
         }
     });
 

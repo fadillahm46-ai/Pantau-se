@@ -1016,9 +1016,19 @@ function refreshAllBulkSelectTablesForRole() {
     });
 }
 
+const BULK_EXCLUDED_TABLE_IDS = new Set(['table-ua-report', 'table-absensi-report']);
+
+function shouldExcludeTableFromBulkSelect(tableEl) {
+    if (!tableEl) return true;
+    if (tableEl.dataset.noBulkSelect === '1' || tableEl.dataset.noBulkSelect === 'true') return true;
+    if (tableEl.id && BULK_EXCLUDED_TABLE_IDS.has(tableEl.id)) return true;
+    if (tableEl.classList.contains('kpi-red-table')) return true;
+    return false;
+}
+
 function refreshBulkSelectForTable(tableEl) {
     if (!tableEl) return;
-    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) {
+    if (shouldExcludeTableFromBulkSelect(tableEl) || (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser())) {
         stripBulkSelectFromTable(tableEl);
         return;
     }
@@ -1033,6 +1043,10 @@ function initUniversalTableBulkSelect() {
 
     const attachTable = (tableEl) => {
         if (!tableEl || tableEl.dataset.bulkSelectAttached === '1') return;
+        if (shouldExcludeTableFromBulkSelect(tableEl)) {
+            stripBulkSelectFromTable(tableEl);
+            return;
+        }
         const thead = tableEl.querySelector('thead');
         const tbody = tableEl.querySelector('tbody');
         const tfoot = tableEl.querySelector('tfoot');

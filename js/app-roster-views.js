@@ -588,6 +588,65 @@ function resetRosterPersonalDefaultToSelf() {
     if (searchEl) searchEl.value = '';
 }
 
+function ensureRosterPersonalSelfButton() {
+    if (typeof document === 'undefined') return null;
+    let btn = document.getElementById('btn-roster-personal-self');
+    if (btn) return btn;
+    const personSel = document.getElementById('roster-personal-person');
+    if (!personSel || !personSel.parentNode) return null;
+
+    btn = document.createElement('button');
+    btn.id = 'btn-roster-personal-self';
+    btn.type = 'button';
+    btn.title = 'Kembali langsung ke Roster Saya';
+    btn.setAttribute('onclick', 'jumpToOwnRosterPersonal()');
+    btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer';
+    btn.innerHTML = '<i class="fa-solid fa-user-check text-[11px]"></i><span>Roster Saya</span>';
+    personSel.insertAdjacentElement('afterend', btn);
+    return btn;
+}
+
+function syncRosterPersonalSelfButton(activeRow = null) {
+    const btn = ensureRosterPersonalSelfButton();
+    if (!btn) return;
+    const ownRow = getOwnRosterRowByActor();
+    if (!ownRow) {
+        btn.classList.add('hidden');
+        return;
+    }
+    btn.classList.remove('hidden');
+    const isOwn = activeRow
+        ? (Number(activeRow.id) === Number(ownRow.id) || isViewingOwnRosterPersonalRow(activeRow))
+        : false;
+    if (isOwn) {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100 transition-all shrink-0 cursor-pointer';
+    } else {
+        btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-xs transition-all shrink-0 cursor-pointer';
+    }
+}
+
+function jumpToOwnRosterPersonal() {
+    const ownRow = getOwnRosterRowByActor();
+    if (!ownRow) {
+        if (typeof showToast === 'function') showToast('Data roster untuk akun Anda tidak ditemukan.', 'info');
+        return;
+    }
+    const searchEl = document.getElementById('roster-personal-search');
+    if (searchEl) {
+        searchEl.value = '';
+        searchEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    _rosterPersonalForceSelf = true;
+    _rosterPersonalAdminNeedsSearch = false;
+    populateRosterPersonalSelect(false);
+    const personSel = document.getElementById('roster-personal-person');
+    if (personSel && Array.from(personSel.options).some(o => Number(o.value) === Number(ownRow.id))) {
+        personSel.value = String(ownRow.id);
+    }
+    renderRosterPersonalCalendar();
+}
+window.jumpToOwnRosterPersonal = jumpToOwnRosterPersonal;
+
 function getOwnRosterRowByActor() {
     const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
     const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
@@ -639,13 +698,15 @@ function isViewingOwnRosterPersonalRow(row) {
 }
 
 function canViewPersonalRosterIndex(row) {
-    const accessRole = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : 'karyawan';
-    if (accessRole === 'admin' || accessRole === 'gl' || accessRole === 'section') return true;
+    // Hanya pure built-in Admin yang memiliki akses penuh melihat Total Indeks & Kalkulator Gaji semua personil.
+    // Semua akun berbasis NRP (termasuk jabatan Admin, GL, Section, dan Manpower) hanya melihat milik NRP sendiri.
+    if (isBuiltInAdminAccount()) return true;
     return isViewingOwnRosterPersonalRow(row);
 }
 
 function populateRosterPersonalSelect(triggerRender = false) {
     ensureRosterPersonalControlListeners();
+    ensureRosterPersonalSelfButton();
     const sel = document.getElementById('roster-personal-person');
     if (!sel) return;
     const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
@@ -910,6 +971,8 @@ function renderRosterPersonalCalendar() {
         ? null
         : (monthRows.find(r => Number(r.id) === rowId) || (isDefaultAdmin ? null : (monthRows[0] || null)));
 
+    syncRosterPersonalSelfButton(row);
+
     if (!row) {
         if (isDefaultAdmin && !rowId) {
             profileEl.innerHTML = `
@@ -1151,6 +1214,10 @@ function renderRosterPersonalCalendar() {
             </div>`
             : '';
 
+        const salaryCalcCardHtml = (showIndexCard && indexResult)
+            ? buildRosterSalaryCalcInlineHtml(Number(indexResult.total || 0), totalIdxStr, row.nama || '', periodLabel, row.nrp || '')
+            : '';
+
         footerNotesEl.classList.remove('hidden');
         footerNotesEl.innerHTML = `
             <div class="rounded-xl bg-red-50/55 border border-red-100/90 px-3 py-2">
@@ -1161,9 +1228,300 @@ function renderRosterPersonalCalendar() {
                 ${holidayListHtml}
             </div>
             ${indexCardHtml}
+            ${salaryCalcCardHtml}
         `;
+        if (showIndexCard && indexResult) {
+            recalcRosterSalaryModal(false);
+        }
     }
 }
+
+/* =====================================================================
+ * 11A. KALKULATOR GAJI ROSTER PERSONAL (INLINE ACCORDION + REALTIME)
+ * ===================================================================== */
+const ROSTER_SALARY_CALC_LS_PREFIX = 'pantau_se_salary_calc_v1_';
+let _activeSalaryCalcCtx = { totalIndex: 0, nama: '', periodLabel: '', nrp: '' };
+let _rosterSalaryCalcExpanded = false;
+
+function parseSalaryRupiahInput(raw) {
+    const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+    return digits ? Number(digits) : 0;
+}
+
+function parseSalaryPercentInput(raw) {
+    const clean = String(raw ?? '').trim().replace(/,/g, '.').replace(/[^0-9.]/g, '');
+    const num = parseFloat(clean);
+    return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function formatSalaryRupiah(val) {
+    const num = Math.round(Number(val) || 0);
+    const sign = num < 0 ? '-' : '';
+    return `${sign}Rp ${Math.abs(num).toLocaleString('id-ID')}`;
+}
+
+function formatSalaryInputLive(inputEl) {
+    if (!inputEl) return;
+    const num = parseSalaryRupiahInput(inputEl.value);
+    inputEl.value = num > 0 ? num.toLocaleString('id-ID') : '';
+    recalcRosterSalaryModal(true);
+}
+
+function getSalaryCalcStorageKey(nrp) {
+    const clean = String(nrp || 'default').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    return `${ROSTER_SALARY_CALC_LS_PREFIX}${clean || 'default'}`;
+}
+
+function buildRosterSalaryCalcInlineHtml(totalIndex, totalIdxStr, nama = '', periodLabel = '', nrp = '') {
+    _activeSalaryCalcCtx = {
+        totalIndex: Number(totalIndex) || 0,
+        nama: String(nama || '').trim(),
+        periodLabel: String(periodLabel || '').trim(),
+        nrp: String(nrp || '').trim()
+    };
+
+    let saved = null;
+    try {
+        const raw = localStorage.getItem(getSalaryCalcStorageKey(_activeSalaryCalcCtx.nrp));
+        if (raw) saved = JSON.parse(raw);
+    } catch (_) { /* abaikan */ }
+
+    const gapokVal = saved?.gapok ? Number(saved.gapok).toLocaleString('id-ID') : '';
+    const otherIncomeVal = saved?.otherIncome ? Number(saved.otherIncome).toLocaleString('id-ID') : '';
+    const jknVal = (saved && saved.jknPct !== undefined && saved.jknPct !== '') ? String(saved.jknPct) : '1';
+    const jhtVal = (saved && saved.jhtPct !== undefined && saved.jhtPct !== '') ? String(saved.jhtPct) : '3';
+    const taxVal = (saved && saved.taxPct !== undefined && saved.taxPct !== '') ? String(saved.taxPct) : '0';
+    const haloVal = saved?.halo ? Number(saved.halo).toLocaleString('id-ID') : '';
+    const otherVal = saved?.other ? Number(saved.other).toLocaleString('id-ID') : '';
+    const isOpen = Boolean(_rosterSalaryCalcExpanded);
+
+    return `
+        <div id="roster-salary-calc-card" class="rounded-xl bg-white border border-gray-200 shadow-2xs overflow-hidden transition-colors">
+            <button type="button" id="btn-roster-salary-calc" onclick="toggleRosterSalaryCalcAccordion()"
+                class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-teal-50/50 transition-colors cursor-pointer">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 border border-teal-200/70 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-calculator text-xs"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <p class="text-[12px] lg:text-xs font-bold text-gray-800 truncate">Kalkulator Gaji</p>
+                        <p class="text-[10px] text-gray-500 truncate">Hitung estimasi gaji berdasarkan indeks ${escapeHtml(totalIdxStr)}</p>
+                    </div>
+                </div>
+                <i id="sal-calc-chevron" class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0 transition-transform duration-300" style="transform:${isOpen ? 'rotate(90deg)' : 'rotate(0deg)'}"></i>
+            </button>
+
+            <div id="roster-salary-calc-accordion" class="doc-photo-accordion-shell ${isOpen ? 'is-open' : ''}" style="margin-top:0">
+                <div class="doc-photo-accordion-inner">
+                    <div class="px-3.5 pb-3.5 pt-2.5 border-t border-gray-100 space-y-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label for="sal-calc-gapok" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Gaji Pokok (Rp)</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">Rp</span>
+                                    <input type="text" inputmode="numeric" id="sal-calc-gapok" value="${escapeHtml(gapokVal)}" oninput="formatSalaryInputLive(this)"
+                                        placeholder="0"
+                                        class="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                                </div>
+                                <p id="sal-calc-rate-hint" class="text-[10px] text-gray-400 mt-1 font-mono">Gaji Pokok / 173 = Rp 0 / jam</p>
+                            </div>
+                            <div>
+                                <label for="sal-calc-other-income" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Pendapatan Lain (Rp)</label>
+                                <div class="relative">
+                                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">Rp</span>
+                                    <input type="text" inputmode="numeric" id="sal-calc-other-income" value="${escapeHtml(otherIncomeVal)}" oninput="formatSalaryInputLive(this)"
+                                        placeholder="0"
+                                        class="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                                </div>
+                                <p class="text-[10px] text-gray-400 mt-1">Tunjangan, bonus, atau pendapatan tambahan</p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label for="sal-calc-jkn-pct" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Pot. BPJS JKN (%)</label>
+                                <div class="relative">
+                                    <input type="text" inputmode="decimal" id="sal-calc-jkn-pct" value="${escapeHtml(jknVal)}" oninput="recalcRosterSalaryModal()"
+                                        class="w-full pl-3 pr-7 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                                    <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">%</span>
+                                </div>
+                                <p id="sal-calc-jkn-val" class="text-[10px] text-red-500 font-mono mt-0.5">- Rp 0</p>
+                            </div>
+                            <div>
+                                <label for="sal-calc-jht-pct" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Pot. BPJS JHT &amp; JP (%)</label>
+                                <div class="relative">
+                                    <input type="text" inputmode="decimal" id="sal-calc-jht-pct" value="${escapeHtml(jhtVal)}" oninput="recalcRosterSalaryModal()"
+                                        class="w-full pl-3 pr-7 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                                    <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">%</span>
+                                </div>
+                                <p id="sal-calc-jht-val" class="text-[10px] text-red-500 font-mono mt-0.5">- Rp 0</p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label for="sal-calc-tax-pct" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Pajak (%)</label>
+                                <div class="relative">
+                                    <input type="text" inputmode="decimal" id="sal-calc-tax-pct" value="${escapeHtml(taxVal)}" oninput="recalcRosterSalaryModal()"
+                                        placeholder="0"
+                                        class="w-full pl-3 pr-7 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                                    <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">%</span>
+                                </div>
+                                <p id="sal-calc-tax-val" class="text-[10px] text-red-500 font-mono mt-0.5">- Rp 0</p>
+                            </div>
+                            <div>
+                                <label for="sal-calc-halo" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Pot. Kartu Halo (Rp)</label>
+                                <div class="relative">
+                                    <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10.5px] font-bold text-gray-400">Rp</span>
+                                    <input type="text" inputmode="numeric" id="sal-calc-halo" value="${escapeHtml(haloVal)}" oninput="formatSalaryInputLive(this)"
+                                        placeholder="0"
+                                        class="w-full pl-8 pr-2.5 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="sal-calc-other" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Potongan Lainnya (Rp)</label>
+                            <div class="relative">
+                                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">Rp</span>
+                                <input type="text" inputmode="numeric" id="sal-calc-other" value="${escapeHtml(otherVal)}" oninput="formatSalaryInputLive(this)"
+                                    placeholder="0"
+                                    class="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs font-mono font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                            </div>
+                        </div>
+
+                        <div class="rounded-xl border border-gray-200 bg-gray-50/80 p-3 space-y-1.5 text-[11px]">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-gray-500">Gaji Pokok</span>
+                                <span id="sal-res-gapok" class="font-mono font-semibold text-gray-800">Rp 0</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-gray-500">Upah Indeks <span id="sal-res-idx-formula" class="text-[10px] text-gray-400"></span></span>
+                                <span id="sal-res-lembur" class="font-mono font-semibold text-teal-700">Rp 0</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-gray-500">Pendapatan Lain</span>
+                                <span id="sal-res-other-income" class="font-mono font-semibold text-teal-700">Rp 0</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-gray-600 font-semibold">Total Gaji (Bruto)</span>
+                                <span id="sal-res-bruto" class="font-mono font-bold text-gray-900">Rp 0</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-gray-500">Total Potongan</span>
+                                <span id="sal-res-deduct" class="font-mono font-semibold text-red-600">- Rp 0</span>
+                            </div>
+                            <div class="border-t border-gray-200 pt-2 mt-1 flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-gray-800">Estimasi Gaji Bersih</span>
+                                <span id="sal-res-net" class="font-mono text-sm font-extrabold text-teal-700">Rp 0</span>
+                            </div>
+                        </div>
+
+                        <div class="flex items-start justify-between gap-3 pt-0.5">
+                            <p class="text-[10px] lg:text-[11px] text-gray-500 italic leading-relaxed">
+                                Catatan: Hasil perhitungan bersifat perkiraan dan dapat berbeda dengan nominal pada slip gaji resmi.
+                            </p>
+                            <button type="button" onclick="resetRosterSalaryCalcInputs()"
+                                class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-100 text-gray-500 text-[10.5px] font-semibold transition-colors shrink-0 cursor-pointer">
+                                Reset
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function toggleRosterSalaryCalcAccordion() {
+    _rosterSalaryCalcExpanded = !_rosterSalaryCalcExpanded;
+    const acc = document.getElementById('roster-salary-calc-accordion');
+    const chev = document.getElementById('sal-calc-chevron');
+    const card = document.getElementById('roster-salary-calc-card');
+    if (acc) acc.classList.toggle('is-open', _rosterSalaryCalcExpanded);
+    if (chev) chev.style.transform = _rosterSalaryCalcExpanded ? 'rotate(90deg)' : 'rotate(0deg)';
+    if (_rosterSalaryCalcExpanded) {
+        recalcRosterSalaryModal(false);
+        if (card) {
+            setTimeout(() => {
+                card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 140);
+            setTimeout(() => {
+                card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 340);
+        }
+    }
+}
+
+function resetRosterSalaryCalcInputs() {
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('sal-calc-gapok', '');
+    setVal('sal-calc-other-income', '');
+    setVal('sal-calc-jkn-pct', '1');
+    setVal('sal-calc-jht-pct', '3');
+    setVal('sal-calc-tax-pct', '0');
+    setVal('sal-calc-halo', '');
+    setVal('sal-calc-other', '');
+    try { localStorage.removeItem(getSalaryCalcStorageKey(_activeSalaryCalcCtx.nrp)); } catch (_) { /* abaikan */ }
+    recalcRosterSalaryModal(false);
+}
+
+function recalcRosterSalaryModal(persist = true) {
+    const gapok = parseSalaryRupiahInput(document.getElementById('sal-calc-gapok')?.value);
+    const otherIncome = parseSalaryRupiahInput(document.getElementById('sal-calc-other-income')?.value);
+    const jknPct = parseSalaryPercentInput(document.getElementById('sal-calc-jkn-pct')?.value);
+    const jhtPct = parseSalaryPercentInput(document.getElementById('sal-calc-jht-pct')?.value);
+    const taxPct = parseSalaryPercentInput(document.getElementById('sal-calc-tax-pct')?.value);
+    const halo = parseSalaryRupiahInput(document.getElementById('sal-calc-halo')?.value);
+    const other = parseSalaryRupiahInput(document.getElementById('sal-calc-other')?.value);
+
+    const totalIdx = Number(_activeSalaryCalcCtx.totalIndex) || 0;
+    const hourlyRate = gapok / 173;
+    const overtimePay = hourlyRate * totalIdx;
+    const bruto = gapok + overtimePay + otherIncome;
+
+    // Potongan BPJS JKN, BPJS JHT & JP, serta Pajak dihitung dari Total Gaji (Bruto)
+    const potJkn = bruto * (jknPct / 100);
+    const potJht = bruto * (jhtPct / 100);
+    const potTax = bruto * (taxPct / 100);
+    const totalDeduct = potJkn + potJht + potTax + halo + other;
+    const netPay = bruto - totalDeduct;
+
+    const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    const idxFmt = typeof formatRosterIndexNumber === 'function' ? formatRosterIndexNumber(totalIdx) : String(totalIdx);
+
+    setText('sal-calc-rate-hint', `Gaji Pokok / 173 = ${formatSalaryRupiah(hourlyRate)} / jam`);
+    setText('sal-calc-jkn-val', `- ${formatSalaryRupiah(potJkn)}`);
+    setText('sal-calc-jht-val', `- ${formatSalaryRupiah(potJht)}`);
+    setText('sal-calc-tax-val', `- ${formatSalaryRupiah(potTax)}`);
+
+    setText('sal-res-gapok', formatSalaryRupiah(gapok));
+    setText('sal-res-idx-formula', `(x ${idxFmt})`);
+    setText('sal-res-lembur', formatSalaryRupiah(overtimePay));
+    setText('sal-res-other-income', formatSalaryRupiah(otherIncome));
+    setText('sal-res-bruto', formatSalaryRupiah(bruto));
+    setText('sal-res-deduct', `- ${formatSalaryRupiah(totalDeduct)}`);
+    setText('sal-res-net', formatSalaryRupiah(netPay));
+
+    if (persist) {
+        try {
+            localStorage.setItem(getSalaryCalcStorageKey(_activeSalaryCalcCtx.nrp), JSON.stringify({
+                gapok,
+                otherIncome,
+                jknPct: document.getElementById('sal-calc-jkn-pct')?.value ?? '1',
+                jhtPct: document.getElementById('sal-calc-jht-pct')?.value ?? '3',
+                taxPct: document.getElementById('sal-calc-tax-pct')?.value ?? '0',
+                halo,
+                other
+            }));
+        } catch (_) { /* abaikan */ }
+    }
+}
+
+window.toggleRosterSalaryCalcAccordion = toggleRosterSalaryCalcAccordion;
+window.resetRosterSalaryCalcInputs = resetRosterSalaryCalcInputs;
+window.recalcRosterSalaryModal = recalcRosterSalaryModal;
+window.formatSalaryInputLive = formatSalaryInputLive;
 
 /* =====================================================================
  * 11B. ROSTER DAILY — 3 FORMAT (LTWT, LIFTING, DRIVER) SINKRON ROSTER ALL
@@ -1482,11 +1840,19 @@ function getRosterDailyActorName() {
     return 'Admin';
 }
 
+const ROSTER_DAILY_WM_KEY = 'pantau_se_roster_daily_wm_v1';
+const ROSTER_DAILY_SYNC_COOLDOWN_MS = 3 * 60 * 1000;
+let _rosterDailyLastCloudSyncAt = 0;
+
 function ensureRosterDailyCloudHydrated(forceRefresh = false) {
     if (rosterDailyState.cloudLoadingPromise) {
         return rosterDailyState.cloudLoadingPromise;
     }
+    const now = Date.now();
     if (!forceRefresh && rosterDailyState.cloudLoaded) {
+        return Promise.resolve();
+    }
+    if (forceRefresh && rosterDailyState.cloudLoaded && (now - _rosterDailyLastCloudSyncAt) < ROSTER_DAILY_SYNC_COOLDOWN_MS) {
         return Promise.resolve();
     }
     if (typeof supabaseSelect !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) {
@@ -1494,15 +1860,32 @@ function ensureRosterDailyCloudHydrated(forceRefresh = false) {
         return Promise.resolve();
     }
 
+    let lastWm = '';
+    try { lastWm = String(localStorage.getItem(ROSTER_DAILY_WM_KEY) || '').trim(); } catch (_) { lastWm = ''; }
+    const hasLocalSaved = Object.keys(rosterDailyState.savedLogs || {}).length > 0 || Object.keys(rosterDailyState.customDefaults || {}).length > 0;
+    const useDelta = Boolean(lastWm && hasLocalSaved);
+    const qs = useDelta
+        ? `select=tanggal,shift,format_type,content_text,updated_at&updated_at=gt.${encodeURIComponent(lastWm)}&order=updated_at.asc&limit=150`
+        : 'select=tanggal,shift,format_type,content_text,updated_at&order=updated_at.desc&limit=150';
+
     rosterDailyState.cloudLoadingPromise = supabaseSelect(
         'roster_daily_log',
-        'select=tanggal,shift,format_type,content_text,updated_at&order=updated_at.desc&limit=150'
+        qs
     ).then(rows => {
         rosterDailyState.cloudLoaded = true;
-        if (!Array.isArray(rows) || rows.length === 0) return;
+        _rosterDailyLastCloudSyncAt = Date.now();
+        if (!Array.isArray(rows) || rows.length === 0) {
+            if (!lastWm) {
+                try { localStorage.setItem(ROSTER_DAILY_WM_KEY, new Date().toISOString()); } catch (_) { }
+            }
+            return;
+        }
 
+        let maxWm = lastWm;
         let changed = false;
         rows.forEach(row => {
+            const rTs = String(row.updated_at || '');
+            if (rTs && rTs > maxWm) maxWm = rTs;
             const fmt = String(row.format_type || '').trim().toLowerCase();
             if (!ROSTER_DAILY_FORMAT_META[fmt]) return;
             const text = String(row.content_text || '');
@@ -1525,6 +1908,10 @@ function ensureRosterDailyCloudHydrated(forceRefresh = false) {
                 }
             }
         });
+
+        if (maxWm) {
+            try { localStorage.setItem(ROSTER_DAILY_WM_KEY, maxWm); } catch (_) { }
+        }
 
         if (changed) {
             persistRosterDailyDefaultsLocal();
@@ -1812,6 +2199,11 @@ function collectRosterDailySnapshotForFormat(formatKey) {
             return;
         }
 
+        const rawBaseUnit = String(r?.unit || '-').trim() || '-';
+        const entryBaseIsSpare = typeof isRosterSpareUnit === 'function'
+            ? isRosterSpareUnit(rawBaseUnit)
+            : (!rawBaseUnit || rawBaseUnit === '-');
+
         activeTargets.forEach(uKey => {
             if (!crewByUnit[uKey]) {
                 crewByUnit[uKey] = { operators: [], oilmen: [], washmen: [], helpers: [] };
@@ -1827,6 +2219,7 @@ function collectRosterDailySnapshotForFormat(formatKey) {
                 rosterIdx,
                 priority: resolved.priority,
                 source: resolved.source,
+                baseIsSpare: entryBaseIsSpare,
                 code: rawCode
             };
             if (roleSlot === 'operator') {
@@ -1843,10 +2236,44 @@ function collectRosterDailySnapshotForFormat(formatKey) {
         });
     });
 
-    // Urutkan tiap slot unit berdasarkan prioritas:
-    // Priority 1 (Kode Khusus) > Priority 2 (Override Tanggal) > Priority 3 (Unit Batangan)
-    // Bila prioritas sama (mis. sama-sama DWS/NWS batangan), pertahankan urutan baris Roster ALL (atas tetap di unit, bawah pindah ke STB/STANDBY)
-    const sortByPriorityAndRosterOrder = (a, b) => (a.priority - b.priority) || (a.rosterIdx - b.rosterIdx);
+    // Urutkan tiap slot unit/workshop di SEMUA roster:
+    //   Rank 0: Batangan asli unit/workshop tersebut (bukan SPARE) -> SELALU paling atas
+    //   Rank 1: Non-spare perbantuan/alih unit (kode khusus/override dari unit lain)
+    //   Rank 2: Status SPARE yang mendapat settingan ke unit/workshop -> SELALU di bawah batangan
+    // Jika rank sama, urutkan berdasarkan priority lalu urutan baris Roster ALL.
+    const getSlotOriginRank = (e) => {
+        if (e.baseIsSpare) return 2;
+        if (e.source === 'batangan') return 0;
+        return 1;
+    };
+    const sortByPriorityAndRosterOrder = (a, b) =>
+        (getSlotOriginRank(a) - getSlotOriginRank(b))
+        || (a.priority - b.priority)
+        || (a.rosterIdx - b.rosterIdx);
+
+    // Aturan khusus OIL STORAGE (LT/WT):
+    // Jika W1 melebihi 3 MP, alokasikan kelebihannya (prioritas dari urutan bawah / SPARE) ke W2
+    // walau di roster kodenya W1, dengan prioritas W2 diisi 2–3 MP.
+    if (formatKey === 'ltwt' && crewByUnit.W1 && Array.isArray(crewByUnit.W1.oilmen) && crewByUnit.W1.oilmen.length > 3) {
+        if (!crewByUnit.W2) {
+            crewByUnit.W2 = { operators: [], oilmen: [], washmen: [], helpers: [] };
+        }
+        crewByUnit.W1.oilmen.sort(sortByPriorityAndRosterOrder);
+        crewByUnit.W2.oilmen.sort(sortByPriorityAndRosterOrder);
+
+        while (crewByUnit.W1.oilmen.length > 3 && crewByUnit.W2.oilmen.length < 3) {
+            const moved = crewByUnit.W1.oilmen.pop();
+            if (!moved) break;
+            // Tandai sebagai alokasi dari W1 agar tetap berada di bawah batangan asli W2
+            crewByUnit.W2.oilmen.push({ ...moved, source: moved.baseIsSpare ? moved.source : 'code', priority: Math.max(moved.priority, 2) });
+        }
+        // Jika W1 masih > 4 dan W2 masih punya slot ke-4, pindahkan ke W2 daripada terbuang ke standby
+        while (crewByUnit.W1.oilmen.length > 4 && crewByUnit.W2.oilmen.length < 4) {
+            const moved = crewByUnit.W1.oilmen.pop();
+            if (!moved) break;
+            crewByUnit.W2.oilmen.push({ ...moved, source: moved.baseIsSpare ? moved.source : 'code', priority: Math.max(moved.priority, 2) });
+        }
+    }
     const getDailyRoleSlotQuota = (uKey, roleType) => {
         if (roleType === 'operator') return 1;
         if (typeof getRosterUnitShiftQuota === 'function') {

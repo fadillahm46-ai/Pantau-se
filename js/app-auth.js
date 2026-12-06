@@ -360,12 +360,12 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
     }
 
     if (!matchedMp) {
-        return { ok: false, error: 'NRP / Username tidak ditemukan. Pastikan NRP terdaftar di Data Manpower.' };
+        return { ok: false, error: 'Nrp/Password salah. Coba lagi' };
     }
 
     const expectedPassword = String(matchedMp.password || '').trim() || String(matchedMp.nrp || '').trim();
     if (password !== expectedPassword) {
-        return { ok: false, error: 'Password salah. Gunakan password akun Anda (default: NRP Anda).' };
+        return { ok: false, error: 'Nrp/Password salah. Coba lagi' };
     }
 
     return {
@@ -479,12 +479,6 @@ function ensurePantauLoginScreenElement() {
                         <span id="auth-success-text"></span>
                     </div>
 
-                    <!-- Inline Error Alert -->
-                    <div id="auth-error-box" class="hidden mt-4 px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200 text-[12px] font-medium text-red-700 flex items-start gap-2">
-                        <i class="fa-solid fa-circle-exclamation mt-0.5 text-red-500 shrink-0"></i>
-                        <span id="auth-error-text"></span>
-                    </div>
-
                     <!-- Sign In Form -->
                     <form id="pantau-login-form" onsubmit="handlePantauLoginSubmit(event)" class="mt-5 space-y-3.5" novalidate>
                         <div>
@@ -520,6 +514,12 @@ function ensurePantauLoginScreenElement() {
                             >
                                 <i id="auth-toggle-pwd-icon" class="fa-regular fa-eye text-[15px]"></i>
                             </button>
+                        </div>
+
+                        <!-- Inline Error Alert (di bawah kolom password, teks merah tanpa background) -->
+                        <div id="auth-error-box" class="hidden px-1 pt-0.5 text-[12px] font-medium text-red-500 flex items-center gap-1.5">
+                            <i class="fa-solid fa-circle-exclamation text-red-500 shrink-0"></i>
+                            <span id="auth-error-text"></span>
                         </div>
 
                         <!-- Forgot Password Link (Rata Kanan) -->

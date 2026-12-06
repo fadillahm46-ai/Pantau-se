@@ -211,14 +211,14 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
         return { section: sec, subSection: sub, redirected: false };
     }
 
-    // Manpower (karyawan): Driver Elf hanya Beranda, Roster, Profil; tim lain Beranda, KPI SE, Roster, Profil
+    // Manpower (karyawan): Driver Elf Beranda, Roster, Cari, Profil; tim lain Beranda, KPI SE, Roster, Cari, Profil
     const allowedManpowerSections = teamInfo.canAccessKpi
-        ? ['informasi', 'dashboard', 'roster', 'profil']
-        : ['informasi', 'roster', 'profil'];
+        ? ['informasi', 'dashboard', 'roster', 'searching', 'profil']
+        : ['informasi', 'roster', 'searching', 'profil'];
     if (!allowedManpowerSections.includes(sec)) {
         const msg = teamInfo.canAccessKpi
-            ? 'Akses Manpower hanya mencakup Beranda, KPI SE, Roster, dan Profil.'
-            : 'Akses Driver Elf hanya mencakup Beranda, Roster, dan Profil.';
+            ? 'Akses Manpower hanya mencakup Beranda, KPI SE, Roster, Cari, dan Profil.'
+            : 'Akses Driver Elf hanya mencakup Beranda, Roster, Cari, dan Profil.';
         return { section: 'informasi', subSection: '', redirected: true, reason: msg };
     }
     if (sec === 'dashboard' && sub && sub !== 'kpi-se') {
@@ -262,7 +262,8 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
                 { key: 'hm', label: 'HM & UA', icon: 'fa-stopwatch' },
                 { key: 'rental', label: 'Rental BIB', icon: 'fa-file-invoice-dollar' },
                 { key: 'crane', label: 'Time Frame Big Crane', icon: 'fa-tower-observation' },
-                { key: 'komisioning', label: 'Data Komisioning Unit', icon: 'fa-truck-monster' }
+                { key: 'komisioning', label: 'Data Komisioning Unit', icon: 'fa-truck-monster' },
+                { key: 'p2h', label: 'Approval P2H Siaga', icon: 'fa-clipboard-check', badgeId: 'sidebar-utilitas-p2h-badge' }
             ],
         operasional: role === 'karyawan'
             ? []
@@ -301,7 +302,7 @@ function getSectionDisplayMeta(section, role = getNormalizedAccessRole()) {
         operasional: { title: 'Operasional SE', icon: 'fa-truck-fast' },
         roster: { title: 'Roster SE', icon: 'fa-calendar-days' },
         master: { title: 'Master Data', icon: 'fa-database' },
-        searching: { title: 'Searching', icon: 'fa-magnifying-glass' },
+        searching: { title: 'Cari', icon: 'fa-magnifying-glass' },
         profil: { title: 'Profil', icon: 'fa-user' }
     };
     return meta[section] || { title: 'Menu', icon: 'fa-bars' };
@@ -357,6 +358,8 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     if (dashLabel) dashLabel.textContent = isManpower ? 'KPI SE' : 'Dashboard';
     if (dashChev) dashChev.classList.toggle('hidden', isManpower);
     if (dashSub && isManpower) dashSub.classList.add('hidden');
+    if (typeof updateP2hApprovalBadges === 'function') updateP2hApprovalBadges();
+    if (role === 'gl' && typeof pullP2hRecordsFromSupabase === 'function') pullP2hRecordsFromSupabase(true);
 }
 
 /* =====================================================================
@@ -370,6 +373,7 @@ function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
             return [
                 { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
                 { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
+                { id: 'searching', label: 'Cari', icon: 'fa-magnifying-glass', section: 'searching', sub: '' },
                 { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
             ];
         }
@@ -377,6 +381,7 @@ function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
             { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
             { id: 'dashboard', label: 'KPI SE', icon: 'fa-chart-pie', section: 'dashboard', sub: 'kpi-se' },
             { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
+            { id: 'searching', label: 'Cari', icon: 'fa-magnifying-glass', section: 'searching', sub: '' },
             { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
         ];
     }
@@ -385,7 +390,7 @@ function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
         { id: 'informasi', label: 'Beranda', icon: 'fa-house', section: 'informasi', sub: '' },
         { id: 'dashboard', label: 'KPI', icon: 'fa-chart-pie', section: 'dashboard', sub: defaultDashSub },
         { id: 'roster', label: 'Roster', icon: 'fa-calendar-days', section: 'roster', sub: 'roster-personal' },
-        { id: 'searching', label: 'Searching', icon: 'fa-magnifying-glass', section: 'searching', sub: '' },
+        { id: 'searching', label: 'Cari', icon: 'fa-magnifying-glass', section: 'searching', sub: '' },
         { id: 'profil', label: 'Profil', icon: 'fa-user', section: 'profil', sub: '' }
     ];
 }
@@ -775,6 +780,7 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
             { title: 'Rental BIB', parent: 'Utilitas & Operasi Unit', keywords: 'rental bib tagihan hm charge rate', icon: 'fa-file-invoice-dollar', action: () => navigateTo('utilitas', 'rental') },
             { title: 'Time Frame Big Crane', parent: 'Utilitas & Operasi Unit', keywords: 'time frame big crane schedule aktual', icon: 'fa-tower-observation', action: () => navigateTo('utilitas', 'crane') },
             { title: 'Data Komisioning Unit', parent: 'Utilitas & Operasi Unit', keywords: 'komisioning unit bib tia tma alat berat', icon: 'fa-truck-monster', action: () => navigateTo('utilitas', 'komisioning') },
+            { title: 'Approval P2H Siaga', parent: 'Utilitas & Operasi Unit', keywords: 'p2h siaga approval pemeriksaan harian operator approve gl unit', icon: 'fa-clipboard-check', action: () => navigateTo('utilitas', 'p2h') },
             { title: 'Lubetruck / Watertruck', parent: 'Operasional SE', keywords: 'operasional lubetruck watertruck lt wt washing greasing', icon: 'fa-oil-can', action: () => navigateTo('operasional', 'lt-wt') },
             { title: 'Lifting', parent: 'Operasional SE', keywords: 'operasional lifting wo crane rigger lowboy', icon: 'fa-dolly', action: () => navigateTo('operasional', 'lifting') }
         );
@@ -936,12 +942,118 @@ function renderGlobalSearchSection() {
 function renderGlobalSearchResults() {
     const container = document.getElementById('global-search-results');
     const clearBtn = document.getElementById('btn-global-search-clear');
-    const rawQuery = String(document.getElementById('global-search-input')?.value || '').trim();
+    const inputEl = document.getElementById('global-search-input');
+    const rawQuery = String(inputEl?.value || '').trim();
     const query = rawQuery.toLowerCase();
     if (clearBtn) clearBtn.classList.toggle('hidden', !rawQuery);
     if (!container) return;
 
     const role = getNormalizedAccessRole();
+    if (inputEl) {
+        inputEl.placeholder = role === 'karyawan'
+            ? 'Cari menu tautan...'
+            : 'Cari menu, sub-menu, nama / NRP, atau out...';
+    }
+
+    // Khusus non-Admin, GL, & Section (karyawan): tampilkan menu P2H Siaga (khusus operator) + link tautan dari Master Data
+    if (role === 'karyawan') {
+        if (typeof p2hSiagaViewActive !== 'undefined' && p2hSiagaViewActive && typeof renderP2hSiagaOperatorPage === 'function') {
+            renderP2hSiagaOperatorPage();
+            return;
+        }
+        const searchWrap = inputEl?.closest('.bg-white');
+        if (searchWrap) searchWrap.classList.remove('hidden');
+
+        const isOpP2h = typeof isOperatorEligibleForP2hSiaga === 'function' && isOperatorEligibleForP2hSiaga();
+        const showP2hCard = isOpP2h && (!query || 'p2h siaga pemeriksaan harian unit checklist'.includes(query));
+        const p2hCardHtml = showP2hCard ? `
+            <button type="button" onclick="openP2hSiagaPage()"
+                class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white hover:bg-teal-50/60 active:scale-[0.99] border border-gray-200 hover:border-teal-300 text-left transition-all shadow-2xs cursor-pointer">
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                    <span class="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 border border-teal-200/80 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-clipboard-check text-sm"></i>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-gray-800 truncate">P2H Siaga</p>
+                        <p class="text-[10px] text-gray-500 truncate mt-0.5">Pemeriksaan Perawatan Harian Unit &amp; Approval GL</p>
+                    </div>
+                </div>
+                <span class="w-7 h-7 rounded-lg bg-gray-50 text-gray-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                </span>
+            </button>
+        ` : '';
+
+        const allLinks = (typeof getQuickMenuLinks === 'function') ? getQuickMenuLinks() : [];
+        const filtered = query
+            ? allLinks.filter(item => `${item.title || ''} ${item.note || ''} ${item.url || ''}`.toLowerCase().includes(query))
+            : allLinks;
+
+        if (!allLinks.length && !showP2hCard) {
+            container.innerHTML = `
+                <div class="py-12 px-5 text-center space-y-2 bg-white rounded-2xl border border-gray-200 shadow-2xs">
+                    <div class="w-11 h-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mx-auto">
+                        <i class="fa-solid fa-link text-base"></i>
+                    </div>
+                    <p class="text-xs font-bold text-gray-700">Belum ada menu tautan tersedia</p>
+                    <p class="text-[10.5px] text-gray-400">Admin dapat menambahkan daftar link tautan melalui Master Data.</p>
+                </div>
+            `;
+            return;
+        }
+
+        if (!filtered.length && !showP2hCard) {
+            container.innerHTML = `
+                <div class="py-12 px-5 text-center space-y-2 bg-white rounded-2xl border border-gray-200 shadow-2xs">
+                    <div class="w-10 h-10 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
+                        <i class="fa-solid fa-magnifying-glass text-sm"></i>
+                    </div>
+                    <p class="text-xs font-bold text-gray-700">Tidak ada tautan yang cocok untuk "${escapeHtml(rawQuery)}"</p>
+                    <p class="text-[10px] text-gray-400">Coba kata kunci lain atau hapus teks pencarian.</p>
+                </div>
+            `;
+            return;
+        }
+
+        const cardsHtml = filtered.map(item => {
+            const meta = (typeof resolveQuickLinkIconMeta === 'function')
+                ? resolveQuickLinkIconMeta(item.title)
+                : { icon: 'fa-arrow-up-right-from-square', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-200/80' };
+            const idSafe = escapeJsString(item.id);
+            return `
+                <button type="button" onclick="openQuickMenuLinkUrl('${idSafe}')"
+                    class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white hover:bg-teal-50/60 active:scale-[0.99] border border-gray-200 hover:border-teal-300 text-left transition-all shadow-2xs">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                        <span class="w-10 h-10 rounded-xl ${meta.bg} ${meta.text} border ${meta.border} flex items-center justify-center shrink-0">
+                            <i class="fa-solid ${meta.icon} text-sm"></i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-bold text-gray-800 truncate">${escapeHtml(item.title)}</p>
+                            ${item.note ? `<p class="text-[10px] text-gray-500 truncate mt-0.5">${escapeHtml(item.note)}</p>` : ''}
+                        </div>
+                    </div>
+                    <span class="w-7 h-7 rounded-lg bg-gray-50 text-gray-400 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                    </span>
+                </button>
+            `;
+        }).join('');
+
+        const totalMenuCount = filtered.length + (showP2hCard ? 1 : 0);
+        container.innerHTML = `
+            <div class="space-y-2.5">
+                <div class="flex items-center justify-between px-0.5">
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Menu &amp; Tautan (${totalMenuCount})</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    ${p2hCardHtml}
+                    ${cardsHtml}
+                </div>
+            </div>
+        `;
+        return;
+    }
+
     const catalog = getSearchableMenuCatalog(role);
     lastGlobalSearchMenuActions = [];
 
@@ -1814,15 +1926,33 @@ function renderProfilSection() {
         const subHtml = hasSub
             ? `
                 <div id="profil-submenu-${grp.key}" class="${isOpen ? '' : 'hidden'} mt-1.5 ml-3 pl-3 border-l-2 border-teal-100 space-y-1 pb-1">
-                    ${grp.subMenus.map(sm => `
+                    ${grp.subMenus.map(sm => {
+                const rawBadge = sm.badgeId ? (document.getElementById(sm.badgeId)?.textContent || '').trim() : '';
+                const badgeNum = Number(String(rawBadge).replace('+', '')) || 0;
+                const smBadgeHtml = (rawBadge && badgeNum > 0)
+                    ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold leading-none shrink-0">${escapeHtml(rawBadge)}</span>`
+                    : '';
+                return `
                         <button type="button" onclick="navigateTo('${grp.key}', '${sm.key}')"
                             class="w-full flex items-center justify-between gap-2 px-3 py-2.5 lg:py-2 rounded-xl text-[13.5px] lg:text-xs font-medium text-gray-700 hover:bg-teal-50 hover:text-teal-700 text-left transition-colors">
                             <span class="truncate">${escapeHtml(sm.label)}</span>
-                            <i class="fa-solid fa-chevron-right text-[12px] lg:text-[9px] text-gray-300 shrink-0"></i>
+                            <span class="inline-flex items-center gap-1.5 shrink-0">${smBadgeHtml}<i class="fa-solid fa-chevron-right text-[12px] lg:text-[9px] text-gray-300 shrink-0"></i></span>
                         </button>
-                    `).join('')}
+                    `;
+            }).join('')}
                 </div>
             `
+            : '';
+
+        const grpPendingSum = hasSub
+            ? grp.subMenus.reduce((acc, sm) => {
+                if (sm.key !== 'p2h' || !sm.badgeId) return acc;
+                const rawB = (document.getElementById(sm.badgeId)?.textContent || '').trim();
+                return acc + (Number(String(rawB).replace('+', '')) || 0);
+            }, 0)
+            : 0;
+        const grpBadgeHtml = grpPendingSum > 0
+            ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold leading-none shrink-0">${grpPendingSum > 99 ? '99+' : grpPendingSum}</span>`
             : '';
 
         return `
@@ -1830,7 +1960,7 @@ function renderProfilSection() {
                 <button type="button" onclick="${hasSub ? `toggleProfilMenuDropdown('${grp.key}')` : `navigateTo('${grp.key}')`}"
                     class="w-full flex items-center justify-between gap-3 px-3 py-3 lg:px-2.5 lg:py-2 rounded-xl hover:bg-gray-50 transition-colors text-left focus:outline-none">
                     <span class="text-[14.5px] lg:text-xs font-bold text-gray-800 truncate min-w-0">${escapeHtml(grp.title)}</span>
-                    ${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-[14px] lg:text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>`}
+                    <span class="inline-flex items-center gap-2 shrink-0">${grpBadgeHtml}${hasSub ? `<i id="profil-chevron-${grp.key}" class="fa-solid fa-chevron-right text-[14px] lg:text-xs text-gray-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-90' : ''}"></i>` : `<i class="fa-solid fa-chevron-right text-[13px] lg:text-[10px] text-gray-300 shrink-0"></i>`}</span>
                 </button>
                 ${subHtml}
             </div>
@@ -1859,6 +1989,7 @@ function renderProfilSection() {
             SIO: 'SIO',
             KETINGGIAN: 'Sert. Ketinggian'
         };
+        const activeDocPhotoKey = String(window.__activeProfilDocPhotoKey || '');
         const docItemsHtml = allowedDocs.map(docKey => {
             const dt = docKey === 'MCU'
                 ? (typeof getEffectiveMcuDate === 'function' ? getEffectiveMcuDate(matchedMp) : (matchedMp.docs?.MCU || ''))
@@ -1867,14 +1998,39 @@ function renderProfilSection() {
             const dateDisplay = dt ? (typeof formatDateID === 'function' ? formatDateID(dt) : dt) : 'Belum diisi';
             const statusText = ev ? ev.subText : '-';
             const statusCls = ev ? ev.subColor : 'text-gray-400';
-            const extraWorkflowHtml = buildProfilDocumentWorkflowHtml(matchedMp, docKey, docLabels[docKey] || docKey, dt, ev);
+            const docLabel = docLabels[docKey] || docKey;
+            const extraWorkflowHtml = buildProfilDocumentWorkflowHtml(matchedMp, docKey, docLabel, dt, ev);
+            const mediaObj = matchedMp.media_links && matchedMp.media_links[docKey] ? matchedMp.media_links[docKey] : null;
+            const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
+            const isPhotoOpen = activeDocPhotoKey === docKey;
+            const eyeBtnCls = isPhotoOpen
+                ? 'bg-teal-600 border-teal-600 text-white'
+                : (hasPhoto
+                    ? 'bg-teal-100 border-teal-300 text-teal-800 hover:bg-teal-200'
+                    : 'bg-teal-50 hover:bg-teal-100 border-teal-200/90 text-teal-700');
+            const accordionBodyHtml = typeof buildDocPhotoAccordionContentHtml === 'function'
+                ? buildDocPhotoAccordionContentHtml(matchedMp, docKey, docLabel, dt, 'profil')
+                : '';
             return `
                 <div class="py-2.5 lg:py-2" data-profil-doc-key="${escapeHtml(docKey)}">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600">${escapeHtml(docLabels[docKey] || docKey)}</span>
-                        <div class="text-right">
-                            <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
-                            ${dt ? `<p class="text-[12px] lg:text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
+                    <div class="flex items-center justify-between gap-2.5">
+                        <span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600 min-w-0">${escapeHtml(docLabel)}</span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <div class="text-right">
+                                <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
+                                ${dt ? `<p class="text-[12px] lg:text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
+                            </div>
+                            <button type="button" data-profil-doc-eye="${escapeHtml(docKey)}"
+                                onclick="toggleProfilDocPhotoAccordion(${Number(matchedMp.id)}, '${escapeHtml(docKey)}')"
+                                title="${hasPhoto ? 'Lihat / ganti foto dokumen' : 'Upload foto dokumen'}"
+                                class="w-8 h-8 rounded-lg ${eyeBtnCls} border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer">
+                                <i class="fa-regular fa-eye text-[12px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="doc-photo-accordion-shell ${isPhotoOpen ? 'is-open' : ''}" data-profil-doc-accordion="${escapeHtml(docKey)}">
+                        <div class="doc-photo-accordion-inner">
+                            ${accordionBodyHtml}
                         </div>
                     </div>
                     ${extraWorkflowHtml}
@@ -1905,7 +2061,10 @@ function renderProfilSection() {
             ${heroHtml}
             ${overflowMenuHtml}
             ${personalCardHtml}
-            <p class="lg:hidden text-center text-[14px] italic font-normal text-[#D2CBC0] pt-4 pb-1 select-none tracking-wide">created by @fadilm</p>
+            <div class="lg:hidden text-center text-[12px] leading-relaxed font-normal text-[#B8B0A4] pt-4 pb-2 select-none tracking-wide">
+                <p>&copy;2026 PANTAU SE</p>
+                <p>Developed by Fadillahm.</p>
+            </div>
         </div>
     `;
 
@@ -1923,6 +2082,30 @@ function renderProfilSection() {
         });
     }
 }
+
+function toggleProfilDocPhotoAccordion(mpId, docKey) {
+    const nextKey = window.__activeProfilDocPhotoKey === docKey ? null : docKey;
+    window.__activeProfilDocPhotoKey = nextKey;
+
+    const host = document.getElementById('profil-host');
+    if (!host) return;
+    const mp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
+        ? manpowerState.find(m => Number(m.id) === Number(mpId))
+        : null;
+
+    host.querySelectorAll('[data-profil-doc-accordion]').forEach(acc => {
+        const k = acc.getAttribute('data-profil-doc-accordion');
+        acc.classList.toggle('is-open', Boolean(nextKey && k === nextKey));
+    });
+    host.querySelectorAll('[data-profil-doc-eye]').forEach(btn => {
+        const k = btn.getAttribute('data-profil-doc-eye');
+        const mediaObj = mp?.media_links && mp.media_links[k] ? mp.media_links[k] : null;
+        const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
+        const isActive = Boolean(nextKey && k === nextKey);
+        btn.className = `w-8 h-8 rounded-lg ${isActive ? 'bg-teal-600 border-teal-600 text-white' : (hasPhoto ? 'bg-teal-100 border-teal-300 text-teal-800 hover:bg-teal-200' : 'bg-teal-50 hover:bg-teal-100 border-teal-200/90 text-teal-700')} border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer`;
+    });
+}
+window.toggleProfilDocPhotoAccordion = toggleProfilDocPhotoAccordion;
 
 /* =====================================================================
  * 5. MOBILE MINIMALIST TOOLBARS:
@@ -2890,8 +3073,9 @@ function initMobileBottomNavScrollAutoHide() {
         if (isHidden === nextHidden) return;
         isHidden = nextHidden;
         const nav = document.getElementById('mobile-bottom-nav');
-        if (!nav) return;
-        nav.classList.toggle('mob-dock-scroll-hidden', nextHidden);
+        if (nav) nav.classList.toggle('mob-dock-scroll-hidden', nextHidden);
+        document.body.classList.toggle('mob-dock-is-hidden', nextHidden);
+        if (typeof syncMobileInfoAddFab === 'function') syncMobileInfoAddFab();
     };
     window.__pantauMobDockSetHidden = setHidden;
 
@@ -3000,19 +3184,19 @@ const PANTAU_THEME_CATALOG = [
     {
         id: 'obsidian-glass',
         name: 'Dark Glassmorphism',
-        desc: 'Kaca buram gelap smoked charcoal dengan aura hangat, aksen lime lembut & tombol putih kontras',
+        desc: 'Kaca buram gelap smoked charcoal dengan aura hangat, aksen monokrom & tombol putih kontras',
         themeColor: '#1E1D20',
         isDark: true,
-        swatches: ['#232124', '#3E3C42', '#FFFFFF', '#B6E682'],
+        swatches: ['#232124', '#3E3C42', '#9CA3AF', '#FFFFFF'],
         preview: {
-            canvas: 'radial-gradient(circle at 26% 24%, rgba(224, 118, 58, 0.36), transparent 58%), radial-gradient(circle at 82% 76%, rgba(182, 230, 130, 0.18), transparent 56%), linear-gradient(150deg, #2D2729 0%, #1F1E22 52%, #171619 100%)',
+            canvas: 'radial-gradient(circle at 26% 24%, rgba(224, 118, 58, 0.32), transparent 58%), radial-gradient(circle at 82% 76%, rgba(255, 255, 255, 0.12), transparent 56%), linear-gradient(150deg, #2D2729 0%, #1F1E22 52%, #171619 100%)',
             rail: 'rgba(62, 60, 66, 0.72)',
             card: 'rgba(72, 70, 76, 0.58)',
             border: 'rgba(255, 255, 255, 0.18)',
             accent: '#FFFFFF',
             ctaText: '#18181B',
             pillSoft: 'rgba(255, 255, 255, 0.16)',
-            dot2: '#B6E682'
+            dot2: '#D4D4D8'
         }
     },
     {
@@ -4119,6 +4303,30 @@ function buildActiveNotificationsListForUser() {
     const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
     const userDismissedIds = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
 
+    // 0. Notifikasi Permintaan Approval P2H Siaga (khusus GL yang dituju oleh operator)
+    const pendingP2hList = typeof getPendingP2hRecordsForCurrentGl === 'function'
+        ? getPendingP2hRecordsForCurrentGl()
+        : [];
+    pendingP2hList.forEach(rec => {
+        if (!rec || !rec.id) return;
+        const notifId = `p2h::${rec.id}`;
+        if (userDismissedIds.has(notifId)) return;
+        const tglDisp = typeof formatP2hDateDisplay === 'function'
+            ? formatP2hDateDisplay(rec.tanggal)
+            : String(rec.tanggal || '');
+        const shiftDisp = Number(rec.shift) === 2 ? 'Shift II' : 'Shift I';
+        items.push({
+            id: notifId,
+            type: 'p2h',
+            p2hId: String(rec.id),
+            severity: rec.readinessStatus === 'TIDAK SIAP OPERASI' ? 'mati' : 'warning',
+            title: `Approval P2H Siaga — ${rec.unitCode}`,
+            body: `${rec.operatorNama || 'Operator'} meminta approval P2H unit ${rec.unitCode} (${rec.readinessStatus || 'Siap Operasi'}).`,
+            timeLabel: `${tglDisp} • ${shiftDisp}`,
+            unread: !userReadIds.has(notifId)
+        });
+    });
+
     // 1. Notifikasi Masa Berlaku Dokumen milik NRP terdaftar (muncul saat sudah mulai kuning / peringatan)
     if (mp) {
         const allowedDocs = typeof getAllowedDocsForRole === 'function' ? getAllowedDocsForRole(mp.jabatan) : [];
@@ -4233,6 +4441,8 @@ function handlePantauNotificationNavigation(dataPayload = {}) {
     if (!dataPayload || typeof navigateTo !== 'function') return;
     if (dataPayload.targetSection === 'profil') {
         navigateTo('profil');
+    } else if (dataPayload.targetSection === 'utilitas-p2h') {
+        navigateTo('utilitas', 'p2h');
     } else if (dataPayload.targetSection === 'informasi') {
         navigateTo('informasi');
         if (dataPayload.infoId && typeof openInformasiChatView === 'function') {
@@ -4498,6 +4708,7 @@ function ensureMobileNotifBellButton() {
 }
 
 function refreshPantauNotificationBell() {
+    if (typeof updateP2hApprovalBadges === 'function') updateP2hApprovalBadges();
     const btn = ensureMobileNotifBellButton();
     if (!btn) return;
     const badge = document.getElementById('mobile-notif-badge');
@@ -4630,10 +4841,13 @@ function renderPantauNotifDrawerContent() {
     const listHtml = items.length
         ? items.map(it => {
             const isDoc = it.type === 'doc';
-            const iconCls = isDoc
-                ? (it.severity === 'mati' ? 'fa-circle-exclamation text-red-600 bg-red-50' : 'fa-clock text-amber-600 bg-amber-50')
-                : 'fa-bullhorn text-teal-600 bg-teal-50';
-            const targetSec = isDoc ? 'profil' : 'informasi';
+            const isP2h = it.type === 'p2h';
+            const iconCls = isP2h
+                ? (it.severity === 'mati' ? 'fa-clipboard-check text-red-600 bg-red-50' : 'fa-clipboard-check text-amber-600 bg-amber-50')
+                : (isDoc
+                    ? (it.severity === 'mati' ? 'fa-circle-exclamation text-red-600 bg-red-50' : 'fa-clock text-amber-600 bg-amber-50')
+                    : 'fa-bullhorn text-teal-600 bg-teal-50');
+            const targetSec = isP2h ? 'utilitas-p2h' : (isDoc ? 'profil' : 'informasi');
             return `
                 <div class="pantau-notif-item ${it.unread ? 'is-unread border-teal-200/90 bg-teal-50/35' : 'border-gray-100 bg-white'} w-full rounded-xl border hover:bg-gray-50 transition-colors flex items-start gap-2 p-2.5">
                     <button type="button"

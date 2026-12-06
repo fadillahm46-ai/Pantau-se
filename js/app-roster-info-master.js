@@ -1061,7 +1061,33 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
         return `<td title="${escapeHtml(titleTxt)}" class="py-2 px-1 text-center font-mono text-[10px] whitespace-nowrap bg-[#006740] ${cnt > 0 ? 'font-bold text-white' : 'font-normal text-white/45'}">${cnt}</td>`;
     }).join('');
 
-    tfoot.innerHTML = `
+    const isCompactMobKaryawan = (typeof getCurrentRosterActor === 'function' && getCurrentRosterActor().type === 'karyawan')
+        && (typeof window !== 'undefined' && window.innerWidth < 1024);
+
+    tfoot.innerHTML = isCompactMobKaryawan ? `
+        <tr class="roster-summary-s1 bg-white">
+            <td colspan="2" class="py-2 px-3 bg-white whitespace-nowrap">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-white border border-gray-500 shrink-0"></span>
+                    <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
+                    <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
+                </div>
+            </td>
+            <td colspan="2" class="py-2 px-2 bg-white whitespace-nowrap"></td>
+            ${shift1Cells}
+        </tr>
+        <tr class="roster-summary-s2 bg-[#006740] text-white">
+            <td colspan="2" class="py-2 px-3 bg-[#006740] whitespace-nowrap">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-white shrink-0"></span>
+                    <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
+                    <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
+                </div>
+            </td>
+            <td colspan="2" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
+            ${shift2Cells}
+        </tr>
+    ` : `
         <tr class="roster-summary-s1 bg-white">
             <td colspan="2" data-bulk-merge-col="1" class="py-2 px-3 sticky left-0 z-20 bg-white border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
                 <div class="flex items-center gap-2">
@@ -1475,6 +1501,175 @@ function handleRosterRowReorderPointerDown(event, rowId) {
     window.addEventListener('pointercancel', onEnd, { capture: true });
 }
 
+function findRosterAutoGenSourceMonth(targetYear, targetMonthIdx, subMenuKey) {
+    if (!Array.isArray(rosterState) || rosterState.length === 0) return null;
+    const targetYmKey = `${targetYear}-${targetMonthIdx}`;
+    const maxLookbackMonths = 6;
+    for (let step = 1; step <= maxLookbackMonths; step++) {
+        const d = new Date(targetYear, targetMonthIdx - step, 1);
+        const prevYear = d.getFullYear();
+        const prevMonthIdx = d.getMonth();
+        const prevYmKey = `${prevYear}-${prevMonthIdx}`;
+        const sourceRows = rosterState.filter(r => {
+            if (!r) return false;
+            if (typeof isRosterRowInMonth === 'function') {
+                if (!isRosterRowInMonth(r, prevYmKey)) return false;
+                if (isRosterRowInMonth(r, targetYmKey)) return false;
+            } else {
+                const prevSched = r.scheduleByMonth?.[prevYmKey];
+                if (!prevSched || typeof prevSched !== 'object' || Object.keys(prevSched).length === 0) return false;
+                const tgtSched = r.scheduleByMonth?.[targetYmKey];
+                if (tgtSched && typeof tgtSched === 'object' && Object.keys(tgtSched).length > 0) return false;
+            }
+            if (!matchesRosterSubMenu(r.jabatan, subMenuKey)) return false;
+            if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(r).allowed) return false;
+            return true;
+        });
+        if (sourceRows.length > 0) {
+            return { prevYear, prevMonthIdx, prevYmKey, sourceRows };
+        }
+    }
+    return null;
+}
+
+function buildContinuedStandardMonthSchedule(row, prevYear, prevMonthIdx, prevYmKey, targetYear, targetMonthIdx) {
+    const MS_PER_DAY = 86400000;
+    const prevSched = row?.scheduleByMonth?.[prevYmKey] || {};
+    const prevDaysInMonth = new Date(prevYear, prevMonthIdx + 1, 0).getDate();
+    const targetDaysInMonth = new Date(targetYear, targetMonthIdx + 1, 0).getDate();
+    let anchorUtcMs = null;
+
+    // Prioritas 1: Cari tanggal OFF terakhir di bulan sumber
+    for (let d = prevDaysInMonth; d >= 1; d--) {
+        const code = String(prevSched[d] || '').trim().toUpperCase();
+        if (!code || code === '-') continue;
+        const rule = typeof resolveRosterCodeRule === 'function' ? resolveRosterCodeRule(code) : null;
+        if ((rule && rule.artiSistem === 'LIBUR') || /^O+FF/.test(code)) {
+            anchorUtcMs = Date.UTC(prevYear, prevMonthIdx, d);
+            break;
+        }
+    }
+
+    // Prioritas 2: Jika tidak ada OFF (misal sedang cuti saat OFF), cari transisi Shift 1 -> Shift 2 (cyclePos = 7)
+    if (anchorUtcMs === null) {
+        for (let d = prevDaysInMonth; d >= 2; d--) {
+            const curShift = getRosterCodeShiftNumber(prevSched[d]);
+            const prevShift = getRosterCodeShiftNumber(prevSched[d - 1]);
+            if (prevShift === 1 && curShift === 2) {
+                anchorUtcMs = Date.UTC(prevYear, prevMonthIdx, d) - 7 * MS_PER_DAY;
+                break;
+            }
+        }
+    }
+
+    // Prioritas 3: Gunakan hari OFF (offDay) yang tersimpan pada baris, dijangkarkan di bulan sumber
+    if (anchorUtcMs === null && typeof parseRosterOffDay === 'function') {
+        const parsed = parseRosterOffDay(row?.offDay);
+        if (parsed) {
+            const firstOfMonthDow = new Date(prevYear, prevMonthIdx, 1).getDay();
+            const firstDowDay = 1 + ((parsed.dow - firstOfMonthDow + 7) % 7);
+            const anchorOffDay = parsed.phase === 2 ? firstDowDay + 7 : firstDowDay;
+            anchorUtcMs = Date.UTC(prevYear, prevMonthIdx, anchorOffDay);
+        }
+    }
+
+    // Prioritas 4: Fallback berdasarkan hari kerja terakhir yang terdeteksi di bulan sumber
+    if (anchorUtcMs === null) {
+        for (let d = prevDaysInMonth; d >= 1; d--) {
+            const sh = getRosterCodeShiftNumber(prevSched[d]);
+            if (sh === 1) {
+                anchorUtcMs = Date.UTC(prevYear, prevMonthIdx, d) - 6 * MS_PER_DAY;
+                break;
+            }
+            if (sh === 2) {
+                anchorUtcMs = Date.UTC(prevYear, prevMonthIdx, d) - 13 * MS_PER_DAY;
+                break;
+            }
+        }
+    }
+
+    if (anchorUtcMs === null) {
+        return generateMonthlyRosterFromOffDay(targetYear, targetMonthIdx, 'Minggu 1');
+    }
+
+    const out = {};
+    for (let d = 1; d <= targetDaysInMonth; d++) {
+        const diffDays = Math.round((Date.UTC(targetYear, targetMonthIdx, d) - anchorUtcMs) / MS_PER_DAY);
+        const cyclePos = ((diffDays % 14) + 14) % 14;
+        if (cyclePos === 0) out[d] = 'OFF';
+        else if (cyclePos <= 6) out[d] = 'DWS';
+        else out[d] = 'NWS';
+    }
+    return out;
+}
+
+async function promptAutoGenerateRosterForActiveMonth() {
+    const actor = getCurrentRosterActor();
+    if (actor.type === 'karyawan') {
+        showToast('Akses terbatas: hanya Admin, GL, atau PIC Roster yang dapat membuat roster otomatis.', 'warning');
+        return;
+    }
+
+    const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
+    const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
+    const targetPeriodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
+    const sourceInfo = findRosterAutoGenSourceMonth(year, monthIdx, activeRosterSubMenu);
+
+    if (!sourceInfo || !sourceInfo.sourceRows.length) {
+        showToast(`Tidak ditemukan data roster bulan sebelumnya sebagai acuan untuk ${targetPeriodLabel}.`, 'warning');
+        return;
+    }
+
+    const prevPeriodLabel = `${MONTH_NAMES_ID[sourceInfo.prevMonthIdx] || ''} ${sourceInfo.prevYear}`.trim();
+    const count = sourceInfo.sourceRows.length;
+    const ok = confirm(
+        `Buat Roster otomatis untuk ${targetPeriodLabel} (${subLabel})?\n\n` +
+        `- Acuan siklus: ${count} personil dari ${prevPeriodLabel}\n` +
+        `- Pola standar: 6 hari DWS + 7 hari NWS + OFF (cuti dan kode khusus dapat diedit manual setelahnya)\n\n` +
+        `Lanjutkan membuat roster otomatis?`
+    );
+    if (!ok) return;
+
+    const touchedRows = [];
+    sourceInfo.sourceRows.forEach(row => {
+        if (!row.scheduleByMonth || typeof row.scheduleByMonth !== 'object') {
+            row.scheduleByMonth = {};
+        }
+        const newSched = buildContinuedStandardMonthSchedule(
+            row,
+            sourceInfo.prevYear,
+            sourceInfo.prevMonthIdx,
+            sourceInfo.prevYmKey,
+            year,
+            monthIdx
+        );
+        row.scheduleByMonth[ymKey] = newSched;
+        if (typeof detectOffDayFromSchedule === 'function') {
+            const detectedOff = detectOffDayFromSchedule(year, monthIdx, newSched, daysInMonth);
+            if (detectedOff && detectedOff !== '-') {
+                row.offDay = detectedOff;
+            }
+        }
+        touchedRows.push(row);
+    });
+
+    if (typeof schedulePersistLocalCache === 'function') {
+        schedulePersistLocalCache();
+    }
+    renderRosterTable();
+
+    if (typeof pushRosterRowsToSupabase === 'function' && touchedRows.length > 0) {
+        try {
+            await pushRosterRowsToSupabase(touchedRows);
+        } catch (err) {
+            console.warn('Auto-generate roster sync error:', err);
+        }
+    }
+
+    showToast(`Roster otomatis ${targetPeriodLabel} berhasil dibuat untuk ${touchedRows.length} personil (DWS, NWS, OFF).`, 'success');
+}
+window.promptAutoGenerateRosterForActiveMonth = promptAutoGenerateRosterForActiveMonth;
+
 function renderRosterTable() {
     const thead = document.getElementById('roster-table-head');
     const tbody = document.getElementById('roster-table-body');
@@ -1503,18 +1698,19 @@ function renderRosterTable() {
     };
 
     const isViewOnlyUser = getCurrentRosterActor().type === 'karyawan';
+    if (tableEl) tableEl.dataset.rosterViewOnly = isViewOnlyUser ? '1' : '0';
     syncRosterCategoryBarForUser();
 
     thead.innerHTML = `
                 <tr class="bg-gray-50 text-[10px] font-semibold text-gray-600">
-                    <th rowspan="2" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
-                    <th rowspan="2" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                    <th rowspan="2" data-roster-col="no" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
+                    <th rowspan="2" data-roster-col="nrp" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NRP</span><i class="fa-solid ${getIconCls('nrp')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
+                    <th rowspan="2" data-roster-col="nama" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NAMA</span><i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
+                    <th rowspan="2" data-roster-col="jabatan" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>JABATAN</span><i class="fa-solid ${getIconCls('jabatan')} text-[8px]"></i></div>
                     </th>
                     <th rowspan="2" onclick="toggleRosterSort('unit')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[92px] whitespace-nowrap">
@@ -1575,7 +1771,51 @@ function renderRosterTable() {
         rosterTablePage = 1;
         const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'kategori ini';
         const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
-        tbody.innerHTML = `<tr><td colspan="${days.length + 7}" class="py-10 text-center text-xs text-gray-400">Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>.${isViewOnlyUser ? '' : ' Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.'}</td></tr>`;
+        const emptySearchQuery = (document.getElementById('roster-search')?.value || '').trim();
+        const autoGenSource = (!isViewOnlyUser && !emptySearchQuery)
+            ? findRosterAutoGenSourceMonth(year, monthIdx, activeRosterSubMenu)
+            : null;
+        const prevPeriodLabel = autoGenSource
+            ? `${MONTH_NAMES_ID[autoGenSource.prevMonthIdx] || ''} ${autoGenSource.prevYear}`.trim()
+            : '';
+
+        if (autoGenSource && autoGenSource.sourceRows.length > 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="${days.length + 7}" class="py-10 px-4 text-left align-middle">
+                        <div class="sticky left-4 sm:left-8 w-[min(calc(100vw-3rem),540px)] flex flex-col items-center justify-center text-center gap-3 py-5 px-6 rounded-2xl border border-dashed border-teal-300 bg-teal-50/40">
+                            <div class="w-10 h-10 rounded-xl bg-teal-600/10 text-teal-700 flex items-center justify-center text-base">
+                                <i class="fa-solid fa-calendar-plus"></i>
+                            </div>
+                            <div class="space-y-1">
+                                <p class="text-xs font-semibold text-gray-700">
+                                    Roster <strong>${escapeHtml(subLabel)}</strong> bulan <strong>${escapeHtml(periodLabel)}</strong> masih kosong.
+                                </p>
+                                <p class="text-[11px] text-gray-500">
+                                    Lanjutkan siklus kerja standar (<strong>6 DWS + 7 NWS + OFF</strong>) dari <strong>${escapeHtml(prevPeriodLabel)}</strong> (${autoGenSource.sourceRows.length} personil). Cuti &amp; kode lain dapat diedit manual.
+                                </p>
+                            </div>
+                            <button type="button" onclick="promptAutoGenerateRosterForActiveMonth()"
+                                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white text-xs font-semibold shadow-sm transition-all cursor-pointer">
+                                <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i>
+                                <span>Buat Roster Otomatis ${escapeHtml(periodLabel)}</span>
+                            </button>
+                            <p class="text-[10px] text-gray-400">
+                                Atau gunakan tombol <strong>Tambah Personil</strong> / <strong>Upload Roster</strong> di atas.
+                            </p>
+                        </div>
+                    </td>
+                </tr>`;
+        } else {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="${days.length + 7}" class="py-10 px-4 text-left align-middle">
+                        <div class="sticky left-4 sm:left-8 w-[min(calc(100vw-3rem),540px)] text-center text-xs text-gray-400">
+                            Belum ada personil pada Roster <strong>${escapeHtml(subLabel)}</strong> untuk bulan <strong>${escapeHtml(periodLabel)}</strong>.${isViewOnlyUser ? '' : ' Klik <strong>Tambah Personil</strong> atau <strong>Upload Roster</strong>.'}
+                        </div>
+                    </td>
+                </tr>`;
+        }
         renderRosterShiftSummaryFooter([]);
         if (tableEl && typeof renderSharedPaginationBar === 'function') {
             renderSharedPaginationBar(tableEl, 0, 1, rosterTablePageSize, () => { });
@@ -1656,16 +1896,16 @@ function renderRosterTable() {
 
         return `
                     <tr data-roster-row-id="${Number(r.id)}" data-roster-nrp="${escapeHtml(r.nrp || '')}" class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
-                        <td class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
+                        <td data-roster-col="no" class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
                             ${noCellHtml}
                         </td>
-                        <td id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                             ${nrpCellHtml}
                         </td>
-                        <td id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[188px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
+                        <td data-roster-col="nama" id="roster-nama-cell-${r.id}" class="py-2 px-2.5 sm:sticky sm:left-[188px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
                             ${namaCellHtml}
                         </td>
-                        <td id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
+                        <td data-roster-col="jabatan" id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
                             ${jabatanCellHtml}
                         </td>
                         <td id="roster-unit-cell-${r.id}" class="p-0 whitespace-nowrap">
@@ -5455,18 +5695,15 @@ function setActiveUserProfile(profileKey, notify = true) {
 
     const accessBadge = document.getElementById('info-access-badge');
     if (accessBadge) {
-        const badgeConfig = {
-            admin: { cls: 'bg-teal-50 text-teal-700 border-teal-200', icon: 'fa-shield-halved', text: 'Akses Admin (Full Control)' },
-            gl: { cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: 'fa-user-tie', text: 'Akses GL (Edit & Komen)' },
-            section: { cls: 'bg-purple-50 text-purple-700 border-purple-200', icon: 'fa-user-shield', text: 'Akses Section (Edit & Komen)' },
-            karyawan: { cls: 'bg-sky-50 text-sky-700 border-sky-200', icon: 'fa-user', text: `Manpower: ${profile.jabatan}` }
-        };
-        const cfg = badgeConfig[profile.type] || badgeConfig.karyawan;
-        accessBadge.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border ${cfg.cls}`;
-        accessBadge.innerHTML = `<i class="fa-solid ${cfg.icon}"></i><span>${escapeHtml(cfg.text)}</span>`;
+        accessBadge.className = 'hidden';
+        accessBadge.innerHTML = '';
+        if (accessBadge.parentElement) {
+            accessBadge.parentElement.classList.toggle('hidden', profile.type !== 'admin');
+        }
     }
 
     renderInformasiSection();
+    if (typeof syncMobileInfoAddFab === 'function') syncMobileInfoAddFab();
     clearRosterPicUnlockedGrants();
     if (typeof applyRoleAccessAndNavigationUi === 'function') {
         applyRoleAccessAndNavigationUi();
@@ -5696,6 +5933,13 @@ function openInfoPhotoLightbox(infoId, startIdx = 0) {
     renderInfoPhotoLightboxState();
     const modal = document.getElementById('modal-info-photo-lightbox');
     if (modal) {
+        if (!modal.dataset.tapAnywhereCloseBound) {
+            modal.dataset.tapAnywhereCloseBound = '1';
+            modal.addEventListener('click', (ev) => {
+                if (ev.target.closest('a, #info-lightbox-prev, #info-lightbox-next')) return;
+                closeInfoPhotoLightbox();
+            });
+        }
         modal.classList.remove('hidden');
         modal.classList.add('flex');
     }
@@ -6690,7 +6934,38 @@ function syncInfoDescClampOverflow() {
     });
 }
 
+function ensureMobileInfoAddFabDom() {
+    if (typeof document === 'undefined') return null;
+    let fab = document.getElementById('mob-info-add-fab');
+    if (fab) return fab;
+    fab = document.createElement('button');
+    fab.id = 'mob-info-add-fab';
+    fab.type = 'button';
+    fab.title = 'Tambah Informasi';
+    fab.setAttribute('aria-label', 'Tambah Informasi');
+    fab.setAttribute('onclick', 'openInformasiModal()');
+    fab.className = 'mob-info-add-fab';
+    fab.innerHTML = '<i class="fa-solid fa-plus"></i>';
+    document.body.appendChild(fab);
+    return fab;
+}
+
+function syncMobileInfoAddFab() {
+    const fab = ensureMobileInfoAddFabDom();
+    if (!fab) return;
+    const isMob = typeof window !== 'undefined' && window.innerWidth < 1024;
+    const profile = typeof getActiveUserProfile === 'function' ? getActiveUserProfile() : null;
+    const isAdmin = Boolean(profile && profile.type === 'admin');
+    const isOnBerandaFeed = (typeof currentSection !== 'undefined' && currentSection === 'informasi')
+        && (typeof activeInfoChatId === 'undefined' || activeInfoChatId === null);
+    const navHidden = document.body.classList.contains('mob-dock-is-hidden');
+    const shouldShow = isMob && isAdmin && isOnBerandaFeed && navHidden;
+    fab.classList.toggle('is-visible', shouldShow);
+}
+window.syncMobileInfoAddFab = syncMobileInfoAddFab;
+
 function renderInformasiSection() {
+    syncMobileInfoAddFab();
     const feedView = document.getElementById('informasi-feed-view');
     const chatView = document.getElementById('informasi-chat-view');
     const container = document.getElementById('informasi-list-container');
@@ -7756,11 +8031,88 @@ const PERMIT_LINK_DOC_KEYS = ['PERMIT_BIB', 'PERMIT_TIA'];
 
 let docLinksConfigState = {
     PERMIT_BIB: { url: '', label: 'Pengajuan Permit BIB', note: '', updatedAt: '' },
-    PERMIT_TIA: { url: '', label: 'Pengajuan Permit TIA', note: '', updatedAt: '' }
+    PERMIT_TIA: { url: '', label: 'Pengajuan Permit TIA', note: '', updatedAt: '' },
+    customLinks: [],
+    customLinksUpdatedAt: ''
 };
 let docLinksConfigLoaded = false;
+let editingQuickMenuLinkId = null;
 let permitSubmissionsState = {};
 let permitSubmissionsLoaded = false;
+
+function normalizeQuickLinksArray(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    list.forEach((item, idx) => {
+        if (!item || typeof item !== 'object') return;
+        const title = String(item.title || item.label || '').trim();
+        const url = normalizeHttpLinkUrl(item.url || '');
+        if (!title || !url) return;
+        const id = String(item.id || `ql_${idx + 1}_${title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`).trim();
+        if (seen.has(id)) return;
+        seen.add(id);
+        out.push({
+            id,
+            title,
+            url,
+            note: String(item.note || item.description || '').trim(),
+            updatedAt: String(item.updatedAt || '')
+        });
+    });
+    return out;
+}
+
+function resolveQuickLinkIconMeta(rawTitle) {
+    const t = String(rawTitle || '').trim().toLowerCase();
+    const rules = [
+        { re: /\b(permit|simper|kimper|id\s*card|kartu|mine\s*permit)\b/, icon: 'fa-id-card', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-200/80' },
+        { re: /\b(gaji|slip|payslip|payroll|upah|lembur|bpjs|tunjangan|thr|insentif)\b/, icon: 'fa-money-bill-wave', bg: 'bg-emerald-50', text: 'text-emerald-600', border: 'border-emerald-200/80' },
+        { re: /\b(cuti|izin|leave|libur|roster|jadwal|shift)\b/, icon: 'fa-calendar-check', bg: 'bg-sky-50', text: 'text-sky-600', border: 'border-sky-200/80' },
+        { re: /\b(absen|absensi|cekin|check\s*in|presensi|hadir|kehadiran|finger)\b/, icon: 'fa-fingerprint', bg: 'bg-indigo-50', text: 'text-indigo-600', border: 'border-indigo-200/80' },
+        { re: /\b(safety|k3|hse|hazard|insiden|loto|lototo|apd|jsa|ibpr|near\s*miss|kecelakaan)\b/, icon: 'fa-helmet-safety', bg: 'bg-amber-50', text: 'text-amber-600', border: 'border-amber-200/80' },
+        { re: /\b(mcu|medis|kesehatan|klinik|dokter|sakit|fit\s*to\s*work|ftw|fatigue)\b/, icon: 'fa-heart-pulse', bg: 'bg-rose-50', text: 'text-rose-600', border: 'border-rose-200/80' },
+        { re: /\b(training|pelatihan|induksi|ujian|quiz|tes|sertifikat|sio|kompetensi|modul|belajar)\b/, icon: 'fa-graduation-cap', bg: 'bg-violet-50', text: 'text-violet-600', border: 'border-violet-200/80' },
+        { re: /\b(p2h|inspeksi|checklist|cek\s*unit|audit|verifikasi|evaluasi)\b/, icon: 'fa-list-check', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-200/80' },
+        { re: /\b(unit|alat|crane|forklift|telehandler|lifting|truck|lt|wt|kendaraan|driver|bus|elf|lv|mobil)\b/, icon: 'fa-truck-pickup', bg: 'bg-blue-50', text: 'text-blue-600', border: 'border-blue-200/80' },
+        { re: /\b(bbm|fuel|solar|oli|oil|lube|grease|workshop|bengkel|servis|maintenance)\b/, icon: 'fa-gas-pump', bg: 'bg-orange-50', text: 'text-orange-600', border: 'border-orange-200/80' },
+        { re: /\b(whatsapp|wa|grup|group|chat|kontak|call|hotline|darurat|emergency|helpdesk|bantuan)\b/, icon: 'fa-comments', bg: 'bg-emerald-50', text: 'text-emerald-600', border: 'border-emerald-200/80' },
+        { re: /\b(drive|folder|dokumen|sop|ik|manual|panduan|file|arsip|materi|download|unduh)\b/, icon: 'fa-folder-open', bg: 'bg-amber-50', text: 'text-amber-600', border: 'border-amber-200/80' },
+        { re: /\b(form|formulir|pengajuan|daftar|registrasi|survey|kuesioner|saran|keluhan|pengaduan|request)\b/, icon: 'fa-file-pen', bg: 'bg-cyan-50', text: 'text-cyan-600', border: 'border-cyan-200/80' },
+        { re: /\b(lapor|laporan|report|kpi|performa|nilai|monitoring|dashboard|statistik|data)\b/, icon: 'fa-chart-column', bg: 'bg-indigo-50', text: 'text-indigo-600', border: 'border-indigo-200/80' },
+        { re: /\b(berita|info|informasi|pengumuman|buletin|portal|web|website|aplikasi|app)\b/, icon: 'fa-bullhorn', bg: 'bg-sky-50', text: 'text-sky-600', border: 'border-sky-200/80' },
+        { re: /\b(mess|kantin|makan|laundry|akomodasi|tiket|travel|perjalanan|dinas)\b/, icon: 'fa-house-user', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-200/80' },
+        { re: /\b(profil|karyawan|manpower|hr|hrd|hc|personal|biodata)\b/, icon: 'fa-user-gear', bg: 'bg-slate-100', text: 'text-slate-700', border: 'border-slate-200' }
+    ];
+    for (const r of rules) {
+        if (r.re.test(t)) return r;
+    }
+    return { icon: 'fa-arrow-up-right-from-square', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-200/80' };
+}
+
+function getQuickMenuLinks() {
+    ensureDocLinksAndPermitLoaded();
+    const out = [];
+    PERMIT_LINK_DOC_KEYS.forEach(k => {
+        const cfg = docLinksConfigState[k];
+        if (cfg && cfg.url) {
+            out.push({
+                id: k,
+                title: cfg.label || (k === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA'),
+                url: cfg.url,
+                note: cfg.note || '',
+                updatedAt: cfg.updatedAt || '',
+                isPermitKey: true
+            });
+        }
+    });
+    if (Array.isArray(docLinksConfigState.customLinks)) {
+        docLinksConfigState.customLinks.forEach(item => {
+            if (item && item.title && item.url) out.push(item);
+        });
+    }
+    return out;
+}
 
 function normalizePermitSubKey(nrp, docKey) {
     const n = String(nrp || '').trim().replace(/\.0+$/, '').toUpperCase();
@@ -7786,6 +8138,10 @@ function ensureDocLinksAndPermitLoaded() {
                             };
                         }
                     });
+                    if (Array.isArray(parsed.customLinks)) {
+                        docLinksConfigState.customLinks = normalizeQuickLinksArray(parsed.customLinks);
+                        docLinksConfigState.customLinksUpdatedAt = String(parsed.customLinksUpdatedAt || '');
+                    }
                 }
             }
         } catch (_) { /* abaikan */ }
@@ -7822,6 +8178,21 @@ function hydrateMasterDocLinksFromTable(rows) {
     let changed = false;
     rows.forEach(r => {
         const k = String(r?.doc_key || '').trim().toUpperCase();
+        if (k === 'MENU_CARI_LINKS') {
+            const rawList = String(r.note || '').trim();
+            const incomingTs = Date.parse(String(r.updated_at || r.created_at || '')) || 0;
+            const currentTs = Date.parse(String(docLinksConfigState.customLinksUpdatedAt || '')) || 0;
+            if (docLinksConfigState.customLinks?.length && currentTs > incomingTs) return;
+            try {
+                const parsedArr = rawList ? JSON.parse(rawList) : [];
+                if (Array.isArray(parsedArr)) {
+                    docLinksConfigState.customLinks = normalizeQuickLinksArray(parsedArr);
+                    docLinksConfigState.customLinksUpdatedAt = String(r.updated_at || r.created_at || '');
+                    changed = true;
+                }
+            } catch (_) { /* abaikan */ }
+            return;
+        }
         if (!PERMIT_LINK_DOC_KEYS.includes(k)) return;
         const incomingUrl = String(r.url || '').trim();
         const incomingNote = String(r.note || '').trim();
@@ -7845,6 +8216,9 @@ function hydrateMasterDocLinksFromTable(rows) {
         }
         if (typeof currentSection !== 'undefined' && currentSection === 'master' && typeof currentSubSection !== 'undefined' && currentSubSection === 'link-dokumen') {
             renderMasterDocLinksTab();
+        }
+        if (typeof renderGlobalSearchResults === 'function' && typeof currentSection !== 'undefined' && currentSection === 'searching') {
+            renderGlobalSearchResults();
         }
     }
 }
@@ -7924,6 +8298,15 @@ function hydrateDocumentLinkAndPermitRecords(cfgRows) {
                             linksChanged = true;
                         }
                     });
+                    if (Array.isArray(parsed.customLinks)) {
+                        const incomingTs = Date.parse(String(parsed.customLinksUpdatedAt || r.updated_at || '')) || 0;
+                        const currentTs = Date.parse(String(docLinksConfigState.customLinksUpdatedAt || '')) || 0;
+                        if (!(docLinksConfigState.customLinks?.length && currentTs > incomingTs)) {
+                            docLinksConfigState.customLinks = normalizeQuickLinksArray(parsed.customLinks);
+                            docLinksConfigState.customLinksUpdatedAt = String(parsed.customLinksUpdatedAt || r.updated_at || '');
+                            linksChanged = true;
+                        }
+                    }
                 }
             } catch (_) { /* abaikan */ }
             return;
@@ -7955,6 +8338,9 @@ function hydrateDocumentLinkAndPermitRecords(cfgRows) {
     }
     if ((linksChanged || subsChanged) && typeof currentSection !== 'undefined' && currentSection === 'master' && typeof currentSubSection !== 'undefined' && currentSubSection === 'link-dokumen') {
         renderMasterDocLinksTab();
+    }
+    if (linksChanged && typeof renderGlobalSearchResults === 'function' && typeof currentSection !== 'undefined' && currentSection === 'searching') {
+        renderGlobalSearchResults();
     }
 }
 
@@ -8083,6 +8469,277 @@ function openMasterDocLinkTest(docKey) {
     window.open(cfg.url, '_blank', 'noopener,noreferrer');
 }
 
+function updateQuickMenuLinkIconPreview(rawTitle) {
+    const previewEl = document.getElementById('master-quick-link-icon-preview');
+    if (!previewEl) return;
+    const meta = resolveQuickLinkIconMeta(rawTitle);
+    previewEl.className = `w-11 h-11 rounded-xl ${meta.bg} ${meta.text} border ${meta.border} flex items-center justify-center shrink-0 transition-all`;
+    previewEl.innerHTML = `<i class="fa-solid ${meta.icon} text-base"></i>`;
+}
+
+function ensureMasterDocLinkModalDom() {
+    if (typeof document === 'undefined') return null;
+    let modal = document.getElementById('modal-master-doc-link');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'modal-master-doc-link';
+    modal.className = 'fixed inset-0 z-[95] hidden items-center justify-center bg-black/55 backdrop-blur-xs p-4';
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeMasterDocLinkModal();
+    });
+    modal.innerHTML = `
+        <div class="relative w-full max-w-md bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col">
+            <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div id="master-quick-link-icon-preview" title="Ikon otomatis sesuai judul"
+                        class="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 border border-teal-200/80 flex items-center justify-center shrink-0 transition-all">
+                        <i class="fa-solid fa-arrow-up-right-from-square text-base"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 id="modal-master-doc-link-heading" class="text-xs font-bold text-gray-800 truncate">Tambah Link Tautan</h3>
+                        <p class="text-[10px] text-gray-400">Ikon otomatis menyesuaikan kata kunci judul.</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeMasterDocLinkModal()"
+                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0 cursor-pointer">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-3">
+                <div>
+                    <label for="mdl-link-title" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Judul Link</label>
+                    <input type="text" id="mdl-link-title" oninput="updateQuickMenuLinkIconPreview(this.value)"
+                        placeholder="Contoh: Pengajuan Permit BIB, Slip Gaji, Form Cuti"
+                        class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                </div>
+                <div>
+                    <label for="mdl-link-url" class="block text-[10.5px] font-semibold text-gray-600 mb-1">URL Link Tujuan</label>
+                    <input type="url" id="mdl-link-url"
+                        placeholder="https://forms.gle/... atau tautan portal"
+                        class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                </div>
+                <div>
+                    <label for="mdl-link-note" class="block text-[10.5px] font-semibold text-gray-600 mb-1">Keterangan (Opsional)</label>
+                    <input type="text" id="mdl-link-note"
+                        placeholder="Contoh: Isi formulir lalu screenshot bukti kirim"
+                        class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 transition-all">
+                </div>
+            </div>
+            <div class="px-4 py-3 border-t border-gray-100 bg-gray-50/70 flex items-center justify-end gap-2">
+                <button type="button" onclick="closeMasterDocLinkModal()"
+                    class="px-3.5 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-gray-600 text-xs font-semibold transition-colors cursor-pointer">
+                    Batal
+                </button>
+                <button type="button" onclick="saveMasterDocLinkModal()"
+                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer">
+                    <i class="fa-solid fa-floppy-disk text-[11px]"></i>
+                    <span>Simpan Link</span>
+                </button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    return modal;
+}
+
+function openMasterDocLinkModal(targetId = null) {
+    ensureDocLinksAndPermitLoaded();
+    const modal = ensureMasterDocLinkModalDom();
+    if (!modal) return;
+
+    editingQuickMenuLinkId = targetId ? String(targetId) : null;
+    const headingEl = document.getElementById('modal-master-doc-link-heading');
+    const titleEl = document.getElementById('mdl-link-title');
+    const urlEl = document.getElementById('mdl-link-url');
+    const noteEl = document.getElementById('mdl-link-note');
+
+    let initialTitle = '';
+    let initialUrl = '';
+    let initialNote = '';
+
+    if (editingQuickMenuLinkId && PERMIT_LINK_DOC_KEYS.includes(editingQuickMenuLinkId)) {
+        const cfg = getPermitDocLinkConfig(editingQuickMenuLinkId);
+        initialTitle = cfg.label || (editingQuickMenuLinkId === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA');
+        initialUrl = cfg.url || '';
+        initialNote = cfg.note || '';
+        if (headingEl) headingEl.textContent = `Edit Link — ${initialTitle}`;
+    } else if (editingQuickMenuLinkId) {
+        const target = (docLinksConfigState.customLinks || []).find(x => String(x.id) === editingQuickMenuLinkId);
+        if (target) {
+            initialTitle = target.title || '';
+            initialUrl = target.url || '';
+            initialNote = target.note || '';
+        }
+        if (headingEl) headingEl.textContent = 'Edit Link Tautan';
+    } else {
+        if (headingEl) headingEl.textContent = 'Tambah Link Tautan Baru';
+    }
+
+    if (titleEl) titleEl.value = initialTitle;
+    if (urlEl) urlEl.value = initialUrl;
+    if (noteEl) noteEl.value = initialNote;
+    updateQuickMenuLinkIconPreview(initialTitle);
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    setTimeout(() => titleEl?.focus(), 40);
+}
+
+function closeMasterDocLinkModal() {
+    editingQuickMenuLinkId = null;
+    const modal = document.getElementById('modal-master-doc-link');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+async function saveMasterDocLinkModal() {
+    ensureDocLinksAndPermitLoaded();
+    const titleEl = document.getElementById('mdl-link-title');
+    const urlEl = document.getElementById('mdl-link-url');
+    const noteEl = document.getElementById('mdl-link-note');
+    const title = String(titleEl?.value || '').trim();
+    const cleanUrl = normalizeHttpLinkUrl(urlEl?.value || '');
+    const note = String(noteEl?.value || '').trim();
+
+    if (!title) {
+        if (typeof showToast === 'function') showToast('Judul link wajib diisi.', 'warning');
+        titleEl?.focus();
+        return;
+    }
+    if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+        if (typeof showToast === 'function') showToast('URL link wajib diisi dan diawali https:// atau http://', 'error');
+        urlEl?.focus();
+        return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const targetId = editingQuickMenuLinkId;
+    const isPermitKey = Boolean(targetId && PERMIT_LINK_DOC_KEYS.includes(targetId));
+
+    if (isPermitKey) {
+        docLinksConfigState[targetId] = {
+            url: cleanUrl,
+            label: title,
+            note,
+            updatedAt: nowIso
+        };
+    } else {
+        const list = Array.isArray(docLinksConfigState.customLinks) ? [...docLinksConfigState.customLinks] : [];
+        if (targetId) {
+            const idx = list.findIndex(x => String(x.id) === String(targetId));
+            if (idx >= 0) {
+                list[idx] = { ...list[idx], title, url: cleanUrl, note, updatedAt: nowIso };
+            } else {
+                list.push({ id: `ql_${Date.now()}`, title, url: cleanUrl, note, updatedAt: nowIso });
+            }
+        } else {
+            list.push({ id: `ql_${Date.now()}`, title, url: cleanUrl, note, updatedAt: nowIso });
+        }
+        docLinksConfigState.customLinks = list;
+        docLinksConfigState.customLinksUpdatedAt = nowIso;
+    }
+
+    saveDocLinksConfigLocal();
+    closeMasterDocLinkModal();
+
+    let syncResult = null;
+    if (typeof pushDocLinksConfigToSupabase === 'function') {
+        syncResult = await pushDocLinksConfigToSupabase(docLinksConfigState);
+    }
+
+    renderMasterDocLinksTab();
+    if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+        renderProfilSection();
+    }
+    if (typeof renderGlobalSearchResults === 'function' && typeof currentSection !== 'undefined' && currentSection === 'searching') {
+        renderGlobalSearchResults();
+    }
+    if (typeof showToast === 'function') {
+        if (syncResult && syncResult.ok === false) {
+            showToast(`Link "${title}" tersimpan lokal, namun gagal sinkron ke Supabase.`, 'error');
+        } else {
+            showToast(`Link "${title}" berhasil disimpan & disinkronkan.`, 'success');
+        }
+    }
+}
+
+async function deleteQuickMenuLink(linkId) {
+    ensureDocLinksAndPermitLoaded();
+    const idStr = String(linkId || '');
+    const nowIso = new Date().toISOString();
+
+    if (PERMIT_LINK_DOC_KEYS.includes(idStr)) {
+        const cfg = getPermitDocLinkConfig(idStr);
+        const lbl = cfg.label || (idStr === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA');
+        if (!confirm(`Hapus / kosongkan link tautan "${lbl}"?`)) return;
+        docLinksConfigState[idStr] = {
+            url: '',
+            label: idStr === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA',
+            note: '',
+            updatedAt: nowIso
+        };
+        saveDocLinksConfigLocal();
+        if (typeof pushDocLinksConfigToSupabase === 'function') {
+            await pushDocLinksConfigToSupabase(docLinksConfigState);
+        }
+        renderMasterDocLinksTab();
+        if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+            renderProfilSection();
+        }
+        if (typeof renderGlobalSearchResults === 'function' && typeof currentSection !== 'undefined' && currentSection === 'searching') {
+            renderGlobalSearchResults();
+        }
+        if (typeof showToast === 'function') showToast(`Link "${lbl}" telah dihapus.`, 'success');
+        return;
+    }
+
+    const list = Array.isArray(docLinksConfigState.customLinks) ? [...docLinksConfigState.customLinks] : [];
+    const target = list.find(x => String(x.id) === idStr);
+    if (!target) return;
+    if (!confirm(`Hapus link tautan "${target.title}"?`)) return;
+
+    docLinksConfigState.customLinks = list.filter(x => String(x.id) !== idStr);
+    docLinksConfigState.customLinksUpdatedAt = nowIso;
+    saveDocLinksConfigLocal();
+
+    if (typeof pushDocLinksConfigToSupabase === 'function') {
+        await pushDocLinksConfigToSupabase(docLinksConfigState);
+    }
+    renderMasterDocLinksTab();
+    if (typeof renderGlobalSearchResults === 'function' && typeof currentSection !== 'undefined' && currentSection === 'searching') {
+        renderGlobalSearchResults();
+    }
+    if (typeof showToast === 'function') {
+        showToast(`Link "${target.title}" berhasil dihapus.`, 'success');
+    }
+}
+
+function openQuickMenuLinkUrl(linkId) {
+    const idStr = String(linkId || '');
+    if (PERMIT_LINK_DOC_KEYS.includes(idStr)) {
+        openMasterDocLinkTest(idStr);
+        return;
+    }
+    const list = getQuickMenuLinks();
+    const target = list.find(x => String(x.id) === idStr);
+    if (!target || !target.url) {
+        if (typeof showToast === 'function') showToast('Link belum diisi.', 'info');
+        return;
+    }
+    window.open(target.url, '_blank', 'noopener,noreferrer');
+}
+window.updateQuickMenuLinkIconPreview = updateQuickMenuLinkIconPreview;
+window.openMasterDocLinkModal = openMasterDocLinkModal;
+window.closeMasterDocLinkModal = closeMasterDocLinkModal;
+window.saveMasterDocLinkModal = saveMasterDocLinkModal;
+window.deleteQuickMenuLink = deleteQuickMenuLink;
+window.openQuickMenuLinkUrl = openQuickMenuLinkUrl;
+window.resolveQuickLinkIconMeta = resolveQuickLinkIconMeta;
+window.getQuickMenuLinks = getQuickMenuLinks;
+
 function autoClearUpdatedPermitSubmissions(targetMps = null, opts = {}) {
     ensureDocLinksAndPermitLoaded();
     const entries = Object.entries(permitSubmissionsState || {});
@@ -8182,7 +8839,8 @@ function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
         modal.id = 'modal-permit-proof-preview';
         modal.className = 'fixed inset-0 z-[95] hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4';
         modal.addEventListener('click', (e) => {
-            if (e.target === modal) closePermitProofLightbox();
+            if (e.target.closest('a')) return;
+            closePermitProofLightbox();
         });
         modal.innerHTML = `
             <div class="relative w-full max-w-xl bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -8234,50 +8892,50 @@ function renderMasterDocLinksTab() {
         return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     };
 
-    const buildLinkCard = (docKey, slug, title, accentIcon, badgeLabel, cfg) => {
-        const hasUrl = Boolean(cfg.url);
+    const buildUnifiedLinkCard = ({ id, title, url, note, updatedAt, isPermitKey }) => {
+        const hasUrl = Boolean(url);
+        const iconMeta = resolveQuickLinkIconMeta(title);
+        const idSafe = escapeJsString(id);
         return `
-            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
-                <div class="flex items-start justify-between gap-2">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 border border-teal-200/70 flex items-center justify-center shrink-0">
-                            <i class="fa-solid ${accentIcon} text-sm"></i>
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col justify-between gap-3">
+                <div class="space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-xl ${iconMeta.bg} ${iconMeta.text} border ${iconMeta.border} flex items-center justify-center shrink-0">
+                                <i class="fa-solid ${iconMeta.icon} text-sm"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h4 class="text-xs font-bold text-gray-800 truncate">${escapeHtml(title)}</h4>
+                                <p class="text-[10px] text-gray-500 truncate">${escapeHtml(note || (isPermitKey ? 'Tampil otomatis di Permit Profil & Menu Cari' : 'Tampil di Menu Cari karyawan'))}</p>
+                            </div>
                         </div>
-                        <div class="min-w-0">
-                            <h4 class="text-xs font-bold text-gray-800 truncate">${escapeHtml(title)}</h4>
-                            <p class="text-[10px] text-gray-500">Tampil otomatis pada garis bertahap Permit karyawan</p>
-                        </div>
+                        <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold ${hasUrl ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'} shrink-0">
+                            ${hasUrl ? 'Aktif' : 'Belum Diisi'}
+                        </span>
                     </div>
-                    <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold ${hasUrl ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'} shrink-0">
-                        ${hasUrl ? 'Aktif' : 'Belum Diisi'}
-                    </span>
-                </div>
-                <div class="space-y-2">
-                    <div>
-                        <label for="master-doc-link-url-${slug}" class="block text-[10px] font-semibold text-gray-600 mb-1">URL Link Pengajuan (${badgeLabel})</label>
-                        <input type="url" id="master-doc-link-url-${slug}" value="${escapeHtml(cfg.url)}"
-                            placeholder="https://forms.gle/... atau tautan portal pengajuan"
-                            class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
-                    </div>
-                    <div>
-                        <label for="master-doc-link-note-${slug}" class="block text-[10px] font-semibold text-gray-600 mb-1">Catatan Singkat (Opsional)</label>
-                        <input type="text" id="master-doc-link-note-${slug}" value="${escapeHtml(cfg.note)}"
-                            placeholder="Contoh: Isi formulir lalu screenshot bukti kirim"
-                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
+                    <div class="rounded-lg bg-gray-50 border border-gray-100 px-2.5 py-1.5">
+                        <p class="text-[10.5px] font-mono ${hasUrl ? 'text-teal-700' : 'text-gray-400 italic'} truncate" title="${escapeHtml(url || '')}">
+                            ${hasUrl ? escapeHtml(url) : 'URL belum diisi'}
+                        </p>
                     </div>
                 </div>
-                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-gray-100">
-                    <span class="text-[9.5px] text-gray-400">Terakhir diubah: ${escapeHtml(formatTs(cfg.updatedAt))}</span>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+                    <span class="text-[9.5px] text-gray-400">Diubah: ${escapeHtml(formatTs(updatedAt))}</span>
                     <div class="flex items-center gap-1.5">
                         ${hasUrl ? `
-                        <button type="button" onclick="openMasterDocLinkTest('${docKey}')"
-                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[11px] font-semibold transition-colors">
-                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-teal-600"></i><span>Buka Link</span>
+                        <button type="button" onclick="openQuickMenuLinkUrl('${idSafe}')"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[11px] font-semibold transition-colors cursor-pointer">
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-teal-600"></i><span>Buka</span>
                         </button>` : ''}
-                        <button type="button" onclick="saveMasterDocLinkForm('${docKey}')"
-                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-[11px] font-semibold shadow-sm transition-colors">
-                            <i class="fa-solid fa-floppy-disk text-[10px]"></i><span>Simpan Link</span>
+                        <button type="button" onclick="openMasterDocLinkModal('${idSafe}')"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-700 text-[11px] font-semibold transition-colors cursor-pointer">
+                            <i class="fa-solid fa-pen text-[10px]"></i><span>Edit</span>
                         </button>
+                        ${(hasUrl || !isPermitKey) ? `
+                        <button type="button" onclick="deleteQuickMenuLink('${idSafe}')"
+                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100 text-red-600 text-[11px] font-semibold transition-colors cursor-pointer">
+                            <i class="fa-solid fa-trash text-[10px]"></i><span>Hapus</span>
+                        </button>` : ''}
                     </div>
                 </div>
             </div>
@@ -8285,25 +8943,57 @@ function renderMasterDocLinksTab() {
     };
 
     const submissionsCount = Object.values(permitSubmissionsState || {}).filter(x => x && x.nrp && x.docKey).length;
+    const allCards = [
+        {
+            id: 'PERMIT_BIB',
+            title: bibCfg.label || 'Pengajuan Permit BIB',
+            url: bibCfg.url || '',
+            note: bibCfg.note || '',
+            updatedAt: bibCfg.updatedAt || '',
+            isPermitKey: true
+        },
+        {
+            id: 'PERMIT_TIA',
+            title: tiaCfg.label || 'Pengajuan Permit TIA',
+            url: tiaCfg.url || '',
+            note: tiaCfg.note || '',
+            updatedAt: tiaCfg.updatedAt || '',
+            isPermitKey: true
+        },
+        ...(Array.isArray(docLinksConfigState.customLinks) ? docLinksConfigState.customLinks.map(x => ({
+            id: x.id,
+            title: x.title,
+            url: x.url,
+            note: x.note || '',
+            updatedAt: x.updatedAt || '',
+            isPermitKey: false
+        })) : [])
+    ];
 
     host.innerHTML = `
         <div class="rounded-xl bg-teal-50/60 border border-teal-200/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex items-start gap-2.5 min-w-0 flex-1">
                 <i class="fa-solid fa-circle-info text-teal-600 text-xs mt-0.5 shrink-0"></i>
                 <p class="text-[11px] text-gray-700 leading-relaxed">
-                    Pengaturan tautan pengajuan khusus berlaku untuk <strong>Permit BIB</strong> dan <strong>Permit TIA</strong>. Dokumen lain (Medical Check Up, LOTOTO, SIMPOL, SIO, Sert. Ketinggian) otomatis menampilkan keterangan <strong>"Informasi ke admin"</strong> pada halaman profil karyawan.
+                    Semua link aktif di bawah otomatis tampil sebagai menu pada tab <strong>Cari</strong> khusus akun karyawan (non-Admin, GL, &amp; Section) dengan ikon otomatis sesuai judul. <strong>Permit BIB</strong> &amp; <strong>Permit TIA</strong> juga terhubung ke pengajuan permit di profil.
                 </p>
             </div>
-            <button type="button" onclick="navigateTo('manpower', 'pengajuan-permit')"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-[11px] font-semibold transition-colors shrink-0">
-                <i class="fa-solid fa-file-signature text-[10px]"></i>
-                <span>Pantauan Pengajuan Permit (${submissionsCount})</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" onclick="navigateTo('manpower', 'pengajuan-permit')"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-200 bg-white hover:bg-teal-500 text-teal-700 hover:text-white text-[11px] font-semibold transition-colors cursor-pointer">
+                    <i class="fa-solid fa-file-signature text-[10px]"></i>
+                    <span>Pantauan Pengajuan Permit (${submissionsCount})</span>
+                </button>
+                <button type="button" onclick="openMasterDocLinkModal()"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold shadow-sm transition-colors cursor-pointer">
+                    <i class="fa-solid fa-plus text-[10px]"></i>
+                    <span>Tambah Link</span>
+                </button>
+            </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            ${buildLinkCard('PERMIT_BIB', 'bib', 'Pengajuan Permit BIB', 'fa-id-badge', 'Permit BIB', bibCfg)}
-            ${buildLinkCard('PERMIT_TIA', 'tia', 'Pengajuan Permit TIA', 'fa-id-card', 'Permit TIA', tiaCfg)}
+            ${allCards.map(c => buildUnifiedLinkCard(c)).join('')}
         </div>
     `;
 }

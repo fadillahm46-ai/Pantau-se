@@ -774,6 +774,13 @@ function openPunishmentEvidenPreview(recordId) {
         dl.href = previewSrc;
         dl.download = rec.evidenPhotoName || `Eviden_${rec.tingkat}_${rec.nrp || 'MP'}.jpg`;
     }
+    if (!modal.dataset.tapAnywhereCloseBound) {
+        modal.dataset.tapAnywhereCloseBound = '1';
+        modal.addEventListener('click', (ev) => {
+            if (ev.target.closest('a')) return;
+            closePunishmentEvidenPreview();
+        });
+    }
     modal.classList.remove('hidden');
     modal.classList.add('flex');
 }
