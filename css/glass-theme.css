@@ -6974,3 +6974,38 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .p2h-unit-combo-list b
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .p2h-unit-combo-list button:hover {
     background: rgba(45, 212, 191, 0.14) !important;
 }
+
+/* Kontras badge jabatan & avatar inisial pada komentar Beranda di tema Dark Glass */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-avatar-badge {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.22) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-role-badge {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.22) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-role-badge.bg-teal-100 {
+    background: rgba(45, 212, 191, 0.18) !important;
+    border-color: rgba(45, 212, 191, 0.36) !important;
+    color: #5EEAD4 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-role-badge.bg-indigo-100 {
+    background: rgba(129, 140, 248, 0.20) !important;
+    border-color: rgba(129, 140, 248, 0.38) !important;
+    color: #C7D2FE !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-role-badge.bg-purple-100 {
+    background: rgba(192, 132, 252, 0.20) !important;
+    border-color: rgba(192, 132, 252, 0.38) !important;
+    color: #E9D5FF !important;
+}
+
+#info-lightbox-drive-link {
+    display: none !important;
+}

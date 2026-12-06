@@ -6078,15 +6078,9 @@ function renderInfoPhotoLightboxState() {
             : _infoLightboxTitle;
     }
     if (driveEl) {
-        const openHref = p.driveUrl || p.url || '';
-        if (openHref && /^https?:\/\//i.test(openHref)) {
-            driveEl.href = openHref;
-            driveEl.classList.remove('hidden');
-            driveEl.classList.add('inline-flex');
-        } else {
-            driveEl.classList.add('hidden');
-            driveEl.classList.remove('inline-flex');
-        }
+        driveEl.removeAttribute('href');
+        driveEl.classList.add('hidden');
+        driveEl.classList.remove('inline-flex');
     }
     const multi = _infoLightboxPhotos.length > 1;
     if (prevBtn) {
