@@ -4392,7 +4392,9 @@ async function applyPendingHmUaUpload() {
                     unit: String(item.unit || uKey),
                     weekKey,
                     total: rec.total,
-                    count: rec.count
+                    count: rec.count,
+                    day_hm: rec.day_hm,
+                    night_hm: rec.night_hm
                 });
             });
 

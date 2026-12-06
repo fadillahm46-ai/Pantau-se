@@ -345,6 +345,8 @@ CREATE TABLE IF NOT EXISTS public.ua_weekly_upload (
     week_key     TEXT NOT NULL,
     total        NUMERIC(10,2) NOT NULL DEFAULT 0,
     shift_count  INTEGER NOT NULL DEFAULT 0,
+    day_hm       NUMERIC(10,2),
+    night_hm     NUMERIC(10,2),
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

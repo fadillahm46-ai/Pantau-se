@@ -1971,19 +1971,21 @@ async function deleteHmUaDailyFromSupabase(recordKeys = []) {
     }
 }
 
+let _pantauUaWeeklyShiftColsSupported = true;
+
 async function pushUaWeeklyUploadToSupabase(entries = null) {
     if (!isSupabaseConfigured()) return null;
     const sourceList = Array.isArray(entries)
         ? entries
         : Object.entries(typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {}).map(([k, v]) => ({ recordKey: k, ...v }));
-    const payload = dedupSupabaseRowsByKey(
+    const buildPayload = (includeShiftCols) => dedupSupabaseRowsByKey(
         sourceList.map((rec) => {
             const rKey = String(rec.recordKey || rec.record_key || '').trim();
             const parts = rKey.split('::');
             const unitKey = String(rec.unitKey || rec.unit_key || parts[0] || '').trim();
             const weekKey = String(rec.weekKey || rec.week_key || parts[1] || '').trim();
             if (!rKey || !unitKey || !weekKey) return null;
-            return {
+            const row = {
                 record_key: rKey,
                 unit_key: unitKey,
                 unit: String(rec.unit || unitKey).trim(),
@@ -1991,9 +1993,20 @@ async function pushUaWeeklyUploadToSupabase(entries = null) {
                 total: Number.isFinite(Number(rec.total)) ? Number(rec.total) : 0,
                 shift_count: parseInt(rec.count ?? rec.shift_count ?? 1, 10) || 1
             };
+            if (includeShiftCols) {
+                if (rec.day_hm !== undefined && rec.day_hm !== null && Number.isFinite(Number(rec.day_hm))) {
+                    row.day_hm = Number(rec.day_hm);
+                }
+                if (rec.night_hm !== undefined && rec.night_hm !== null && Number.isFinite(Number(rec.night_hm))) {
+                    row.night_hm = Number(rec.night_hm);
+                }
+            }
+            return row;
         }).filter(Boolean),
         'record_key'
     );
+
+    const payload = buildPayload(_pantauUaWeeklyShiftColsSupported);
     if (!payload.length) return [];
     try {
         for (let i = 0; i < payload.length; i += 100) {
@@ -2003,6 +2016,22 @@ async function pushUaWeeklyUploadToSupabase(entries = null) {
         schedulePersistLocalCache();
         return true;
     } catch (err) {
+        const msg = String(err?.message || '');
+        if (_pantauUaWeeklyShiftColsSupported && (msg.includes('day_hm') || msg.includes('night_hm') || msg.includes('42703') || msg.includes('PGRST204') || msg.includes('(400)'))) {
+            _pantauUaWeeklyShiftColsSupported = false;
+            try {
+                const fbPayload = buildPayload(false);
+                for (let i = 0; i < fbPayload.length; i += 100) {
+                    await supabaseUpsert('ua_weekly_upload', fbPayload.slice(i, i + 100), 'record_key', { returnData: false });
+                }
+                emitPantauRealtimeBroadcast('ua_weekly_upload', 'REFRESH', { count: fbPayload.length });
+                schedulePersistLocalCache();
+                return true;
+            } catch (err2) {
+                console.warn('Gagal menyinkronkan ua_weekly_upload (fallback) ke Supabase:', err2);
+                return null;
+            }
+        }
         console.warn('Gagal menyinkronkan ua_weekly_upload ke Supabase:', err);
         return null;
     }
@@ -3055,7 +3084,8 @@ const TABLE_SELECT_QUERIES = {
     komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,hm_tambahan,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
     komisioning_unit_fallback: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
     hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
-    ua_weekly_upload: 'select=record_key,total,shift_count,updated_at&order=record_key.asc&limit=3000',
+    ua_weekly_upload: 'select=record_key,total,shift_count,day_hm,night_hm,updated_at&order=record_key.asc&limit=3000',
+    ua_weekly_upload_fallback: 'select=record_key,total,shift_count,updated_at&order=record_key.asc&limit=3000',
     ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&order=record_key.asc&limit=3000',
     rental_bib: 'select=id,tanggal,no_unit,shift,hm_awal,hm_akhir,total_hm,hm_charge,rental_rate,total,job,operator,pic_dept,updated_at&order=tanggal.desc,id.desc&limit=500',
     big_crane_timeframe: 'select=id,no_unit,user_dept,pekerjaan,lokasi,status,month_idx,year,planning,aktual,updated_at&order=id.asc&limit=400',
@@ -3309,9 +3339,17 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
         case 'ua_weekly_upload':
             rows.forEach((r) => {
                 if (!r.record_key) return;
+                const prev = uaWeeklyUploadState[r.record_key];
+                const nextTotal = Number(r.total ?? 0);
+                const hasServerDay = r.day_hm !== null && r.day_hm !== undefined && Number.isFinite(Number(r.day_hm));
+                const hasServerNight = r.night_hm !== null && r.night_hm !== undefined && Number.isFinite(Number(r.night_hm));
+                const keepLocalSplit = !hasServerDay && !hasServerNight && prev && Number(prev.total) === nextTotal && (prev.day_hm !== undefined || prev.night_hm !== undefined);
                 uaWeeklyUploadState[r.record_key] = {
-                    total: Number(r.total ?? 0),
-                    count: Number(r.shift_count ?? 0)
+                    total: nextTotal,
+                    count: Number(r.shift_count ?? 0),
+                    ...(hasServerDay || hasServerNight
+                        ? { day_hm: hasServerDay ? Number(r.day_hm) : 0, night_hm: hasServerNight ? Number(r.night_hm) : 0 }
+                        : (keepLocalSplit ? { day_hm: Number(prev.day_hm || 0), night_hm: Number(prev.night_hm || 0) } : {}))
                 };
             });
             return rows.length > 0;
@@ -3669,7 +3707,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                     ? TABLE_SELECT_QUERIES.master_kode_roster_fallback
                     : (tbl === 'komisioning_unit' && !_pantauKomisioningHmTambahanSupported)
                         ? TABLE_SELECT_QUERIES.komisioning_unit_fallback
-                        : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
+                        : (tbl === 'ua_weekly_upload' && !_pantauUaWeeklyShiftColsSupported)
+                            ? TABLE_SELECT_QUERIES.ua_weekly_upload_fallback
+                            : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
             const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
             return supabaseSelect(tbl, qs)
                 .catch(async (err) => {
@@ -3687,6 +3727,11 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                     if (tbl === 'komisioning_unit' && _pantauKomisioningHmTambahanSupported && (msg.includes('hm_tambahan') || msg.includes('42703') || msg.includes('(400)'))) {
                         _pantauKomisioningHmTambahanSupported = false;
                         const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.komisioning_unit_fallback, useDelta);
+                        return supabaseSelect(tbl, fbQs);
+                    }
+                    if (tbl === 'ua_weekly_upload' && _pantauUaWeeklyShiftColsSupported && (msg.includes('day_hm') || msg.includes('night_hm') || msg.includes('42703') || msg.includes('(400)'))) {
+                        _pantauUaWeeklyShiftColsSupported = false;
+                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.ua_weekly_upload_fallback, useDelta);
                         return supabaseSelect(tbl, fbQs);
                     }
                     throw err;
