@@ -1627,7 +1627,7 @@ function computeKpiSeWeekMetrics(weekObjOrNum) {
     const wt = calcPct(wtRows);
     const wash = calcPct(washRows);
 
-    // Hitung UA Unit Lifting aktual dari uaWeeklyUploadState atau hmUaRecordsState
+    // Hitung UA Unit Lifting pure dari hasil Upload Excel UA Weekly (uaWeeklyUploadState)
     const liftingUnits = (Array.isArray(komisioningState) ? komisioningState : []).filter(u => u.kategori_unit === 'lifting');
     let ua = 0;
     if (weekObj && liftingUnits.length) {
@@ -1639,18 +1639,6 @@ function computeKpiSeWeekMetrics(weekObjOrNum) {
             if (wkRec && Number(wkRec.total) > 0) {
                 const denom = Math.max(1, Number(wkRec.count || 1)) * rate;
                 uaVals.push(Math.min(100, (Number(wkRec.total) / denom) * 100));
-            } else {
-                let sumDiff = 0;
-                let shiftCnt = 0;
-                Object.values(hmUaRecordsState).forEach(rec => {
-                    if (normalizeUnitKey(rec.unit) !== uKey) return;
-                    if (!isDateWithinWeekObj(parseLooseDateIsoForKpi(rec.date), weekObj)) return;
-                    sumDiff += Number(rec.hm_diff || 0);
-                    shiftCnt++;
-                });
-                if (shiftCnt > 0) {
-                    uaVals.push(Math.min(100, (sumDiff / (shiftCnt * rate)) * 100));
-                }
             }
         });
         if (uaVals.length) {
@@ -2763,6 +2751,13 @@ function getUnitCategoryGroup(noUnit, modelTipe = '', explicitCat = '') {
     return 'lifting';
 }
 
+// Rekap UA hanya untuk unit Lifting dan LT/WT (unit ELF dikecualikan)
+function isUaEligibleUnit(unit) {
+    if (!unit) return false;
+    const cat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit);
+    return cat === 'lifting' || cat === 'lt_wt';
+}
+
 function syncHmUaDateInputs(dateVal) {
     const resolved = dateVal || getTodayISO();
     const hmDateInput = document.getElementById('hmua-filter-date');
@@ -3010,7 +3005,7 @@ function renderHmUaTables(targetScope = 'all') {
         const uaCatFilter = document.getElementById('ua-unit-category-filter')?.value || 'all';
 
         let uaRows = komisioningState
-            .filter(unit => uaCatFilter === 'all' || getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) === uaCatFilter)
+            .filter(unit => isUaEligibleUnit(unit) && (uaCatFilter === 'all' || getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) === uaCatFilter))
             .map(unit => {
                 const unitTargetHm = (unit.hm_rate !== undefined && unit.hm_rate !== null && !isNaN(Number(unit.hm_rate)))
                     ? Number(unit.hm_rate)
@@ -3485,7 +3480,7 @@ function renderUaReportPanel(activeDateIso, uaCatFilter, uaQuery, dayRecordsByUn
 
     const q = String(uaQuery || '').trim().toLowerCase();
     const reportRows = (Array.isArray(komisioningState) ? komisioningState : [])
-        .filter(unit => uaCatFilter === 'all' || getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) === uaCatFilter)
+        .filter(unit => isUaEligibleUnit(unit) && (uaCatFilter === 'all' || getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) === uaCatFilter))
         .filter(unit => {
             if (!q) return true;
             return `${unit.no_unit || ''} ${unit.model_tipe || ''}`.toLowerCase().includes(q);
@@ -3648,6 +3643,7 @@ function renderUaMtdTable() {
     const ymKey = `${year}-${monthIdx}`;
     let rows = komisioningState
         .filter(unit => {
+            if (!isUaEligibleUnit(unit)) return false;
             if (categoryFilter !== 'all' && getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) !== categoryFilter) {
                 return false;
             }
@@ -3792,26 +3788,13 @@ function renderUaWeeklyTable() {
         ? allWeeks
         : allWeeks.filter(w => w.months.includes(parseInt(monthFilter, 10)));
 
-    // Hitung agregasi HM Diff per unit per week (dari harian + override upload UA Weekly)
+    // Pure dari hasil Upload Excel UA Weekly (uaWeeklyUploadState), bukan dari inputan manual / HM aktual harian
     const weeklyMap = {};
-    Object.values(hmUaRecordsState).forEach(rec => {
-        if (!rec.date || rec.hm_diff === null || rec.hm_diff === undefined || isNaN(Number(rec.hm_diff))) return;
-        const recDate = new Date(rec.date + 'T00:00:00');
-        if (isNaN(recDate.getTime()) || recDate.getFullYear() !== year) return;
-        const wk = allWeeks.find(w => recDate >= w.startDate && recDate <= w.endDate);
-        if (!wk) return;
-        const aggKey = `${normalizeUnitKey(rec.unit)}::${wk.key}`;
-        if (!weeklyMap[aggKey]) weeklyMap[aggKey] = { total: 0, count: 0 };
-        weeklyMap[aggKey].total += Number(rec.hm_diff);
-        weeklyMap[aggKey].count += 1;
-    });
-    Object.entries(uaWeeklyUploadState).forEach(([aggKey, val]) => {
+    Object.entries(uaWeeklyUploadState || {}).forEach(([aggKey, val]) => {
         if (val && aggKey.includes(`::${year}-W`)) {
             const sepIdx = aggKey.indexOf('::');
             const normKey = sepIdx > 0 ? `${normalizeUnitKey(aggKey.slice(0, sepIdx))}${aggKey.slice(sepIdx)}` : aggKey;
-            if (!weeklyMap[normKey]) {
-                weeklyMap[normKey] = { total: Number(val.total || 0), count: Number(val.count || 1) };
-            }
+            weeklyMap[normKey] = { total: Number(val.total || 0), count: Number(val.count || 1) };
         }
     });
 
@@ -3839,7 +3822,8 @@ function renderUaWeeklyTable() {
             `;
 
     let rows = komisioningState.filter(unit => {
-        if (categoryFilter !== 'all' && getUnitCategoryGroup(unit.no_unit, unit.model_tipe) !== categoryFilter) {
+        if (!isUaEligibleUnit(unit)) return false;
+        if (categoryFilter !== 'all' && getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) !== categoryFilter) {
             return false;
         }
         if (!query) return true;
@@ -4094,7 +4078,7 @@ function handleHmUaRawFileUpload(event) {
                 jsonRows.forEach(row => {
                     const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
                     const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
-                    if (!unitObj) { ignoredCount++; return; }
+                    if (!unitObj || !isUaEligibleUnit(unitObj)) { ignoredCount++; return; }
 
                     const hmStart = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Start', 'HM Awal', 'Start']));
                     const hmStop = parseHmUaNumericCell(findRowValueByAliases(row, ['HM Stop', 'HM Akhir', 'Stop']));
@@ -4120,6 +4104,8 @@ function handleHmUaRawFileUpload(event) {
                             unit: unitObj.no_unit,
                             model_tipe: unitObj.model_tipe || '-',
                             hm_diff: 0,
+                            day_hm: 0,
+                            night_hm: 0,
                             shiftKeys: new Set(),
                             dateSet: new Set(),
                             explicitShifts: 0,
@@ -4128,7 +4114,13 @@ function handleHmUaRawFileUpload(event) {
                         };
                         aggByUnit.set(uKey, bucket);
                     }
-                    bucket.hm_diff = Number((bucket.hm_diff + (hmDiff ?? 0)).toFixed(2));
+                    const addDiff = hmDiff ?? 0;
+                    bucket.hm_diff = Number((bucket.hm_diff + addDiff).toFixed(2));
+                    if (shiftCode === 'N') {
+                        bucket.night_hm = Number((bucket.night_hm + addDiff).toFixed(2));
+                    } else {
+                        bucket.day_hm = Number((bucket.day_hm + addDiff).toFixed(2));
+                    }
                     bucket.rowCount++;
                     if (dateIso) {
                         bucket.dateSet.add(dateIso);
@@ -4148,6 +4140,8 @@ function handleHmUaRawFileUpload(event) {
                         unit: b.unit,
                         model_tipe: b.model_tipe,
                         hm_diff: b.hm_diff,
+                        day_hm: b.day_hm,
+                        night_hm: b.night_hm,
                         days_ops: daysOps,
                         shift_count: shiftCount
                     });
@@ -4158,7 +4152,7 @@ function handleHmUaRawFileUpload(event) {
                 jsonRows.forEach(row => {
                     const rawUnit = String(findRowValueByAliases(row, ['Unit', 'No Unit', 'Kode Unit', 'No Lambung']) || '').trim();
                     const unitObj = komisioningState.find(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(rawUnit));
-                    if (!unitObj) { ignoredCount++; return; }
+                    if (!unitObj || (mode === 'ua' && !isUaEligibleUnit(unitObj))) { ignoredCount++; return; }
 
                     const dateIso = normalizeExcelDate(findRowValueByAliases(row, ['Tanggal', 'Date', 'Tgl'])) || todayIso;
                     const shift = normalizeHmUaShiftCode(findRowValueByAliases(row, ['Shift', 'Code']));
@@ -4376,12 +4370,7 @@ async function applyPendingHmUaUpload() {
             pendingHmUaUpload.forEach(item => {
                 const uKey = normalizeUnitKey(item.unit);
                 const aggKey = `${uKey}::${weekKey}`;
-                const hasDailyInWeek = wkObj && Object.values(hmUaRecordsState).some(rec => {
-                    if (normalizeUnitKey(rec.unit) !== uKey || !rec.date || rec.hm_diff === null || rec.hm_diff === undefined) return false;
-                    const d = new Date(rec.date + 'T00:00:00');
-                    return !isNaN(d.getTime()) && d >= wkObj.startDate && d <= wkObj.endDate;
-                });
-                const hasExisting = Boolean(uaWeeklyUploadState[aggKey]) || hasDailyInWeek;
+                const hasExisting = Boolean(uaWeeklyUploadState[aggKey]);
 
                 if (saveMode === 'append' && hasExisting) {
                     skipped++;
@@ -4392,7 +4381,9 @@ async function applyPendingHmUaUpload() {
 
                 const rec = {
                     total: Number(item.hm_diff || 0),
-                    count: Number(item.shift_count || 1)
+                    count: Number(item.shift_count || 1),
+                    day_hm: Number(item.day_hm || 0),
+                    night_hm: Number(item.night_hm || 0)
                 };
                 uaWeeklyUploadState[aggKey] = rec;
                 rowsToSync.push({

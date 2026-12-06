@@ -3,7 +3,8 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>PANTAU SE — Pusat Administrasi & Navigasi Terpadu Support Equipment</title>
     <meta name="theme-color" id="pantau-theme-color-meta" content="#F4F4F5">
     <meta name="msapplication-navbutton-color" content="#F4F4F5">
@@ -319,6 +320,7 @@
         }
 
         @media (max-width: 639px) {
+
             #table-roster thead#roster-table-head th[class*="sm:sticky"],
             #table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
                 left: auto !important;
@@ -540,17 +542,17 @@
                 overflow: visible !important;
             }
 
-            #mob-filter-sheet-body .mob-flt-bar-menu > button {
+            #mob-filter-sheet-body .mob-flt-bar-menu>button {
                 white-space: nowrap !important;
                 flex: 0 1 auto !important;
             }
 
-            #mob-filter-sheet-body #doc-analisis-scope-tabs > button {
+            #mob-filter-sheet-body #doc-analisis-scope-tabs>button {
                 padding: 0.35rem 0.6rem !important;
                 border-radius: 0.5rem !important;
             }
 
-            #mob-filter-sheet-body .mob-flt-bar-menu > button.hidden {
+            #mob-filter-sheet-body .mob-flt-bar-menu>button.hidden {
                 display: none !important;
             }
 
@@ -635,15 +637,17 @@
         <aside id="desktop-sidebar"
             class="hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-[#F4F5F7] border-r border-gray-200 z-[38] shadow-sm">
             <!-- Brand Logo Header (Compact Icon saat Tertutup -> Full Logo + Switch Auto-Hide saat Terbuka) -->
-            <div class="sidebar-brand-header h-12 flex items-center justify-between gap-2 px-3.5 border-b border-gray-200/80 relative overflow-hidden">
+            <div
+                class="sidebar-brand-header h-12 flex items-center justify-between gap-2 px-3.5 border-b border-gray-200/80 relative overflow-hidden">
                 <div class="flex items-center min-w-0">
-                    <div id="sidebar-brand-compact" class="sidebar-brand-compact flex items-center justify-center shrink-0">
+                    <div id="sidebar-brand-compact"
+                        class="sidebar-brand-compact flex items-center justify-center shrink-0">
                         <img src="https://lh3.googleusercontent.com/d/1_KcyfAgnSHAVqitfBtZO0gvi_aUNW65F"
                             onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='icons/favicon.png';}"
-                            alt="PANTAU SE"
-                            class="h-[26px] w-[26px] object-contain select-none">
+                            alt="PANTAU SE" class="h-[26px] w-[26px] object-contain select-none">
                     </div>
-                    <img id="sidebar-brand-full" src="https://lh3.googleusercontent.com/d/1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR"
+                    <img id="sidebar-brand-full"
+                        src="https://lh3.googleusercontent.com/d/1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR"
                         onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=1iR-F3CTOyqFaBQL0o6VzKHFvKS7Oq1cR&sz=w600';}"
                         alt="PANTAU SE — Support Equipment Hub"
                         class="sidebar-brand-full h-[23px] w-auto max-w-full object-contain object-left select-none">
@@ -660,8 +664,11 @@
             </div>
 
             <!-- Main Navigation Menu -->
-            <nav class="sidebar-nav-scroll flex-1 overflow-y-auto px-2.5 py-3 space-y-1.5" aria-label="Sidebar Navigation">
-                <p class="sidebar-menu-caption px-2.5 text-[8px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">Menu Utama</p>
+            <nav class="sidebar-nav-scroll flex-1 overflow-y-auto px-2.5 py-3 space-y-1.5"
+                aria-label="Sidebar Navigation">
+                <p
+                    class="sidebar-menu-caption px-2.5 text-[8px] font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                    Menu Utama</p>
 
                 <!-- Menu 0: Beranda (Pusat Informasi — Tampilan Awal Utama) -->
                 <button type="button" id="sidebar-btn-informasi" onclick="navigateTo('informasi')"
@@ -1042,7 +1049,8 @@
                         <!-- Bar Menu KPI SE: Sub-Tab Glossy Teks Saja + Filter Weekly -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                            <div id="kpi-se-barmenu" class="kpi-se-tab-track flex items-center gap-1 p-1 rounded-xl overflow-x-auto max-w-full">
+                            <div id="kpi-se-barmenu"
+                                class="kpi-se-tab-track flex items-center gap-1 p-1 rounded-xl overflow-x-auto max-w-full">
                                 <button type="button" id="btn-kpi-se-tab-lifting" onclick="switchKpiSeTab('lifting')"
                                     class="kpi-se-tab-btn is-active px-3.5 py-1.5 rounded-lg text-[11px] font-bold uppercase whitespace-nowrap shrink-0">
                                     LIFTING
@@ -1081,226 +1089,239 @@
                         <!-- LEGACY RINGKASAN (Disembunyikan permanen agar tab Ringkasan hilang) -->
                         <div id="kpi-se-panel-ringkasan" class="hidden">
 
-                        <!-- 4 Top KPI Cards -->
-                        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                            <!-- KPI Card 1: Achievement LT -->
-                            <div
-                                class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
-                                <div class="flex items-start justify-between">
-                                    <div>
-                                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                                            Achievement LT</p>
-                                        <h3 id="kpi-lt-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
-                                        </h3>
+                            <!-- 4 Top KPI Cards -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                                <!-- KPI Card 1: Achievement LT -->
+                                <div
+                                    class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
+                                    <div class="flex items-start justify-between">
+                                        <div>
+                                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                                Achievement LT</p>
+                                            <h3 id="kpi-lt-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
+                                            </h3>
+                                        </div>
+                                        <div
+                                            class="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                                            <i class="fa-solid fa-oil-can text-lg"></i>
+                                        </div>
                                     </div>
                                     <div
-                                        class="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-                                        <i class="fa-solid fa-oil-can text-lg"></i>
+                                        class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
+                                        <span class="text-gray-500">Sebelumnya: <strong id="kpi-lt-prev"
+                                                class="text-gray-700">0.0%</strong></span>
+                                        <span id="kpi-lt-trend"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
+                                            0.0%
+                                        </span>
                                     </div>
                                 </div>
+
+                                <!-- KPI Card 2: Achievement WT -->
                                 <div
-                                    class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                                    <span class="text-gray-500">Sebelumnya: <strong id="kpi-lt-prev"
-                                            class="text-gray-700">0.0%</strong></span>
-                                    <span id="kpi-lt-trend"
-                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
-                                        0.0%
-                                    </span>
+                                    class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
+                                    <div class="flex items-start justify-between">
+                                        <div>
+                                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                                Achievement WT</p>
+                                            <h3 id="kpi-wt-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
+                                            </h3>
+                                        </div>
+                                        <div
+                                            class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                                            <i class="fa-solid fa-droplet text-lg"></i>
+                                        </div>
+                                    </div>
+                                    <div
+                                        class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
+                                        <span class="text-gray-500">Sebelumnya: <strong id="kpi-wt-prev"
+                                                class="text-gray-700">0.0%</strong></span>
+                                        <span id="kpi-wt-trend"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
+                                            0.0%
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- KPI Card 3: Washing Opportunity -->
+                                <div
+                                    class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
+                                    <div class="flex items-start justify-between">
+                                        <div>
+                                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                                Washing
+                                                Opportunity</p>
+                                            <h3 id="kpi-wash-val" class="text-3xl font-extrabold text-gray-800 mt-2">
+                                                0.0%
+                                            </h3>
+                                        </div>
+                                        <div
+                                            class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                                            <i class="fa-solid fa-spray-can-sparkles text-lg"></i>
+                                        </div>
+                                    </div>
+                                    <div
+                                        class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
+                                        <span class="text-gray-500">Sebelumnya: <strong id="kpi-wash-prev"
+                                                class="text-gray-700">0.0%</strong></span>
+                                        <span id="kpi-wash-trend"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
+                                            0.0%
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- KPI Card 4: UA Unit Lifting -->
+                                <div
+                                    class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
+                                    <div class="flex items-start justify-between">
+                                        <div>
+                                            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">UA
+                                                Unit
+                                                Lifting</p>
+                                            <h3 id="kpi-ua-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
+                                            </h3>
+                                        </div>
+                                        <div
+                                            class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                            <i class="fa-solid fa-truck-pickup text-lg"></i>
+                                        </div>
+                                    </div>
+                                    <div
+                                        class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
+                                        <span class="text-gray-500">Sebelumnya: <strong id="kpi-ua-prev"
+                                                class="text-gray-700">0.0%</strong></span>
+                                        <span id="kpi-ua-trend"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
+                                            0.0%
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
 
-                            <!-- KPI Card 2: Achievement WT -->
-                            <div
-                                class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
-                                <div class="flex items-start justify-between">
-                                    <div>
-                                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                                            Achievement WT</p>
-                                        <h3 id="kpi-wt-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
-                                        </h3>
-                                    </div>
-                                    <div
-                                        class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-                                        <i class="fa-solid fa-droplet text-lg"></i>
-                                    </div>
-                                </div>
+                            <!-- Main Dashboard Charts Grid: Activity Overview (Left) & Booking Performance (Right) -->
+                            <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3">
+
+                                <!-- Activity Overview (Left - 5 cols) -->
                                 <div
-                                    class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                                    <span class="text-gray-500">Sebelumnya: <strong id="kpi-wt-prev"
-                                            class="text-gray-700">0.0%</strong></span>
-                                    <span id="kpi-wt-trend"
-                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
-                                        0.0%
-                                    </span>
-                                </div>
-                            </div>
-
-                            <!-- KPI Card 3: Washing Opportunity -->
-                            <div
-                                class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
-                                <div class="flex items-start justify-between">
+                                    class="lg:col-span-5 bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-col justify-between space-y-4">
                                     <div>
-                                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Washing
-                                            Opportunity</p>
-                                        <h3 id="kpi-wash-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
-                                        </h3>
-                                    </div>
-                                    <div
-                                        class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                                        <i class="fa-solid fa-spray-can-sparkles text-lg"></i>
-                                    </div>
-                                </div>
-                                <div
-                                    class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                                    <span class="text-gray-500">Sebelumnya: <strong id="kpi-wash-prev"
-                                            class="text-gray-700">0.0%</strong></span>
-                                    <span id="kpi-wash-trend"
-                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
-                                        0.0%
-                                    </span>
-                                </div>
-                            </div>
+                                        <div class="flex items-center justify-between mb-4">
+                                            <h3 class="text-base font-bold text-gray-800">Activity Overview</h3>
+                                            <span id="kpi-se-live-badge"
+                                                class="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-700 text-[8px] font-semibold">Weekly</span>
+                                        </div>
 
-                            <!-- KPI Card 4: UA Unit Lifting -->
-                            <div
-                                class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:border-teal-300 transition-colors">
-                                <div class="flex items-start justify-between">
-                                    <div>
-                                        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide">UA Unit
-                                            Lifting</p>
-                                        <h3 id="kpi-ua-val" class="text-3xl font-extrabold text-gray-800 mt-2">0.0%
-                                        </h3>
-                                    </div>
-                                    <div
-                                        class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                                        <i class="fa-solid fa-truck-pickup text-lg"></i>
-                                    </div>
-                                </div>
-                                <div
-                                    class="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                                    <span class="text-gray-500">Sebelumnya: <strong id="kpi-ua-prev"
-                                            class="text-gray-700">0.0%</strong></span>
-                                    <span id="kpi-ua-trend"
-                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold bg-gray-100 text-gray-500">
-                                        0.0%
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Main Dashboard Charts Grid: Activity Overview (Left) & Booking Performance (Right) -->
-                        <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3">
-
-                            <!-- Activity Overview (Left - 5 cols) -->
-                            <div
-                                class="lg:col-span-5 bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-col justify-between space-y-4">
-                                <div>
-                                    <div class="flex items-center justify-between mb-4">
-                                        <h3 class="text-base font-bold text-gray-800">Activity Overview</h3>
-                                        <span id="kpi-se-live-badge"
-                                            class="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-700 text-[8px] font-semibold">Weekly</span>
-                                    </div>
-
-                                    <!-- Mini Stat Cards -->
-                                    <div class="grid grid-cols-2 gap-3 mb-5">
-                                        <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-                                            <div class="flex items-center justify-between text-gray-400 mb-1">
-                                                <span class="text-[8px] font-semibold text-gray-500">Appointments /
-                                                    Job</span>
-                                                <i class="fa-solid fa-calendar-check text-teal-500 text-xs"></i>
+                                        <!-- Mini Stat Cards -->
+                                        <div class="grid grid-cols-2 gap-3 mb-5">
+                                            <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
+                                                <div class="flex items-center justify-between text-gray-400 mb-1">
+                                                    <span class="text-[8px] font-semibold text-gray-500">Appointments /
+                                                        Job</span>
+                                                    <i class="fa-solid fa-calendar-check text-teal-500 text-xs"></i>
+                                                </div>
+                                                <p id="overview-job-count" class="text-xl font-extrabold text-gray-800">
+                                                    0
+                                                </p>
+                                                <span class="text-[8px] text-gray-500 font-medium">Total job
+                                                    mingguan</span>
                                             </div>
-                                            <p id="overview-job-count" class="text-xl font-extrabold text-gray-800">0
+                                            <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
+                                                <div class="flex items-center justify-between text-gray-400 mb-1">
+                                                    <span class="text-[8px] font-semibold text-gray-500">New Requests /
+                                                        BIB</span>
+                                                    <i class="fa-solid fa-user-plus text-sky-500 text-xs"></i>
+                                                </div>
+                                                <p id="overview-bib-count" class="text-xl font-extrabold text-gray-800">
+                                                    0
+                                                </p>
+                                                <span class="text-[8px] text-gray-500 font-medium">Rental &amp; WO
+                                                    Lifting</span>
+                                            </div>
+                                            <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
+                                                <div class="flex items-center justify-between text-gray-400 mb-1">
+                                                    <span class="text-[8px] font-semibold text-gray-500">Unit
+                                                        Standby</span>
+                                                    <i class="fa-solid fa-circle-pause text-amber-500 text-xs"></i>
+                                                </div>
+                                                <p id="overview-standby-count"
+                                                    class="text-xl font-extrabold text-gray-800">
+                                                    0</p>
+                                                <span class="text-[8px] text-gray-500 font-medium">Siap operasi</span>
+                                            </div>
+                                            <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
+                                                <div class="flex items-center justify-between text-gray-400 mb-1">
+                                                    <span class="text-[8px] font-semibold text-gray-500">Dokumen
+                                                        Warning</span>
+                                                    <i
+                                                        class="fa-solid fa-file-circle-exclamation text-red-500 text-xs"></i>
+                                                </div>
+                                                <p id="overview-warning-count"
+                                                    class="text-xl font-extrabold text-red-600">0
+                                                </p>
+                                                <button type="button"
+                                                    onclick="navigateTo('dashboard', 'dokumen-analisis')"
+                                                    class="text-[8px] text-teal-600 font-semibold hover:underline">Lihat
+                                                    detail →</button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Donut Chart: Timeframe Unit Big Crane -->
+                                    <div class="pt-4 border-t border-gray-100">
+                                        <h4
+                                            class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3 text-center">
+                                            Timeframe Unit Big Crane</h4>
+                                        <div class="relative h-56 w-full flex items-center justify-center">
+                                            <canvas id="bigCraneDonutChart"></canvas>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Booking & Operational Performance (Right - 7 cols) -->
+                                <div
+                                    class="lg:col-span-7 bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-col justify-between">
+                                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                                        <h3 class="text-base font-bold text-gray-800">Booking &amp; KPI Performance</h3>
+                                        <div class="inline-flex rounded-xl bg-gray-100 p-1 self-start">
+                                            <button type="button" onclick="switchLineChartDataset('kpi')"
+                                                id="chart-tab-kpi"
+                                                class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all">KPI
+                                                (%)</button>
+                                            <button type="button" onclick="switchLineChartDataset('booking')"
+                                                id="chart-tab-booking"
+                                                class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Job
+                                                Lifting</button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Line Chart Canvas Container -->
+                                    <div class="relative h-72 sm:h-80 w-full">
+                                        <canvas id="bookingPerformanceLineChart"></canvas>
+                                    </div>
+
+                                    <!-- Bottom Insight Strip -->
+                                    <div
+                                        class="mt-5 pt-4 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left">
+                                        <div class="px-3 py-2 rounded-xl bg-teal-50/60">
+                                            <p class="text-[8px] text-gray-500 font-medium">Rata-rata Capaian</p>
+                                            <p id="kpi-insight-avg" class="text-sm font-bold text-teal-700">0.0% <span
+                                                    class="text-[8px] font-normal text-gray-400">(Belum ada data)</span>
                                             </p>
-                                            <span class="text-[8px] text-gray-500 font-medium">Total job mingguan</span>
                                         </div>
-                                        <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-                                            <div class="flex items-center justify-between text-gray-400 mb-1">
-                                                <span class="text-[8px] font-semibold text-gray-500">New Requests /
-                                                    BIB</span>
-                                                <i class="fa-solid fa-user-plus text-sky-500 text-xs"></i>
-                                            </div>
-                                            <p id="overview-bib-count" class="text-xl font-extrabold text-gray-800">0
+                                        <div class="px-3 py-2 rounded-xl bg-gray-50">
+                                            <p class="text-[8px] text-gray-500 font-medium">Week Tertinggi</p>
+                                            <p id="kpi-insight-best" class="text-sm font-bold text-gray-800">-</p>
+                                        </div>
+                                        <div class="px-3 py-2 rounded-xl bg-gray-50">
+                                            <p class="text-[8px] text-gray-500 font-medium">Target Minimum SE</p>
+                                            <p id="kpi-insight-target" class="text-sm font-bold text-gray-800">88.0% /
+                                                Week
                                             </p>
-                                            <span class="text-[8px] text-gray-500 font-medium">Rental &amp; WO
-                                                Lifting</span>
                                         </div>
-                                        <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-                                            <div class="flex items-center justify-between text-gray-400 mb-1">
-                                                <span class="text-[8px] font-semibold text-gray-500">Unit Standby</span>
-                                                <i class="fa-solid fa-circle-pause text-amber-500 text-xs"></i>
-                                            </div>
-                                            <p id="overview-standby-count" class="text-xl font-extrabold text-gray-800">
-                                                0</p>
-                                            <span class="text-[8px] text-gray-500 font-medium">Siap operasi</span>
-                                        </div>
-                                        <div class="p-3.5 rounded-xl bg-gray-50 border border-gray-100">
-                                            <div class="flex items-center justify-between text-gray-400 mb-1">
-                                                <span class="text-[8px] font-semibold text-gray-500">Dokumen
-                                                    Warning</span>
-                                                <i class="fa-solid fa-file-circle-exclamation text-red-500 text-xs"></i>
-                                            </div>
-                                            <p id="overview-warning-count" class="text-xl font-extrabold text-red-600">0
-                                            </p>
-                                            <button type="button" onclick="navigateTo('dashboard', 'dokumen-analisis')"
-                                                class="text-[8px] text-teal-600 font-semibold hover:underline">Lihat
-                                                detail →</button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Donut Chart: Timeframe Unit Big Crane -->
-                                <div class="pt-4 border-t border-gray-100">
-                                    <h4
-                                        class="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3 text-center">
-                                        Timeframe Unit Big Crane</h4>
-                                    <div class="relative h-56 w-full flex items-center justify-center">
-                                        <canvas id="bigCraneDonutChart"></canvas>
                                     </div>
                                 </div>
                             </div>
-
-                            <!-- Booking & Operational Performance (Right - 7 cols) -->
-                            <div
-                                class="lg:col-span-7 bg-white rounded-xl shadow-sm border border-gray-200 p-4 flex flex-col justify-between">
-                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-                                    <h3 class="text-base font-bold text-gray-800">Booking &amp; KPI Performance</h3>
-                                    <div class="inline-flex rounded-xl bg-gray-100 p-1 self-start">
-                                        <button type="button" onclick="switchLineChartDataset('kpi')" id="chart-tab-kpi"
-                                            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all">KPI
-                                            (%)</button>
-                                        <button type="button" onclick="switchLineChartDataset('booking')"
-                                            id="chart-tab-booking"
-                                            class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all">Job
-                                            Lifting</button>
-                                    </div>
-                                </div>
-
-                                <!-- Line Chart Canvas Container -->
-                                <div class="relative h-72 sm:h-80 w-full">
-                                    <canvas id="bookingPerformanceLineChart"></canvas>
-                                </div>
-
-                                <!-- Bottom Insight Strip -->
-                                <div
-                                    class="mt-5 pt-4 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-center sm:text-left">
-                                    <div class="px-3 py-2 rounded-xl bg-teal-50/60">
-                                        <p class="text-[8px] text-gray-500 font-medium">Rata-rata Capaian</p>
-                                        <p id="kpi-insight-avg" class="text-sm font-bold text-teal-700">0.0% <span
-                                                class="text-[8px] font-normal text-gray-400">(Belum ada data)</span>
-                                        </p>
-                                    </div>
-                                    <div class="px-3 py-2 rounded-xl bg-gray-50">
-                                        <p class="text-[8px] text-gray-500 font-medium">Week Tertinggi</p>
-                                        <p id="kpi-insight-best" class="text-sm font-bold text-gray-800">-</p>
-                                    </div>
-                                    <div class="px-3 py-2 rounded-xl bg-gray-50">
-                                        <p class="text-[8px] text-gray-500 font-medium">Target Minimum SE</p>
-                                        <p id="kpi-insight-target" class="text-sm font-bold text-gray-800">88.0% / Week
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
                         </div> <!-- Tutup #kpi-se-panel-ringkasan -->
 
                         <!-- TAB 1: DASHBOARD LIFTING (Default - Side-by-Side Foto 6) -->
@@ -1471,21 +1492,27 @@
                     <!-- ----------------------------------------------------- -->
                     <div id="sub-dokumen-analisis" class="dash-subsection hidden flex-1 flex-col space-y-3.5">
                         <!-- 1. Baris Atas: 4 Kartu Analitik (Summary + 3 Donut Charts) -->
-                        <div id="dokumen-analisis-top-cards" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                        <div id="dokumen-analisis-top-cards"
+                            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
                             <!-- Dirender dinamis oleh renderDokumenAnalisisDashboard() -->
                         </div>
 
                         <!-- 2. Kontainer Eksplorasi Dokumen (Mode Table / Board + Filter + Pencarian) -->
-                        <div class="flex-1 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div
+                            class="flex-1 flex flex-col bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
                             <!-- Header Tabs: Table | Board + Quick Manage -->
-                            <div class="mob-bar-card-hidden-mobile px-4 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5">
-                                <div id="doc-analisis-view-barmenu" class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
-                                    <button type="button" id="btn-doc-view-table" onclick="setDocAnalisisViewMode('table')"
+                            <div
+                                class="mob-bar-card-hidden-mobile px-4 pt-3 pb-2 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5">
+                                <div id="doc-analisis-view-barmenu"
+                                    class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
+                                    <button type="button" id="btn-doc-view-table"
+                                        onclick="setDocAnalisisViewMode('table')"
                                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white text-teal-600 shadow-2xs transition-all">
                                         <i class="fa-solid fa-table-list text-[10px]"></i>
                                         <span>Table</span>
                                     </button>
-                                    <button type="button" id="btn-doc-view-board" onclick="setDocAnalisisViewMode('board')"
+                                    <button type="button" id="btn-doc-view-board"
+                                        onclick="setDocAnalisisViewMode('board')"
                                         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-gray-500 hover:text-gray-800 transition-all">
                                         <i class="fa-solid fa-table-columns text-[10px]"></i>
                                         <span>Board</span>
@@ -1507,30 +1534,40 @@
                             </div>
 
                             <!-- Sub-Tab Sumber & Toolbar Search/Filter -->
-                            <div class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5 bg-gray-50/40">
-                                <div id="doc-analisis-scope-tabs" class="flex flex-wrap items-center gap-1 sm:gap-4 text-[11px]">
+                            <div
+                                class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5 bg-gray-50/40">
+                                <div id="doc-analisis-scope-tabs"
+                                    class="flex flex-wrap items-center gap-1 sm:gap-4 text-[11px]">
                                     <button type="button" data-doc-scope="all" onclick="setDocAnalisisScope('all')"
                                         class="doc-scope-tab pb-1.5 border-b-2 border-teal-600 font-bold text-gray-900 transition-colors">
-                                        Semua <span id="doc-scope-count-all" class="ml-1 text-[9.5px] text-gray-400 font-mono">0</span>
+                                        Semua <span id="doc-scope-count-all"
+                                            class="ml-1 text-[9.5px] text-gray-400 font-mono">0</span>
                                     </button>
-                                    <button type="button" data-doc-scope="manpower" onclick="setDocAnalisisScope('manpower')"
+                                    <button type="button" data-doc-scope="manpower"
+                                        onclick="setDocAnalisisScope('manpower')"
                                         class="doc-scope-tab pb-1.5 border-b-2 border-transparent font-medium text-gray-500 hover:text-gray-800 transition-colors">
-                                        Dokumen Karyawan <span id="doc-scope-count-manpower" class="ml-1 text-[9.5px] text-gray-400 font-mono">0</span>
+                                        Dokumen Karyawan <span id="doc-scope-count-manpower"
+                                            class="ml-1 text-[9.5px] text-gray-400 font-mono">0</span>
                                     </button>
                                     <button type="button" data-doc-scope="unit" onclick="setDocAnalisisScope('unit')"
                                         class="doc-scope-tab pb-1.5 border-b-2 border-transparent font-medium text-gray-500 hover:text-gray-800 transition-colors">
-                                        Komisioning Unit <span id="doc-scope-count-unit" class="ml-1 text-[9.5px] text-gray-400 font-mono">0</span>
+                                        Komisioning Unit <span id="doc-scope-count-unit"
+                                            class="ml-1 text-[9.5px] text-gray-400 font-mono">0</span>
                                     </button>
-                                    <button type="button" data-doc-scope="attention" onclick="setDocAnalisisScope('attention')"
+                                    <button type="button" data-doc-scope="attention"
+                                        onclick="setDocAnalisisScope('attention')"
                                         class="doc-scope-tab pb-1.5 border-b-2 border-transparent font-medium text-gray-500 hover:text-gray-800 transition-colors">
-                                        Perlu Tindakan <span id="doc-scope-count-attention" class="ml-1 px-1.5 py-0.5 rounded-full bg-red-50 text-red-600 text-[9px] font-bold font-mono">0</span>
+                                        Perlu Tindakan <span id="doc-scope-count-attention"
+                                            class="ml-1 px-1.5 py-0.5 rounded-full bg-red-50 text-red-600 text-[9px] font-bold font-mono">0</span>
                                     </button>
                                 </div>
 
                                 <div class="flex flex-wrap items-center gap-2">
                                     <div class="relative w-44 sm:w-52">
-                                        <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-[10px]"></i>
-                                        <input type="text" id="doc-analisis-search" oninput="onDocAnalisisSearchInput(this)"
+                                        <i
+                                            class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-[10px]"></i>
+                                        <input type="text" id="doc-analisis-search"
+                                            oninput="onDocAnalisisSearchInput(this)"
                                             placeholder="Cari nama, NRP, unit..."
                                             class="w-full pl-7 pr-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-[11px] focus:outline-none focus:ring-2 focus:ring-teal-500">
                                     </div>
@@ -1583,7 +1620,8 @@
                                 placeholder="Cari NRP, nama, jabatan, atau out..."
                                 class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                         </div>
-                        <div id="manpower-sync-badges" class="hidden order-3 lg:order-2 w-full lg:w-auto lg:mr-auto flex-wrap items-center gap-1.5">
+                        <div id="manpower-sync-badges"
+                            class="hidden order-3 lg:order-2 w-full lg:w-auto lg:mr-auto flex-wrap items-center gap-1.5">
                             <button type="button" id="btn-mp-badge-unregistered"
                                 onclick="openManpowerReconcileModal('unregistered')"
                                 title="Karyawan di Roster yang belum terdaftar di Data Manpower — klik untuk melihat daftar"
@@ -1593,8 +1631,7 @@
                                 <span id="mp-badge-unregistered-count"
                                     class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9.5px] font-bold font-mono leading-none">0</span>
                             </button>
-                            <button type="button" id="btn-mp-badge-out"
-                                onclick="openManpowerReconcileModal('out')"
+                            <button type="button" id="btn-mp-badge-out" onclick="openManpowerReconcileModal('out')"
                                 title="Karyawan di Data Manpower yang sudah tidak ada di Roster (Out) — klik untuk melihat daftar"
                                 class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] font-semibold transition-colors cursor-pointer">
                                 <i class="fa-solid fa-user-xmark text-red-500 text-[10px]"></i>
@@ -1743,7 +1780,8 @@
                         <!-- Bar Menu ATR -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                            <div id="atr-bar-menu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="atr-bar-menu"
+                                class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" id="btn-atr-view-monitoring"
                                     onclick="switchAtrSubView('monitoring')"
                                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
@@ -1804,7 +1842,8 @@
                                     <div class="relative w-52 sm:w-64 max-w-full">
                                         <i
                                             class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                        <input type="text" id="atr-monitoring-search" oninput="onAtrMonitoringSearchInput(this)"
+                                        <input type="text" id="atr-monitoring-search"
+                                            oninput="onAtrMonitoringSearchInput(this)"
                                             placeholder="Cari NRP, nama, jabatan, bapak asuh, atau out..."
                                             class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                                     </div>
@@ -1996,7 +2035,8 @@
                                     <div class="relative w-48 sm:w-60 max-w-full">
                                         <i
                                             class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                        <input type="text" id="atr-monthly-search" oninput="onAtrMonthlySearchInput(this)"
+                                        <input type="text" id="atr-monthly-search"
+                                            oninput="onAtrMonthlySearchInput(this)"
                                             placeholder="Cari NRP, nama, jabatan, bapak asuh, atau out..."
                                             class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                                     </div>
@@ -2244,7 +2284,8 @@
                         <!-- Bar Menu Absensi -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                            <div id="absensi-bar-menu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="absensi-bar-menu"
+                                class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" id="btn-absensi-view-monitoring"
                                     onclick="switchAbsensiSubView('monitoring')"
                                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
@@ -2280,7 +2321,8 @@
                                         <i
                                             class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                                         <input type="text" id="absensi-monitoring-search"
-                                            oninput="onAbsensiMonitoringSearchInput(this)" placeholder="Cari NRP, nama, jabatan, atau out..."
+                                            oninput="onAbsensiMonitoringSearchInput(this)"
+                                            placeholder="Cari NRP, nama, jabatan, atau out..."
                                             class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                                     </div>
                                     <input type="date" id="absensi-monitoring-date" onchange="renderPerformaManpower()"
@@ -2294,11 +2336,13 @@
                                     </select>
                                     <div id="absensi-color-filter"
                                         class="inline-flex items-center gap-1 p-0.5 rounded-xl bg-gray-100 border border-gray-200/80">
-                                        <button type="button" data-abs-color="all" onclick="setAbsensiColorFilter('all')"
+                                        <button type="button" data-abs-color="all"
+                                            onclick="setAbsensiColorFilter('all')"
                                             class="abs-color-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-gray-800 shadow-xs transition-all">
                                             Semua
                                         </button>
-                                        <button type="button" data-abs-color="green" onclick="setAbsensiColorFilter('green')"
+                                        <button type="button" data-abs-color="green"
+                                            onclick="setAbsensiColorFilter('green')"
                                             title="Tampilkan absensi bagus / tepat waktu (S1 ≤ 06:15, S2 ≤ 18:15)"
                                             class="abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition-all">
                                             <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
@@ -2306,7 +2350,8 @@
                                             <span id="absensi-count-green"
                                                 class="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-700 text-[9.5px] font-mono font-bold leading-tight">0</span>
                                         </button>
-                                        <button type="button" data-abs-color="red" onclick="setAbsensiColorFilter('red')"
+                                        <button type="button" data-abs-color="red"
+                                            onclick="setAbsensiColorFilter('red')"
                                             title="Tampilkan NC (tidak absensi) &amp; Telat Absensi (S1 &gt; 06:15, S2 &gt; 18:15)"
                                             class="abs-color-filter-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-red-700 hover:bg-red-50 transition-all">
                                             <span class="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>
@@ -2470,7 +2515,8 @@
                                 </select>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <button type="button" id="btn-restore-kpi-pengawas" onclick="restoreAllHiddenKpiPengawas()"
+                                <button type="button" id="btn-restore-kpi-pengawas"
+                                    onclick="restoreAllHiddenKpiPengawas()"
                                     class="hidden inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold transition-all shrink-0">
                                     <i class="fa-solid fa-rotate-left"></i>
                                     <span id="btn-restore-kpi-pengawas-label">Pulihkan Pengawas</span>
@@ -2587,7 +2633,8 @@
                         <!-- Bar Menu HM & UA -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                            <div id="hmua-bar-menu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="hmua-bar-menu"
+                                class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" id="btn-hmua-view-hm" onclick="switchHmUaSubView('hm')"
                                     class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
                                     <i class="fa-solid fa-gauge-high"></i>
@@ -2736,7 +2783,8 @@
                                             placeholder="Cari unit, model/tipe, tanggal..."
                                             class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition-all">
                                     </div>
-                                    <input type="date" id="ua-unit-filter-date" onchange="syncHmUaDateInputs(this.value)"
+                                    <input type="date" id="ua-unit-filter-date"
+                                        onchange="syncHmUaDateInputs(this.value)"
                                         class="rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                     <select id="ua-unit-category-filter" onchange="renderHmUaTables()"
                                         class="rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
@@ -3257,7 +3305,8 @@
                 <!-- ========================================================= -->
                 <section id="section-operasional" class="spa-section hidden flex-1 flex-col space-y-3">
                     <!-- Quick Submenu Switcher (Mobile) -->
-                    <div id="ops-mob-switcher-card" class="lg:hidden mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 p-2">
+                    <div id="ops-mob-switcher-card"
+                        class="lg:hidden mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 p-2">
                         <div id="ops-mob-switcher-track" class="flex items-center gap-1 p-1 rounded-xl bg-gray-100">
                             <button type="button" id="ops-mob-tab-lt-wt" onclick="navigateTo('operasional', 'lt-wt')"
                                 class="flex-1 py-1.5 px-2.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all">
@@ -3395,8 +3444,10 @@
                     <!-- SUB-VIEW 5A: ROSTER ALL -->
                     <div id="roster-view-all" class="flex-1 flex flex-col space-y-3 min-h-0">
                         <!-- Sub-Menu Bar Jabatan Roster -->
-                        <div id="roster-all-barmenu-card" class="mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 overflow-x-auto">
-                            <div id="roster-all-barmenu" class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
+                        <div id="roster-all-barmenu-card"
+                            class="mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 overflow-x-auto">
+                            <div id="roster-all-barmenu"
+                                class="inline-flex items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" onclick="navigateTo('roster', 'all')" data-roster-subtab="all"
                                     class="roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all">Semua</button>
                                 <button type="button" onclick="navigateTo('roster', 'gl')" data-roster-subtab="gl"
@@ -3552,7 +3603,8 @@
                                 <datalist id="roster-unit-datalist"></datalist>
                                 <datalist id="roster-lokasi-datalist"></datalist>
 
-                                <div id="roster-table-scroll-wrap" class="flex-1 min-h-0 overflow-auto max-h-[70vh] lg:max-h-none">
+                                <div id="roster-table-scroll-wrap"
+                                    class="flex-1 min-h-0 overflow-auto max-h-[70vh] lg:max-h-none">
                                     <table id="table-roster" class="w-full text-left border-separate border-spacing-0">
                                         <thead id="roster-table-head">
                                             <!-- Dirender dinamis 2 baris: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF, Tgl 1..28/29/30/31 + Hari -->
@@ -3771,7 +3823,8 @@
                                     class="w-7 h-7 lg:w-9 lg:h-9 rounded-lg hover:bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors">
                                     <i class="fa-solid fa-chevron-left text-[11px] lg:text-sm"></i>
                                 </button>
-                                <h4 id="roster-personal-cal-title" class="text-sm lg:text-lg font-semibold text-gray-800 tracking-wide">
+                                <h4 id="roster-personal-cal-title"
+                                    class="text-sm lg:text-lg font-semibold text-gray-800 tracking-wide">
                                     November 2026
                                 </h4>
                                 <button type="button" onclick="changeRosterPersonalMonth(1)" title="Bulan Berikutnya"
@@ -3779,7 +3832,8 @@
                                     <i class="fa-solid fa-chevron-right text-[11px] lg:text-sm"></i>
                                 </button>
                             </div>
-                            <div class="grid grid-cols-7 gap-1.5 lg:gap-2.5 mb-2 lg:mb-3 text-center text-[10.5px] lg:text-[13px] font-bold uppercase tracking-wider">
+                            <div
+                                class="grid grid-cols-7 gap-1.5 lg:gap-2.5 mb-2 lg:mb-3 text-center text-[10.5px] lg:text-[13px] font-bold uppercase tracking-wider">
                                 <div class="py-1 text-red-500">Min</div>
                                 <div class="py-1 text-gray-500">Sen</div>
                                 <div class="py-1 text-gray-500">Sel</div>
@@ -3803,7 +3857,8 @@
                         <!-- Bar 1: Pilihan 3 Format Settingan & Pencarian -->
                         <div
                             class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
-                            <div id="roster-daily-barmenu" class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
+                            <div id="roster-daily-barmenu"
+                                class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100">
                                 <button type="button" onclick="switchRosterDailyFormat('ltwt')" data-daily-format="ltwt"
                                     class="roster-daily-format-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center justify-center">
                                     <span>Settingan LT &amp; WT</span>
@@ -3921,24 +3976,27 @@
                                         Siap salin ke grup WA / Telegram
                                     </p>
                                 </div>
-                                <div class="flex items-center justify-between lg:justify-end gap-2 w-full lg:w-auto shrink-0">
+                                <div
+                                    class="flex items-center justify-between lg:justify-end gap-2 w-full lg:w-auto shrink-0">
                                     <span id="roster-daily-sync-badge"
                                         class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-bold">Sinkron
                                         Roster ALL</span>
-                                    <div id="roster-daily-mob-tools-host" class="inline-flex lg:hidden items-center gap-1.5 shrink-0"></div>
+                                    <div id="roster-daily-mob-tools-host"
+                                        class="inline-flex lg:hidden items-center gap-1.5 shrink-0"></div>
                                 </div>
                             </div>
                             <!-- Panel Hasil Pencarian Roster Daily (Muncul otomatis saat mencari) -->
                             <div id="roster-daily-search-results"
                                 class="hidden border-b border-gray-200 bg-slate-50/95 max-h-44 overflow-y-auto shrink-0">
                             </div>
-                            <div id="roster-daily-editor-wrap" class="relative flex-1 flex flex-col min-h-0 bg-white overflow-hidden">
+                            <div id="roster-daily-editor-wrap"
+                                class="relative flex-1 flex flex-col min-h-0 bg-white overflow-hidden">
                                 <div id="roster-daily-backdrop" aria-hidden="true"
-                                    class="roster-daily-backdrop p-5 sm:p-6 pointer-events-none select-none overflow-hidden"></div>
+                                    class="roster-daily-backdrop p-5 sm:p-6 pointer-events-none select-none overflow-hidden">
+                                </div>
                                 <textarea id="roster-daily-preview" oninput="onRosterDailyPreviewManualEdit()"
                                     onscroll="syncRosterDailyBackdropScroll()"
-                                    onblur="flushRosterDailyLiveUnitSync(true)"
-                                    spellcheck="false"
+                                    onblur="flushRosterDailyLiveUnitSync(true)" spellcheck="false"
                                     class="roster-daily-textarea relative z-10 flex-1 w-full min-h-[500px] p-5 sm:p-6 bg-transparent text-gray-900 font-mono text-[12px] leading-relaxed resize-y focus:outline-none"></textarea>
                             </div>
                         </div>
@@ -3952,7 +4010,8 @@
                     <!-- Sub-tab Navigation Master Data -->
                     <div id="master-bar-menu-card"
                         class="mob-bar-card-hidden-mobile bg-white rounded-xl shadow-sm border border-gray-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                        <div id="master-subtab-bar" class="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-xl">
+                        <div id="master-subtab-bar"
+                            class="flex flex-wrap items-center gap-1 bg-gray-100 p-1 rounded-xl">
                             <button type="button" onclick="navigateTo('master', 'manpower')" data-master-tab="manpower"
                                 class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5">
                                 <i class="fa-solid fa-users"></i><span>Nama Manpower</span>
@@ -3979,7 +4038,8 @@
                                 class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5">
                                 <i class="fa-solid fa-shield-halved"></i><span>Kode SPI</span>
                             </button>
-                            <button type="button" onclick="navigateTo('master', 'tgl-merah')" data-master-tab="tgl-merah"
+                            <button type="button" onclick="navigateTo('master', 'tgl-merah')"
+                                data-master-tab="tgl-merah"
                                 class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5">
                                 <i class="fa-solid fa-calendar-xmark"></i><span>Tgl Merah</span>
                             </button>
@@ -4076,7 +4136,8 @@
                                 <div class="relative w-56 sm:w-64 max-w-full">
                                     <i
                                         class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                    <input id="master-perusahaan-search" type="text" oninput="renderMasterPerusahaanTable()"
+                                    <input id="master-perusahaan-search" type="text"
+                                        oninput="renderMasterPerusahaanTable()"
                                         placeholder="Cari kode atau nama perusahaan..."
                                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                 </div>
@@ -4141,7 +4202,8 @@
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">NAMA / NO UNIT</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">TYPE UNIT</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">KATEGORI</th>
-                                        <th class="py-3 px-4 font-normal whitespace-nowrap text-right">HM CHARGE (JAM)</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap text-right">HM CHARGE (JAM)
+                                        </th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap text-right">RENTAL RATE (RP /
                                             JAM)</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap text-center">AKSI</th>
@@ -4252,7 +4314,8 @@
                                 <div class="relative w-52 sm:w-64 max-w-full">
                                     <i
                                         class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                                    <input id="master-tgl-merah-search" type="text" oninput="renderMasterTglMerahTable()"
+                                    <input id="master-tgl-merah-search" type="text"
+                                        oninput="renderMasterTglMerahTable()"
                                         placeholder="Cari tanggal, bulan, tahun..."
                                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                 </div>
@@ -4275,7 +4338,8 @@
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">TANGGAL</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">BULAN</th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap">TAHUN</th>
-                                        <th class="py-3 px-4 font-normal whitespace-nowrap">KALENDER NASIONAL (OTOMATIS)</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">KALENDER NASIONAL (OTOMATIS)
+                                        </th>
                                         <th class="py-3 px-4 font-normal whitespace-nowrap text-center">AKSI</th>
                                     </tr>
                                 </thead>
@@ -4336,8 +4400,8 @@
                 <!-- Dirender dinamis sesuai 4 role oleh updateMobileNavigationUi() -->
             </div>
         </div>
-        <button type="button" id="mobile-subpage-back-btn" onclick="handleMobileAppBack()"
-            title="Kembali" aria-label="Kembali ke menu sebelumnya"
+        <button type="button" id="mobile-subpage-back-btn" onclick="handleMobileAppBack()" title="Kembali"
+            aria-label="Kembali ke menu sebelumnya"
             class="hidden pointer-events-auto items-center justify-center w-11 h-11 rounded-full focus:outline-none">
             <i class="fa-solid fa-chevron-left text-sm"></i>
         </button>
@@ -4353,8 +4417,10 @@
             <div
                 class="px-4 h-12 border-b border-gray-200 flex items-center justify-between gap-2 bg-[#F4F5F7] shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
-                    <i id="mobile-submenu-drawer-icon" class="fa-solid fa-bars text-teal-600 text-base lg:text-sm shrink-0"></i>
-                    <h3 id="mobile-submenu-drawer-title" class="text-[14px] lg:text-xs font-extrabold text-gray-800 truncate">Sub-Menu
+                    <i id="mobile-submenu-drawer-icon"
+                        class="fa-solid fa-bars text-teal-600 text-base lg:text-sm shrink-0"></i>
+                    <h3 id="mobile-submenu-drawer-title"
+                        class="text-[14px] lg:text-xs font-extrabold text-gray-800 truncate">Sub-Menu
                     </h3>
                 </div>
                 <button type="button" onclick="closeMobileSubmenuDrawer()" title="Tutup"
@@ -4379,7 +4445,8 @@
                 class="px-4 h-12 border-b border-gray-200 flex items-center justify-between gap-2 bg-[#F2EEE7] shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
                     <i class="fa-solid fa-filter text-teal-600 text-base lg:text-sm shrink-0"></i>
-                    <h3 id="mob-filter-sheet-title" class="text-[14px] lg:text-xs font-extrabold text-gray-800 truncate">Filter</h3>
+                    <h3 id="mob-filter-sheet-title"
+                        class="text-[14px] lg:text-xs font-extrabold text-gray-800 truncate">Filter</h3>
                 </div>
                 <button type="button" onclick="closeMobileFilterDrawer()" title="Tutup Filter"
                     class="w-7 h-7 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0">
@@ -4429,8 +4496,7 @@
                         <span id="mp-rec-tab-unreg-count"
                             class="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9.5px] font-mono font-bold leading-none">0</span>
                     </button>
-                    <button type="button" id="btn-mp-rec-tab-out"
-                        onclick="switchManpowerReconcileTab('out')"
+                    <button type="button" id="btn-mp-rec-tab-out" onclick="switchManpowerReconcileTab('out')"
                         class="py-1.5 px-3 rounded-lg text-xs font-semibold text-gray-600 hover:text-gray-900 transition-all flex items-center justify-center gap-1.5">
                         <i class="fa-solid fa-user-xmark text-[10px]"></i>
                         <span>Sudah Out</span>
@@ -4439,7 +4505,8 @@
                     </button>
                 </div>
                 <div class="relative">
-                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                    <i
+                        class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                     <input type="text" id="mp-reconcile-search" oninput="renderManpowerReconcileModalList()"
                         placeholder="Cari NRP, nama, jabatan, atau unit..."
                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
@@ -4450,7 +4517,8 @@
                 <!-- Dirender dinamis oleh renderManpowerReconcileModalList() -->
             </div>
 
-            <div class="px-4 py-2.5 border-t border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 shrink-0">
+            <div
+                class="px-4 py-2.5 border-t border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 shrink-0">
                 <button type="button" id="btn-mp-rec-filter-out" onclick="filterManpowerTableToOut()"
                     class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition-colors">
                     <i class="fa-solid fa-filter text-[10px]"></i>
@@ -4643,13 +4711,15 @@
                     </div>
 
                     <!-- Masa Berlaku Dokumen (Exp / ID Card & Sertifikat — selalu tersedia di Edit Data) -->
-                    <div id="mp-docs-section" class="hidden pt-2.5 mt-1 border-t border-teal-100 bg-teal-50/30 -mx-1 px-3 py-2.5 rounded-xl space-y-2.5">
+                    <div id="mp-docs-section"
+                        class="hidden pt-2.5 mt-1 border-t border-teal-100 bg-teal-50/30 -mx-1 px-3 py-2.5 rounded-xl space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
                             <h4 class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
                                 <i class="fa-regular fa-id-card text-teal-600"></i>
                                 <span>Masa Berlaku Dokumen (Exp / ID Card)</span>
                             </h4>
-                            <label class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-teal-700 cursor-pointer select-none">
+                            <label
+                                class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-teal-700 cursor-pointer select-none">
                                 <input id="mp-docs-show-all" type="checkbox" onchange="updateDocumentFieldsByRole()"
                                     class="w-3.5 h-3.5 rounded border-teal-300 text-teal-600 focus:ring-teal-500 cursor-pointer accent-teal-600">
                                 <span>Semua Dokumen</span>
@@ -4658,18 +4728,21 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div data-doc-field="PERMIT_BIB">
                                 <label for="mp-exp-permit-bib"
-                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Permit BIB (Exp ID Card)</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Permit BIB (Exp ID
+                                    Card)</label>
                                 <input id="mp-exp-permit-bib" type="date"
                                     class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                             </div>
                             <div data-doc-field="PERMIT_TIA">
                                 <label for="mp-exp-permit-tia"
-                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Permit TIA (Exp ID Card)</label>
+                                    class="block text-[9px] font-semibold text-gray-700 mb-1">Permit TIA (Exp ID
+                                    Card)</label>
                                 <input id="mp-exp-permit-tia" type="date"
                                     class="w-full px-3 py-1.5 rounded-xl border border-gray-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                                 <div id="mp-tia-jenis-wrap" class="hidden mt-1.5">
                                     <label for="mp-tia-jenis"
-                                        class="block text-[9px] font-semibold text-blue-700 mb-1">Golongan Simper TIA (LTWT &amp; Driver Elf)</label>
+                                        class="block text-[9px] font-semibold text-blue-700 mb-1">Golongan Simper TIA
+                                        (LTWT &amp; Driver Elf)</label>
                                     <select id="mp-tia-jenis" onchange="handleMpTiaJenisUserChange(this)"
                                         class="w-full px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50/70 text-xs font-semibold text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
                                         <option value="TIA">TIA</option>
@@ -4778,7 +4851,8 @@
                             class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                             <option value="overwrite">Timpa Data Lama (Update NRP sama + Tambah baru)</option>
                             <option value="append">Tambah Data Baru Saja (NRP lama dipertahankan)</option>
-                            <option value="replace_all">Ganti Semua Data (Hapus NRP lama yang tidak ada di file ini)</option>
+                            <option value="replace_all">Ganti Semua Data (Hapus NRP lama yang tidak ada di file ini)
+                            </option>
                         </select>
                     </div>
                 </div>
@@ -4834,16 +4908,17 @@
 
                 <label for="mp-doc-mobile-doc-input"
                     class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-sky-50/70 hover:border-sky-300 active:scale-[0.99] transition-all cursor-pointer">
-                    <div
-                        class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                    <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
                         <i class="fa-solid fa-folder-open text-base"></i>
                     </div>
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-bold text-gray-800">Ambil dari Dokumen</p>
-                        <p class="text-[10.5px] text-gray-500 mt-0.5">Pilih foto atau dokumen PDF dari penyimpanan HP</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">Pilih foto atau dokumen PDF dari penyimpanan HP
+                        </p>
                     </div>
                     <i class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0"></i>
-                    <input id="mp-doc-mobile-doc-input" type="file" accept="image/*,application/pdf,.pdf" class="hidden">
+                    <input id="mp-doc-mobile-doc-input" type="file" accept="image/*,application/pdf,.pdf"
+                        class="hidden">
                 </label>
             </div>
             <div class="px-4 py-3 bg-gray-50/80 border-t border-gray-100">
@@ -4890,16 +4965,17 @@
 
                 <label for="mp-doc-mobile-doc-input"
                     class="flex items-center gap-3 p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-sky-50/70 hover:border-sky-300 active:scale-[0.99] transition-all cursor-pointer">
-                    <div
-                        class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                    <div class="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
                         <i class="fa-solid fa-folder-open text-base"></i>
                     </div>
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-bold text-gray-800">Ambil dari Dokumen</p>
-                        <p class="text-[10.5px] text-gray-500 mt-0.5">Pilih foto atau dokumen PDF dari penyimpanan HP</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">Pilih foto atau dokumen PDF dari penyimpanan HP
+                        </p>
                     </div>
                     <i class="fa-solid fa-chevron-right text-xs text-gray-400 shrink-0"></i>
-                    <input id="mp-doc-mobile-doc-input" type="file" accept="image/*,application/pdf,.pdf" class="hidden">
+                    <input id="mp-doc-mobile-doc-input" type="file" accept="image/*,application/pdf,.pdf"
+                        class="hidden">
                 </label>
             </div>
             <div class="px-4 py-3 bg-gray-50/80 border-t border-gray-100">
@@ -5193,7 +5269,8 @@
                         class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
                         <div class="min-w-0">
                             <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
-                            <p class="text-[10px] text-teal-700 mt-0.5">Format kolom disesuaikan dengan tabel Komisioning
+                            <p class="text-[10px] text-teal-700 mt-0.5">Format kolom disesuaikan dengan tabel
+                                Komisioning
                                 Unit (No Unit, Model/Tipe, BIB, TIA, TMA).</p>
                         </div>
                         <button type="button" onclick="downloadKomisioningExcelTemplate()"
@@ -5698,7 +5775,9 @@
                                 onchange="handleInfoPhotoFilesSelected(event)">
                         </div>
                         <div id="info-photos-preview-grid" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-                        <p id="info-photo-upload-status" class="hidden text-[10px] text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5"></p>
+                        <p id="info-photo-upload-status"
+                            class="hidden text-[10px] text-teal-700 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5">
+                        </p>
                     </div>
 
                     <!-- 4. Pembatasan Chat / Slow Mode ala Telegram (Khusus Admin) -->
@@ -5799,7 +5878,8 @@
     <!-- ===================================================================== -->
     <div id="modal-info-share-sheet" onclick="if(event.target===this) closeInfoShareSheet()"
         class="fixed inset-0 z-[65] hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
+        <div
+            class="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <h3 class="text-sm font-bold text-gray-800 truncate">Bagikan Informasi</h3>
@@ -5811,12 +5891,14 @@
                 </button>
             </div>
             <div class="p-4 sm:p-5 space-y-4">
-                <div id="info-share-preview" class="p-3 rounded-xl bg-gray-50 border border-gray-200/80 flex items-start gap-2.5"></div>
+                <div id="info-share-preview"
+                    class="p-3 rounded-xl bg-gray-50 border border-gray-200/80 flex items-start gap-2.5"></div>
 
                 <div class="grid grid-cols-3 gap-2.5">
                     <button type="button" onclick="triggerInfoShareTarget('whatsapp')"
                         class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-gray-200 hover:border-emerald-300 hover:bg-emerald-50/70 transition-all group">
-                        <span class="w-10 h-10 rounded-full bg-[#25D366] text-white flex items-center justify-center text-lg shadow-xs group-hover:scale-105 transition-transform">
+                        <span
+                            class="w-10 h-10 rounded-full bg-[#25D366] text-white flex items-center justify-center text-lg shadow-xs group-hover:scale-105 transition-transform">
                             <i class="fa-brands fa-whatsapp"></i>
                         </span>
                         <span class="text-[11px] font-semibold text-gray-700">WhatsApp</span>
@@ -5824,7 +5906,8 @@
 
                     <button type="button" onclick="triggerInfoShareTarget('facebook')"
                         class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-gray-200 hover:border-blue-300 hover:bg-blue-50/70 transition-all group">
-                        <span class="w-10 h-10 rounded-full bg-[#1877F2] text-white flex items-center justify-center text-lg shadow-xs group-hover:scale-105 transition-transform">
+                        <span
+                            class="w-10 h-10 rounded-full bg-[#1877F2] text-white flex items-center justify-center text-lg shadow-xs group-hover:scale-105 transition-transform">
                             <i class="fa-brands fa-facebook-f"></i>
                         </span>
                         <span class="text-[11px] font-semibold text-gray-700">Facebook</span>
@@ -5832,7 +5915,8 @@
 
                     <button type="button" onclick="triggerInfoShareTarget('telegram')"
                         class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-gray-200 hover:border-sky-300 hover:bg-sky-50/70 transition-all group">
-                        <span class="w-10 h-10 rounded-full bg-[#229ED9] text-white flex items-center justify-center text-lg shadow-xs group-hover:scale-105 transition-transform">
+                        <span
+                            class="w-10 h-10 rounded-full bg-[#229ED9] text-white flex items-center justify-center text-lg shadow-xs group-hover:scale-105 transition-transform">
                             <i class="fa-brands fa-telegram"></i>
                         </span>
                         <span class="text-[11px] font-semibold text-gray-700">Telegram</span>
@@ -5840,7 +5924,8 @@
 
                     <button type="button" onclick="triggerInfoShareTarget('twitter')"
                         class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-gray-200 hover:border-gray-400 hover:bg-gray-100/80 transition-all group">
-                        <span class="w-10 h-10 rounded-full bg-gray-900 text-white flex items-center justify-center text-base shadow-xs group-hover:scale-105 transition-transform">
+                        <span
+                            class="w-10 h-10 rounded-full bg-gray-900 text-white flex items-center justify-center text-base shadow-xs group-hover:scale-105 transition-transform">
                             <i class="fa-brands fa-x-twitter"></i>
                         </span>
                         <span class="text-[11px] font-semibold text-gray-700">X / Twitter</span>
@@ -5848,7 +5933,8 @@
 
                     <button type="button" onclick="triggerInfoShareTarget('email')"
                         class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-gray-200 hover:border-rose-300 hover:bg-rose-50/70 transition-all group">
-                        <span class="w-10 h-10 rounded-full bg-rose-500 text-white flex items-center justify-center text-base shadow-xs group-hover:scale-105 transition-transform">
+                        <span
+                            class="w-10 h-10 rounded-full bg-rose-500 text-white flex items-center justify-center text-base shadow-xs group-hover:scale-105 transition-transform">
                             <i class="fa-solid fa-envelope"></i>
                         </span>
                         <span class="text-[11px] font-semibold text-gray-700">Email</span>
@@ -5856,7 +5942,8 @@
 
                     <button type="button" onclick="triggerInfoShareTarget('copy')"
                         class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-gray-200 hover:border-teal-300 hover:bg-teal-50/70 transition-all group">
-                        <span class="w-10 h-10 rounded-full bg-teal-600 text-white flex items-center justify-center text-base shadow-xs group-hover:scale-105 transition-transform">
+                        <span
+                            class="w-10 h-10 rounded-full bg-teal-600 text-white flex items-center justify-center text-base shadow-xs group-hover:scale-105 transition-transform">
                             <i class="fa-regular fa-copy"></i>
                         </span>
                         <span class="text-[11px] font-semibold text-gray-700">Salin Teks</span>
@@ -5912,7 +5999,8 @@
     <!-- ===================================================================== -->
     <div id="modal-master-item"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+        <div
+            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 id="modal-master-title" class="text-sm font-bold text-gray-800 truncate">Tambah Master Data</h3>
@@ -5941,7 +6029,8 @@
                 </div>
             </div>
 
-            <form id="form-master-item" onsubmit="handleMasterItemSubmit(event)" class="p-5 space-y-3.5 overflow-y-auto">
+            <form id="form-master-item" onsubmit="handleMasterItemSubmit(event)"
+                class="p-5 space-y-3.5 overflow-y-auto">
                 <input type="hidden" id="master-item-type" value="">
                 <input type="hidden" id="master-item-edit-id" value="">
 
@@ -6046,10 +6135,15 @@
                             class="block text-xs font-semibold text-gray-700 mb-1">Unit Settingan Khusus <span
                                 class="text-gray-400 font-normal">(Opsional — Prioritas Roster Daily)</span></label>
                         <input id="master-kode-roster-unit-target" type="text" list="master-kode-unit-datalist"
-                            autocomplete="off" placeholder="Kosongkan untuk kode reguler (DWS/NWS), atau isi No Unit mis. WT2645 / LT2535"
+                            autocomplete="off"
+                            placeholder="Kosongkan untuk kode reguler (DWS/NWS), atau isi No Unit mis. WT2645 / LT2535"
                             class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-teal-500">
                         <datalist id="master-kode-unit-datalist"></datalist>
-                        <p class="text-[9.5px] text-gray-500 mt-1 leading-relaxed">Jika diisi (mis. kode <strong>DS08</strong> &rarr; Unit <strong>WT2645</strong>), maka personil dengan kode tersebut pada tanggal tertentu akan <strong>diprioritaskan ke unit ini</strong> di Roster Daily, Roster Personal, &amp; Info Settingan (menggantikan unit batangan atau menarik MP SPARE).</p>
+                        <p class="text-[9.5px] text-gray-500 mt-1 leading-relaxed">Jika diisi (mis. kode
+                            <strong>DS08</strong> &rarr; Unit <strong>WT2645</strong>), maka personil dengan kode
+                            tersebut pada tanggal tertentu akan <strong>diprioritaskan ke unit ini</strong> di Roster
+                            Daily, Roster Personal, &amp; Info Settingan (menggantikan unit batangan atau menarik MP
+                            SPARE).</p>
                     </div>
                     <div>
                         <label for="master-kode-roster-ket"
@@ -6093,14 +6187,19 @@
                 <!-- Fields: Tanggal Merah (Hanya Tanggal, Bulan, Tahun — Keterangan otomatis dari Kalender Nasional) -->
                 <div id="master-fields-tgl-merah" class="hidden space-y-3">
                     <div>
-                        <label for="master-tgl-merah-date" class="block text-xs font-semibold text-gray-700 mb-1">Tanggal Merah (Tanggal / Bulan / Tahun) *</label>
-                        <input id="master-tgl-merah-date" type="date" oninput="updateMasterTglMerahAutoPreview()" onchange="updateMasterTglMerahAutoPreview()"
+                        <label for="master-tgl-merah-date"
+                            class="block text-xs font-semibold text-gray-700 mb-1">Tanggal Merah (Tanggal / Bulan /
+                            Tahun) *</label>
+                        <input id="master-tgl-merah-date" type="date" oninput="updateMasterTglMerahAutoPreview()"
+                            onchange="updateMasterTglMerahAutoPreview()"
                             class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
                     </div>
                     <div id="master-tgl-merah-auto-preview"
                         class="rounded-xl bg-red-50/70 border border-red-100 px-3 py-2.5 text-[11px] text-gray-700 leading-relaxed">
                         <p class="font-semibold text-red-700">Pilih tanggal merah perusahaan untuk tahun berjalan.</p>
-                        <p class="text-[10px] text-gray-500 mt-0.5">Keterangan hari libur dibaca otomatis dari Kalender Nasional Indonesia. Hari kerja pada tanggal ini otomatis dihitung <strong>indeks 25</strong> di Roster Personal.</p>
+                        <p class="text-[10px] text-gray-500 mt-0.5">Keterangan hari libur dibaca otomatis dari Kalender
+                            Nasional Indonesia. Hari kerja pada tanggal ini otomatis dihitung <strong>indeks 25</strong>
+                            di Roster Personal.</p>
                     </div>
                 </div>
 
@@ -6122,7 +6221,8 @@
                         class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
                         <div class="min-w-0">
                             <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
-                            <p id="master-excel-template-desc" class="text-[10px] text-teal-700 mt-0.5">Format kolom sesuai Master Data.</p>
+                            <p id="master-excel-template-desc" class="text-[10px] text-teal-700 mt-0.5">Format kolom
+                                sesuai Master Data.</p>
                         </div>
                         <button type="button" onclick="downloadMasterItemExcelTemplate()"
                             class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
@@ -6136,7 +6236,8 @@
                         <label for="master-excel-file"
                             class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
                             <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
-                            <span id="master-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel (.xlsx, .xls, .csv)</span>
+                            <span id="master-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file
+                                Excel (.xlsx, .xls, .csv)</span>
                             <span id="master-excel-summary"
                                 class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
                         </label>
@@ -6144,10 +6245,12 @@
                             onchange="handleMasterItemExcelFileChange(event)" class="hidden">
                     </div>
 
-                    <div id="master-excel-preview" class="hidden rounded-xl border border-gray-200 overflow-hidden"></div>
+                    <div id="master-excel-preview" class="hidden rounded-xl border border-gray-200 overflow-hidden">
+                    </div>
 
                     <div>
-                        <label for="master-excel-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
+                        <label for="master-excel-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode
+                            Simpan Data</label>
                         <select id="master-excel-save-mode"
                             class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                             <option value="overwrite">Timpa Data Lama (Update data sama + Tambah baru)</option>
@@ -6157,7 +6260,8 @@
                     </div>
                 </div>
 
-                <div class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-end gap-2 shrink-0">
+                <div
+                    class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-end gap-2 shrink-0">
                     <button type="button" onclick="closeMasterItemModal()"
                         class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">
                         Batal
@@ -6250,14 +6354,16 @@
     <!-- ===================================================================== -->
     <div id="modal-roster-upload"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div
+            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
                         <i class="fa-solid fa-file-excel text-teal-600"></i>
                         <span>Upload Roster SE</span>
                     </h3>
-                    <p class="text-[10px] text-gray-500 mt-0.5">Ikuti 3 tahap di bawah, review pratinjau data, lalu klik <strong>Import &amp; Simpan</strong>.</p>
+                    <p class="text-[10px] text-gray-500 mt-0.5">Ikuti 3 tahap di bawah, review pratinjau data, lalu klik
+                        <strong>Import &amp; Simpan</strong>.</p>
                 </div>
                 <button type="button" onclick="closeRosterUploadModal()"
                     class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
@@ -6266,10 +6372,12 @@
             </div>
             <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
                 <!-- Tahap 1: Unduh Template Excel -->
-                <div class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
+                <div
+                    class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
                     <div class="min-w-0">
                         <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
-                        <p class="text-[10px] text-teal-700 mt-0.5">Kolom: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF, Tgl 1–31.</p>
+                        <p class="text-[10px] text-teal-700 mt-0.5">Kolom: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF,
+                            Tgl 1–31.</p>
                     </div>
                     <button type="button" onclick="downloadRosterExcelTemplate()"
                         class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
@@ -6284,7 +6392,8 @@
                     <label for="roster-excel-file"
                         class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
                         <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
-                        <span id="roster-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel (.xlsx, .xls, .csv)</span>
+                        <span id="roster-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
+                            (.xlsx, .xls, .csv)</span>
                         <span id="roster-excel-summary"
                             class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
                     </label>
@@ -6295,9 +6404,12 @@
                 <!-- Ringkasan Review Sebelum Konfirmasi -->
                 <div id="roster-upload-review-wrap" class="hidden space-y-2.5">
                     <div id="roster-upload-stats" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-                    <div id="roster-upload-warnings" class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] text-amber-800"></div>
+                    <div id="roster-upload-warnings"
+                        class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] text-amber-800">
+                    </div>
                     <div class="rounded-xl border border-gray-200 overflow-hidden">
-                        <div class="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
+                        <div
+                            class="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
                             <span class="text-[10.5px] font-bold text-gray-700 flex items-center gap-1.5">
                                 <i class="fa-solid fa-eye text-teal-600"></i>
                                 <span>Review Data Roster Sebelum Disimpan</span>
@@ -6310,21 +6422,26 @@
 
                 <!-- Tahap 3: Mode Simpan Data -->
                 <div>
-                    <label for="roster-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
+                    <label for="roster-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode
+                        Simpan Data</label>
                     <select id="roster-upload-save-mode" onchange="renderRosterUploadPreview()"
                         class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa &amp; Perbarui Data Bulan Ini (Update sama + Tambah baru)</option>
+                        <option value="overwrite">Timpa &amp; Perbarui Data Bulan Ini (Update sama + Tambah baru)
+                        </option>
                         <option value="append">Tambah Data Baru Bulan Ini (Data bulan ini dipertahankan)</option>
                         <option value="replace_all">Ganti Semua Data Bulan Ini (Bulan lain tetap aman)</option>
                     </select>
                 </div>
             </div>
-            <div class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-between gap-2 shrink-0">
-                <span id="roster-upload-footer-hint" class="text-[10px] text-gray-500 truncate">Belum ada file dipilih.</span>
+            <div
+                class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-between gap-2 shrink-0">
+                <span id="roster-upload-footer-hint" class="text-[10px] text-gray-500 truncate">Belum ada file
+                    dipilih.</span>
                 <div class="flex items-center gap-2 shrink-0">
                     <button type="button" onclick="closeRosterUploadModal()"
                         class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">Batal</button>
-                    <button type="button" id="btn-apply-roster-upload" disabled onclick="applyPendingRosterExcelUpload()"
+                    <button type="button" id="btn-apply-roster-upload" disabled
+                        onclick="applyPendingRosterExcelUpload()"
                         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-all">
                         <i class="fa-solid fa-file-import"></i>
                         <span>Import &amp; Simpan</span>
@@ -6601,14 +6718,16 @@
     <!-- ===================================================================== -->
     <div id="modal-hmua-upload" onclick="if(event.target===this) closeHmUaUploadModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div
+            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
                         <i class="fa-solid fa-file-excel text-teal-600"></i>
                         <span id="modal-hmua-upload-title">Upload HM Daily</span>
                     </h3>
-                    <p id="hmua-upload-subtitle" class="text-[10px] text-gray-500 mt-0.5">Format: No, Tanggal, Shift, NRP, Nama Karyawan, Dept, Unit, HM Start, HM Stop, HM Diff, Activity, Parking.</p>
+                    <p id="hmua-upload-subtitle" class="text-[10px] text-gray-500 mt-0.5">Format: No, Tanggal, Shift,
+                        NRP, Nama Karyawan, Dept, Unit, HM Start, HM Stop, HM Diff, Activity, Parking.</p>
                 </div>
                 <button type="button" onclick="closeHmUaUploadModal()"
                     class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
@@ -6619,10 +6738,12 @@
                 <input type="hidden" id="hmua-upload-mode" value="hm">
 
                 <!-- 1. Unduh Template Excel -->
-                <div class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
+                <div
+                    class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
                     <div class="min-w-0">
                         <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
-                        <p id="hmua-upload-template-desc" class="text-[10px] text-teal-700 mt-0.5">Diambil untuk HM Daily: Tanggal, Shift, Unit, Nama Karyawan, dan HM Start.</p>
+                        <p id="hmua-upload-template-desc" class="text-[10px] text-teal-700 mt-0.5">Diambil untuk HM
+                            Daily: Tanggal, Shift, Unit, Nama Karyawan, dan HM Start.</p>
                     </div>
                     <button type="button" onclick="downloadSampleRawHmUaExcel()"
                         class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-white hover:bg-teal-600 text-teal-700 hover:text-white text-xs font-semibold transition-colors">
@@ -6675,10 +6796,11 @@
                     <label for="hmua-raw-file"
                         class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
                         <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
-                        <span id="hmua-raw-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel (.xlsx, .xls, .csv)</span>
+                        <span id="hmua-raw-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
+                            (.xlsx, .xls, .csv)</span>
                     </label>
-                    <input id="hmua-raw-file" type="file" accept=".xlsx,.xls,.csv" onchange="handleHmUaRawFileUpload(event)"
-                        class="hidden">
+                    <input id="hmua-raw-file" type="file" accept=".xlsx,.xls,.csv"
+                        onchange="handleHmUaRawFileUpload(event)" class="hidden">
                 </div>
 
                 <div id="hmua-upload-stats" class="hidden grid-cols-3 gap-2 text-center">
@@ -6699,7 +6821,8 @@
                 <!-- Pratinjau Data Sebelum Disimpan -->
                 <div id="hmua-upload-preview-wrap" class="hidden rounded-xl border border-gray-200 overflow-hidden">
                     <div class="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
-                        <span id="hmua-upload-preview-title" class="text-[10.5px] font-bold text-gray-700">Pratinjau Data HM Daily</span>
+                        <span id="hmua-upload-preview-title" class="text-[10.5px] font-bold text-gray-700">Pratinjau
+                            Data HM Daily</span>
                         <span id="hmua-upload-preview-meta" class="text-[10px] text-gray-500 font-medium"></span>
                     </div>
                     <div class="max-h-52 overflow-auto">
@@ -6712,7 +6835,8 @@
 
                 <!-- 3. Mode Simpan Data -->
                 <div>
-                    <label for="hmua-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
+                    <label for="hmua-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode
+                        Simpan Data</label>
                     <select id="hmua-upload-save-mode"
                         class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                         <option value="overwrite">Timpa Data Lama (Update data sama + Tambah baru)</option>
@@ -6890,7 +7014,10 @@
                     </div>
                     <span id="absensi-raw-filename" class="text-xs font-bold text-teal-800">Pilih File Absensi (.xlsx,
                         .xls, .csv)</span>
-                    <span class="text-[10px] text-gray-500 leading-snug">Otomatis mengambil <strong>NRP</strong>, <strong>Date</strong>, <strong>In</strong>, &amp; <strong>Code</strong> (awalan <strong>D</strong> = Shift 1, <strong>N</strong> = Shift 2, selain itu <strong>-</strong>)</span>
+                    <span class="text-[10px] text-gray-500 leading-snug">Otomatis mengambil <strong>NRP</strong>,
+                        <strong>Date</strong>, <strong>In</strong>, &amp; <strong>Code</strong> (awalan
+                        <strong>D</strong> = Shift 1, <strong>N</strong> = Shift 2, selain itu
+                        <strong>-</strong>)</span>
                 </label>
                 <input id="absensi-raw-file" type="file" accept=".xlsx,.xls,.csv,.tsv"
                     onchange="handleAbsensiRawFileUpload(event)" class="hidden">
@@ -7086,8 +7213,7 @@
         onclick="if(event.target === this) closePantauLogoutModal()">
         <div
             class="bg-white rounded-[22px] shadow-2xl border border-gray-200/90 w-full max-w-[320px] p-6 text-center overflow-hidden">
-            <div
-                class="w-16 h-16 rounded-full bg-red-50 text-[#E53E3E] mx-auto flex items-center justify-center">
+            <div class="w-16 h-16 rounded-full bg-red-50 text-[#E53E3E] mx-auto flex items-center justify-center">
                 <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M10 4h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6" />
@@ -7136,8 +7262,7 @@
 
                 <!-- Foto Profil -->
                 <div class="flex items-center gap-3.5 p-3 rounded-2xl bg-teal-50/45 border border-teal-100/80">
-                    <div id="profil-modal-avatar-preview"
-                        onclick="triggerProfilPhotoPicker()"
+                    <div id="profil-modal-avatar-preview" onclick="triggerProfilPhotoPicker()"
                         class="relative w-16 h-16 rounded-full bg-gradient-to-br from-[#18181B] to-[#3F3F46] border-2 border-gray-200 text-white flex items-center justify-center shrink-0 overflow-hidden cursor-pointer shadow-sm">
                         <i class="fa-solid fa-user-tie text-2xl"></i>
                     </div>
@@ -7158,8 +7283,10 @@
                 <!-- Identitas Terkunci (Read-Only) -->
                 <div class="p-3 rounded-xl bg-gray-50/90 border border-gray-200/80 space-y-0.5">
                     <div class="flex items-center justify-between gap-2">
-                        <span id="profil-edit-readonly-name" class="text-xs font-extrabold text-gray-800 uppercase truncate">-</span>
-                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-200/80 text-gray-600 text-[9px] font-semibold shrink-0">
+                        <span id="profil-edit-readonly-name"
+                            class="text-xs font-extrabold text-gray-800 uppercase truncate">-</span>
+                        <span
+                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-200/80 text-gray-600 text-[9px] font-semibold shrink-0">
                             <i class="fa-solid fa-lock text-[8px]"></i> Terkunci
                         </span>
                     </div>
@@ -7179,8 +7306,7 @@
                         <label for="profil-edit-kontak" class="block text-[11px] font-bold text-gray-700 mb-1">
                             <i class="fa-brands fa-whatsapp text-emerald-600 mr-1"></i>No HP / WhatsApp
                         </label>
-                        <input type="tel" id="profil-edit-kontak" autocomplete="tel"
-                            placeholder="Contoh: 085828006588"
+                        <input type="tel" id="profil-edit-kontak" autocomplete="tel" placeholder="Contoh: 085828006588"
                             class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-xs font-mono text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition-all">
                     </div>
 
@@ -7220,12 +7346,14 @@
             class="bg-white rounded-2xl shadow-2xl border border-gray-200/90 w-full max-w-xl overflow-hidden flex flex-col max-h-[90dvh]">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="pantau-theme-modal-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs">
+                    <span
+                        class="pantau-theme-modal-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs">
                         <i class="fa-solid fa-palette text-sm"></i>
                     </span>
                     <div class="min-w-0">
                         <h3 class="text-sm font-extrabold text-gray-900 leading-tight truncate">Pilih Tema Tampilan</h3>
-                        <p class="text-[10.5px] text-gray-500 mt-0.5 truncate">Ketuk tema untuk langsung mengaktifkan tampilan</p>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5 truncate">Ketuk tema untuk langsung mengaktifkan
+                            tampilan</p>
                     </div>
                 </div>
                 <button type="button" onclick="closePantauThemeModal()" title="Tutup"
@@ -7234,11 +7362,13 @@
                 </button>
             </div>
 
-            <div id="pantau-theme-options-grid" class="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div id="pantau-theme-options-grid"
+                class="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <!-- Dirender dinamis oleh renderPantauThemeModalOptions() -->
             </div>
 
-            <div class="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-2 shrink-0 bg-gray-50/60">
+            <div
+                class="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-2 shrink-0 bg-gray-50/60">
                 <span class="text-[10px] text-gray-500 font-medium">Tema tersimpan otomatis di perangkat ini</span>
                 <button type="button" onclick="closePantauThemeModal()"
                     class="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-xs transition-all">
@@ -7285,4 +7415,3 @@
 </body>
 
 </html>
-

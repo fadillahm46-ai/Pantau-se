@@ -2246,34 +2246,35 @@ function renderKpiSeUaHmDashboard() {
         const shiftWeeklyTarget = (dailyTargetFull / 2) * 7;
         const weekTotalTarget = dailyTargetFull * 7;
 
+        const isSingleShiftUnit = /^(MC|GR|LB)/i.test(String(unit.no_unit || '').trim());
         let dayHm = 0;
         let nightHm = 0;
-        let hasDailyWeek = false;
         let mtdHm = 0;
         const mtdDaysSet = new Set();
 
+        // Data mingguan UA WEEKLY pure diambil dari Upload Excel UA Weekly (uaWeeklyUploadState)
+        const upWk = wkUploadMap[`${uKey}::${selectedWeek.key}`];
+        if (upWk) {
+            const hasSplit = (upWk.day_hm !== undefined && upWk.day_hm !== null) || (upWk.night_hm !== undefined && upWk.night_hm !== null);
+            if (!isSingleShiftUnit && hasSplit && (Number(upWk.day_hm || 0) > 0 || Number(upWk.night_hm || 0) > 0)) {
+                dayHm = Number(upWk.day_hm || 0);
+                nightHm = Number(upWk.night_hm || 0);
+            } else if (Number(upWk.total) > 0) {
+                dayHm = Number(upWk.total);
+            }
+        }
+
+        // Data MTD tetap menghitung akumulasi bulanan
         Object.values(hmMap).forEach(rec => {
             const rKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(rec.unit) : String(rec.unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
             if (rKey !== uKey || rec.hm_diff === null || rec.hm_diff === undefined || isNaN(Number(rec.hm_diff))) return;
             const dIso = kpiParseDateIso(rec.date);
             const diffVal = Number(rec.hm_diff || 0);
-
-            if (kpiIsInWeek(dIso, selectedWeek)) {
-                hasDailyWeek = true;
-                const sh = String(rec.shift || '').trim().toUpperCase();
-                if (sh === 'N' || sh === '2' || sh === 'S2' || sh.includes('NIGHT')) nightHm += diffVal;
-                else dayHm += diffVal;
-            }
             if (kpiIsInMonthUpToWeek(dIso, selectedWeek)) {
                 mtdHm += diffVal;
                 mtdDaysSet.add(dIso);
             }
         });
-
-        if (!hasDailyWeek) {
-            const upWk = wkUploadMap[`${uKey}::${selectedWeek.key}`];
-            if (upWk && Number(upWk.total) > 0) dayHm = Number(upWk.total);
-        }
 
         let mtdPct = null;
         const upMtd = mtdUploadMap[`${uKey}::${targetYear}-${targetMonth}`];

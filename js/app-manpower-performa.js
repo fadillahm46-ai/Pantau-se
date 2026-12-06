@@ -942,6 +942,26 @@ function syncAllBapakAsuhCellsForMp(mpId, val) {
     });
 }
 
+function getBapakAsuhSupervisorOptions() {
+    const list = typeof getGroupLeaderManpowerList === 'function'
+        ? getGroupLeaderManpowerList(true)
+        : (Array.isArray(manpowerState) ? manpowerState.filter(mp => {
+            const role = String(mp.jabatan || '').trim().toLowerCase();
+            return role === 'section' || role.includes('section head') || role.includes('group leader') || role === 'gl' || role.includes('pengawas');
+        }) : []);
+    const seen = new Set();
+    const result = [];
+    list.forEach(gl => {
+        const nama = String(gl?.nama || '').trim();
+        const key = nama.toLowerCase();
+        if (!nama || seen.has(key)) return;
+        seen.add(key);
+        const jab = String(gl?.jabatan || '').trim();
+        result.push({ nama, jabatan: jab });
+    });
+    return result;
+}
+
 function renderBapakAsuhDisplayHtml(mpId, val, scope = 'monitoring') {
     const clean = String(val || '').trim();
     const label = clean ? escapeHtml(clean) : '-';
@@ -952,7 +972,7 @@ function renderBapakAsuhDisplayHtml(mpId, val, scope = 'monitoring') {
                 <button
                     type="button"
                     onclick="startEditBapakAsuhCell(${Number(mpId)}, '${scope}')"
-                    title="${clean ? 'Klik untuk edit Bapak Asuh' : 'Klik untuk isi Bapak Asuh secara manual'}"
+                    title="${clean ? 'Klik untuk pilih Bapak Asuh (GL / Section)' : 'Klik untuk pilih Bapak Asuh dari daftar GL / Section'}"
                     class="inline-flex items-center min-w-[44px] py-0.5 rounded px-1.5 -mx-1.5 hover:bg-teal-50 transition-colors cursor-pointer ${cls}"
                 >${label}</button>
             `;
@@ -964,24 +984,37 @@ function startEditBapakAsuhCell(mpId, scope = 'monitoring') {
     if (!cellEl || !mp) return;
 
     const prevVal = String(mp.bapak_asuh || '').trim();
+    const prevKey = prevVal.toLowerCase();
     const inputId = getBapakAsuhInputId(mpId, scope);
+    const options = getBapakAsuhSupervisorOptions();
+    const hasPrevInList = prevVal && options.some(o => o.nama.toLowerCase() === prevKey);
+
+    const optionsHtml = [
+        `<option value="">— Pilih Bapak Asuh —</option>`,
+        ...(prevVal && !hasPrevInList ? [`<option value="${escapeHtml(prevVal)}" selected>${escapeHtml(prevVal)}</option>`] : []),
+        ...options.map(o => {
+            const selectedAttr = (prevKey && o.nama.toLowerCase() === prevKey) ? ' selected' : '';
+            const roleTag = o.jabatan ? ` (${o.jabatan})` : '';
+            return `<option value="${escapeHtml(o.nama)}"${selectedAttr}>${escapeHtml(o.nama)}${escapeHtml(roleTag)}</option>`;
+        })
+    ].join('');
+
     cellEl.innerHTML = `
-                <input
+                <select
                     id="${inputId}"
-                    type="text"
-                    list="bapak-asuh-gl-list"
                     data-prev-val="${escapeHtml(prevVal)}"
-                    value="${escapeHtml(prevVal)}"
-                    placeholder="Nama Bapak Asuh..."
+                    onchange="commitBapakAsuhEdit(${Number(mpId)}, '${scope}')"
                     onkeydown="handleBapakAsuhKeydown(event, ${Number(mpId)}, '${scope}')"
                     onblur="commitBapakAsuhEdit(${Number(mpId)}, '${scope}')"
-                    class="w-32 px-2 py-0.5 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                >
+                    class="w-44 max-w-[190px] px-2 py-0.5 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                >${optionsHtml}</select>
             `;
     const inputEl = document.getElementById(inputId);
     if (inputEl) {
         inputEl.focus();
-        inputEl.select();
+        try {
+            if (typeof inputEl.showPicker === 'function') inputEl.showPicker();
+        } catch (_) { /* abaikan bila browser tidak mengizinkan auto-open picker */ }
     }
 }
 
@@ -989,7 +1022,7 @@ function handleBapakAsuhKeydown(event, mpId, scope = 'monitoring') {
     const inputId = getBapakAsuhInputId(mpId, scope);
     if (event.key === 'Enter') {
         event.preventDefault();
-        event.target?.blur();
+        commitBapakAsuhEdit(mpId, scope);
     } else if (event.key === 'Escape') {
         event.preventDefault();
         const inputEl = document.getElementById(inputId);
@@ -1004,17 +1037,27 @@ function handleBapakAsuhKeydown(event, mpId, scope = 'monitoring') {
 function commitBapakAsuhEdit(mpId, scope = 'monitoring') {
     const inputId = getBapakAsuhInputId(mpId, scope);
     const inputEl = document.getElementById(inputId);
-    if (!inputEl || inputEl.dataset.cancelled === '1') return;
+    if (!inputEl || inputEl.dataset.cancelled === '1' || inputEl.dataset.committed === '1') return;
+    inputEl.dataset.committed = '1';
     const nextVal = String(inputEl.value || '').trim();
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    let changed = false;
     if (mp) {
-        const changed = String(mp.bapak_asuh || '').trim() !== nextVal;
+        changed = String(mp.bapak_asuh || '').trim() !== nextVal;
         mp.bapak_asuh = nextVal;
-        if (changed && typeof pushManpowerToSupabase === 'function') {
-            pushManpowerToSupabase(mp).catch(() => { });
+        if (changed && typeof pushManpowerRowsToSupabase === 'function') {
+            pushManpowerRowsToSupabase([mp]).then((ok) => {
+                if (ok === null && typeof showToast === 'function') {
+                    showToast('Gagal menyimpan Bapak Asuh ke Supabase. Periksa koneksi internet.', 'error');
+                }
+            }).catch(() => { });
         }
     }
     syncAllBapakAsuhCellsForMp(mpId, nextVal);
+    if (changed) {
+        if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
+        if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+    }
 }
 
 let absensiColorFilter = 'all';
