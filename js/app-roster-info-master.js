@@ -5922,6 +5922,107 @@ function buildInformasiPhotosGalleryHtml(item, inChatRoom = false) {
     `;
 }
 
+function isDesktopPhotoZoomMode() {
+    if (typeof window === 'undefined') return false;
+    const finePointer = !window.matchMedia || window.matchMedia('(pointer: fine)').matches;
+    return window.innerWidth >= 1024 && finePointer;
+}
+
+function resetDesktopPhotoZoom(imgEl) {
+    if (!imgEl) return;
+    imgEl._pZoomState = { scale: 1, tx: 0, ty: 0, dragging: false, startX: 0, startY: 0, moved: false };
+    imgEl.style.transform = '';
+    imgEl.style.transition = '';
+    imgEl.style.cursor = isDesktopPhotoZoomMode() ? 'zoom-in' : '';
+}
+window.resetDesktopPhotoZoom = resetDesktopPhotoZoom;
+
+function attachDesktopPhotoWheelZoom(modalEl, imgEl) {
+    if (!modalEl || !imgEl) return;
+    if (!imgEl._pZoomState) resetDesktopPhotoZoom(imgEl);
+    if (modalEl.dataset.desktopWheelZoomBound === '1') return;
+    modalEl.dataset.desktopWheelZoomBound = '1';
+
+    const applyTransform = (animate = false) => {
+        const st = imgEl._pZoomState || { scale: 1, tx: 0, ty: 0 };
+        if (st.scale <= 1.001) {
+            st.scale = 1;
+            st.tx = 0;
+            st.ty = 0;
+        }
+        imgEl.style.transformOrigin = 'center center';
+        imgEl.style.transition = animate ? 'transform 85ms ease-out' : 'none';
+        imgEl.style.transform = st.scale > 1
+            ? `translate3d(${st.tx}px, ${st.ty}px, 0) scale(${st.scale})`
+            : '';
+        imgEl.style.cursor = !isDesktopPhotoZoomMode()
+            ? ''
+            : (st.scale > 1 ? (st.dragging ? 'grabbing' : 'grab') : 'zoom-in');
+    };
+
+    modalEl.addEventListener('wheel', (ev) => {
+        if (!isDesktopPhotoZoomMode()) return;
+        if (modalEl.classList.contains('hidden')) return;
+        ev.preventDefault();
+        const st = imgEl._pZoomState || (imgEl._pZoomState = { scale: 1, tx: 0, ty: 0, dragging: false, startX: 0, startY: 0, moved: false });
+        const step = ev.deltaY < 0 ? 0.2 : -0.2;
+        const nextScale = Math.max(1, Math.min(4, Number((st.scale + step).toFixed(2))));
+        if (nextScale === st.scale) return;
+        if (nextScale === 1) {
+            st.scale = 1;
+            st.tx = 0;
+            st.ty = 0;
+        } else {
+            const ratio = nextScale / st.scale;
+            st.tx = st.tx * ratio;
+            st.ty = st.ty * ratio;
+            st.scale = nextScale;
+        }
+        applyTransform(true);
+    }, { passive: false });
+
+    imgEl.addEventListener('mousedown', (ev) => {
+        if (!isDesktopPhotoZoomMode() || ev.button !== 0) return;
+        const st = imgEl._pZoomState;
+        if (!st || st.scale <= 1) return;
+        ev.preventDefault();
+        st.dragging = true;
+        st.moved = false;
+        st.startX = ev.clientX - st.tx;
+        st.startY = ev.clientY - st.ty;
+        applyTransform(false);
+    });
+
+    window.addEventListener('mousemove', (ev) => {
+        const st = imgEl._pZoomState;
+        if (!st || !st.dragging) return;
+        const nextTx = ev.clientX - st.startX;
+        const nextTy = ev.clientY - st.startY;
+        if (Math.abs(nextTx - st.tx) > 3 || Math.abs(nextTy - st.ty) > 3) {
+            st.moved = true;
+        }
+        st.tx = nextTx;
+        st.ty = nextTy;
+        applyTransform(false);
+    });
+
+    window.addEventListener('mouseup', () => {
+        const st = imgEl._pZoomState;
+        if (!st || !st.dragging) return;
+        st.dragging = false;
+        if (st.moved) {
+            modalEl.dataset.suppressNextCloseClick = '1';
+            setTimeout(() => { delete modalEl.dataset.suppressNextCloseClick; }, 120);
+        }
+        applyTransform(false);
+    });
+
+    imgEl.addEventListener('dragstart', (ev) => {
+        if (isDesktopPhotoZoomMode()) ev.preventDefault();
+    });
+}
+window.attachDesktopPhotoWheelZoom = attachDesktopPhotoWheelZoom;
+
 function openInfoPhotoLightbox(infoId, startIdx = 0) {
     const item = informasiState.find(i => Number(i.id) === Number(infoId));
     if (!item) return;
@@ -5932,10 +6033,16 @@ function openInfoPhotoLightbox(infoId, startIdx = 0) {
     _infoLightboxTitle = item.judul || 'Foto Informasi';
     renderInfoPhotoLightboxState();
     const modal = document.getElementById('modal-info-photo-lightbox');
+    const imgEl = document.getElementById('info-lightbox-img');
     if (modal) {
+        if (imgEl) {
+            resetDesktopPhotoZoom(imgEl);
+            attachDesktopPhotoWheelZoom(modal, imgEl);
+        }
         if (!modal.dataset.tapAnywhereCloseBound) {
             modal.dataset.tapAnywhereCloseBound = '1';
             modal.addEventListener('click', (ev) => {
+                if (modal.dataset.suppressNextCloseClick === '1') return;
                 if (ev.target.closest('a, #info-lightbox-prev, #info-lightbox-next')) return;
                 closeInfoPhotoLightbox();
             });
@@ -5955,6 +6062,7 @@ function renderInfoPhotoLightboxState() {
     const nextBtn = document.getElementById('info-lightbox-next');
 
     if (imgEl) {
+        resetDesktopPhotoZoom(imgEl);
         delete imgEl.dataset.fb;
         imgEl.onerror = () => {
             if (!imgEl.dataset.fb && p.fileId) {
@@ -5999,6 +6107,8 @@ function stepInfoPhotoLightbox(delta) {
 
 function closeInfoPhotoLightbox() {
     const modal = document.getElementById('modal-info-photo-lightbox');
+    const imgEl = document.getElementById('info-lightbox-img');
+    if (imgEl) resetDesktopPhotoZoom(imgEl);
     if (modal) {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
@@ -6175,14 +6285,24 @@ function toggleInfoEmojiReaction(infoId, emoji) {
     if (!item || !cleanEmoji) return;
     ensureInfoSocialState(item);
     const key = getActiveUserProfile().key;
-    if (!Array.isArray(item.reactions[cleanEmoji])) item.reactions[cleanEmoji] = [];
-    const idx = item.reactions[cleanEmoji].indexOf(key);
-    if (idx >= 0) {
-        item.reactions[cleanEmoji].splice(idx, 1);
-        if (item.reactions[cleanEmoji].length === 0) delete item.reactions[cleanEmoji];
-    } else {
+    const alreadySame = Array.isArray(item.reactions[cleanEmoji]) && item.reactions[cleanEmoji].includes(key);
+
+    // 1 user maksimal 1 emoji per postingan: bersihkan reaksi sebelumnya dari semua emoji
+    Object.keys(item.reactions).forEach((emKey) => {
+        if (!Array.isArray(item.reactions[emKey])) return;
+        const pos = item.reactions[emKey].indexOf(key);
+        if (pos >= 0) {
+            item.reactions[emKey].splice(pos, 1);
+            if (item.reactions[emKey].length === 0) delete item.reactions[emKey];
+        }
+    });
+
+    // Jika memilih emoji yang berbeda, pasang sebagai reaksi baru (jika klik emoji yang sama, batal/toggle off)
+    if (!alreadySame) {
+        if (!Array.isArray(item.reactions[cleanEmoji])) item.reactions[cleanEmoji] = [];
         item.reactions[cleanEmoji].push(key);
     }
+
     openInfoEmojiPickerId = null;
     renderInformasiSection();
     if (typeof schedulePatchInformasiSocial === 'function') schedulePatchInformasiSocial(item);
@@ -6551,12 +6671,16 @@ function renderInformasiChatRoom(item, profile) {
     const messagesHtml = comments.length
         ? comments.map(c => {
             const own = isOwnInfoComment(c, profile);
+            const displayAuthorName = String(c.authorName || '')
+                .trim()
+                .toLowerCase()
+                .replace(/\b\w/g, ch => ch.toUpperCase());
             if (own) {
                 return `
                     <div class="flex justify-end" data-chat-side="right">
                         <div class="max-w-[84%] sm:max-w-[68%] rounded-2xl rounded-br-sm bg-blue-600 text-white px-3.5 py-2.5 shadow-sm">
                             <div class="flex items-center justify-between gap-3 mb-0.5">
-                                <span class="text-[10px] font-bold text-blue-100">${escapeHtml(c.authorName)}</span>
+                                <span class="text-[10px] font-bold text-blue-100">${escapeHtml(displayAuthorName)}</span>
                                 <div class="flex items-center gap-1.5 shrink-0">
                                     <span class="text-[9.5px] text-blue-200">${escapeHtml(c.timeLabel)}</span>
                                     ${isAdmin ? `
@@ -6581,14 +6705,14 @@ function renderInformasiChatRoom(item, profile) {
 
             return `
                 <div class="flex justify-start items-end gap-2" data-chat-side="left">
-                    <div class="w-7 h-7 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-[9.5px] font-bold shrink-0 shadow-xs">
+                    <div class="info-chat-avatar-badge w-7 h-7 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-[9.5px] font-bold shrink-0 shadow-xs">
                         ${escapeHtml(initials)}
                     </div>
                     <div class="max-w-[84%] sm:max-w-[68%] rounded-2xl rounded-bl-sm bg-gradient-to-b from-white to-slate-100 border border-slate-200 text-gray-800 px-3.5 py-2.5 shadow-xs">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-0.5">
                             <div class="flex items-center gap-1.5 min-w-0">
-                                <span class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(c.authorName)}</span>
-                                <span class="px-1.5 py-0.2 rounded-full text-[8.5px] font-semibold ${roleColor}">${escapeHtml(c.authorRole)}</span>
+                                <span class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(displayAuthorName)}</span>
+                                <span class="info-chat-role-badge px-1.5 py-0.5 rounded-full text-[8.5px] font-semibold leading-none ${roleColor}">${escapeHtml(c.authorRole)}</span>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
                                 <span class="text-[9.5px] text-gray-400">${escapeHtml(c.timeLabel)}</span>
@@ -8839,6 +8963,7 @@ function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
         modal.id = 'modal-permit-proof-preview';
         modal.className = 'fixed inset-0 z-[95] hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4';
         modal.addEventListener('click', (e) => {
+            if (modal.dataset.suppressNextCloseClick === '1') return;
             if (e.target.closest('a')) return;
             closePermitProofLightbox();
         });
@@ -8863,13 +8988,19 @@ function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
     const titleEl = document.getElementById('permit-proof-preview-title');
     const imgEl = document.getElementById('permit-proof-preview-img');
     if (titleEl) titleEl.textContent = caption;
-    if (imgEl) imgEl.src = cleanUrl;
+    if (imgEl) {
+        imgEl.src = cleanUrl;
+        resetDesktopPhotoZoom(imgEl);
+        attachDesktopPhotoWheelZoom(modal, imgEl);
+    }
     modal.classList.remove('hidden');
     modal.classList.add('flex');
 }
 
 function closePermitProofLightbox() {
     const modal = document.getElementById('modal-permit-proof-preview');
+    const imgEl = document.getElementById('permit-proof-preview-img');
+    if (imgEl) resetDesktopPhotoZoom(imgEl);
     if (modal) {
         modal.classList.add('hidden');
         modal.classList.remove('flex');

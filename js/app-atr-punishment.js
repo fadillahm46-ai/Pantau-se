@@ -767,7 +767,12 @@ function openPunishmentEvidenPreview(recordId) {
     document.getElementById('eviden-preview-title').textContent = `Eviden ${rec.tingkat} — ${rec.nama}`;
     document.getElementById('eviden-preview-meta').textContent =
         `${formatPunishmentPeriodLabel(rec.year, rec.monthIdx)} • ${formatDateID(rec.tanggal)} • ${normalizePunishmentCategory(rec.kategori) === 'NON_ATR' ? 'Non-ATR' : 'ATR'}${rec.noSurat ? ` • ${rec.noSurat}` : ''}${rec.evidenMediaCode ? ` • Kode: ${rec.evidenMediaCode}` : ''}`;
-    document.getElementById('eviden-preview-img').src = previewSrc;
+    const imgEl = document.getElementById('eviden-preview-img');
+    if (imgEl) {
+        imgEl.src = previewSrc;
+        if (typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
+        if (typeof attachDesktopPhotoWheelZoom === 'function') attachDesktopPhotoWheelZoom(modal, imgEl);
+    }
     document.getElementById('eviden-preview-note').textContent = rec.keterangan || '-';
     const dl = document.getElementById('eviden-preview-download');
     if (dl) {
@@ -777,6 +782,7 @@ function openPunishmentEvidenPreview(recordId) {
     if (!modal.dataset.tapAnywhereCloseBound) {
         modal.dataset.tapAnywhereCloseBound = '1';
         modal.addEventListener('click', (ev) => {
+            if (modal.dataset.suppressNextCloseClick === '1') return;
             if (ev.target.closest('a')) return;
             closePunishmentEvidenPreview();
         });
@@ -787,6 +793,8 @@ function openPunishmentEvidenPreview(recordId) {
 
 function closePunishmentEvidenPreview() {
     const modal = document.getElementById('modal-punishment-eviden-preview');
+    const imgEl = document.getElementById('eviden-preview-img');
+    if (imgEl && typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
     if (modal) {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
