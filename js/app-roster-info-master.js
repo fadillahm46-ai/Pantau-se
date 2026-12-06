@@ -5790,7 +5790,7 @@ function getInfoCategoryDotColor(kategori) {
     return map[kategori] || 'bg-teal-500';
 }
 
-const INFO_QUICK_EMOJIS = ['👍', '❤️', '🔥', '✅', '👏', '🙏', '💪', '⚠️'];
+const INFO_QUICK_EMOJIS = ['👍', '❤️', '🔥', '✅', '👏', '🙏', '🫡', '💪', '⚠️'];
 let openInfoEmojiPickerId = null;
 let openChatEmojiBarId = null;
 let _infoChatShouldScrollBottom = false;
@@ -6271,12 +6271,6 @@ function toggleInfoEmojiPicker(infoId, event) {
     const numId = Number(infoId);
     openInfoEmojiPickerId = openInfoEmojiPickerId === numId ? null : numId;
     renderInformasiSection();
-    if (openInfoEmojiPickerId === numId) {
-        setTimeout(() => {
-            const inp = document.getElementById(`info-custom-emoji-${numId}`);
-            if (inp) inp.focus();
-        }, 30);
-    }
 }
 
 function toggleInfoEmojiReaction(infoId, emoji) {
@@ -6553,6 +6547,29 @@ async function shareInformasiPost(infoId) {
     openInfoShareSheet(item, payload);
 }
 
+function renderInfoEmojiVisual(emoji, sizePx = 16) {
+    const clean = String(emoji || '').trim();
+    if (clean === '🫡') {
+        const s = Number(sizePx) || 16;
+        return `<svg viewBox="0 0 36 36" width="${s}" height="${s}" class="inline-block align-middle shrink-0" aria-label="Hormat">
+            <defs>
+                <radialGradient id="saluteFaceGrad" cx="45%" cy="38%" r="58%">
+                    <stop offset="0%" stop-color="#FFE66D"/>
+                    <stop offset="72%" stop-color="#FFCC33"/>
+                    <stop offset="100%" stop-color="#F59E0B"/>
+                </radialGradient>
+            </defs>
+            <circle cx="18" cy="19" r="14.5" fill="url(#saluteFaceGrad)" stroke="#E58E0A" stroke-width="0.9"/>
+            <ellipse cx="14.2" cy="18.2" rx="1.9" ry="2.2" fill="#4A2C14"/>
+            <ellipse cx="22.8" cy="18.2" rx="1.9" ry="2.2" fill="#4A2C14"/>
+            <path d="M13.5 24.4 Q18 26.2 22.8 24.4 Q18 23.6 13.5 24.4 Z" fill="#4A2C14"/>
+            <path d="M5.2 13.2 C4.6 11.2 6.6 9.5 9.2 8.2 L16.2 4.9 C17.8 4.2 19.3 5.2 18.8 6.8 L18.2 8.1 L19.6 7.5 C21.0 7.0 21.8 8.3 20.6 9.4 L18.9 10.9 C17.1 12.5 14.5 13.9 11.2 14.5 C8.4 15.0 5.8 14.8 5.2 13.2 Z" fill="#FFE066" stroke="#E58E0A" stroke-width="1.1" stroke-linejoin="round"/>
+            <path d="M9.6 10.7 L16.6 7.3 M10.6 12.6 L17.9 9.1" stroke="#E58E0A" stroke-width="0.9" stroke-linecap="round" opacity="0.85"/>
+        </svg>`;
+    }
+    return escapeHtml(clean);
+}
+
 function buildThreadsActionBarHtml(item, profile, inChatRoom = false) {
     ensureInfoSocialState(item);
     const key = profile.key;
@@ -6569,7 +6586,7 @@ function buildThreadsActionBarHtml(item, profile, inChatRoom = false) {
                         <button type="button" onclick="toggleInfoEmojiReaction(${item.id}, '${escapeHtml(emoji)}')"
                             class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] font-medium border transition-colors ${active ? 'bg-teal-50 border-teal-300 text-teal-800' : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700'}"
                             title="Klik untuk menambah/membatalkan reaksi">
-                            <span class="text-[9.5px] leading-none">${escapeHtml(emoji)}</span>
+                            <span class="text-[9.5px] leading-none inline-flex items-center">${renderInfoEmojiVisual(emoji, 13)}</span>
                             <span class="tabular-nums">${users.length}</span>
                         </button>
                     `;
@@ -6582,22 +6599,14 @@ function buildThreadsActionBarHtml(item, profile, inChatRoom = false) {
         : `openInfoChatRoom(${item.id})`;
 
     const pickerPopoverHtml = isPickerOpen
-        ? `<div onclick="event.stopPropagation()" class="info-emoji-popover absolute left-0 top-full mt-1 z-30 w-60 max-w-[85vw] p-2 rounded-xl bg-white border border-gray-200 shadow-lg space-y-1.5">
-                <div class="flex items-center justify-between gap-0.5">
+        ? `<div onclick="event.stopPropagation()" class="info-emoji-popover absolute left-0 bottom-full mb-1.5 z-30 w-max max-w-[90vw] px-2 py-1.5 rounded-2xl bg-white border border-gray-200 shadow-lg">
+                <div class="flex flex-wrap items-center gap-1">
                     ${INFO_QUICK_EMOJIS.map(em => `
                         <button type="button" onclick="toggleInfoEmojiReaction(${item.id}, '${em}')"
-                            class="w-6 h-6 rounded-full hover:bg-gray-100 active:scale-90 flex items-center justify-center text-[12px] transition-transform"
-                            title="Reaksi ${em}">${em}</button>
+                            class="w-7 h-7 rounded-full hover:bg-gray-100 active:scale-90 flex items-center justify-center text-[14px] transition-transform"
+                            title="Reaksi ${em === '🫡' ? 'Hormat' : em}">${renderInfoEmojiVisual(em, 17)}</button>
                     `).join('')}
                 </div>
-                <form onsubmit="submitCustomInfoEmoji(event, ${item.id})" class="flex items-center gap-1 pt-1 border-t border-gray-100">
-                    <input type="text" id="info-custom-emoji-${item.id}" maxlength="12" autocomplete="off"
-                        placeholder="Ketik emoji/stiker keyboard HP..."
-                        class="flex-1 min-w-0 px-2 py-1 rounded-full border border-gray-200 bg-gray-50 focus:bg-white text-[9.5px] focus:outline-none focus:ring-2 focus:ring-teal-500">
-                    <button type="submit" class="px-2 py-1 rounded-full bg-teal-600 hover:bg-teal-700 text-white text-[9px] font-semibold shrink-0 transition-colors">
-                        Kirim
-                    </button>
-                </form>
            </div>`
         : '';
 
@@ -6763,9 +6772,9 @@ function renderInformasiChatRoom(item, profile) {
                     <div class="flex flex-wrap items-center gap-1 px-2 py-1.5 rounded-xl bg-gray-50 border border-gray-200">
                         ${INFO_QUICK_EMOJIS.map(em => `
                             <button type="button" onclick="appendEmojiToChatInput(${item.id}, '${em}')"
-                                class="w-7 h-7 rounded-full hover:bg-white hover:shadow-xs flex items-center justify-center text-[15px] transition-all">${em}</button>
+                                class="w-7 h-7 rounded-full hover:bg-white hover:shadow-xs flex items-center justify-center text-[15px] transition-all"
+                                title="${em === '🫡' ? 'Hormat' : em}">${renderInfoEmojiVisual(em, 17)}</button>
                         `).join('')}
-                        <span class="text-[10px] text-gray-400 ml-1">atau pakai emoji keyboard HP</span>
                     </div>
                 ` : ''}
                 <form onsubmit="submitInfoComment(event, ${item.id})" class="flex items-center gap-2">
