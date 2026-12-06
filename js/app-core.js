@@ -3641,6 +3641,13 @@ function renderUaMtdTable() {
             `;
 
     const ymKey = `${year}-${monthIdx}`;
+    let maxUploadedDaysInMonth = 0;
+    Object.entries(uaMtdUploadState || {}).forEach(([k, v]) => {
+        if (k.endsWith(`::${ymKey}`) && v && Number(v.days) > maxUploadedDaysInMonth) {
+            maxUploadedDaysInMonth = Number(v.days);
+        }
+    });
+
     let rows = komisioningState
         .filter(unit => {
             if (!isUaEligibleUnit(unit)) return false;
@@ -3655,7 +3662,6 @@ function renderUaMtdTable() {
             const dailyTarget = (unit.hm_rate !== undefined && unit.hm_rate !== null && !isNaN(Number(unit.hm_rate)))
                 ? Number(unit.hm_rate)
                 : 10.0;
-            const targetMtd = Number((dailyTarget * mtdDays).toFixed(2));
 
             const overrideRec = uaMtdUploadState[`${uKey}::${ymKey}`];
             let actualMtd = 0;
@@ -3684,6 +3690,12 @@ function renderUaMtdTable() {
                 });
                 opsDays = uniqueDays.size;
             }
+
+            // Target MTD = target harian x total hari hasil upload (mis. 5 hari x 10 jam = 50 jam)
+            const effectiveTargetDays = (overrideRec && opsDays > 0)
+                ? opsDays
+                : (maxUploadedDaysInMonth > 0 ? maxUploadedDaysInMonth : (opsDays > 0 ? opsDays : mtdDays));
+            const targetMtd = Number((dailyTarget * effectiveTargetDays).toFixed(2));
 
             actualMtd = Number(actualMtd.toFixed(2));
             const deviasi = hasData && targetMtd > 0 ? Number((actualMtd - targetMtd).toFixed(2)) : null;

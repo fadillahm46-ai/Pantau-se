@@ -2264,26 +2264,18 @@ function renderKpiSeUaHmDashboard() {
             }
         }
 
-        // Data MTD tetap menghitung akumulasi bulanan
-        Object.values(hmMap).forEach(rec => {
-            const rKey = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(rec.unit) : String(rec.unit || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-            if (rKey !== uKey || rec.hm_diff === null || rec.hm_diff === undefined || isNaN(Number(rec.hm_diff))) return;
-            const dIso = kpiParseDateIso(rec.date);
-            const diffVal = Number(rec.hm_diff || 0);
-            if (kpiIsInMonthUpToWeek(dIso, selectedWeek)) {
-                mtdHm += diffVal;
-                mtdDaysSet.add(dIso);
-            }
-        });
-
+        // Kolom MTD di Dashboard pure mengambil dari data UA MTD (uaMtdUploadState)
         let mtdPct = null;
         const upMtd = mtdUploadMap[`${uKey}::${targetYear}-${targetMonth}`];
-        if (mtdHm > 0) {
-            const mtdDenom = Math.max(7, mtdDaysSet.size || daysElapsedInMonth) * dailyTargetFull;
-            mtdPct = (mtdHm / mtdDenom) * 100;
-        } else if (upMtd && Number(upMtd.total) > 0) {
-            const mtdDenom = Math.max(1, Number(upMtd.days || daysElapsedInMonth)) * dailyTargetFull;
-            mtdPct = (Number(upMtd.total) / mtdDenom) * 100;
+        if (upMtd) {
+            const mtdDailyTarget = (unit.hm_rate !== undefined && unit.hm_rate !== null && !isNaN(Number(unit.hm_rate)) && Number(unit.hm_rate) > 0)
+                ? Number(unit.hm_rate)
+                : dailyTargetFull;
+            const mtdDaysUsed = Number(upMtd.days) > 0 ? Number(upMtd.days) : daysElapsedInMonth;
+            const mtdDenom = mtdDaysUsed * mtdDailyTarget;
+            if (mtdDenom > 0) {
+                mtdPct = (Number(upMtd.total || 0) / mtdDenom) * 100;
+            }
         }
 
         const isSingleShiftOnly = /^(MC|GR|LB)/i.test(String(unit.no_unit || '').trim());
