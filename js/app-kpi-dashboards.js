@@ -3379,8 +3379,8 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
             <div class="grid grid-cols-[74px_1fr] items-center gap-1.5">
                 <span class="text-[8px] font-extrabold uppercase tracking-tight text-gray-700 text-right truncate">${m.name}</span>
                 <div class="relative h-[16px] rounded-[4px] bg-white/90 border border-gray-200/90 overflow-hidden flex items-center">
-                    <div class="h-full bg-gradient-to-r from-[#881337] via-[#B91C1C] to-[#DC2626] transition-all duration-500" style="width: ${widthPct}%;"></div>
-                    <span class="absolute left-1.5 text-[8.5px] font-extrabold font-mono leading-none ${isLightBgText ? 'kpi-gl-metric-label-low text-[#991B1B]' : 'text-white'}">${escapeHtml(m.label)}</span>
+                    <div class="h-full transition-all duration-500" style="width: ${widthPct}%; background: linear-gradient(90deg, #0B5A87 0%, #117DBA 55%, #1E94D6 100%);"></div>
+                    <span class="absolute left-1.5 text-[8.5px] font-extrabold font-mono leading-none ${isLightBgText ? 'kpi-gl-metric-label-low text-[#117DBA]' : 'text-white'}">${escapeHtml(m.label)}</span>
                 </div>
             </div>
         `;
@@ -3513,9 +3513,9 @@ function renderKpiGlVisualBoard(rows, weekObj) {
         const hPct = c.val > 0 ? Math.max(10, Math.min(100, c.val)) : 6;
         return `
                         <div class="h-full flex flex-col justify-end items-center gap-1">
-                            ${!hasTallBar ? `<span class="text-[8.5px] font-extrabold text-[#991B1B] font-mono leading-none">${c.text}</span>` : ''}
-                            <div class="w-full max-w-[36px] rounded-t-md bg-gradient-to-t from-[#7F1D1D] via-[#B91C1C] to-[#DC2626] shadow-xs flex items-center justify-center transition-all duration-500"
-                                style="height: ${hPct}%;">
+                            ${!hasTallBar ? `<span class="kpi-gl-metric-label-low text-[8.5px] font-extrabold text-[#117DBA] font-mono leading-none">${c.text}</span>` : ''}
+                            <div class="w-full max-w-[36px] rounded-t-md shadow-xs flex items-center justify-center transition-all duration-500"
+                                style="height: ${hPct}%; background: linear-gradient(0deg, #0B5A87 0%, #117DBA 55%, #1E94D6 100%);">
                                 ${hasTallBar ? `<span class="text-[8.5px] font-extrabold text-white font-mono [writing-mode:vertical-rl] rotate-180 leading-none select-none">${c.text}</span>` : ''}
                             </div>
                         </div>
