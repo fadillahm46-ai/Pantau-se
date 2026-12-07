@@ -360,6 +360,8 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     if (dashSub && isManpower) dashSub.classList.add('hidden');
     if (typeof updateP2hApprovalBadges === 'function') updateP2hApprovalBadges();
     if (role === 'gl' && typeof pullP2hRecordsFromSupabase === 'function') pullP2hRecordsFromSupabase(true);
+    if (typeof trackPantauRealtimePresence === 'function') trackPantauRealtimePresence();
+    if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
 }
 
 /* =====================================================================
@@ -4707,9 +4709,225 @@ function ensureMobileNotifBellButton() {
     return btn;
 }
 
+function ensurePureAdminOnlineButton() {
+    if (typeof document === 'undefined') return null;
+    const isPureAdmin = typeof isPureBuiltInAdminSession === 'function' && isPureBuiltInAdminSession();
+    let btn = document.getElementById('btn-pure-admin-online');
+    if (!isPureAdmin) {
+        if (btn) btn.remove();
+        closePureAdminOnlineDropdown();
+        closePureAdminOnlineModal();
+        return null;
+    }
+
+    const bellBtn = document.getElementById('btn-mobile-notif-bell');
+    const rightActions = bellBtn?.parentElement
+        || document.getElementById('btn-mobile-submenu-drawer')?.parentElement
+        || document.getElementById('sync-icon')?.closest('button')?.parentElement
+        || document.getElementById('current-date-pill')?.parentElement;
+    if (!rightActions) return null;
+
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'btn-pure-admin-online';
+        btn.title = 'Pengguna yang sedang membuka aplikasi';
+        btn.setAttribute('onclick', 'togglePureAdminOnlineDropdown(event)');
+        btn.className = 'h-8 px-2.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 inline-flex items-center gap-1.5 text-[11px] font-bold transition-colors shrink-0 cursor-pointer';
+        btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span><span id="pure-admin-online-count" class="font-mono leading-none">0</span>';
+    }
+
+    if (bellBtn && bellBtn.parentNode === rightActions) {
+        if (btn.parentElement !== rightActions || btn.nextElementSibling !== bellBtn) {
+            rightActions.insertBefore(btn, bellBtn);
+        }
+    } else if (btn.parentElement !== rightActions) {
+        rightActions.appendChild(btn);
+    }
+    return btn;
+}
+
+function renderPureAdminOnlineDropdownContent() {
+    const dd = document.getElementById('pure-admin-online-dropdown');
+    if (!dd) return;
+    const names = typeof getPantauLiveOnlineNames === 'function' ? getPantauLiveOnlineNames() : [];
+    const topTen = names.slice(0, 10);
+    const hasMore = names.length > 10;
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const itemColor = isDark ? '#F4F4F5' : '#1E293B';
+    const dividerColor = isDark ? 'rgba(255, 255, 255, 0.10)' : '#E2E8F0';
+    const emptyColor = isDark ? '#9CA3AF' : '#64748B';
+    const moreBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9';
+    const moreColor = isDark ? '#E4E4E7' : '#0F172A';
+
+    const rowsHtml = topTen.length
+        ? topTen.map((nm) => `
+            <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                <span class="text-[12px] font-medium truncate" style="color:${itemColor};">${escapeHtml(nm)}</span>
+            </div>
+        `).join('')
+        : `<p class="py-4 text-center text-[11.5px]" style="color:${emptyColor};">Belum ada pengguna online.</p>`;
+
+    const moreBtnHtml = hasMore
+        ? `<div class="pt-1.5 mt-1" style="border-top:1px solid ${dividerColor};">
+            <button type="button" onclick="closePureAdminOnlineDropdown(); openPureAdminOnlineModal();"
+                class="w-full py-1.5 px-2.5 rounded-lg text-[11.5px] font-semibold text-center transition cursor-pointer"
+                style="background:${moreBg};color:${moreColor};">
+                Lihat selengkapnya (+${names.length - 10})
+            </button>
+        </div>`
+        : '';
+
+    dd.innerHTML = `
+        <div class="px-3 py-2 flex items-center justify-between gap-2" style="border-bottom:1px solid ${dividerColor};">
+            <span class="text-[11.5px] font-bold" style="color:${titleColor};">Sedang Online (${names.length})</span>
+        </div>
+        <div class="p-1.5 space-y-0.5">${rowsHtml}${moreBtnHtml}</div>
+    `;
+}
+
+function closePureAdminOnlineDropdown() {
+    const dd = document.getElementById('pure-admin-online-dropdown');
+    if (dd) dd.remove();
+    if (window._pureAdminOnlineDocClickBound) {
+        document.removeEventListener('click', window._pureAdminOnlineDocClickBound);
+        window._pureAdminOnlineDocClickBound = null;
+    }
+}
+window.closePureAdminOnlineDropdown = closePureAdminOnlineDropdown;
+
+function togglePureAdminOnlineDropdown(ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    if (typeof isPureBuiltInAdminSession !== 'function' || !isPureBuiltInAdminSession()) return;
+    const existing = document.getElementById('pure-admin-online-dropdown');
+    if (existing) {
+        closePureAdminOnlineDropdown();
+        return;
+    }
+
+    const btn = document.getElementById('btn-pure-admin-online');
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark
+        ? 'linear-gradient(155deg, rgba(36, 36, 40, 0.97) 0%, rgba(24, 24, 27, 0.98) 100%)'
+        : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(226, 232, 240, 0.95)';
+
+    const dd = document.createElement('div');
+    dd.id = 'pure-admin-online-dropdown';
+    dd.className = 'fixed z-[9990] w-[240px] max-w-[calc(100vw-24px)] rounded-2xl shadow-2xl overflow-hidden';
+    dd.style.background = cardBg;
+    dd.style.border = `1px solid ${cardBorder}`;
+    dd.style.top = `${Math.round(rect.bottom + 8)}px`;
+    const rightOffset = Math.max(12, Math.round(window.innerWidth - rect.right));
+    dd.style.right = `${rightOffset}px`;
+    dd.addEventListener('click', (e) => e.stopPropagation());
+
+    document.body.appendChild(dd);
+    renderPureAdminOnlineDropdownContent();
+
+    window._pureAdminOnlineDocClickBound = () => closePureAdminOnlineDropdown();
+    setTimeout(() => {
+        if (window._pureAdminOnlineDocClickBound) {
+            document.addEventListener('click', window._pureAdminOnlineDocClickBound);
+        }
+    }, 0);
+}
+window.togglePureAdminOnlineDropdown = togglePureAdminOnlineDropdown;
+
+function renderPureAdminOnlineModalList() {
+    const bodyEl = document.getElementById('pure-admin-online-modal-list');
+    const titleEl = document.getElementById('pure-admin-online-modal-title');
+    if (!bodyEl) return;
+    const names = typeof getPantauLiveOnlineNames === 'function' ? getPantauLiveOnlineNames() : [];
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const itemColor = isDark ? '#F4F4F5' : '#1E293B';
+    const itemBg = isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC';
+    const itemBorder = isDark ? 'rgba(255, 255, 255, 0.09)' : '#E2E8F0';
+    const emptyColor = isDark ? '#9CA3AF' : '#64748B';
+
+    if (titleEl) titleEl.textContent = `Sedang Online (${names.length})`;
+    bodyEl.innerHTML = names.length
+        ? names.map((nm) => `
+            <div class="flex items-center gap-2.5 px-3 py-2 rounded-xl" style="background:${itemBg};border:1px solid ${itemBorder};">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                <span class="text-[12.5px] font-semibold truncate" style="color:${itemColor};">${escapeHtml(nm)}</span>
+            </div>
+        `).join('')
+        : `<p class="py-6 text-center text-xs" style="color:${emptyColor};">Belum ada pengguna terdeteksi online.</p>`;
+}
+
+function openPureAdminOnlineModal() {
+    if (typeof isPureBuiltInAdminSession !== 'function' || !isPureBuiltInAdminSession()) return;
+    let overlay = document.getElementById('modal-pure-admin-online-list');
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    if (overlay) overlay.remove();
+
+    overlay = document.createElement('div');
+    overlay.id = 'modal-pure-admin-online-list';
+    overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+    overlay.style.background = isDark ? 'rgba(8, 9, 12, 0.72)' : 'rgba(15, 23, 42, 0.45)';
+    overlay.style.backdropFilter = 'blur(8px)';
+    overlay.style.webkitBackdropFilter = 'blur(8px)';
+
+    const cardBg = isDark
+        ? 'linear-gradient(155deg, rgba(36, 36, 40, 0.96) 0%, rgba(24, 24, 27, 0.98) 100%)'
+        : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(226, 232, 240, 0.95)';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const closeBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9';
+    const closeColor = isDark ? '#E4E4E7' : '#475569';
+
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[340px] max-h-[75vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3 flex items-center justify-between gap-2 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+                    <h3 id="pure-admin-online-modal-title" class="text-[13.5px] font-bold truncate" style="color:${titleColor};">Sedang Online (0)</h3>
+                </div>
+                <button type="button" onclick="closePureAdminOnlineModal()" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style="background:${closeBg};color:${closeColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div id="pure-admin-online-modal-list" class="p-3 space-y-1.5 overflow-y-auto flex-1"></div>
+        </div>
+    `;
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closePureAdminOnlineModal();
+    });
+    document.body.appendChild(overlay);
+    renderPureAdminOnlineModalList();
+}
+window.openPureAdminOnlineModal = openPureAdminOnlineModal;
+
+function closePureAdminOnlineModal() {
+    const overlay = document.getElementById('modal-pure-admin-online-list');
+    if (overlay) overlay.remove();
+}
+window.closePureAdminOnlineModal = closePureAdminOnlineModal;
+
+function syncPureAdminOnlineUsersUi() {
+    const btn = ensurePureAdminOnlineButton();
+    if (!btn) return;
+    const names = typeof getPantauLiveOnlineNames === 'function' ? getPantauLiveOnlineNames() : [];
+    const countEl = document.getElementById('pure-admin-online-count');
+    if (countEl) countEl.textContent = String(names.length);
+    if (document.getElementById('pure-admin-online-dropdown')) {
+        renderPureAdminOnlineDropdownContent();
+    }
+    if (document.getElementById('modal-pure-admin-online-list')) {
+        renderPureAdminOnlineModalList();
+    }
+}
+window.syncPureAdminOnlineUsersUi = syncPureAdminOnlineUsersUi;
+
 function refreshPantauNotificationBell() {
     if (typeof updateP2hApprovalBadges === 'function') updateP2hApprovalBadges();
     const btn = ensureMobileNotifBellButton();
+    syncPureAdminOnlineUsersUi();
     if (!btn) return;
     const badge = document.getElementById('mobile-notif-badge');
     const items = buildActiveNotificationsListForUser();

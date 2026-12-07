@@ -4037,8 +4037,140 @@ let _pantauRtWasDisconnected = false;
 let _pantauRtLastCatchupAt = 0;
 let _pantauRtStoppedManually = false;
 let _pantauRtLifecycleBound = false;
+let _pantauPresenceState = {};
 const _pantauRtPullTimers = new Map();
 const _pantauRtClientId = `pse_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+function isPureBuiltInAdminSession() {
+    try {
+        const session = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
+        if (!session) return false;
+        const type = String(session.type || '').trim().toLowerCase();
+        const uname = String(session.username || '').trim().toLowerCase();
+        const nrp = String(session.nrp || '').trim().toUpperCase();
+        // Akun manpower yang login pakai NRP (walaupun jabatannya Admin/Administrasi) BUKAN pure admin
+        if (type === 'manpower' || Boolean(session.mpId)) return false;
+        if (nrp && nrp !== 'ADMIN' && /\d/.test(nrp)) return false;
+        return type === 'admin' || uname === 'admin' || nrp === 'ADMIN';
+    } catch (_) {
+        return false;
+    }
+}
+window.isPureBuiltInAdminSession = isPureBuiltInAdminSession;
+
+function getPantauPresenceTrackPayload() {
+    try {
+        const session = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
+        if (!session) return null;
+        const prof = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
+        const rawName = String(session.nama || prof?.nama || session.username || '').trim();
+        if (!rawName) return null;
+        return {
+            nama: rawName,
+            clientId: _pantauRtClientId
+        };
+    } catch (_) {
+        return null;
+    }
+}
+
+let _pantauPresenceLastTracked = '';
+let _pantauPresenceRetryTimer = null;
+
+function trackPantauRealtimePresence(force = false) {
+    if (!_pantauRtBroadcastJoined || !_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
+    const payload = getPantauPresenceTrackPayload();
+    if (!payload) {
+        if (!_pantauPresenceRetryTimer) {
+            _pantauPresenceRetryTimer = setTimeout(() => {
+                _pantauPresenceRetryTimer = null;
+                trackPantauRealtimePresence(true);
+            }, 1500);
+        }
+        return false;
+    }
+    const sig = `${payload.nama}|${payload.clientId}`;
+    if (!force && _pantauPresenceLastTracked === sig) return true;
+    _pantauPresenceLastTracked = sig;
+    return sendRtFrame({
+        topic: PANTAU_RT_BROADCAST_TOPIC,
+        event: 'presence',
+        payload: {
+            type: 'presence',
+            event: 'track',
+            payload
+        },
+        ref: nextRtRef()
+    });
+}
+window.trackPantauRealtimePresence = trackPantauRealtimePresence;
+
+function untrackPantauRealtimePresence() {
+    if (!_pantauRtBroadcastJoined || !_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
+    return sendRtFrame({
+        topic: PANTAU_RT_BROADCAST_TOPIC,
+        event: 'presence',
+        payload: {
+            type: 'presence',
+            event: 'untrack'
+        },
+        ref: nextRtRef()
+    });
+}
+window.untrackPantauRealtimePresence = untrackPantauRealtimePresence;
+
+function getPantauLiveOnlineNames() {
+    const namesMap = new Map();
+    Object.values(_pantauPresenceState || {}).forEach((entry) => {
+        const metas = Array.isArray(entry?.metas) ? entry.metas : (Array.isArray(entry) ? entry : []);
+        metas.forEach((m) => {
+            const raw = String(m?.nama || '').trim();
+            if (!raw) return;
+            const normKey = raw.toUpperCase().replace(/\s+/g, ' ');
+            if (!namesMap.has(normKey)) {
+                namesMap.set(normKey, raw);
+            }
+        });
+    });
+    return Array.from(namesMap.values()).sort((a, b) => a.localeCompare(b, 'id'));
+}
+window.getPantauLiveOnlineNames = getPantauLiveOnlineNames;
+
+function applyPantauPresenceState(rawState) {
+    _pantauPresenceState = (rawState && typeof rawState === 'object') ? { ...rawState } : {};
+    if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
+}
+
+function applyPantauPresenceDiff(diff) {
+    if (!diff || typeof diff !== 'object') return;
+    const next = { ...(_pantauPresenceState || {}) };
+    if (diff.joins && typeof diff.joins === 'object') {
+        Object.keys(diff.joins).forEach((k) => {
+            const joinMetas = Array.isArray(diff.joins[k]?.metas) ? diff.joins[k].metas : [];
+            const prevMetas = Array.isArray(next[k]?.metas) ? next[k].metas : [];
+            const byRef = new Map();
+            prevMetas.forEach((m, idx) => byRef.set(m?.phx_ref || `p_${idx}`, m));
+            joinMetas.forEach((m, idx) => byRef.set(m?.phx_ref || `j_${idx}`, m));
+            next[k] = { metas: Array.from(byRef.values()) };
+        });
+    }
+    if (diff.leaves && typeof diff.leaves === 'object') {
+        Object.keys(diff.leaves).forEach((k) => {
+            const leaveMetas = Array.isArray(diff.leaves[k]?.metas) ? diff.leaves[k].metas : [];
+            const leaveRefs = new Set(leaveMetas.map(m => m?.phx_ref).filter(Boolean));
+            const prevMetas = Array.isArray(next[k]?.metas) ? next[k].metas : [];
+            if (!leaveRefs.size) {
+                delete next[k];
+            } else {
+                const kept = prevMetas.filter(m => !leaveRefs.has(m?.phx_ref));
+                if (kept.length) next[k] = { metas: kept };
+                else delete next[k];
+            }
+        });
+    }
+    _pantauPresenceState = next;
+    if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
+}
 
 function nextRtRef() {
     _pantauRtRefSeq += 1;
@@ -4831,9 +4963,21 @@ function handleRealtimeMessage(rawData) {
     if (msg.event === 'phx_reply') {
         if (msg.topic === PANTAU_RT_BROADCAST_TOPIC && msg.payload?.status === 'ok') {
             _pantauRtBroadcastJoined = true;
+            _pantauPresenceLastTracked = '';
+            trackPantauRealtimePresence(true);
         } else if (msg.topic === PANTAU_RT_DB_TOPIC && msg.payload?.status === 'error') {
             downgradeRealtimeDbTierAndRejoin();
         }
+        return;
+    }
+
+    // 1B. Realtime Presence (Live Online Users — nol beban database)
+    if (msg.topic === PANTAU_RT_BROADCAST_TOPIC && msg.event === 'presence_state') {
+        applyPantauPresenceState(msg.payload);
+        return;
+    }
+    if (msg.topic === PANTAU_RT_BROADCAST_TOPIC && msg.event === 'presence_diff') {
+        applyPantauPresenceDiff(msg.payload);
         return;
     }
 
@@ -5005,6 +5149,13 @@ function closeRealtimeSocketOnly() {
     }
     _pantauRtConnected = false;
     _pantauRtBroadcastJoined = false;
+    _pantauPresenceLastTracked = '';
+    if (_pantauPresenceRetryTimer) {
+        clearTimeout(_pantauPresenceRetryTimer);
+        _pantauPresenceRetryTimer = null;
+    }
+    _pantauPresenceState = {};
+    if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
     if (_pantauRtSocket) {
         try {
             _pantauRtSocket.onclose = null;
@@ -5055,14 +5206,14 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
             stopRealtimeFallbackPoller();
             const cfg = getPantauSeConfig();
 
-            // Topic 1: Broadcast Realtime (selalu aktif instan <100ms)
+            // Topic 1: Broadcast Realtime + Presence (selalu aktif instan <100ms, 0 beban database)
             sendRtFrame({
                 topic: PANTAU_RT_BROADCAST_TOPIC,
                 event: 'phx_join',
                 payload: {
                     config: {
                         broadcast: { ack: false, self: false },
-                        presence: { key: '' }
+                        presence: { key: _pantauRtClientId }
                     },
                     access_token: cfg.SUPABASE_ANON_KEY
                 },
@@ -5077,7 +5228,7 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
             // Catch-up otomatis saat socket tersambung kembali setelah terputus / bangun dari sleep
             if (_pantauRtHasJoinedOnce && _pantauRtWasDisconnected) {
                 _pantauRtWasDisconnected = false;
-                syncForegroundCatchupFromSupabase('ws_reconnect', true).catch(() => { });
+                syncForegroundCatchupFromSupabase('ws_reconnect', false).catch(() => { });
             } else {
                 _pantauRtWasDisconnected = false;
             }
