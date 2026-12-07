@@ -5032,7 +5032,7 @@ async function pushRentalBibRowToSupabase(rec, options = {}) {
             hm_akhir: Number(rec.hm_akhir || 0),
             total_hm: Number(rec.total_hm || 0),
             hm_charge: Number(rec.hm_charge || 0),
-            rental_rate: Math.round(Number(rec.rental_rate || 0)),
+            rental_rate: Math.max(0, Number(rec.rental_rate || 0)),
             total: Math.round(Number(rec.total || 0)),
             job: rec.job || '',
             operator: rec.operator || '',
@@ -5160,7 +5160,7 @@ function commitRentalInlineField(inputEl) {
             hm_akhir: Number(merged.hm_akhir || 0),
             total_hm: Number(merged.total_hm || 0),
             hm_charge: Number(merged.hm_charge || 0),
-            rental_rate: Math.round(Number(merged.rental_rate || lookupRentalRateForUnit(merged.no_unit) || 0)),
+            rental_rate: Math.max(0, Number(merged.rental_rate || lookupRentalRateForUnit(merged.no_unit) || 0)),
             total: Number(merged.total || 0),
             job: merged.job || '-',
             operator: merged.operator || '-',
@@ -5196,7 +5196,7 @@ function commitRentalInlineField(inputEl) {
 
     if (!targetRec.rental_rate) {
         const masterRate = lookupRentalRateForUnit(targetRec.no_unit);
-        if (masterRate > 0) targetRec.rental_rate = Math.round(masterRate);
+        if (masterRate > 0) targetRec.rental_rate = masterRate;
     }
     targetRec.total = Math.round(Number(targetRec.hm_charge || 0) * Number(targetRec.rental_rate || 0));
 
@@ -5466,6 +5466,8 @@ function openRentalDetailModal(id) {
     setVal('rental-hm-awal', Number(rec.hm_awal).toFixed(2));
     setVal('rental-hm-akhir', Number(rec.hm_akhir).toFixed(2));
     setVal('rental-hm-charge', Number(rec.hm_charge).toFixed(2));
+    const rentalRateInputEl = document.getElementById('rental-rate');
+    if (rentalRateInputEl) rentalRateInputEl.setAttribute('step', 'any');
     setVal('rental-rate', String(rec.rental_rate ?? 0));
     setVal('rental-job', rec.job);
     setVal('rental-operator', rec.operator);
@@ -5537,7 +5539,7 @@ function handleRentalSubmit(event) {
         hm_akhir: Number(hmAkhir.toFixed(2)),
         total_hm: totalHm,
         hm_charge: Number(hmCharge.toFixed(2)),
-        rental_rate: Math.round(rentalRate),
+        rental_rate: Math.max(0, Number(rentalRate || 0)),
         total,
         job,
         operator,

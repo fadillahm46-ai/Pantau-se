@@ -4828,6 +4828,7 @@ function togglePureAdminOnlineDropdown(ev) {
 
     document.body.appendChild(dd);
     renderPureAdminOnlineDropdownContent();
+    if (typeof requestPantauPresencePing === 'function') requestPantauPresencePing();
 
     window._pureAdminOnlineDocClickBound = () => closePureAdminOnlineDropdown();
     setTimeout(() => {

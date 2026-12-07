@@ -10047,18 +10047,22 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
             document.getElementById('master-perusahaan-nama').value = item.keterangan || '';
         }
     } else if (type === 'unit') {
+        const hmRateInp = document.getElementById('master-unit-hm-rate');
+        const rentalRateInp = document.getElementById('master-unit-rental-rate');
+        if (hmRateInp) hmRateInp.setAttribute('step', 'any');
+        if (rentalRateInp) rentalRateInp.setAttribute('step', 'any');
         if (editId) {
             const item = komisioningState.find(u => Number(u.id) === Number(editId));
             if (item) {
                 document.getElementById('master-unit-no').value = item.no_unit;
                 document.getElementById('master-unit-type').value = item.model_tipe || '';
                 document.getElementById('master-unit-kategori').value = getUnitCategoryGroup(item.no_unit, item.model_tipe, item.kategori_unit);
-                document.getElementById('master-unit-hm-rate').value = String(item.hm_rate ?? 8);
-                document.getElementById('master-unit-rental-rate').value = String(item.rental_rate ?? 0);
+                if (hmRateInp) hmRateInp.value = String(item.hm_rate ?? 8);
+                if (rentalRateInp) rentalRateInp.value = String(item.rental_rate ?? 0);
             }
         } else {
-            document.getElementById('master-unit-hm-rate').value = '8';
-            document.getElementById('master-unit-rental-rate').value = '0';
+            if (hmRateInp) hmRateInp.value = '8';
+            if (rentalRateInp) rentalRateInp.value = '0';
         }
     } else if (type === 'kode-roster') {
         populateMasterKodeUnitDatalist();
@@ -10189,7 +10193,8 @@ function handleMasterItemSubmit(event) {
         const modelTipe = document.getElementById('master-unit-type').value.trim();
         const kategoriUnit = document.getElementById('master-unit-kategori').value || 'lifting';
         const hmRate = Math.max(0, parseFloat(document.getElementById('master-unit-hm-rate').value) || 0);
-        const rentalRate = Math.max(0, Math.round(parseFloat(document.getElementById('master-unit-rental-rate').value) || 0));
+        const rawRentalVal = String(document.getElementById('master-unit-rental-rate').value || '').replace(',', '.');
+        const rentalRate = Math.max(0, parseFloat(rawRentalVal) || 0);
         if (!noUnit || !modelTipe) { showToast('Nama/No Unit dan Type Unit wajib diisi.', 'error'); return; }
 
         const dup = komisioningState.some(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(noUnit) && Number(u.id) !== editId);

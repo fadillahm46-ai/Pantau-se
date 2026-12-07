@@ -4076,6 +4076,35 @@ function getPantauPresenceTrackPayload() {
 
 let _pantauPresenceLastTracked = '';
 let _pantauPresenceRetryTimer = null;
+const _pantauBroadcastPeers = new Map(); // clientId -> { nama, ts }
+const PANTAU_BROADCAST_PEER_TTL_MS = 75000;
+
+function emitPresenceBroadcast(evName, extra = {}) {
+    if (!_pantauRtBroadcastJoined || !_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
+    return sendRtFrame({
+        topic: PANTAU_RT_BROADCAST_TOPIC,
+        event: 'broadcast',
+        payload: {
+            type: 'broadcast',
+            event: evName,
+            payload: {
+                senderId: _pantauRtClientId,
+                ts: Date.now(),
+                ...extra
+            }
+        },
+        ref: nextRtRef()
+    });
+}
+
+function requestPantauPresencePing() {
+    const me = getPantauPresenceTrackPayload();
+    if (me && me.nama) {
+        _pantauBroadcastPeers.set(_pantauRtClientId, { nama: me.nama, ts: Date.now() });
+    }
+    emitPresenceBroadcast('pantau_presence_ping', { nama: me?.nama || '' });
+}
+window.requestPantauPresencePing = requestPantauPresencePing;
 
 function trackPantauRealtimePresence(force = false) {
     if (!_pantauRtBroadcastJoined || !_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
@@ -4090,9 +4119,12 @@ function trackPantauRealtimePresence(force = false) {
         return false;
     }
     const sig = `${payload.nama}|${payload.clientId}`;
+    _pantauBroadcastPeers.set(_pantauRtClientId, { nama: payload.nama, ts: Date.now() });
     if (!force && _pantauPresenceLastTracked === sig) return true;
     _pantauPresenceLastTracked = sig;
-    return sendRtFrame({
+
+    // Layer 1: Native Supabase Realtime Presence track
+    sendRtFrame({
         topic: PANTAU_RT_BROADCAST_TOPIC,
         event: 'presence',
         payload: {
@@ -4102,6 +4134,14 @@ function trackPantauRealtimePresence(force = false) {
         },
         ref: nextRtRef()
     });
+
+    // Layer 2: Broadcast hello (instan ke seluruh perangkat online & Pure Admin)
+    emitPresenceBroadcast('pantau_presence_hello', {
+        nama: payload.nama,
+        wantReply: isPureBuiltInAdminSession()
+    });
+    if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
+    return true;
 }
 window.trackPantauRealtimePresence = trackPantauRealtimePresence;
 
@@ -4121,17 +4161,40 @@ window.untrackPantauRealtimePresence = untrackPantauRealtimePresence;
 
 function getPantauLiveOnlineNames() {
     const namesMap = new Map();
+    const now = Date.now();
+
+    // 1. Dari Native Supabase Presence
     Object.values(_pantauPresenceState || {}).forEach((entry) => {
         const metas = Array.isArray(entry?.metas) ? entry.metas : (Array.isArray(entry) ? entry : []);
         metas.forEach((m) => {
             const raw = String(m?.nama || '').trim();
             if (!raw) return;
             const normKey = raw.toUpperCase().replace(/\s+/g, ' ');
-            if (!namesMap.has(normKey)) {
-                namesMap.set(normKey, raw);
-            }
+            if (!namesMap.has(normKey)) namesMap.set(normKey, raw);
         });
     });
+
+    // 2. Gabungkan dengan Broadcast Live Peers (bersihkan yang sudah kedaluwarsa)
+    _pantauBroadcastPeers.forEach((val, cid) => {
+        if (cid !== _pantauRtClientId && (now - Number(val?.ts || 0)) > PANTAU_BROADCAST_PEER_TTL_MS) {
+            _pantauBroadcastPeers.delete(cid);
+            return;
+        }
+        const raw = String(val?.nama || '').trim();
+        if (!raw) return;
+        const normKey = raw.toUpperCase().replace(/\s+/g, ' ');
+        if (!namesMap.has(normKey)) namesMap.set(normKey, raw);
+    });
+
+    // Pastikan diri sendiri yang sedang login selalu tercatat saat socket terbuka
+    if (_pantauRtConnected) {
+        const me = getPantauPresenceTrackPayload();
+        if (me?.nama) {
+            const normKey = me.nama.toUpperCase().replace(/\s+/g, ' ');
+            if (!namesMap.has(normKey)) namesMap.set(normKey, me.nama);
+        }
+    }
+
     return Array.from(namesMap.values()).sort((a, b) => a.localeCompare(b, 'id'));
 }
 window.getPantauLiveOnlineNames = getPantauLiveOnlineNames;
@@ -4991,8 +5054,27 @@ function handleRealtimeMessage(rawData) {
 
     // 3. Saluran Broadcast Realtime (instan <100ms antar perangkat tanpa butuh SQL publication)
     if (msg.event === 'broadcast' && msg.topic === PANTAU_RT_BROADCAST_TOPIC) {
+        const bcEvent = String(msg.payload?.event || '');
         const inner = msg.payload?.payload || msg.payload;
         if (!inner || inner.senderId === _pantauRtClientId) return;
+
+        if (bcEvent === 'pantau_presence_hello' || bcEvent === 'pantau_presence_pong' || bcEvent === 'pantau_presence_ping') {
+            if (inner.nama) {
+                _pantauBroadcastPeers.set(String(inner.senderId), { nama: String(inner.nama).trim(), ts: Date.now() });
+                if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
+            }
+            if (bcEvent === 'pantau_presence_ping' || (bcEvent === 'pantau_presence_hello' && inner.wantReply)) {
+                const me = getPantauPresenceTrackPayload();
+                if (me?.nama) emitPresenceBroadcast('pantau_presence_pong', { nama: me.nama });
+            }
+            return;
+        }
+        if (bcEvent === 'pantau_presence_bye') {
+            _pantauBroadcastPeers.delete(String(inner.senderId));
+            if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
+            return;
+        }
+
         applyRealtimeTableEvent(inner.table, inner.op, inner.data, null, 'broadcast');
         return;
     }
@@ -5147,6 +5229,9 @@ function closeRealtimeSocketOnly() {
         clearTimeout(_pantauRtReconnectTimer);
         _pantauRtReconnectTimer = null;
     }
+    if (_pantauRtBroadcastJoined && _pantauRtSocket && _pantauRtSocket.readyState === WebSocket.OPEN) {
+        emitPresenceBroadcast('pantau_presence_bye', {});
+    }
     _pantauRtConnected = false;
     _pantauRtBroadcastJoined = false;
     _pantauPresenceLastTracked = '';
@@ -5155,6 +5240,7 @@ function closeRealtimeSocketOnly() {
         _pantauPresenceRetryTimer = null;
     }
     _pantauPresenceState = {};
+    _pantauBroadcastPeers.clear();
     if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
     if (_pantauRtSocket) {
         try {
@@ -5213,7 +5299,7 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
                 payload: {
                     config: {
                         broadcast: { ack: false, self: false },
-                        presence: { key: _pantauRtClientId }
+                        presence: { enabled: true, key: _pantauRtClientId }
                     },
                     access_token: cfg.SUPABASE_ANON_KEY
                 },
@@ -5245,6 +5331,12 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
                     return;
                 }
                 sendRtFrame({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRtRef() });
+                // Perbarui timestamp peer aktif di saluran Broadcast untuk Pure Admin
+                const mePayload = getPantauPresenceTrackPayload();
+                if (mePayload?.nama) {
+                    _pantauBroadcastPeers.set(_pantauRtClientId, { nama: mePayload.nama, ts: Date.now() });
+                    emitPresenceBroadcast('pantau_presence_pong', { nama: mePayload.nama });
+                }
             }, PANTAU_RT_HEARTBEAT_MS);
         };
 
