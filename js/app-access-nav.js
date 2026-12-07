@@ -2087,7 +2087,7 @@ function toggleProfilDocPhotoAccordion(mpId, docKey) {
     const nextKey = window.__activeProfilDocPhotoKey === docKey ? null : docKey;
     window.__activeProfilDocPhotoKey = nextKey;
 
-    const host = document.getElementById('profil-host');
+    const host = document.getElementById('profil-content-host') || document.getElementById('profil-host');
     if (!host) return;
     const mp = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState))
         ? manpowerState.find(m => Number(m.id) === Number(mpId))

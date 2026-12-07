@@ -11,9 +11,9 @@
     --glass-text-secondary: #52525B;
     --glass-text-muted: #71717A;
 
-    /* Sidebar Dimensions (Desktop Auto-Collapse Icon Rail -> Hover Expand) */
-    --sidebar-collapsed-w: 76px;
-    --sidebar-expanded-w: 248px;
+    /* Sidebar Dimensions (Desktop Auto-Collapse Icon Rail -> Hover Expand, 30% Lebih Ramping) */
+    --sidebar-collapsed-w: 58px;
+    --sidebar-expanded-w: 174px;
 
     /* Elevation Tiers — Pure Porcelain Glossy Surfaces */
     --glass-shell-bg: rgba(246, 247, 249, 0.84);
@@ -218,6 +218,9 @@ body.theme-glass.sidebar-pinned-open #desktop-sidebar {
 body.theme-glass #desktop-sidebar .sidebar-brand-header {
     border-bottom-color: var(--glass-divider);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0) 100%);
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 4px;
     transition: padding 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -268,7 +271,7 @@ body.theme-glass #desktop-sidebar .sidebar-brand-full {
 }
 
 body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-brand-full {
-    max-width: 152px;
+    max-width: 112px;
     opacity: 1;
     transform: translateX(0);
     pointer-events: auto;
@@ -7008,4 +7011,40 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-role-badge.
 
 #info-lightbox-drive-link {
     display: none !important;
+}
+
+/* Sidebar Desktop Ramping 30% (174px) tanpa mengubah ukuran font & logo */
+body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-nav-scroll,
+body.theme-glass.sidebar-pinned-open #desktop-sidebar .sidebar-nav-scroll {
+    padding-left: 6px;
+    padding-right: 6px;
+}
+
+body.theme-glass #desktop-sidebar.is-sidebar-expanded .nav-sidebar-item,
+body.theme-glass.sidebar-pinned-open #desktop-sidebar .nav-sidebar-item {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+body.theme-glass #desktop-sidebar.is-sidebar-expanded .nav-sidebar-item > span.flex,
+body.theme-glass.sidebar-pinned-open #desktop-sidebar .nav-sidebar-item > span.flex {
+    gap: 7px;
+}
+
+body.theme-glass #desktop-sidebar [id$="-submenu"] {
+    margin-left: 8px;
+    padding-left: 6px;
+}
+
+body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-footer-wrap,
+body.theme-glass.sidebar-pinned-open #desktop-sidebar .sidebar-footer-wrap {
+    padding-left: 6px;
+    padding-right: 6px;
+}
+
+body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-footer-card,
+body.theme-glass.sidebar-pinned-open #desktop-sidebar .sidebar-footer-card {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 6px;
 }
