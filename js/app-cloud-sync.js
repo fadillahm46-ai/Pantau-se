@@ -84,22 +84,36 @@ function sanitizeSafeMediaUrl(url) {
 
 function sanitizeMediaLinksMap(rawMap) {
     if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return {};
-    const clean = {};
-    Object.keys(rawMap).forEach((docKey) => {
-        const entry = rawMap[docKey];
-        if (!entry || typeof entry !== 'object') return;
-        const viewUrl = sanitizeSafeMediaUrl(entry.viewUrl || entry.view_url || '');
-        const driveUrl = sanitizeSafeMediaUrl(entry.driveUrl || entry.drive_url || '');
-        const mediaCode = String(entry.mediaCode || entry.media_code || '').trim();
-        const fileId = String(entry.fileId || entry.file_id || '').trim();
-        const fileName = String(entry.fileName || entry.file_name || '').trim();
-        if (!viewUrl && !driveUrl && !mediaCode && !fileId) return;
-        clean[docKey] = {
+    const sanitizeSingle = (item) => {
+        if (!item || typeof item !== 'object') return null;
+        const viewUrl = sanitizeSafeMediaUrl(item.viewUrl || item.view_url || '');
+        const driveUrl = sanitizeSafeMediaUrl(item.driveUrl || item.drive_url || '');
+        const mediaCode = String(item.mediaCode || item.media_code || '').trim();
+        const fileId = String(item.fileId || item.file_id || '').trim();
+        const fileName = String(item.fileName || item.file_name || '').trim();
+        const mimeType = String(item.mimeType || item.mime_type || '').trim();
+        if (!viewUrl && !driveUrl && !mediaCode && !fileId) return null;
+        return {
             mediaCode,
             fileId,
             viewUrl: viewUrl || driveUrl,
             driveUrl: driveUrl || viewUrl,
-            fileName
+            fileName,
+            ...(mimeType ? { mimeType } : {})
+        };
+    };
+
+    const clean = {};
+    Object.keys(rawMap).forEach((docKey) => {
+        const entry = rawMap[docKey];
+        if (!entry || typeof entry !== 'object') return;
+        const rawPhotos = Array.isArray(entry.photos) ? entry.photos : [];
+        const cleanPhotos = rawPhotos.map(sanitizeSingle).filter(Boolean).slice(0, 3);
+        const primary = cleanPhotos[0] || sanitizeSingle(entry);
+        if (!primary) return;
+        clean[docKey] = {
+            ...primary,
+            ...(cleanPhotos.length > 0 ? { photos: cleanPhotos } : {})
         };
     });
     return clean;

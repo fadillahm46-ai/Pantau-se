@@ -1021,7 +1021,7 @@ function renderGlobalSearchResults() {
                 : { icon: 'fa-arrow-up-right-from-square', bg: 'bg-teal-50', text: 'text-teal-600', border: 'border-teal-200/80' };
             const idSafe = escapeJsString(item.id);
             return `
-                <button type="button" onclick="openQuickMenuLinkUrl('${idSafe}')"
+                <button type="button" onclick="openQuickMenuLinkUrl('${idSafe}', true)"
                     class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-white hover:bg-teal-50/60 active:scale-[0.99] border border-gray-200 hover:border-teal-300 text-left transition-all shadow-2xs">
                     <div class="flex items-center gap-3 min-w-0 flex-1">
                         <span class="w-10 h-10 rounded-xl ${meta.bg} ${meta.text} border ${meta.border} flex items-center justify-center shrink-0">

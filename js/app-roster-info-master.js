@@ -8844,9 +8844,106 @@ async function deleteQuickMenuLink(linkId) {
     }
 }
 
-function openQuickMenuLinkUrl(linkId) {
+function showPermitStillSafeModal(titleText, messageText, detailText = '') {
+    const existing = document.getElementById('modal-permit-safe-info');
+    if (existing) existing.remove();
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-permit-safe-info';
+    overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+    overlay.style.background = isDark ? 'rgba(8, 9, 12, 0.72)' : 'rgba(15, 23, 42, 0.45)';
+    overlay.style.backdropFilter = 'blur(8px)';
+    overlay.style.webkitBackdropFilter = 'blur(8px)';
+
+    const cardBg = isDark
+        ? 'linear-gradient(155deg, rgba(36, 36, 40, 0.96) 0%, rgba(24, 24, 27, 0.98) 100%)'
+        : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(226, 232, 240, 0.95)';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const msgColor = isDark ? '#D4D4D8' : '#475569';
+    const detailBg = isDark ? 'rgba(16, 185, 129, 0.12)' : '#ECFDF5';
+    const detailBorder = isDark ? 'rgba(16, 185, 129, 0.28)' : '#A7F3D0';
+    const detailColor = isDark ? '#6EE7B7' : '#047857';
+    const btnBg = isDark ? 'rgba(255, 255, 255, 0.12)' : '#0F172A';
+    const btnBorder = isDark ? 'rgba(255, 255, 255, 0.20)' : '#0F172A';
+
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[340px] rounded-2xl p-5 shadow-2xl" style="background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="flex flex-col items-center text-center">
+                <div class="w-11 h-11 rounded-full flex items-center justify-center mb-3" style="background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.32);color:#10B981;">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 2.5L4.5 5.7v5.4c0 4.8 3.2 9.1 7.5 10.4 4.3-1.3 7.5-5.6 7.5-10.4V5.7L12 2.5z"/>
+                        <path d="M9 12.2l2.1 2.1 4.2-4.4"/>
+                    </svg>
+                </div>
+                <h3 class="text-[15px] font-bold leading-snug" style="color:${titleColor};">${escapeHtml(titleText)}</h3>
+                <p class="mt-1.5 text-[12.5px] leading-relaxed" style="color:${msgColor};">${escapeHtml(messageText)}</p>
+                ${detailText ? `<div class="mt-3 w-full px-3 py-2 rounded-xl text-[11.5px] font-semibold font-mono" style="background:${detailBg};border:1px solid ${detailBorder};color:${detailColor};">${escapeHtml(detailText)}</div>` : ''}
+            </div>
+            <button type="button" data-close-permit-safe="1" class="mt-4 w-full py-2.5 px-4 rounded-xl text-[12.5px] font-bold text-white transition active:scale-[0.98] cursor-pointer" style="background:${btnBg};border:1px solid ${btnBorder};">Mengerti</button>
+        </div>
+    `;
+
+    const closeModal = () => overlay.remove();
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay || e.target.closest('[data-close-permit-safe]')) closeModal();
+    });
+    document.body.appendChild(overlay);
+}
+
+function openQuickMenuLinkUrl(linkId, fromManpowerMenu = false) {
     const idStr = String(linkId || '');
     if (PERMIT_LINK_DOC_KEYS.includes(idStr)) {
+        if (fromManpowerMenu) {
+            const docLabel = idStr === 'PERMIT_BIB' ? 'Permit BIB' : 'Permit TIA';
+            const mp = (typeof getActiveRegisteredManpowerForNotif === 'function')
+                ? getActiveRegisteredManpowerForNotif()
+                : null;
+            if (mp) {
+                const allowedDocs = typeof getAllowedDocsForRole === 'function' ? getAllowedDocsForRole(mp.jabatan) : [];
+                if (Array.isArray(allowedDocs) && allowedDocs.length > 0 && !allowedDocs.includes(idStr)) {
+                    showPermitStillSafeModal(
+                        `${docLabel} Tidak Diwajibkan`,
+                        `Dokumen ${docLabel} tidak termasuk persyaratan untuk jabatan Anda saat ini.`
+                    );
+                    return;
+                }
+                const dt = mp.docs?.[idStr] || '';
+                const ev = typeof evaluateDocumentStatus === 'function' ? evaluateDocumentStatus(idStr, dt) : null;
+                const isDueForRenewal = Boolean(ev && ['warning', 'kritis', 'mati'].includes(ev.level));
+
+                if (isDueForRenewal) {
+                    if (typeof navigateTo === 'function') navigateTo('profil');
+                    if (typeof showToast === 'function') {
+                        showToast(`${docLabel} sudah masuk masa pengajuan — lanjutkan pengajuan bertahap di halaman Profil.`, 'info');
+                    }
+                    setTimeout(() => {
+                        const docRow = document.querySelector(`#profil-content-host [data-profil-doc-key="${idStr}"]`);
+                        if (docRow && typeof docRow.scrollIntoView === 'function') {
+                            docRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    }, 180);
+                    return;
+                }
+
+                if (ev && ev.level === 'aman') {
+                    const formattedDate = (typeof formatDateID === 'function' && dt) ? formatDateID(dt) : dt;
+                    showPermitStillSafeModal(
+                        `${docLabel} Masih Aman`,
+                        `Masa berlaku ${docLabel} Anda masih aman dan belum memasuki masa peringatan pengajuan perpanjangan.`,
+                        `Berlaku s.d. ${formattedDate} (${ev.subText || ''})`
+                    );
+                    return;
+                }
+
+                // Jika tanggal dokumen belum diisi, arahkan ke Profil untuk cek/pengajuan
+                if (typeof navigateTo === 'function') navigateTo('profil');
+                if (typeof showToast === 'function') {
+                    showToast(`Silakan periksa status ${docLabel} Anda di halaman Profil.`, 'info');
+                }
+                return;
+            }
+        }
         openMasterDocLinkTest(idStr);
         return;
     }

@@ -4492,66 +4492,159 @@ function formatWaHref(kontak) {
     return `https://wa.me/${digits}`;
 }
 
+function getDocMediaPhotosList(mediaObj) {
+    if (!mediaObj || typeof mediaObj !== 'object') return [];
+    const pickValid = (item) => {
+        if (!item || typeof item !== 'object') return null;
+        const src = item.viewUrl || item.driveUrl || item._localPreviewUrl || '';
+        if (!src) return null;
+        return item;
+    };
+    if (Array.isArray(mediaObj.photos) && mediaObj.photos.length > 0) {
+        return mediaObj.photos.map(pickValid).filter(Boolean).slice(0, 3);
+    }
+    const single = pickValid(mediaObj);
+    return single ? [single] : [];
+}
+
+function extractDriveFileIdFromUrl(url) {
+    const s = String(url || '').trim();
+    if (!s) return '';
+    const m1 = s.match(/\/d\/([A-Za-z0-9_-]{10,})/);
+    if (m1) return m1[1];
+    const m2 = s.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+    if (m2) return m2[1];
+    return '';
+}
+
+function downloadManpowerDocPhoto(event, rawUrl, rawFileId = '', rawFileName = 'dokumen.jpg') {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const cleanUrl = String(rawUrl || '').trim();
+    if (!cleanUrl) return;
+    const fileId = String(rawFileId || '').trim() || extractDriveFileIdFromUrl(cleanUrl);
+    const dlUrl = fileId
+        ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`
+        : cleanUrl;
+
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = String(rawFileName || 'dokumen.jpg');
+    if (/^https?:\/\//i.test(dlUrl)) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+    }
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
+window.downloadManpowerDocPhoto = downloadManpowerDocPhoto;
+
 function buildDocPhotoAccordionContentHtml(mp, docKey, docLabel, docDate, contextScope = 'mp-detail') {
     const mediaObj = mp?.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
-    const imgSrc = mediaObj?.viewUrl || mediaObj?.driveUrl || mediaObj?._localPreviewUrl || '';
-    const driveUrl = mediaObj?.driveUrl || '';
-    const fileName = mediaObj?.fileName || '';
-    const isPdfMedia = Boolean(imgSrc && (
-        /pdf/i.test(String(mediaObj?.mimeType || ''))
-        || /\.pdf$/i.test(fileName)
-        || /^data:application\/pdf/i.test(imgSrc)
-    ));
+    const photos = getDocMediaPhotosList(mediaObj);
+    const hasAny = photos.length > 0;
     const safeScope = String(contextScope || 'mp-detail').replace(/[^a-z0-9_-]/gi, '');
     const safeKey = String(docKey || '').replace(/[^a-z0-9_-]/gi, '');
     const inputId = `mp-doc-desktop-input-${safeScope}-${safeKey}`;
+    const uploadKey = `${Number(mp?.id)}::${docKey}`;
+    const uploadProg = (window.__mpDocUploadProgressMap && window.__mpDocUploadProgressMap[uploadKey]) || null;
+    const isUploading = Boolean(uploadProg && uploadProg.active);
+
+    const gridColsCls = photos.length === 1
+        ? 'grid-cols-1'
+        : (photos.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3');
+
+    const galleryHtml = hasAny
+        ? `<div class="grid ${gridColsCls} gap-2">
+            ${photos.map((ph, idx) => {
+                const imgSrc = ph.viewUrl || ph.driveUrl || ph._localPreviewUrl || '';
+                const driveUrl = ph.driveUrl || '';
+                const fileId = ph.fileId || '';
+                const fileName = ph.fileName || `${docLabel}_${idx + 1}.jpg`;
+                const isPdfMedia = Boolean(imgSrc && (
+                    /pdf/i.test(String(ph.mimeType || ''))
+                    || /\.pdf$/i.test(fileName)
+                    || /^data:application\/pdf/i.test(imgSrc)
+                ));
+                const dlTarget = driveUrl || imgSrc;
+                if (isPdfMedia) {
+                    return `
+                        <div class="py-3 px-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2 col-span-full">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                                    <i class="fa-solid fa-file-pdf text-sm"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(fileName)}</p>
+                                    <p class="text-[10px] text-gray-500">Dokumen PDF tersimpan</p>
+                                </div>
+                            </div>
+                            <button type="button"
+                                onclick="downloadManpowerDocPhoto(event, '${escapeJsString(dlTarget)}', '${escapeJsString(fileId)}', '${escapeJsString(fileName)}')"
+                                title="Download dokumen"
+                                class="w-8 h-8 rounded-lg bg-white border border-gray-200 hover:border-teal-300 text-teal-700 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors">
+                                <i class="fa-solid fa-download text-xs"></i>
+                            </button>
+                        </div>
+                    `;
+                }
+                const heightCls = photos.length === 1 ? 'max-h-52' : 'h-32 sm:h-36';
+                return `
+                    <div class="relative group rounded-xl overflow-hidden border border-gray-200 bg-white">
+                        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docLabel)} ${idx + 1}"
+                            onclick="if(typeof openPermitProofLightbox==='function') openPermitProofLightbox('${escapeJsString(imgSrc)}', '${escapeJsString(`${docLabel}${photos.length > 1 ? ` (${idx + 1}/${photos.length})` : ''}`)}')"
+                            class="w-full ${heightCls} object-contain bg-white cursor-zoom-in">
+                        <button type="button"
+                            onclick="downloadManpowerDocPhoto(event, '${escapeJsString(dlTarget)}', '${escapeJsString(fileId)}', '${escapeJsString(fileName)}')"
+                            title="Download foto"
+                            class="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/25 inline-flex items-center justify-center shadow-xs cursor-pointer transition-colors">
+                            <i class="fa-solid fa-download text-[11px]"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('')}
+        </div>`
+        : `
+            <div class="py-4 px-3 rounded-xl border border-dashed border-gray-200 bg-white text-center">
+                <i class="fa-regular fa-image text-lg text-gray-300 mb-1"></i>
+                <p class="text-[11px] text-gray-400">Foto dokumen ${escapeHtml(docLabel)} belum diunggah.</p>
+            </div>
+        `;
+
+    const uploadingBannerHtml = isUploading ? `
+        <div class="rounded-xl border border-teal-300/70 bg-teal-50/75 px-3 py-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 text-[11px] font-semibold text-teal-800">
+                <span class="inline-flex items-center gap-2 min-w-0">
+                    <i class="fa-solid fa-spinner fa-spin text-teal-600 shrink-0"></i>
+                    <span class="truncate">${escapeHtml(uploadProg.label || 'Proses upload...')}</span>
+                </span>
+                <span class="font-mono text-[10.5px] font-bold shrink-0">${Math.max(5, Math.min(100, Number(uploadProg.percent || 15)))}%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-teal-200/70 overflow-hidden">
+                <div class="h-full rounded-full bg-teal-600 transition-all duration-300" style="width:${Math.max(5, Math.min(100, Number(uploadProg.percent || 15)))}%;"></div>
+            </div>
+        </div>
+    ` : '';
 
     return `
         <div class="rounded-xl border border-teal-200/80 bg-gray-50/70 p-3 space-y-2.5">
-            ${imgSrc ? (isPdfMedia ? `
-                <div class="py-3 px-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2.5">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                            <i class="fa-solid fa-file-pdf text-sm"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(fileName || `${docLabel}.pdf`)}</p>
-                            <p class="text-[10px] text-gray-500">Dokumen PDF tersimpan</p>
-                        </div>
-                    </div>
-                    <a href="${escapeHtml(driveUrl || imgSrc)}" target="_blank" rel="noopener noreferrer"
-                       class="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-teal-300 text-[10.5px] font-semibold text-teal-700 shrink-0">
-                        Buka PDF
-                    </a>
-                </div>
-            ` : `
-                <div class="rounded-xl overflow-hidden border border-gray-200 bg-white">
-                    <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(docLabel)}" class="w-full max-h-52 object-contain bg-white">
-                </div>
-            `) : `
-                <div class="py-4 px-3 rounded-xl border border-dashed border-gray-200 bg-white text-center">
-                    <i class="fa-regular fa-image text-lg text-gray-300 mb-1"></i>
-                    <p class="text-[11px] text-gray-400">Foto dokumen ${escapeHtml(docLabel)} belum diunggah.</p>
-                </div>
-            `}
+            ${uploadingBannerHtml}
+            ${galleryHtml}
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">
-                    <button type="button"
+                    <button type="button" ${isUploading ? 'disabled' : ''}
                         onclick="triggerManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}', '${escapeHtml(inputId)}')"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer transition-colors">
-                        <i class="fa-solid fa-cloud-arrow-up"></i>
-                        <span>${imgSrc ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen'}</span>
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-65 disabled:cursor-wait text-white text-[11px] font-semibold cursor-pointer transition-colors">
+                        <i class="fa-solid ${isUploading ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}"></i>
+                        <span>${isUploading ? 'Proses upload...' : (hasAny ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen')}</span>
                     </button>
-                    <input id="${escapeHtml(inputId)}" type="file" accept="image/*,application/pdf,.pdf" class="hidden"
+                    <input id="${escapeHtml(inputId)}" type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden"
                         onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
                 </div>
-                ${driveUrl ? `
-                    <a href="${escapeHtml(driveUrl)}" target="_blank" rel="noopener noreferrer"
-                       class="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:underline">
-                        <i class="fa-brands fa-google-drive"></i>
-                        <span>Buka di Drive</span>
-                    </a>
-                ` : ''}
+                <span class="text-[10px] text-gray-400 font-medium">${hasAny ? `${photos.length}/3 foto` : 'Maks. 3 foto'}</span>
             </div>
         </div>
     `;
@@ -4693,17 +4786,18 @@ function openManpowerDocSourceSheet(mpId, docKey) {
     const labelEl = document.getElementById('mp-doc-source-label');
     if (labelEl) labelEl.textContent = getManpowerDocLabel(docKey);
 
-    const bindInput = (id) => {
+    const bindInput = (id, allowMultiple = false) => {
         const inp = document.getElementById(id);
         if (!inp) return;
+        inp.multiple = Boolean(allowMultiple);
         inp.value = '';
         inp.onchange = (ev) => {
             closeManpowerDocSourceSheet();
             handleManpowerDocPhotoUpload(ev, mpId, docKey);
         };
     };
-    bindInput('mp-doc-mobile-camera-input');
-    bindInput('mp-doc-mobile-doc-input');
+    bindInput('mp-doc-mobile-camera-input', false);
+    bindInput('mp-doc-mobile-doc-input', true);
 
     sheet.classList.remove('hidden');
     sheet.classList.add('flex');
@@ -4765,104 +4859,145 @@ function closeManpowerDocPreview() {
     }
 }
 
+function readDocFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(String(ev.target?.result || ''));
+        reader.onerror = () => reject(new Error('Gagal membaca file.'));
+        reader.readAsDataURL(file);
+    });
+}
+
 async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
-    const file = event.target?.files?.[0];
+    const rawFiles = Array.from(event.target?.files || []);
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (!file || !mp) return;
-    const isImage = /^image\//i.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
-    const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
-    if (!isImage && !isPdf) {
+    if (!rawFiles.length || !mp) return;
+
+    const validFiles = rawFiles.filter(f => {
+        const isImg = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name || '');
+        const isPdf = /^application\/pdf$/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
+        return isImg || isPdf;
+    });
+
+    if (!validFiles.length) {
         showToast('Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.', 'error');
-        event.target.value = '';
+        if (event.target) event.target.value = '';
         return;
     }
 
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-        const dataUrl = String(ev.target?.result || '');
-        if (!dataUrl) return;
-        if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
+    if (validFiles.length > 3) {
+        showToast('Maksimal 3 foto — 3 file pertama yang akan diunggah.', 'info');
+    }
+    const selectedFiles = validFiles.slice(0, 3);
+    if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
 
-        const prevEntry = mp.media_links[docKey] || {};
-        const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
-        const mimeType = file.type || (isPdf ? 'application/pdf' : '');
+    const prevList = getDocMediaPhotosList(mp.media_links[docKey]);
+    const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
+
+    const refreshDocViews = () => {
+        activeManpowerDetailDocKey = docKey;
+        renderManpowerDetailPanel(mp);
+        if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
+            window.__activeProfilDocPhotoKey = docKey;
+            renderProfilSection();
+        }
+    };
+
+    const uploadKey = `${Number(mp.id)}::${docKey}`;
+    const setUploadProgress = (label, percent) => {
+        if (!window.__mpDocUploadProgressMap) window.__mpDocUploadProgressMap = {};
+        window.__mpDocUploadProgressMap[uploadKey] = { active: true, label, percent };
+        refreshDocViews();
+    };
+    const clearUploadProgress = () => {
+        if (window.__mpDocUploadProgressMap) delete window.__mpDocUploadProgressMap[uploadKey];
+    };
+
+    try {
+        setUploadProgress(`Menyiapkan ${selectedFiles.length} foto...`, 10);
+        const prepared = [];
+        for (let i = 0; i < selectedFiles.length; i++) {
+            const file = selectedFiles[i];
+            const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+            const mimeType = file.type || (isPdf ? 'application/pdf' : '');
+            const dataUrl = await readDocFileAsDataUrl(file);
+            if (dataUrl) prepared.push({ file, isPdf, mimeType, dataUrl });
+        }
+        if (!prepared.length) return;
 
         if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
+            // Replace total seluruh foto sebelumnya dengan foto baru
+            const localPhotos = prepared.map(p => ({
+                _localPreviewUrl: p.dataUrl,
+                fileName: p.file.name,
+                mimeType: p.mimeType
+            }));
             mp.media_links[docKey] = {
-                _localPreviewUrl: dataUrl,
-                fileName: file.name,
-                mimeType
+                ...localPhotos[0],
+                photos: localPhotos
             };
-            activeManpowerDetailDocKey = docKey;
-            renderManpowerDetailPanel(mp);
-            if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
-                window.__activeProfilDocPhotoKey = docKey;
-                renderProfilSection();
-            }
+            clearUploadProgress();
+            refreshDocViews();
             showToast('GAS Drive belum aktif — dokumen hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
             return;
         }
 
-        try {
-            showToast(`Mengunggah dokumen ${docKey} ke Google Drive...`, 'info');
+        const uploadedPhotos = [];
+        for (let i = 0; i < prepared.length; i++) {
+            const p = prepared[i];
+            const stepPct = Math.round(18 + (i / prepared.length) * 68);
+            setUploadProgress(`Proses upload foto ${i + 1}/${prepared.length}...`, stepPct);
             const gasRes = await uploadMediaToGas({
-                dataUrl,
-                mimeType,
-                fileName: `${docKey}_${mp.nrp}_${file.name}`,
+                dataUrl: p.dataUrl,
+                mimeType: p.mimeType,
+                fileName: `${docKey}_${mp.nrp}_${i + 1}_${p.file.name}`,
                 module: 'MANPOWER_DOCS',
-                refId: `${mp.nrp}_${docKey}`,
+                refId: `${mp.nrp}_${docKey}_${i + 1}`,
                 nrp: mp.nrp,
-                label: `${docKey} - ${mp.nama}`,
-                oldFileId: prevEntry.fileId || ''
+                label: `${docKey} (${i + 1}/${prepared.length}) - ${mp.nama}`,
+                oldFileId: prevList[i]?.fileId || ''
             });
             const safeView = cleanUrl(gasRes?.viewUrl || gasRes?.driveUrl || '');
             const safeDrive = cleanUrl(gasRes?.driveUrl || '');
             if (!gasRes || !gasRes.ok || (!safeView && !safeDrive)) {
                 throw new Error(gasRes?.error || 'Link Google Drive tidak diterima dari GAS.');
             }
-
-            // Simpan HANYA link Google Drive & kode Spreadsheet (ZERO base64/foto di Supabase)
-            mp.media_links[docKey] = {
+            uploadedPhotos.push({
                 mediaCode: String(gasRes.mediaCode || ''),
                 fileId: String(gasRes.fileId || ''),
-                viewUrl: isPdf ? (safeDrive || safeView) : (safeView || safeDrive),
+                viewUrl: p.isPdf ? (safeDrive || safeView) : (safeView || safeDrive),
                 driveUrl: safeDrive || safeView,
-                fileName: String(gasRes.fileName || file.name),
-                mimeType
-            };
-
-            if (typeof patchManpowerMediaLinksToSupabase === 'function') {
-                await patchManpowerMediaLinksToSupabase(mp.nrp, mp.media_links);
-            } else if (typeof pushManpowerRowsToSupabase === 'function') {
-                await pushManpowerRowsToSupabase([mp]);
-            }
-
-            activeManpowerDetailDocKey = docKey;
-            renderManpowerDetailPanel(mp);
-            if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
-                window.__activeProfilDocPhotoKey = docKey;
-                renderProfilSection();
-            }
-            showToast(`Dokumen ${docKey} tersimpan di Google Drive${gasRes.mediaCode ? ` (${gasRes.mediaCode})` : ''} & link tersinkron.`, 'success');
-        } catch (err) {
-            console.warn('Upload foto dokumen manpower ke GAS Drive gagal:', err);
-            // Preview sementara di perangkat lokal; _localPreviewUrl otomatis dibuang sebelum kirim ke Supabase
-            mp.media_links[docKey] = {
-                ...prevEntry,
-                _localPreviewUrl: dataUrl,
-                fileName: file.name,
-                mimeType
-            };
-            activeManpowerDetailDocKey = docKey;
-            renderManpowerDetailPanel(mp);
-            if (typeof currentSection !== 'undefined' && currentSection === 'profil' && typeof renderProfilSection === 'function') {
-                window.__activeProfilDocPhotoKey = docKey;
-                renderProfilSection();
-            }
-            showToast('Upload ke Google Drive gagal — foto hanya tampil sementara di perangkat ini & TIDAK dikirim ke Supabase.', 'error');
+                fileName: String(gasRes.fileName || p.file.name),
+                mimeType: p.mimeType
+            });
         }
-    };
-    reader.readAsDataURL(file);
+
+        setUploadProgress('Menyimpan & menyinkronkan dokumen...', 92);
+
+        // Replace total foto lama dengan foto baru (walau hanya 1 foto, foto sebelumnya terhapus & tergantikan)
+        mp.media_links[docKey] = {
+            ...uploadedPhotos[0],
+            photos: uploadedPhotos
+        };
+
+        if (typeof patchManpowerMediaLinksToSupabase === 'function') {
+            await patchManpowerMediaLinksToSupabase(mp.nrp, mp.media_links);
+        } else if (typeof pushManpowerRowsToSupabase === 'function') {
+            await pushManpowerRowsToSupabase([mp]);
+        }
+
+        clearUploadProgress();
+        refreshDocViews();
+        showToast(`${uploadedPhotos.length} dokumen ${docKey} tersimpan di Google Drive & tersinkron.`, 'success');
+    } catch (err) {
+        console.warn('Upload foto dokumen manpower ke GAS Drive gagal:', err);
+        clearUploadProgress();
+        refreshDocViews();
+        showToast('Upload ke Google Drive gagal — coba lagi beberapa saat.', 'error');
+    } finally {
+        clearUploadProgress();
+        if (event.target) event.target.value = '';
+    }
 }
 
 function setManpowerSelectValueSmart(elId, rawVal) {
