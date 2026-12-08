@@ -2002,6 +2002,14 @@ function renderProfilSection() {
             const statusCls = ev ? ev.subColor : 'text-gray-400';
             const docLabel = docLabels[docKey] || docKey;
             const extraWorkflowHtml = buildProfilDocumentWorkflowHtml(matchedMp, docKey, docLabel, dt, ev);
+            const isTiaToggleable = docKey === 'PERMIT_TIA' && !dt;
+            const tiaSubKey = isTiaToggleable
+                ? (typeof normalizePermitSubKey === 'function' ? normalizePermitSubKey(matchedMp.nrp, 'PERMIT_TIA') : `${String(matchedMp.nrp || '').trim().toUpperCase()}::PERMIT_TIA`)
+                : '';
+            const isTiaOpen = isTiaToggleable && Boolean(window.__profilPermitTiaExpandedMap && window.__profilPermitTiaExpandedMap[tiaSubKey]);
+            const docLabelHtml = isTiaToggleable
+                ? `<button type="button" onclick="toggleProfilPermitTiaWorkflow('${escapeJsString(tiaSubKey)}')" title="Klik untuk menampilkan / menyembunyikan pengajuan Permit TIA" class="inline-flex items-center gap-1.5 text-[14.5px] lg:text-[11px] font-semibold text-gray-600 hover:text-teal-600 transition-colors cursor-pointer min-w-0 text-left"><span>${escapeHtml(docLabel)}</span><i class="fa-solid fa-chevron-down text-[9px] text-gray-400 transition-transform duration-200 ${isTiaOpen ? 'rotate-180' : ''}"></i></button>`
+                : `<span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600 min-w-0">${escapeHtml(docLabel)}</span>`;
             const mediaObj = matchedMp.media_links && matchedMp.media_links[docKey] ? matchedMp.media_links[docKey] : null;
             const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
             const isPhotoOpen = activeDocPhotoKey === docKey;
@@ -2016,7 +2024,7 @@ function renderProfilSection() {
             return `
                 <div class="py-2.5 lg:py-2" data-profil-doc-key="${escapeHtml(docKey)}">
                     <div class="flex items-center justify-between gap-2.5">
-                        <span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600 min-w-0">${escapeHtml(docLabel)}</span>
+                        ${docLabelHtml}
                         <div class="flex items-center gap-2 shrink-0">
                             <div class="text-right">
                                 <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
@@ -3966,6 +3974,14 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
     `;
 }
 
+function toggleProfilPermitTiaWorkflow(subKey) {
+    if (!subKey) return;
+    if (!window.__profilPermitTiaExpandedMap) window.__profilPermitTiaExpandedMap = {};
+    window.__profilPermitTiaExpandedMap[subKey] = !window.__profilPermitTiaExpandedMap[subKey];
+    if (typeof renderProfilSection === 'function') renderProfilSection();
+}
+window.toggleProfilPermitTiaWorkflow = toggleProfilPermitTiaWorkflow;
+
 function buildProfilDocumentWorkflowHtml(mp, docKey, docLabel, dt, ev) {
     if (!mp) return '';
     const isPermitLinkDoc = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
@@ -3986,6 +4002,14 @@ function buildProfilDocumentWorkflowHtml(mp, docKey, docLabel, dt, ev) {
         const subKey = typeof normalizePermitSubKey === 'function'
             ? normalizePermitSubKey(mp.nrp, docKey)
             : `${String(mp.nrp || '').trim().toUpperCase()}::${docKey}`;
+
+        // Permit TIA bersifat opsional: jika belum punya (!dt), selalu tertutup secara default hingga teks/panah "Permit TIA" diklik
+        if (docKey === 'PERMIT_TIA' && isEmpty) {
+            const expandedMap = window.__profilPermitTiaExpandedMap || {};
+            const isManuallyOpened = Boolean(expandedMap[subKey]);
+            if (!isManuallyOpened) return '';
+        }
+
         return `
             <div class="permit-stepper-wrap" data-permit-stepper-key="${escapeHtml(subKey)}">
                 ${buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev)}

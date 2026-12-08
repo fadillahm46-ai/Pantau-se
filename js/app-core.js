@@ -2549,23 +2549,31 @@ function resolveHmOperatorName(nrp, explicitOperator = '') {
 }
 
 function computeHmDeviationInfo(hmSs6, hmAktual) {
-    const hasSs6 = hmSs6 !== null && hmSs6 !== undefined && !isNaN(Number(hmSs6));
-    const hasAktual = hmAktual !== null && hmAktual !== undefined && !isNaN(Number(hmAktual));
+    const hasSs6 = hmSs6 !== null && hmSs6 !== undefined && hmSs6 !== '' && !isNaN(Number(hmSs6));
+    const hasAktual = hmAktual !== null && hmAktual !== undefined && hmAktual !== '' && !isNaN(Number(hmAktual));
 
-    if (!hasAktual) {
+    if (!hasSs6 && !hasAktual) {
         return {
             deviasi: null,
-            statusKey: '',
+            statusKey: 'Opt tidak cekin unit dan kirim foto',
             deviasiHtml: '<span class="font-mono text-gray-400">-</span>',
-            statusHtml: '<span class="text-gray-400">-</span>'
+            statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">Opt tidak cekin unit dan kirim foto</span>'
         };
     }
     if (!hasSs6) {
         return {
             deviasi: null,
-            statusKey: 'SS6 Kosong',
+            statusKey: 'Opt belum Cekin unit',
             deviasiHtml: '<span class="font-mono text-gray-400">-</span>',
-            statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">SS6 Kosong</span>'
+            statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Opt belum Cekin unit</span>'
+        };
+    }
+    if (!hasAktual) {
+        return {
+            deviasi: null,
+            statusKey: 'Opt belum mengirim Foto HM',
+            deviasiHtml: '<span class="font-mono text-gray-400">-</span>',
+            statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Opt belum mengirim Foto HM</span>'
         };
     }
 
@@ -5083,17 +5091,28 @@ function startRentalInlineEdit(td) {
     if (!td || td.querySelector('input')) return;
     const field = td.dataset.rentalEdit;
     const rowId = td.dataset.rentalId || td.closest('tr')?.dataset.rentalRowId || '';
-    const val = parseFloat(td.dataset.val || '0') || 0;
+    const isTextField = field === 'pic_dept';
     const input = document.createElement('input');
-    input.type = 'number';
-    input.step = '0.01';
-    input.min = '0';
-    input.placeholder = '0.00';
-    input.value = val > 0 ? val.toFixed(2) : '';
+    if (isTextField) {
+        const rawText = String(td.dataset.val || '').trim();
+        const displayVal = rawText === '-' ? '' : rawText;
+        input.type = 'text';
+        input.placeholder = 'PIC / Dept...';
+        input.value = displayVal;
+        input.dataset.prev = displayVal;
+        input.className = 'w-[170px] px-2 py-1 rounded-xl border border-gray-300 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500';
+    } else {
+        const val = parseFloat(td.dataset.val || '0') || 0;
+        input.type = 'number';
+        input.step = '0.01';
+        input.min = '0';
+        input.placeholder = '0.00';
+        input.value = val > 0 ? val.toFixed(2) : '';
+        input.dataset.prev = val.toFixed(2);
+        input.className = 'w-[84px] px-2 py-1 rounded-xl border border-gray-300 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500';
+    }
     input.dataset.rentalInline = field;
     input.dataset.rentalId = rowId;
-    input.dataset.prev = val.toFixed(2);
-    input.className = 'w-[84px] px-2 py-1 rounded-xl border border-gray-300 bg-white font-mono text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500';
     input.addEventListener('keydown', (e) => handleRentalInlineKeydown(e, input));
     input.addEventListener('blur', () => finishRentalInlineEdit(input, td));
     td.textContent = '';
@@ -5108,6 +5127,11 @@ function finishRentalInlineEdit(input, td) {
     const field = td.dataset.rentalEdit;
     const cell = (trEl && trEl.querySelector(`[data-rental-edit="${field}"]`)) || td;
     if (cell.querySelector('input')) cell.textContent = '';
+    if (field === 'pic_dept') {
+        const txt = String(cell.dataset.val || '').trim();
+        cell.textContent = txt || '-';
+        return;
+    }
     const v = parseFloat(cell.dataset.val || '0') || 0;
     cell.textContent = v > 0 ? v.toFixed(2) : '-';
 }
@@ -5129,18 +5153,27 @@ function commitRentalInlineField(inputEl) {
     const field = String(inputEl.dataset.rentalInline || '');
     if (!rawId || !field) return;
 
-    const rawVal = String(inputEl.value ?? '').trim().replace(',', '.');
-    const parsed = rawVal === '' ? 0 : parseFloat(rawVal);
-    if (isNaN(parsed) || parsed < 0) {
-        inputEl.value = inputEl.dataset.prev ?? '';
-        showToast('Masukkan angka HM yang valid (>= 0).', 'error');
-        return;
-    }
-    const cleanNum = Number(parsed.toFixed(2));
-    const prevNum = parseFloat(inputEl.dataset.prev || '0');
-    if (Math.abs(cleanNum - (isNaN(prevNum) ? 0 : prevNum)) < 0.0001 && rawVal !== '') {
-        inputEl.value = cleanNum > 0 ? cleanNum.toFixed(2) : '';
-        return;
+    const isTextField = field === 'pic_dept';
+    let cleanNum = 0;
+    let cleanText = '';
+    if (isTextField) {
+        cleanText = String(inputEl.value ?? '').trim();
+        const prevText = String(inputEl.dataset.prev ?? '').trim();
+        if (cleanText === prevText) return;
+    } else {
+        const rawVal = String(inputEl.value ?? '').trim().replace(',', '.');
+        const parsed = rawVal === '' ? 0 : parseFloat(rawVal);
+        if (isNaN(parsed) || parsed < 0) {
+            inputEl.value = inputEl.dataset.prev ?? '';
+            showToast('Masukkan angka HM yang valid (>= 0).', 'error');
+            return;
+        }
+        cleanNum = Number(parsed.toFixed(2));
+        const prevNum = parseFloat(inputEl.dataset.prev || '0');
+        if (Math.abs(cleanNum - (isNaN(prevNum) ? 0 : prevNum)) < 0.0001 && rawVal !== '') {
+            inputEl.value = cleanNum > 0 ? cleanNum.toFixed(2) : '';
+            return;
+        }
     }
 
     let targetRec = null;
@@ -5174,7 +5207,18 @@ function commitRentalInlineField(inputEl) {
         if (!targetRec) return;
     }
 
-    if (field === 'hm_awal') {
+    if (field === 'pic_dept') {
+        targetRec.pic_dept = cleanText || '-';
+        if (trEl) {
+            const picCell = trEl.querySelector('[data-rental-edit="pic_dept"]');
+            if (picCell) {
+                picCell.dataset.val = cleanText;
+                if (!picCell.querySelector('input')) picCell.textContent = cleanText || '-';
+            }
+        }
+        pushRentalBibRowToSupabase(targetRec, { rowEl: trEl, skipRerender: true });
+        return;
+    } else if (field === 'hm_awal') {
         targetRec.hm_awal = cleanNum;
     } else if (field === 'hm_akhir') {
         targetRec.hm_akhir = cleanNum;
@@ -5334,7 +5378,7 @@ function renderRentalBibTable() {
                         <td data-rental-cell="total" class="py-3 px-3 font-mono font-bold text-gray-900 whitespace-nowrap">${formatRupiah(r.total)}</td>
                         <td class="py-3 px-3 text-gray-700 min-w-[180px]">${escapeHtml(r.job || '-')}</td>
                         <td class="py-3 px-3 text-gray-700 whitespace-nowrap">${escapeHtml(r.operator || '-')}</td>
-                        <td class="py-3 px-3 text-gray-600 whitespace-nowrap">${escapeHtml(r.pic_dept || '-')}</td>
+                        <td data-rental-edit="pic_dept" data-rental-id="${escapeHtml(idStr)}" data-val="${escapeHtml(r.pic_dept && r.pic_dept !== '-' ? r.pic_dept : '')}" onclick="startRentalInlineEdit(this)" title="Klik untuk edit PIC/DEPT" class="py-3 px-3 text-gray-600 whitespace-nowrap cursor-text hover:text-teal-700">${escapeHtml(r.pic_dept || '-')}</td>
                     </tr>
                 `;
     }).join('');

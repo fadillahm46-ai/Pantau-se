@@ -249,16 +249,19 @@ window.isOperatorEligibleForP2hSiaga = isOperatorEligibleForP2hSiaga;
 
 function resolveP2hTemplateKeyForUnit(unitCode, category, jabatanCanon = '') {
     const u = String(unitCode || '').trim().toUpperCase();
-    if (/^WT/.test(u)) return 'WT';
-    if (category === 'ltwt') return 'LT';
-    if (category === 'driver') return 'TS';
     if (category === 'exca_dozer') {
         if (/^(DZ|BD|D\d)/.test(u)) return 'DZ';
         return 'EX';
     }
+    // Deteksi template berdasarkan kode unit yang dipilih agar tetap akurat saat semua unit ditampilkan
+    if (/^WT/.test(u)) return 'WT';
+    if (/^LT/.test(u)) return 'LT';
+    if (/^(ELF|TS|LV|BUS)/.test(u)) return 'TS';
     if (/^TH/.test(u)) return 'TH';
     if (/^FL/.test(u)) return 'FL';
     if (/^(CT|MC|CR|LB|GR)/.test(u)) return 'CT';
+    if (category === 'ltwt') return 'LT';
+    if (category === 'driver') return 'TS';
     if (jabatanCanon === 'operator_telehandler') return 'TH';
     if (jabatanCanon === 'operator_forklift') return 'FL';
     return 'CT';
@@ -293,12 +296,11 @@ function resolveP2hDynamicFormTitle(unitCode, templateKey, unitModel = '') {
 }
 
 function getP2hUnitOptionsForCategory(category) {
-    const pool = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState : [];
-    const targetGroup = category === 'ltwt'
-        ? 'lt_wt'
-        : (category === 'driver' ? 'driver_elf' : (category === 'lifting' ? 'lifting' : ''));
-    if (!targetGroup) return [];
+    // Operator Exca & Dozer tetap ketik manual
+    if (category === 'exca_dozer') return [];
+    if (category !== 'ltwt' && category !== 'driver' && category !== 'lifting') return [];
 
+    const pool = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState : [];
     const out = [];
     const seen = new Set();
     pool.forEach(u => {
@@ -307,13 +309,8 @@ function getP2hUnitOptionsForCategory(category) {
         const model = String(u.model_tipe || u.type || '').trim();
         if (!code || seen.has(code)) return;
 
-        const grp = (typeof getUnitCategoryGroup === 'function')
-            ? getUnitCategoryGroup(code, model, u.kategori_unit)
-            : (/^(LT|WT)/.test(code) ? 'lt_wt' : (/^(ELF|TS)/.test(code) ? 'driver_elf' : 'lifting'));
-        if (grp === targetGroup) {
-            seen.add(code);
-            out.push({ code, type: model });
-        }
+        seen.add(code);
+        out.push({ code, type: model });
     });
     return out.sort((a, b) => a.code.localeCompare(b.code, 'id'));
 }
@@ -2003,20 +2000,139 @@ async function deleteP2hRecordByAdmin(recordId) {
 }
 window.deleteP2hRecordByAdmin = deleteP2hRecordByAdmin;
 
+let utilitasP2hActiveSubTab = 'pending'; // 'pending' (Minta Approval P2H) | 'approved' (All P2H Approved)
+
+function switchUtilitasP2hSubTab(tab) {
+    utilitasP2hActiveSubTab = tab === 'approved' ? 'approved' : 'pending';
+    updateUtilitasP2hSubTabUi();
+    renderUtilitasP2hRowsOnly();
+}
+window.switchUtilitasP2hSubTab = switchUtilitasP2hSubTab;
+
+function updateUtilitasP2hSubTabUi() {
+    const btnPending = document.getElementById('btn-util-p2h-tab-pending');
+    const btnApproved = document.getElementById('btn-util-p2h-tab-approved');
+    const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-700 shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer';
+    const inactiveCls = 'px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5 cursor-pointer';
+    if (btnPending) btnPending.className = utilitasP2hActiveSubTab === 'pending' ? activeCls : inactiveCls;
+    if (btnApproved) btnApproved.className = utilitasP2hActiveSubTab === 'approved' ? activeCls : inactiveCls;
+}
+
+function normalizeWaPhoneForP2h(rawPhone) {
+    let digits = String(rawPhone || '').replace(/\D+/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+    else if (digits.startsWith('8')) digits = '62' + digits;
+    return digits.length >= 9 ? digits : '';
+}
+
+function lookupGlContactForP2h(glNrp, glNama) {
+    const list = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
+    const nrpKey = String(glNrp || '').trim().toUpperCase();
+    const namaKey = normalizeP2hGlName(glNama);
+    const mp = list.find(m => {
+        const mNrp = String(m?.nrp || '').trim().toUpperCase();
+        const mNama = normalizeP2hGlName(m?.nama);
+        return (nrpKey && mNrp === nrpKey) || (namaKey && mNama === namaKey);
+    });
+    return mp ? normalizeWaPhoneForP2h(mp.kontak || mp.no_wa || mp.wa || '') : '';
+}
+
+function remindGlForP2hApproval(recordId) {
+    ensureP2hRecordsLoaded();
+    const rec = p2hRecordsState.find(r => String(r.id) === String(recordId));
+    if (!rec) return;
+
+    const glName = String(rec.glNama || 'Group Leader').trim();
+    const tglLabel = formatP2hDateDisplay(rec.tanggal);
+    const shiftLabel = rec.shift === 2 ? 'Shift II' : 'Shift I';
+    const msg = [
+        `Halo Pak ${glName},`,
+        `Mohon bantuannya untuk melakukan *Approval P2H Siaga* berikut:`,
+        `• Unit: *${rec.unitCode || '-'}*`,
+        `• Operator: ${rec.operatorNama || '-'} (${rec.operatorNrp || '-'})`,
+        `• Tanggal / Shift: ${tglLabel} (${shiftLabel})`,
+        `• Status Kesiapan: ${rec.readinessStatus || '-'}`,
+        `Silakan buka menu *Utilitas & Operasi Unit → Approval P2H Siaga* di PANTAU SE. Terima kasih.`
+    ].join('\n');
+
+    const waNumber = lookupGlContactForP2h(rec.glNrp, rec.glNama);
+    if (waNumber) {
+        window.open(`https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+        if (typeof showToast === 'function') {
+            showToast(`Membuka WhatsApp reminder untuk ${glName}.`, 'success');
+        }
+        return;
+    }
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(msg).then(() => {
+            if (typeof showToast === 'function') {
+                showToast(`No. WA ${glName} belum terdaftar di Data Manpower. Teks reminder disalin ke clipboard.`, 'info');
+            }
+        }).catch(() => {
+            if (typeof showToast === 'function') {
+                showToast(`No. WA ${glName} belum terdaftar di Data Manpower.`, 'warning');
+            }
+        });
+    } else if (typeof showToast === 'function') {
+        showToast(`No. WA ${glName} belum terdaftar di Data Manpower.`, 'warning');
+    }
+}
+window.remindGlForP2hApproval = remindGlForP2hApproval;
+
+function getUtilitasP2hBuckets() {
+    ensureP2hRecordsLoaded();
+    const role = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : '';
+    const activeGl = getCurrentActiveGlIdentity();
+
+    const pendingRecords = p2hRecordsState.filter(r => {
+        const st = String(r.approvalStatus || 'PENDING').toUpperCase();
+        if (st === 'FULL_APPROVED') return false;
+        // GL hanya melihat permintaan approval sesuai nama/NRP GL yang dipakai
+        if (role === 'gl' && activeGl && !isP2hRecordAssignedToGl(r, activeGl)) return false;
+        return true;
+    });
+
+    const approvedRecords = p2hRecordsState.filter(r => {
+        return String(r.approvalStatus || '').toUpperCase() === 'FULL_APPROVED';
+    });
+
+    return { pendingRecords, approvedRecords, role, activeGl };
+}
+
 function renderUtilitasP2hRowsOnly() {
     const tbody = document.getElementById('util-p2h-tbody');
     if (!tbody) return;
-    ensureP2hRecordsLoaded();
+    const { pendingRecords, approvedRecords, role } = getUtilitasP2hBuckets();
+
+    const pendingBadge = document.getElementById('util-p2h-tab-pending-count');
+    const approvedBadge = document.getElementById('util-p2h-tab-approved-count');
+    if (pendingBadge) {
+        pendingBadge.textContent = String(pendingRecords.length);
+        pendingBadge.classList.toggle('hidden', pendingRecords.length === 0);
+    }
+    if (approvedBadge) {
+        approvedBadge.textContent = String(approvedRecords.length);
+    }
 
     const canApprove = canCurrentUserApproveP2h();
-    const activeGl = getCurrentActiveGlIdentity();
+    const isAdminOrSection = role === 'admin' || role === 'section';
+    const isApprovedTab = utilitasP2hActiveSubTab === 'approved';
+    const sourceRows = isApprovedTab ? approvedRecords : pendingRecords;
+
     const prevSearch = (document.getElementById('util-p2h-search')?.value || '').trim().toLowerCase();
-    const filtered = p2hRecordsState.filter(r => {
-        if (activeGl && !isP2hRecordAssignedToGl(r, activeGl)) return false;
+    const filtered = sourceRows.filter(r => {
         if (!prevSearch) return true;
-        const hay = `${r.operatorNrp} ${r.operatorNama} ${r.unitCode} ${r.glNama} ${r.readinessStatus}`.toLowerCase();
+        const hay = `${r.operatorNrp} ${r.operatorNama} ${r.unitCode} ${r.glNama} ${r.approvedBy || ''} ${r.readinessStatus}`.toLowerCase();
         return hay.includes(prevSearch);
     });
+
+    const emptyMsg = isApprovedTab
+        ? 'Belum ada laporan P2H yang sudah di-approve.'
+        : (role === 'gl'
+            ? 'Tidak ada permintaan approval P2H untuk Anda saat ini.'
+            : 'Semua laporan P2H sudah di-approve / belum ada permintaan approval.');
 
     tbody.innerHTML = filtered.length
         ? filtered.map(rec => {
@@ -2033,6 +2149,13 @@ function renderUtilitasP2hRowsOnly() {
                 : (isRejected
                     ? '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-red-100 text-red-700 border border-red-200">Ditolak</span>'
                     : '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Menunggu</span>');
+            const glInfoLabel = isApproved
+                ? (rec.approvedBy || rec.glNama || '-')
+                : (rec.glNama || '-');
+            const glMetaText = isApproved
+                ? `Approved: ${escapeHtml(glInfoLabel)}`
+                : `GL: ${escapeHtml(glInfoLabel)}`;
+
             return `
                 <tr class="hover:bg-gray-50/70 transition-colors">
                     <td class="hidden sm:table-cell px-3 py-2.5 font-mono text-[11px] font-semibold text-gray-700 whitespace-nowrap">${escapeHtml(rec.operatorNrp || '-')}</td>
@@ -2044,10 +2167,13 @@ function renderUtilitasP2hRowsOnly() {
                         <div class="font-mono text-xs font-extrabold text-gray-900">${escapeHtml(rec.unitCode)}</div>
                         <div class="mt-0.5">${readyBadge}</div>
                     </td>
-                    <td class="hidden sm:table-cell px-3 py-2.5 whitespace-nowrap">${approvalBadge}</td>
+                    <td class="hidden sm:table-cell px-3 py-2.5 whitespace-nowrap">
+                        <div>${approvalBadge}</div>
+                        <div class="text-[10px] text-gray-400 mt-0.5">${glMetaText}</div>
+                    </td>
                     <td class="px-3 py-2.5 whitespace-nowrap text-right">
                         <div class="inline-flex items-center justify-end gap-1.5">
-                            ${(canApprove && !isApproved && !isRejected) ? `
+                            ${(!isApprovedTab && canApprove && !isApproved && !isRejected) ? `
                             <button type="button" onclick="approveP2hRecordByGl('${idSafe}')" title="Approve P2H"
                                 class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-colors cursor-pointer">
                                 <i class="fa-solid fa-check text-xs"></i>
@@ -2055,7 +2181,14 @@ function renderUtilitasP2hRowsOnly() {
                             <button type="button" onclick="rejectP2hRecordByGl('${idSafe}')" title="Tolak (Reject) P2H"
                                 class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-2xs transition-colors cursor-pointer">
                                 <i class="fa-solid fa-xmark text-xs"></i>
-                            </button>` : `<span class="sm:hidden">${approvalBadge}</span>`}
+                            </button>` : ''}
+                            ${(!isApprovedTab && isAdminOrSection && !isApproved && !isRejected) ? `
+                            <button type="button" onclick="remindGlForP2hApproval('${idSafe}')" title="Reminder GL (${escapeHtml(rec.glNama || 'GL')}) via WhatsApp"
+                                class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-semibold shadow-2xs transition-colors cursor-pointer">
+                                <i class="fa-solid fa-bell text-[10px]"></i>
+                                <span class="hidden md:inline">Reminder GL</span>
+                            </button>` : ''}
+                            ${(isApprovedTab || (!canApprove && !isAdminOrSection) || isRejected) ? `<span class="sm:hidden">${approvalBadge}</span>` : ''}
                             <button type="button" onclick="openP2hDocumentPreview('${idSafe}')" title="Pratinjau & Download PDF"
                                 class="p2h-preview-btn inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors cursor-pointer">
                                 ${getP2hPreviewIconSvg('w-4 h-4')}
@@ -2065,7 +2198,7 @@ function renderUtilitasP2hRowsOnly() {
                 </tr>
             `;
         }).join('')
-        : `<tr><td colspan="5" class="py-10 text-center text-xs text-gray-400">Belum ada laporan P2H.</td></tr>`;
+        : `<tr><td colspan="5" class="py-10 text-center text-xs text-gray-400">${emptyMsg}</td></tr>`;
 }
 window.renderUtilitasP2hRowsOnly = renderUtilitasP2hRowsOnly;
 
@@ -2078,11 +2211,29 @@ function renderUtilitasP2hTab() {
 
     if (!document.getElementById('util-p2h-tbody')) {
         host.innerHTML = `
+            <!-- 2 Bar Menu: Minta Approval P2H & All P2H Approved -->
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100 border border-gray-200/80">
+                    <button type="button" id="btn-util-p2h-tab-pending" onclick="switchUtilitasP2hSubTab('pending')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-700 shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-clock text-[11px]"></i>
+                        <span>Minta Approval P2H</span>
+                        <span id="util-p2h-tab-pending-count" class="hidden px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[9.5px] font-bold leading-none">0</span>
+                    </button>
+                    <button type="button" id="btn-util-p2h-tab-approved" onclick="switchUtilitasP2hSubTab('approved')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5 cursor-pointer">
+                        <i class="fa-solid fa-circle-check text-[11px]"></i>
+                        <span>All P2H Approved</span>
+                        <span id="util-p2h-tab-approved-count" class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9.5px] font-bold leading-none">0</span>
+                    </button>
+                </div>
+            </div>
+
             <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-3">
                 <div class="relative w-full sm:max-w-xs">
                     <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                     <input type="text" id="util-p2h-search" oninput="renderUtilitasP2hRowsOnly()"
-                        placeholder="Cari NRP, nama, atau unit..."
+                        placeholder="Cari NRP, nama, unit, atau GL..."
                         class="w-full pl-8 pr-3 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500">
                 </div>
             </div>
@@ -2094,7 +2245,7 @@ function renderUtilitasP2hTab() {
                             <th class="hidden sm:table-cell px-3 py-2.5">NRP</th>
                             <th class="px-3 py-2.5">Nama</th>
                             <th class="px-3 py-2.5">Unit</th>
-                            <th class="hidden sm:table-cell px-3 py-2.5">Status</th>
+                            <th class="hidden sm:table-cell px-3 py-2.5">Status / GL</th>
                             <th class="px-3 py-2.5 text-right">Aksi</th>
                         </tr>
                     </thead>
@@ -2103,6 +2254,7 @@ function renderUtilitasP2hTab() {
             </div>
         `;
     }
+    updateUtilitasP2hSubTabUi();
     renderUtilitasP2hRowsOnly();
 }
 window.renderUtilitasP2hTab = renderUtilitasP2hTab;
