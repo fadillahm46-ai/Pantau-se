@@ -1653,8 +1653,9 @@ function initUniversalTableDragScroll() {
             return;
         }
 
-        // Hormati kontrol form interaktif (kecuali input sel roster saat Mode Blok OFF)
-        const isRosterInput = target.matches('input.roster-grid-input');
+        // Hormati kontrol form interaktif (hanya sel tanggal harian [data-day] yang boleh drag-scroll saat Mode Blok OFF;
+        // kolom input teks seperti Unit & Lokasi wajib bebas seleksi/blok kursor & ketik cepat seperti spreadsheet)
+        const isRosterInput = target.matches('input.roster-grid-input[data-day]');
         if (!isRosterInput && target.closest('input, textarea, select, option, [contenteditable="true"]')) {
             return;
         }

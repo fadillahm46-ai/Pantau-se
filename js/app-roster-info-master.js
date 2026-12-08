@@ -1938,11 +1938,11 @@ function renderRosterTable() {
                                 autocomplete="off"
                                 spellcheck="false"
                                 ${readonlyAttr}
-                                title="${escapeHtml(canEditRow ? "Ketik langsung Lokasi penempatan (atau '-' untuk kosong)" : lockedHint)}"
-                                ${canEditRow ? 'onfocus="this.select()"' : lockedClickAttr}
+                                title="${escapeHtml(canEditRow ? "Ketik langsung Lokasi penempatan (Enter/Panah Bawah ke baris berikutnya)" : lockedHint)}"
+                                ${canEditRow ? 'onmousedown="event.stopPropagation()" ondblclick="this.select()"' : lockedClickAttr}
                                 onkeydown="handleRosterLokasiDirectKeydown(event, this)"
                                 onblur="commitRosterLokasiDirectInput(this)"
-                                class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
+                                class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text select-text' : lockedCursorCls}"
                             >
                         </td>
                         <td id="roster-off-cell-${r.id}" class="py-2 px-2 text-center whitespace-nowrap ${offDisplay !== '-' ? 'bg-red-50/70' : ''}">
@@ -3923,13 +3923,28 @@ function handleRosterUnitDirectKeydown(event, inputEl) {
 }
 
 function handleRosterLokasiDirectKeydown(event, inputEl) {
-    if (event.key === 'Enter') {
+    event.stopPropagation();
+    const moveVertical = (delta) => {
+        const allLokasiInputs = Array.from(document.querySelectorAll('#roster-table-body input[id^="roster-lokasi-input-"]'));
+        const curIdx = allLokasiInputs.indexOf(inputEl);
+        if (curIdx >= 0 && allLokasiInputs[curIdx + delta]) {
+            const nextEl = allLokasiInputs[curIdx + delta];
+            nextEl.focus();
+            nextEl.select();
+            return true;
+        }
+        return false;
+    };
+
+    if (event.key === 'Enter' || event.key === 'ArrowDown') {
         event.preventDefault();
         if (commitRosterLokasiDirectInput(inputEl)) {
-            const rowId = Number(inputEl.dataset.rowId);
-            const firstDay = document.getElementById(`roster-day-input-${rowId}-1`);
-            if (firstDay) firstDay.focus();
-            else inputEl.blur();
+            if (!moveVertical(1)) inputEl.blur();
+        }
+    } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (commitRosterLokasiDirectInput(inputEl)) {
+            moveVertical(-1);
         }
     } else if (event.key === 'Escape') {
         event.preventDefault();

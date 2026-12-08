@@ -7077,3 +7077,17 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > head
     border-bottom-color: rgba(255, 255, 255, 0.10) !important;
     box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.50) !important;
 }
+
+/* Input Inline Unit & Lokasi pada Tabel Roster di Tema Dark Glass (Saat Fokus Tetap Gelap & Teks Putih Tajam) */
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.roster-grid-input:not([data-day]):focus {
+    background: #1B1B20 !important;
+    background-color: #1B1B20 !important;
+    color: #FFFFFF !important;
+    caret-color: #FFFFFF !important;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.48) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.roster-grid-input:not([data-day])::selection {
+    background: rgba(255, 255, 255, 0.28) !important;
+    color: #FFFFFF !important;
+}

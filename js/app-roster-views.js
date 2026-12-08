@@ -942,6 +942,367 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
     return { label: resolvedUnitRaw, fullDesc: resolvedUnitRaw, isAreaCode: false };
 }
 
+function isPersonalRosterTeamLtWtOrLifting(row) {
+    if (!row) return false;
+    const jab = String(row.jabatan || '').trim().toLowerCase();
+    if (!jab) return false;
+    if (/admin|section|group\s*leader|\bgl\b|pengawas|driver\s*elf|elf|forklift|telehandler/i.test(jab)) return false;
+    if (/lt\s*(?:\/|&|dan|-)?\s*wt|\boperator\s+(?:lt|wt)\b|lubetruck|lube\s*truck|watertruck|water\s*truck|oilman|washingman|washman|crane|lowboy|rigger|lifting/i.test(jab)) {
+        return true;
+    }
+    if (/\boperator\b|\bopt\b/i.test(jab)) {
+        const unitCompact = String(row.unit || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (/^(LT|WT|MC|GR|LB|CT)[A-Z0-9]+$/i.test(unitCompact)) return true;
+    }
+    return false;
+}
+
+function getPersonalRosterDayShiftBucket(code) {
+    const c = String(code || '').trim().toUpperCase();
+    if (!c) return '';
+    const rule = typeof resolveRosterCodeRule === 'function' ? resolveRosterCodeRule(c) : null;
+    const arti = String(rule?.artiSistem || '').toUpperCase();
+    if (arti === 'SHIFT_1') return 'SHIFT_1';
+    if (arti === 'SHIFT_2') return 'SHIFT_2';
+    if (arti) return '';
+    if (c.startsWith('D') && !c.startsWith('DISP')) return 'SHIFT_1';
+    if (c.startsWith('N')) return 'SHIFT_2';
+    return '';
+}
+
+function resolvePersonalJobMeta(targetCode, isWashman = false) {
+    const clean = String(targetCode || '').trim().toUpperCase();
+    const norm = typeof normalizeHullKey === 'function' ? normalizeHullKey(clean) : clean;
+    if (!clean || clean === 'SPARE' || clean === '-') {
+        return { unitCode: clean || 'SPARE', locationTitle: 'SPARE / STANDBY', taskDetail: '', optFixed: '' };
+    }
+
+    // 1. Cek di daftar unit LT/WT (Kluster Utara, Tengah, Selatan, Support, FMC)
+    if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+        const zoneLabelMap = {
+            UTARA: 'KLUSTER UTARA',
+            TENGAH: 'KLUSTER TENGAH',
+            SELATAN: 'KLUSTER SELATAN',
+            SUPPORT: 'AREA SUPPORT',
+            FMC: 'AREA FMC'
+        };
+        for (const z of DEFAULT_LTWT_ZONES) {
+            const found = (z.units || []).find(u => {
+                const uNorm = typeof normalizeHullKey === 'function' ? normalizeHullKey(u.code) : String(u.code || '').replace(/\.$/, '').toUpperCase();
+                return uNorm === norm || String(u.code || '').replace(/\.$/, '').toUpperCase() === clean;
+            });
+            if (found) {
+                const cleanTask = String(found.task || '').replace(/[{}*]/g, '').trim();
+                return {
+                    unitCode: String(found.code || clean).replace(/\.$/, ''),
+                    locationTitle: zoneLabelMap[z.key] || z.key || '',
+                    taskDetail: cleanTask,
+                    optFixed: String(found.optFixed || '').replace(/\*/g, '').trim()
+                };
+            }
+        }
+    }
+
+    // 2. Cek di daftar unit Lifting (Mobile Crane, Crane Truck, Lowboy)
+    // Lokasi diambil dari kolom Lokasi Roster ALL, bukan nama grup statis
+    if (typeof DEFAULT_LIFTING_GROUPS !== 'undefined' && Array.isArray(DEFAULT_LIFTING_GROUPS)) {
+        for (const g of DEFAULT_LIFTING_GROUPS) {
+            const found = (g.units || []).find(u => {
+                const uNorm = typeof normalizeHullKey === 'function' ? normalizeHullKey(u.code) : String(u.code || '').toUpperCase();
+                return uNorm === norm || String(u.code || '').toUpperCase() === clean;
+            });
+            if (found) {
+                return {
+                    unitCode: clean,
+                    locationTitle: '',
+                    taskDetail: '',
+                    optFixed: ''
+                };
+            }
+        }
+    }
+
+    // 3. Cek bay Oilman / Washpad
+    const bayPool = isWashman
+        ? (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' ? DEFAULT_WASHPAD_BAYS : [])
+        : (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' ? DEFAULT_OIL_STORAGE_BAYS : []);
+    const foundBay = (bayPool || []).find(b => String(b.code || '').toUpperCase() === clean);
+    if (foundBay) {
+        return {
+            unitCode: foundBay.code,
+            locationTitle: String(foundBay.area || '').replace(/[{}*]/g, '').trim(),
+            taskDetail: '',
+            optFixed: ''
+        };
+    }
+
+    if (typeof PERSONAL_CALENDAR_AREA_LABELS !== 'undefined' && PERSONAL_CALENDAR_AREA_LABELS[clean]) {
+        return {
+            unitCode: clean,
+            locationTitle: PERSONAL_CALENDAR_AREA_LABELS[clean].toUpperCase(),
+            taskDetail: '',
+            optFixed: ''
+        };
+    }
+
+    return { unitCode: clean, locationTitle: '', taskDetail: '', optFixed: '' };
+}
+
+function resolveManpowerContactForRosterRow(row) {
+    const pool = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
+    const nrpClean = String(row?.nrp || '').trim().toUpperCase();
+    const namaClean = String(row?.nama || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const mp = pool.find(m => nrpClean && String(m?.nrp || '').trim().toUpperCase() === nrpClean)
+        || pool.find(m => namaClean && String(m?.nama || '').trim().toUpperCase().replace(/\s+/g, ' ') === namaClean);
+    const kontak = String(mp?.kontak || row?.kontak || '').trim();
+    const digits = kontak.replace(/[^0-9]/g, '');
+    let waHref = '';
+    if (digits) {
+        if (digits.startsWith('0')) waHref = `https://wa.me/62${digits.slice(1)}`;
+        else if (digits.startsWith('62')) waHref = `https://wa.me/${digits}`;
+        else waHref = `https://wa.me/62${digits}`;
+    }
+    return { kontak, waHref };
+}
+
+function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
+    const allRows = (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) ? rosterState : [];
+    const targetRow = allRows.find(r => String(r.nrp || r.id || '') === String(rowKey));
+    if (!targetRow || !isPersonalRosterTeamLtWtOrLifting(targetRow)) return;
+
+    const ymKey = `${year}-${monthIdx}`;
+    const targetCode = String(targetRow.scheduleByMonth?.[ymKey]?.[dayNum] || '').trim().toUpperCase();
+    const targetShift = getPersonalRosterDayShiftBucket(targetCode);
+    if (!targetShift) return;
+
+    const unitAssign = typeof getRosterUnitAssignmentForDate === 'function'
+        ? getRosterUnitAssignmentForDate(targetRow, ymKey, dayNum)
+        : { unit: targetRow.unit || 'SPARE', isSpare: !targetRow.unit || /^SPARE$/i.test(targetRow.unit), code: targetCode };
+    const displayInfo = resolvePersonalCalendarDisplayUnit(targetRow, ymKey, dayNum, unitAssign);
+    const isWashmanRole = (jab) => /wash/i.test(String(jab || ''));
+    const isOilmanRole = (jab) => /oil\s*man/i.test(String(jab || ''));
+    const isOperatorJabatan = (jab) => /\boperator\b|\bopt\b/i.test(String(jab || ''));
+    const isWashman = isWashmanRole(targetRow.jabatan);
+    const isOilman = isOilmanRole(targetRow.jabatan);
+
+    const rawTargets = String(displayInfo.label || '')
+        .split(/[\/,&]+/)
+        .map(s => s.trim().toUpperCase())
+        .filter(Boolean);
+    const primaryTarget = rawTargets[0] || 'SPARE';
+    const primaryNorm = typeof normalizeHullKey === 'function' ? normalizeHullKey(primaryTarget) : primaryTarget;
+    const jobMeta = resolvePersonalJobMeta(primaryTarget, isWashman);
+    const isUnitTarget = Boolean(!displayInfo.isAreaCode && /^(LT|WT|MC|GR|LB|CT)[A-Z0-9]+$/i.test(primaryNorm));
+    const isLiftingUnit = Boolean(!displayInfo.isAreaCode && /^(MC|GR|LB|CT)[A-Z0-9]+$/i.test(primaryNorm));
+    const isCtUnit = Boolean(!displayInfo.isAreaCode && /^CT[A-Z0-9]+$/i.test(primaryNorm));
+
+    // Kumpulkan semua rekan se-shift dari Roster ALL (tanpa menampilkan nama sendiri)
+    // Washingman hanya dipasangkan dengan sesama Washingman; Oilman hanya dengan sesama Oilman
+    const operators = [];
+    const teammates = [];
+    const cleanRosterLokasi = (val) => {
+        const s = String(val || '').trim();
+        if (!s || /^[-]$|^spare$/i.test(s)) return '';
+        if (!isLiftingUnit && /^area\s*se$/i.test(s)) return '';
+        return s;
+    };
+    let rosterLokasiMatch = '';
+    const targetUnitNorm = typeof normalizeHullKey === 'function'
+        ? normalizeHullKey(String(targetRow.unit || '').trim().toUpperCase())
+        : String(targetRow.unit || '').trim().toUpperCase();
+    if (targetUnitNorm && targetUnitNorm === primaryNorm) {
+        rosterLokasiMatch = cleanRosterLokasi(targetRow.lokasi);
+    }
+
+    const selfNrp = String(targetRow.nrp || '').trim().toUpperCase();
+    const selfName = String(targetRow.nama || '').trim().toUpperCase().replace(/\s+/g, ' ');
+
+    if (primaryTarget && primaryTarget !== 'SPARE' && primaryTarget !== '-') {
+        const seenKeys = new Set();
+        allRows.forEach((r) => {
+            if (!r || !isPersonalRosterTeamLtWtOrLifting(r)) return;
+
+            const rIsWash = isWashmanRole(r.jabatan);
+            const rIsOil = isOilmanRole(r.jabatan);
+            const rIsOp = isOperatorJabatan(r.jabatan);
+
+            // Pisahkan mutlak Washingman vs Oilman (khususnya area non-unit seperti PU, PT, PS)
+            if (isWashman && !rIsWash && !(isUnitTarget && rIsOp)) return;
+            if (isOilman && !rIsOil && !(isUnitTarget && rIsOp)) return;
+            if (!isUnitTarget && isWashman !== rIsWash) return;
+            if (!isUnitTarget && isOilman !== rIsOil) return;
+
+            // Ambil referensi kolom Lokasi dari Roster ALL untuk unit/area & peran yang sama (meski beda shift)
+            if (!rosterLokasiMatch) {
+                const rBaseUnitNorm = typeof normalizeHullKey === 'function'
+                    ? normalizeHullKey(String(r.unit || '').trim().toUpperCase())
+                    : String(r.unit || '').trim().toUpperCase();
+                if (rBaseUnitNorm && rBaseUnitNorm === primaryNorm) {
+                    const lokCandidate = cleanRosterLokasi(r.lokasi);
+                    if (lokCandidate) rosterLokasiMatch = lokCandidate;
+                }
+            }
+
+            // Jangan tampilkan nama sendiri
+            const rNrp = String(r.nrp || '').trim().toUpperCase();
+            const rName = String(r.nama || '').trim().toUpperCase().replace(/\s+/g, ' ');
+            if (String(r.id) === String(targetRow.id) || (selfNrp && rNrp && rNrp === selfNrp) || (selfName && rName && rName === selfName)) {
+                return;
+            }
+
+            // Hanya yang se-shift pada tanggal yang persis sama
+            const rCode = String(r.scheduleByMonth?.[ymKey]?.[dayNum] || '').trim().toUpperCase();
+            if (getPersonalRosterDayShiftBucket(rCode) !== targetShift) return;
+
+            const rAssign = typeof getRosterUnitAssignmentForDate === 'function'
+                ? getRosterUnitAssignmentForDate(r, ymKey, dayNum)
+                : { unit: r.unit || 'SPARE', isSpare: !r.unit || /^SPARE$/i.test(r.unit), code: rCode };
+            const rDisp = resolvePersonalCalendarDisplayUnit(r, ymKey, dayNum, rAssign);
+            const rTargets = String(rDisp.label || '')
+                .split(/[\/,&]+/)
+                .map(s => (typeof normalizeHullKey === 'function' ? normalizeHullKey(s.trim().toUpperCase()) : s.trim().toUpperCase()))
+                .filter(Boolean);
+
+            const hasOverlap = rawTargets.some(t => {
+                const tNorm = typeof normalizeHullKey === 'function' ? normalizeHullKey(t) : t;
+                return rTargets.includes(tNorm) || rTargets.includes(primaryNorm);
+            });
+            if (!hasOverlap) return;
+
+            if (!rosterLokasiMatch) {
+                const lokCandidate = cleanRosterLokasi(r.lokasi);
+                if (lokCandidate) rosterLokasiMatch = lokCandidate;
+            }
+
+            const uniqKey = rNrp || rName || String(r.id || '');
+            if (seenKeys.has(uniqKey)) return;
+            seenKeys.add(uniqKey);
+
+            const { kontak, waHref } = resolveManpowerContactForRosterRow(r);
+            const entry = {
+                nama: String(r.nama || '-').trim(),
+                jabatan: String(r.jabatan || '').trim(),
+                kontak,
+                waHref
+            };
+
+            if (isUnitTarget && rIsOp) operators.push(entry);
+            else teammates.push(entry);
+        });
+    }
+
+    // Untuk area non-unit dan unit Lifting (CT, MC, GR, LB),
+    // prioritaskan nama lokasi aktual dari kolom Lokasi di Roster ALL
+    if (rosterLokasiMatch) {
+        if (!isUnitTarget || isLiftingUnit || !jobMeta.locationTitle) {
+            jobMeta.locationTitle = rosterLokasiMatch.toUpperCase();
+        }
+    }
+
+    const existing = document.getElementById('modal-roster-day-job-detail');
+    if (existing) existing.remove();
+
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark
+        ? 'linear-gradient(155deg, rgba(36, 36, 40, 0.97) 0%, rgba(24, 24, 27, 0.98) 100%)'
+        : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(226, 232, 240, 0.95)';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const subColor = isDark ? '#A1A1AA' : '#64748B';
+    const sectionLabelColor = isDark ? '#9CA3AF' : '#64748B';
+    const rowBg = isDark ? 'rgba(255, 255, 255, 0.055)' : '#F8FAFC';
+    const rowBorder = isDark ? 'rgba(255, 255, 255, 0.10)' : '#E2E8F0';
+    const closeBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9';
+    const closeColor = isDark ? '#E4E4E7' : '#475569';
+
+    const monthNamesId = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const shiftLabel = targetShift === 'SHIFT_2' ? 'Shift 2 (Malam)' : 'Shift 1 (Siang)';
+    const dateLabel = `${dayNum} ${monthNamesId[monthIdx] || ''} ${year}`;
+    const headerTitle = jobMeta.locationTitle
+        ? `${jobMeta.unitCode} ${jobMeta.locationTitle}`
+        : jobMeta.unitCode;
+
+    const renderPersonList = (list, emptyText) => {
+        if (!list.length) {
+            return `<p class="text-[11.5px] italic py-1" style="color:${subColor};">${escapeHtml(emptyText)}</p>`;
+        }
+        return list.map((p) => `
+            <div class="flex items-center justify-between gap-3 py-1.5">
+                <p class="text-[12.5px] font-bold truncate min-w-0" style="color:${titleColor};">${escapeHtml(p.nama)}</p>
+                ${p.waHref ? `
+                    <a href="${escapeHtml(p.waHref)}" target="_blank" rel="noopener noreferrer"
+                        title="Chat WhatsApp ${escapeHtml(p.nama)}"
+                        class="inline-flex items-center gap-1.5 text-[11.5px] font-semibold font-mono shrink-0 transition-opacity hover:opacity-80"
+                        style="color:#10B981;">
+                        <i class="fa-brands fa-whatsapp text-[13.5px]"></i>
+                        <span>${escapeHtml(p.kontak)}</span>
+                    </a>
+                ` : `<span class="text-[11px] font-mono shrink-0" style="color:${subColor};">-</span>`}
+            </div>
+        `).join('');
+    };
+
+    const operatorBodyHtml = operators.length
+        ? renderPersonList(operators, '')
+        : (jobMeta.optFixed
+            ? `<div class="py-1.5 text-[12.5px] font-bold" style="color:${titleColor};">${escapeHtml(jobMeta.optFixed)}</div>`
+            : renderPersonList([], 'Belum ada operator terjadwal'));
+
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-roster-day-job-detail';
+    overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+    overlay.style.background = isDark ? 'rgba(8, 9, 12, 0.72)' : 'rgba(15, 23, 42, 0.45)';
+    overlay.style.backdropFilter = 'blur(8px)';
+    overlay.style.webkitBackdropFilter = 'blur(8px)';
+
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[390px] max-h-[82vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3.5 flex items-start justify-between gap-2.5 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <div class="min-w-0">
+                    <h3 class="text-[14px] font-extrabold leading-snug" style="color:${titleColor};">${escapeHtml(headerTitle)}</h3>
+                    <p class="text-[11px] mt-0.5" style="color:${subColor};">${escapeHtml(dateLabel)} • ${escapeHtml(shiftLabel)}</p>
+                    ${jobMeta.taskDetail ? `<p class="text-[10.5px] mt-1 leading-snug" style="color:${subColor};">${escapeHtml(jobMeta.taskDetail)}</p>` : ''}
+                </div>
+                <button type="button" onclick="closePersonalRosterDayDetailModal()" class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer" style="background:${closeBg};color:${closeColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-3.5 overflow-y-auto flex-1">
+                ${isUnitTarget ? `
+                <div class="space-y-1.5">
+                    <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Operator</p>
+                    <div class="space-y-1.5">${operatorBodyHtml}</div>
+                </div>` : ''}
+                ${!isCtUnit ? `
+                <div class="space-y-1.5">
+                    <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Teman</p>
+                    <div class="space-y-1.5">${renderPersonList(teammates, 'Tidak ada teman terjadwal di unit/area ini')}</div>
+                </div>` : ''}
+            </div>
+        </div>
+    `;
+
+    const onKeyDown = (e) => {
+        if (e.key === 'Escape') closePersonalRosterDayDetailModal();
+    };
+    overlay._escHandler = onKeyDown;
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closePersonalRosterDayDetailModal();
+    });
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(overlay);
+}
+window.openPersonalRosterDayDetailModal = openPersonalRosterDayDetailModal;
+
+function closePersonalRosterDayDetailModal() {
+    const overlay = document.getElementById('modal-roster-day-job-detail');
+    if (overlay) {
+        if (overlay._escHandler) document.removeEventListener('keydown', overlay._escHandler);
+        overlay.remove();
+    }
+}
+window.closePersonalRosterDayDetailModal = closePersonalRosterDayDetailModal;
+
 function renderRosterPersonalCalendar() {
     const gridEl = document.getElementById('roster-personal-calendar-grid');
     const profileEl = document.getElementById('roster-personal-profile-strip');
@@ -1160,16 +1521,23 @@ function renderRosterPersonalCalendar() {
 
         // Tampilkan settingan unit hanya untuk jabatan operasional pada hari kerja (GL, Admin, Section tidak perlu settingan unit)
         const showUnitSub = !hideUnitSetting && isWorkingShift;
+        const canOpenJobDetail = showUnitSub && isPersonalRosterTeamLtWtOrLifting(row);
+        const rowKeySafe = escapeJsString(String(row.nrp || row.id || ''));
+        const clickAttrs = canOpenJobDetail
+            ? `onclick="openPersonalRosterDayDetailModal('${rowKeySafe}', ${year}, ${monthIdx}, ${d})"`
+            : '';
+        const clickableCls = canOpenJobDetail ? 'cursor-pointer hover:brightness-95 active:scale-[0.97]' : '';
         const cellTitle = [
             `Tgl ${d} ${periodLabel}`,
             holidayInfo ? `Tanggal Merah: ${holidayInfo.label}` : '',
             code ? `Kode: ${code}` : 'Belum ada jadwal',
-            showUnitSub ? `${unitDisplayInfo.isAreaCode ? 'Area' : 'Unit'}: ${unitDisplayInfo.fullDesc}${unitAssign.source === 'code' ? ' (Settingan Khusus)' : ''}` : ''
+            showUnitSub ? `${unitDisplayInfo.isAreaCode ? 'Area' : 'Unit'}: ${unitDisplayInfo.fullDesc}${unitAssign.source === 'code' ? ' (Settingan Khusus)' : ''}` : '',
+            canOpenJobDetail ? 'Klik untuk detail lokasi job & teman' : ''
         ].filter(Boolean).join(' • ');
 
         cells.push(`
-                    <div data-cal-day="${d}" data-cal-code="${escapeHtml(code || '')}" title="${escapeHtml(cellTitle)}"
-                        class="${cellHeightCls} min-w-0 overflow-hidden px-0.5 sm:px-1 py-1.5 lg:px-2 lg:py-2.5 rounded-lg lg:rounded-xl border ${cardBg} ${isToday ? todayRingCls : ''} flex flex-col items-center justify-center gap-0.5 lg:gap-1 text-center select-none transition-colors">
+                    <div data-cal-day="${d}" data-cal-code="${escapeHtml(code || '')}" title="${escapeHtml(cellTitle)}" ${clickAttrs}
+                        class="${cellHeightCls} min-w-0 overflow-hidden px-0.5 sm:px-1 py-1.5 lg:px-2 lg:py-2.5 rounded-lg lg:rounded-xl border ${cardBg} ${isToday ? todayRingCls : ''} ${clickableCls} flex flex-col items-center justify-center gap-0.5 lg:gap-1 text-center select-none transition-all">
                         <span class="text-[13px] sm:text-[14px] lg:text-[20px] font-bold leading-none ${dayInkCls}">${d}</span>
                         ${showUnitSub ? `<span class="w-full max-w-full truncate font-mono text-[7.5px] sm:text-[9px] lg:text-[12px] font-medium leading-tight tracking-tight ${subInkCls}">${escapeHtml(displayUnit)}</span>` : ''}
                     </div>
