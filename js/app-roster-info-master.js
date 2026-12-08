@@ -6243,6 +6243,29 @@ function getInfoAuthorInitials(name) {
     return clean.slice(0, 2).toUpperCase();
 }
 
+function resolveInfoPostAuthorForViewer(rawAuthorName) {
+    const clean = String(rawAuthorName || 'Admin SE').trim() || 'Admin SE';
+    const viewerRole = (typeof getNormalizedAccessRole === 'function')
+        ? getNormalizedAccessRole()
+        : String(getActiveUserProfile()?.type || 'karyawan').toLowerCase();
+    // Admin, GL, dan Section tetap melihat nama pemosting aslinya
+    if (viewerRole === 'admin' || viewerRole === 'gl' || viewerRole === 'section') {
+        return clean;
+    }
+    // Tampilan Manpower (selain Admin, GL, & Section):
+    // Postingan yang dibuat oleh akun berjabatan Admin ditampilkan sebagai "Admin SE"
+    const lower = clean.toLowerCase();
+    if (lower.includes('admin')) return 'Admin SE';
+    if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
+        const normName = lower.replace(/\s+/g, ' ');
+        const matched = manpowerState.find(m => String(m?.nama || '').trim().toLowerCase().replace(/\s+/g, ' ') === normName);
+        if (matched && /admin/i.test(String(matched.jabatan || ''))) {
+            return 'Admin SE';
+        }
+    }
+    return clean;
+}
+
 function getInfoReactionTotal(item) {
     ensureInfoSocialState(item);
     return Object.values(item.reactions).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
@@ -6832,13 +6855,13 @@ function renderInformasiChatRoom(item, profile) {
             <div id="info-chat-pinned-post" class="px-3.5 sm:px-5 py-3.5 bg-white border-b border-gray-200">
                 <div class="flex items-start gap-2.5">
                     <div class="relative w-7 h-7 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-[9px] shrink-0 shadow-xs">
-                        ${escapeHtml(getInfoAuthorInitials(item.createdBy || 'Admin SE'))}
+                        ${escapeHtml(getInfoAuthorInitials(resolveInfoPostAuthorForViewer(item.createdBy)))}
                         <span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${getInfoCategoryDotColor(item.kategori)} ring-2 ring-white"></span>
                     </div>
                     <div class="flex-1 min-w-0">
                         <div class="flex flex-wrap items-center justify-between gap-1">
                             <div class="flex items-center gap-1 min-w-0">
-                                <span class="text-[10px] font-bold text-gray-900">${escapeHtml(item.createdBy || 'Admin SE')}</span>
+                                <span class="text-[10px] font-bold text-gray-900">${escapeHtml(resolveInfoPostAuthorForViewer(item.createdBy))}</span>
                                 <i class="fa-solid fa-circle-check text-teal-600 text-[8.5px]"></i>
                                 <span class="text-[8.5px] text-gray-400">· ${escapeHtml(item.createdAtLabel)}${editedMeta}</span>
                             </div>
@@ -7191,8 +7214,8 @@ function renderInformasiSection() {
 
         const comments = Array.isArray(item.comments) ? item.comments : [];
         const commentCount = comments.length;
-        const editedMeta = item.editedBy ? ` · Diedit ${escapeHtml(item.editedBy)}` : '';
-        const authorName = item.createdBy || 'Admin SE';
+        const editedMeta = item.editedBy ? ` · Diedit ${escapeHtml(resolveInfoPostAuthorForViewer(item.editedBy))}` : '';
+        const authorName = resolveInfoPostAuthorForViewer(item.createdBy);
         const authorInitials = getInfoAuthorInitials(authorName);
         const catDot = getInfoCategoryDotColor(item.kategori);
         const uniqueReplyAuthors = [];

@@ -7048,3 +7048,32 @@ body.theme-glass.sidebar-pinned-open #desktop-sidebar .sidebar-footer-card {
     padding-right: 8px;
     gap: 6px;
 }
+
+/* Header Utama & Logo PANTAU SE: Transparan saat di atas, otomatis muncul background kaca saat di-scroll ke bawah */
+body.theme-glass #app-main-shell > header,
+html[data-pantau-theme] body.theme-glass #app-main-shell > header {
+    background: transparent !important;
+    background-color: transparent !important;
+    border-bottom: 1px solid transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transition: background 220ms ease, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, backdrop-filter 220ms ease;
+}
+
+body.theme-glass #app-main-shell > header.is-header-scrolled,
+html[data-pantau-theme] body.theme-glass #app-main-shell > header.is-header-scrolled {
+    background: var(--glass-header-bg) !important;
+    backdrop-filter: var(--glass-blur-lg) !important;
+    -webkit-backdrop-filter: var(--glass-blur-lg) !important;
+    border-bottom-color: rgba(24, 24, 27, 0.08) !important;
+    box-shadow: 0 6px 24px -12px rgba(15, 23, 42, 0.12) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #app-main-shell > header.is-header-scrolled {
+    background: rgba(20, 20, 24, 0.82) !important;
+    backdrop-filter: blur(18px) saturate(150%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
+    border-bottom-color: rgba(255, 255, 255, 0.10) !important;
+    box-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.50) !important;
+}

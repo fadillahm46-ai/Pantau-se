@@ -583,7 +583,11 @@ function renderKpiSeLiftingDashboard() {
     if (!host) return;
 
     const { allWeeks, selectedWeek, prevWeek } = kpiGetSelectedWeekContext();
-    const allRows = kpiGetOpsLiftingRows();
+    // Hanya masukkan job Lifting yang sudah Completed atau Canceled (Pending & On Progress tidak masuk rekapan)
+    const allRows = kpiGetOpsLiftingRows().filter(r => {
+        const st = classifyLiftingStatus(r.status);
+        return st === 'completed' || st === 'canceled';
+    });
 
     const weekRows = allRows.filter(r => kpiIsInWeek(kpiGetLiftingRowDateIso(r), selectedWeek));
     const prevRows = prevWeek ? allRows.filter(r => kpiIsInWeek(kpiGetLiftingRowDateIso(r), prevWeek)) : [];
@@ -592,9 +596,13 @@ function renderKpiSeLiftingDashboard() {
         ? kpiFindLatestWeekWithData(allRows, kpiGetLiftingRowDateIso, allWeeks)
         : null;
 
-    // 1. 5 Status Cards
-    const stCounts = { total: weekRows.length, progress: 0, pending: 0, completed: 0, canceled: 0 };
-    weekRows.forEach(r => { stCounts[classifyLiftingStatus(r.status)]++; });
+    // 1. 3 Status Cards (Total Order = Completed + Canceled, Completed, Canceled)
+    const stCounts = { total: weekRows.length, completed: 0, canceled: 0 };
+    weekRows.forEach(r => {
+        const st = classifyLiftingStatus(r.status);
+        if (st === 'completed') stCounts.completed++;
+        else if (st === 'canceled') stCounts.canceled++;
+    });
 
     // 2. Data Perusahaan (Top 7 + ke-8 Lainnya) & Dept Plant (khusus Perusahaan PPA + Departemen PLANT -> Section Top 7 + ke-8 Lainnya)
     const compMap = {};
@@ -732,29 +740,19 @@ function renderKpiSeLiftingDashboard() {
             <div class="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
                 <!-- SISI KIRI (8 KOLOM) -->
                 <div class="xl:col-span-8 flex flex-col gap-3">
-                    <!-- Baris 1: 5 Kartu Status Order -->
-                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <!-- Baris 1: 3 Kartu Status Order (Total Order, Completed, Canceled) -->
+                    <div class="grid grid-cols-3 gap-2.5">
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3 shadow-2xs relative overflow-hidden">
                             <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-gray-500">Total Order</p>
                             <p class="text-2xl font-black text-gray-900 mt-1 leading-none">${stCounts.total}</p>
                             <i class="fa-regular fa-file-lines absolute right-2.5 bottom-2 text-xl text-gray-200/80"></i>
-                        </div>
-                        <div class="rounded-xl bg-sky-50/75 border border-sky-200/80 p-3 shadow-2xs relative overflow-hidden">
-                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-sky-600">On Progress</p>
-                            <p class="text-2xl font-black text-sky-700 mt-1 leading-none">${stCounts.progress}</p>
-                            <i class="fa-solid fa-arrows-spin absolute right-2.5 bottom-2 text-xl text-sky-200/80"></i>
-                        </div>
-                        <div class="rounded-xl bg-amber-50/80 border border-amber-200/80 p-3 shadow-2xs relative overflow-hidden">
-                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-amber-600">Pending</p>
-                            <p class="text-2xl font-black text-amber-700 mt-1 leading-none">${stCounts.pending}</p>
-                            <i class="fa-regular fa-clock absolute right-2.5 bottom-2 text-xl text-amber-200/80"></i>
                         </div>
                         <div class="rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 shadow-2xs relative overflow-hidden">
                             <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-emerald-600">Completed</p>
                             <p class="text-2xl font-black text-emerald-700 mt-1 leading-none">${stCounts.completed}</p>
                             <i class="fa-regular fa-circle-check absolute right-2.5 bottom-2 text-xl text-emerald-200/80"></i>
                         </div>
-                        <div class="rounded-xl bg-rose-50/80 border border-rose-200/80 p-3 shadow-2xs relative overflow-hidden col-span-2 sm:col-span-1">
+                        <div class="rounded-xl bg-rose-50/80 border border-rose-200/80 p-3 shadow-2xs relative overflow-hidden">
                             <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-rose-600">Canceled</p>
                             <p class="text-2xl font-black text-rose-700 mt-1 leading-none">${stCounts.canceled}</p>
                             <i class="fa-solid fa-xmark absolute right-2.5 bottom-2 text-xl text-rose-200/80"></i>

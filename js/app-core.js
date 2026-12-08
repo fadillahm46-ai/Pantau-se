@@ -1339,6 +1339,29 @@ function navigateTo(section, subSection = null, opts = {}) {
 
     const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
 
+    // Jika pengguna sudah berada di Beranda dan mengetuk tombol Beranda (Home) lagi -> gulir mulus ke atas postingan terbaru
+    if (section === 'informasi' && nextChatId === null && !isChanged && !opts.fromPopState) {
+        try {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            const scrollTargets = [
+                document.querySelector('#app-main-shell > main'),
+                document.getElementById('section-informasi'),
+                document.getElementById('informasi-feed-view'),
+                document.getElementById('informasi-list-container')
+            ];
+            scrollTargets.forEach((el) => {
+                if (el && el.scrollTop > 0) {
+                    if (typeof el.scrollTo === 'function') el.scrollTo({ top: 0, behavior: 'smooth' });
+                    else el.scrollTop = 0;
+                }
+            });
+            if (typeof syncMobileDockScrollState === 'function') {
+                setTimeout(() => syncMobileDockScrollState(), 250);
+            }
+        } catch (_) { /* abaikan */ }
+        return;
+    }
+
     // Kelola stack Browser History:
     // - Saat kembali ke Halaman Utama (Beranda) pada mode HP: reset ke depth 1 (homeGuard) agar
     //   geser-kembali langsung menampilkan "Ketuk lagi untuk keluar" (2x gesek keluar app) tanpa memutar menu lama.
@@ -4790,7 +4813,11 @@ function addRentalLiftingDismissed(liftingKey) {
 function isLiftingRowEligibleForRentalBib(row) {
     if (!row || typeof row !== 'object') return false;
     const status = String(row.status || '').trim().toUpperCase();
-    if (/\b(CANCEL|CANCELED|CANCELLED|BATAL)\b/.test(status)) return false;
+    if (!status) return false;
+    // Hanya job Lifting yang sudah selesai (Completed) yang masuk ke Rental BIB;
+    // Pending, On Progress, dan Canceled tidak dimasukkan ke rekapan Rental.
+    if (/\b(CANCEL|CANCELED|CANCELLED|BATAL|PENDING|PROGRESS|PROSES|OPEN|WAITING|MENUNGGU|ON\s*PROGRESS)\b/.test(status)) return false;
+    if (!/(DONE|SELESAI|COMPLETE|COMPLETED|CLOSE|CLOSED|\bOK\b)/.test(status)) return false;
 
     const per = String(row.perusahaan || '').trim();
     const dept = String(row.departemen || '').trim();

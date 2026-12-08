@@ -2873,7 +2873,28 @@ function hasActiveSectionScrolledContent() {
     return false;
 }
 
+function syncHeaderScrollGlassState() {
+    const header = document.querySelector('#app-main-shell > header');
+    if (!header) return;
+    let scrolled = false;
+    if ((window.scrollY || window.pageYOffset || document.documentElement?.scrollTop || 0) > 8) {
+        scrolled = true;
+    } else {
+        const mainEl = document.querySelector('#app-main-shell > main');
+        if (mainEl && mainEl.scrollTop > 8) {
+            scrolled = true;
+        } else if (typeof hasActiveSectionScrolledContent === 'function' && hasActiveSectionScrolledContent()) {
+            scrolled = true;
+        }
+    }
+    if (header.classList.contains('is-header-scrolled') !== scrolled) {
+        header.classList.toggle('is-header-scrolled', scrolled);
+    }
+}
+window.syncHeaderScrollGlassState = syncHeaderScrollGlassState;
+
 function syncMobileDockScrollState() {
+    syncHeaderScrollGlassState();
     if (window.innerWidth >= 1024) return;
     const nav = document.getElementById('mobile-bottom-nav');
     if (!nav) return;
@@ -2889,11 +2910,9 @@ function initMobileDockScrollGlass() {
     window.__pantauMobDockScrollReady = true;
 
     const scheduleSync = (ev) => {
-        // Jangan jalankan kalkulasi bottom-dock HP saat pengguna membuka di Desktop
-        if (window.innerWidth >= 1024) return;
         const target = ev && ev.target;
         if (target && target !== document && target !== window) {
-            // Abaikan scroll murni horizontal pada tabel agar geser tabel tetap 60fps tanpa memicu blur dock
+            // Abaikan scroll murni horizontal pada tabel agar geser tabel tetap 60fps tanpa memicu blur
             if (target.scrollTop === 0 && target.classList && target.classList.contains('overflow-x-auto')) {
                 return;
             }
