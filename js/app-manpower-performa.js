@@ -1444,7 +1444,7 @@ function renderPerformaManpower(targetScope = 'all') {
             }
         }
 
-        // Render Layar Report Absensi Kanan (Khusus Karyawan Abnormal: NC -> Izin -> Sakit -> Telat, A-Z)
+        // Render Layar Report Absensi Kanan (Khusus Karyawan Abnormal: NC -> Izin -> Sakit -> Telat, lalu Jabatan A-Z, Nama A-Z)
         renderAbsensiReportPanel(baseAbsRows, activeDateIso, shiftFilter);
     }
 
@@ -1755,6 +1755,8 @@ function renderAbsensiReportPanel(baseRows, activeDateIso, shiftFilter) {
             const pa = getAbsensiAbnormalPriority(a.absensi_status);
             const pb = getAbsensiAbnormalPriority(b.absensi_status);
             if (pa !== pb) return pa - pb;
+            const jabCmp = String(a.jabatan || '').trim().localeCompare(String(b.jabatan || '').trim(), 'id', { sensitivity: 'base' });
+            if (jabCmp !== 0) return jabCmp;
             return String(a.nama || '').localeCompare(String(b.nama || ''), 'id', { sensitivity: 'base' });
         });
 

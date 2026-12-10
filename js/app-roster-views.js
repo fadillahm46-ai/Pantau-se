@@ -877,7 +877,8 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
     const resolvedUnitRaw = unitAssign.isSpare ? (String(row?.unit || '-').trim() || '-') : unitAssign.unit;
 
     if (!isOw) {
-        const display = (resolvedUnitRaw && resolvedUnitRaw !== '-') ? resolvedUnitRaw : 'SPARE';
+        const isStandby = unitAssign.isSpare || !resolvedUnitRaw || resolvedUnitRaw === '-' || /^SPARE$/i.test(resolvedUnitRaw);
+        const display = isStandby ? 'STANDBY' : resolvedUnitRaw;
         return { label: display, fullDesc: display, isAreaCode: false };
     }
 
@@ -928,7 +929,7 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
     }
 
     if (unitAssign.isSpare || !resolvedUnitRaw || resolvedUnitRaw === '-' || /^SPARE$/i.test(resolvedUnitRaw)) {
-        return { label: 'SPARE', fullDesc: 'SPARE', isAreaCode: false };
+        return { label: 'STANDBY', fullDesc: 'STANDBY', isAreaCode: false };
     }
 
     const normHull = typeof normalizeHullKey === 'function' ? normalizeHullKey(resolvedUnitRaw) : resolvedUnitRaw.toUpperCase();
@@ -973,8 +974,8 @@ function getPersonalRosterDayShiftBucket(code) {
 function resolvePersonalJobMeta(targetCode, isWashman = false) {
     const clean = String(targetCode || '').trim().toUpperCase();
     const norm = typeof normalizeHullKey === 'function' ? normalizeHullKey(clean) : clean;
-    if (!clean || clean === 'SPARE' || clean === '-') {
-        return { unitCode: clean || 'SPARE', locationTitle: 'SPARE / STANDBY', taskDetail: '', optFixed: '' };
+    if (!clean || clean === 'SPARE' || clean === 'STANDBY' || clean === '-') {
+        return { unitCode: 'STANDBY', locationTitle: '', taskDetail: '', optFixed: '' };
     }
 
     // 1. Cek di daftar unit LT/WT (Kluster Utara, Tengah, Selatan, Support, FMC)
@@ -1084,6 +1085,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
     const isOperatorJabatan = (jab) => /\boperator\b|\bopt\b/i.test(String(jab || ''));
     const isWashman = isWashmanRole(targetRow.jabatan);
     const isOilman = isOilmanRole(targetRow.jabatan);
+    const isViewerOperator = isOperatorJabatan(targetRow.jabatan);
 
     const rawTargets = String(displayInfo.label || '')
         .split(/[\/,&]+/)
@@ -1117,7 +1119,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
     const selfNrp = String(targetRow.nrp || '').trim().toUpperCase();
     const selfName = String(targetRow.nama || '').trim().toUpperCase().replace(/\s+/g, ' ');
 
-    if (primaryTarget && primaryTarget !== 'SPARE' && primaryTarget !== '-') {
+    if (primaryTarget && primaryTarget !== 'SPARE' && primaryTarget !== 'STANDBY' && primaryTarget !== '-') {
         const seenKeys = new Set();
         allRows.forEach((r) => {
             if (!r || !isPersonalRosterTeamLtWtOrLifting(r)) return;
@@ -1222,24 +1224,26 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
         ? `${jobMeta.unitCode} ${jobMeta.locationTitle}`
         : jobMeta.unitCode;
 
+    const renderPersonRow = (p) => `
+        <div class="flex items-center justify-between gap-3 py-1.5">
+            <p class="text-[12.5px] font-bold truncate min-w-0" style="color:${titleColor};">${escapeHtml(p.nama)}</p>
+            ${p.waHref ? `
+                <a href="${escapeHtml(p.waHref)}" target="_blank" rel="noopener noreferrer"
+                    title="Chat WhatsApp ${escapeHtml(p.nama)}"
+                    class="inline-flex items-center gap-1.5 text-[11.5px] font-semibold font-mono shrink-0 transition-opacity hover:opacity-80"
+                    style="color:#10B981;">
+                    <i class="fa-brands fa-whatsapp text-[13.5px]"></i>
+                    <span>${escapeHtml(p.kontak)}</span>
+                </a>
+            ` : `<span class="text-[11px] font-mono shrink-0" style="color:${subColor};">-</span>`}
+        </div>
+    `;
+
     const renderPersonList = (list, emptyText) => {
         if (!list.length) {
             return `<p class="text-[11.5px] italic py-1" style="color:${subColor};">${escapeHtml(emptyText)}</p>`;
         }
-        return list.map((p) => `
-            <div class="flex items-center justify-between gap-3 py-1.5">
-                <p class="text-[12.5px] font-bold truncate min-w-0" style="color:${titleColor};">${escapeHtml(p.nama)}</p>
-                ${p.waHref ? `
-                    <a href="${escapeHtml(p.waHref)}" target="_blank" rel="noopener noreferrer"
-                        title="Chat WhatsApp ${escapeHtml(p.nama)}"
-                        class="inline-flex items-center gap-1.5 text-[11.5px] font-semibold font-mono shrink-0 transition-opacity hover:opacity-80"
-                        style="color:#10B981;">
-                        <i class="fa-brands fa-whatsapp text-[13.5px]"></i>
-                        <span>${escapeHtml(p.kontak)}</span>
-                    </a>
-                ` : `<span class="text-[11px] font-mono shrink-0" style="color:${subColor};">-</span>`}
-            </div>
-        `).join('');
+        return list.map(renderPersonRow).join('');
     };
 
     const operatorBodyHtml = operators.length
@@ -1247,6 +1251,43 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
         : (jobMeta.optFixed
             ? `<div class="py-1.5 text-[12.5px] font-bold" style="color:${titleColor};">${escapeHtml(jobMeta.optFixed)}</div>`
             : renderPersonList([], 'Belum ada operator terjadwal'));
+
+    const isStandbyTarget = !primaryTarget || primaryTarget === 'SPARE' || primaryTarget === 'STANDBY' || primaryTarget === '-';
+    const modalBodyHtml = isStandbyTarget
+        ? `
+            <div class="space-y-1.5">
+                <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Keterangan</p>
+                <p class="text-[12.5px] font-medium leading-relaxed" style="color:${titleColor};">Standby di rest area Office SE, dilarang standby di area lain.</p>
+            </div>
+        `
+        : (isViewerOperator
+            ? (isCtUnit
+                ? `<p class="text-[11.5px] italic py-1" style="color:${subColor};">Tidak ada manpower terjadwal di unit ini</p>`
+                : (teammates.length
+                    ? teammates.map((p, idx) => `
+                        <div class="space-y-1">
+                            <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">MP ${idx + 1}</p>
+                            ${renderPersonRow(p)}
+                        </div>
+                    `).join('')
+                    : `
+                        <div class="space-y-1.5">
+                            <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">MP 1</p>
+                            <p class="text-[11.5px] italic py-1" style="color:${subColor};">Belum ada manpower terjadwal di unit ini</p>
+                        </div>
+                    `))
+            : `
+                ${isUnitTarget ? `
+                <div class="space-y-1.5">
+                    <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Operator</p>
+                    <div class="space-y-1.5">${operatorBodyHtml}</div>
+                </div>` : ''}
+                ${!isCtUnit ? `
+                <div class="space-y-1.5">
+                    <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Teman</p>
+                    <div class="space-y-1.5">${renderPersonList(teammates, 'Tidak ada teman terjadwal di unit/area ini')}</div>
+                </div>` : ''}
+            `);
 
     const overlay = document.createElement('div');
     overlay.id = 'modal-roster-day-job-detail';
@@ -1268,16 +1309,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
                 </button>
             </div>
             <div class="p-4 space-y-3.5 overflow-y-auto flex-1">
-                ${isUnitTarget ? `
-                <div class="space-y-1.5">
-                    <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Operator</p>
-                    <div class="space-y-1.5">${operatorBodyHtml}</div>
-                </div>` : ''}
-                ${!isCtUnit ? `
-                <div class="space-y-1.5">
-                    <p class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${sectionLabelColor};">Teman</p>
-                    <div class="space-y-1.5">${renderPersonList(teammates, 'Tidak ada teman terjadwal di unit/area ini')}</div>
-                </div>` : ''}
+                ${modalBodyHtml}
             </div>
         </div>
     `;
