@@ -3877,8 +3877,12 @@ function getGroupsNeededForSection(section, subSection = '') {
  */
 async function ensureSectionSyncedFromSupabase(section, subSection = '') {
     if (!isSupabaseConfigured()) return;
-    if ((section === 'informasi' || section === 'form-se') && typeof pullFormSeFromSupabase === 'function') {
-        pullFormSeFromSupabase(false, true).catch(() => { });
+    if (section === 'informasi' || section === 'form-se') {
+        if (typeof pullFormSeDeltaFromSupabase === 'function') {
+            pullFormSeDeltaFromSupabase().catch(() => { });
+        } else if (typeof pullFormSeFromSupabase === 'function') {
+            pullFormSeFromSupabase(false, true).catch(() => { });
+        }
     }
     const groups = getGroupsNeededForSection(section, subSection);
     for (const grp of groups) {
@@ -4024,6 +4028,7 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
 
 const PANTAU_RT_BROADCAST_TOPIC = 'realtime:pantau-se-broadcast';
 const PANTAU_RT_DB_TOPIC = 'realtime:pantau-se-db';
+const PANTAU_RT_FORM_SE_DB_TOPIC = 'realtime:pantau-se-form-db';
 const PANTAU_RT_HEARTBEAT_MS = 30000;
 const PANTAU_RT_ZOMBIE_TIMEOUT_MS = 65000;
 const PANTAU_RT_HIDDEN_PAUSE_MS = 5 * 60 * 1000; // Jaga WebSocket tetap hidup hingga 5 menit saat pindah aplikasi sebentar
@@ -4037,7 +4042,7 @@ const PANTAU_RT_LEGACY_DB_TABLES = [
 ];
 const PANTAU_RT_EXTRA_DB_TABLES = [
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah',
-    'master_link_dokumen', 'pengajuan_permit', 'p2h_siaga', 'form_se', 'form_se_items',
+    'master_link_dokumen', 'pengajuan_permit', 'p2h_siaga',
     'roster_daily_log', 'absensi_harian', 'atr_weekly', 'atr_monthly',
     'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload'
 ];
@@ -4050,6 +4055,7 @@ const PANTAU_RT_DRIVER_TABLES = new Set([
 let _pantauRtSocket = null;
 let _pantauRtConnected = false;
 let _pantauRtBroadcastJoined = false;
+let _pantauRtFormSeDbJoined = false;
 let _pantauRtPgEnabled = true;
 let _pantauRtPgSchemaTier = 'full'; // 'full' | 'legacy' | 'off'
 let _pantauRtRefSeq = 1;
@@ -4445,6 +4451,15 @@ async function syncForegroundCatchupFromSupabase(reason = 'resume', forceFullChe
     const tasks = [];
     tasks.push(syncBerandaFromSupabase({ deltaOnly: !forceFullCheck }).catch(() => { }));
     tasks.push(syncTableGroupFromSupabase('core', { deltaOnly: !forceFullCheck, forceMaster: forceFullCheck }).catch(() => { }));
+    if (forceFullCheck || reason === 'online' || reason === 'ws_reconnect') {
+        if (typeof pullFormSeFromSupabase === 'function') {
+            tasks.push(pullFormSeFromSupabase(true, true).catch(() => { }));
+        }
+    } else if (typeof pullFormSeDeltaFromSupabase === 'function') {
+        tasks.push(pullFormSeDeltaFromSupabase().catch(() => { }));
+    } else if (typeof pullFormSeFromSupabase === 'function') {
+        tasks.push(pullFormSeFromSupabase(false, true).catch(() => { }));
+    }
 
     // Hanya sinkronkan grup dari halaman yang SEDANG DILIHAT; grup lain yang pernah dibuka cukup ditandai stale
     const activeViewedGroups = new Set();
@@ -5036,6 +5051,27 @@ function joinRealtimeDbTopic() {
     });
 }
 
+function joinRealtimeFormSeDbTopic() {
+    if (!_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
+    const cfg = getPantauSeConfig();
+    return sendRtFrame({
+        topic: PANTAU_RT_FORM_SE_DB_TOPIC,
+        event: 'phx_join',
+        payload: {
+            config: {
+                broadcast: { ack: false, self: false },
+                presence: { key: '' },
+                postgres_changes: [
+                    { event: '*', schema: 'public', table: 'form_se' },
+                    { event: '*', schema: 'public', table: 'form_se_items' }
+                ]
+            },
+            access_token: cfg.SUPABASE_ANON_KEY
+        },
+        ref: nextRtRef()
+    });
+}
+
 function downgradeRealtimeDbTierAndRejoin() {
     if (_pantauRtPgSchemaTier === 'full') {
         _pantauRtPgSchemaTier = 'legacy';
@@ -5066,6 +5102,8 @@ function handleRealtimeMessage(rawData) {
             _pantauRtBroadcastJoined = true;
             _pantauPresenceLastTracked = '';
             trackPantauRealtimePresence(true);
+        } else if (msg.topic === PANTAU_RT_FORM_SE_DB_TOPIC) {
+            _pantauRtFormSeDbJoined = msg.payload?.status === 'ok';
         } else if (msg.topic === PANTAU_RT_DB_TOPIC && msg.payload?.status === 'error') {
             downgradeRealtimeDbTierAndRejoin();
         }
@@ -5083,6 +5121,14 @@ function handleRealtimeMessage(rawData) {
     }
 
     // 2. Pesan sistem dari Postgres Changes (fallback otomatis ke legacy tier bila ada tabel belum di publication)
+    if (msg.event === 'system' && msg.topic === PANTAU_RT_FORM_SE_DB_TOPIC) {
+        if (msg.payload?.status === 'ok') {
+            _pantauRtFormSeDbJoined = true;
+        } else if (msg.payload?.status === 'error') {
+            _pantauRtFormSeDbJoined = false;
+        }
+        return;
+    }
     if (msg.event === 'system' && msg.topic === PANTAU_RT_DB_TOPIC) {
         if (msg.payload?.status === 'error') {
             downgradeRealtimeDbTierAndRejoin();
@@ -5272,6 +5318,7 @@ function closeRealtimeSocketOnly() {
     }
     _pantauRtConnected = false;
     _pantauRtBroadcastJoined = false;
+    _pantauRtFormSeDbJoined = false;
     _pantauPresenceLastTracked = '';
     if (_pantauPresenceRetryTimer) {
         clearTimeout(_pantauPresenceRetryTimer);
@@ -5349,6 +5396,9 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
                 joinRealtimeDbTopic();
             }
 
+            // Topic 3: Dedicated Postgres Changes WAL khusus Form SE (tidak ikut terputus bila tabel ekstra lain fallback ke legacy)
+            joinRealtimeFormSeDbTopic();
+
             // Catch-up otomatis saat socket tersambung kembali setelah terputus / bangun dari sleep
             if (_pantauRtHasJoinedOnce && _pantauRtWasDisconnected) {
                 _pantauRtWasDisconnected = false;
@@ -5389,6 +5439,7 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
         ws.onclose = () => {
             _pantauRtConnected = false;
             _pantauRtBroadcastJoined = false;
+            _pantauRtFormSeDbJoined = false;
             _pantauRtWasDisconnected = true;
             if (_pantauRtHeartbeatTimer) {
                 clearInterval(_pantauRtHeartbeatTimer);

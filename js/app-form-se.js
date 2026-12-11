@@ -7,18 +7,25 @@
  * ===================================================================== */
 
 const FORM_SE_STORAGE_KEY = 'pantau_se_form_se_cache_v1';
-const FORM_SE_PULL_COOLDOWN_MS = 3 * 60 * 1000;
+const FORM_SE_PULL_COOLDOWN_MS = 15 * 1000;
+const FORM_SE_DELTA_POLL_MS = 10 * 1000;
+const FORM_SE_FULL_RECONCILE_MS = 60 * 1000;
 
 let formSeState = [];
 let formSeItemsState = [];
 let _formSeCacheLoaded = false;
 let _formSeLastPullAt = 0;
+let _formSeLastFullPullAt = 0;
+let _formSeMaxUpdatedAt = '';
 let _formSePullInFlight = null;
+let _formSeDeltaPullInFlight = null;
 let _formSePushInFlight = null;
 let _formSeCloudTableMissing = false;
 let _formSeIdSeq = 0;
 let _formSeSavingBuilder = false;
 let _formSeRtRefreshTimer = null;
+let _formSeRealtimeWatchersBound = false;
+let _formSeBootPullTriggered = false;
 
 let formSeActiveId = null;
 let formSeListSearch = '';
@@ -499,10 +506,33 @@ function ensureFormSeLoaded() {
         if (Array.isArray(parsed?.items)) {
             formSeItemsState = parsed.items.map(normalizeFormSeItemRow).filter(Boolean);
         }
+        updateFormSeMaxUpdatedAt();
     } catch (_) { }
 }
 
+function updateFormSeMaxUpdatedAt() {
+    let maxMs = _formSeMaxUpdatedAt ? Date.parse(_formSeMaxUpdatedAt) : 0;
+    if (!Number.isFinite(maxMs)) maxMs = 0;
+    const scan = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (let i = 0; i < arr.length; i++) {
+            const raw = arr[i]?.updated_at || arr[i]?.created_at || '';
+            if (!raw) continue;
+            const ms = Date.parse(raw);
+            if (Number.isFinite(ms) && ms > maxMs) {
+                maxMs = ms;
+            }
+        }
+    };
+    scan(formSeState);
+    scan(formSeItemsState);
+    if (maxMs > 0) {
+        _formSeMaxUpdatedAt = new Date(maxMs).toISOString();
+    }
+}
+
 function saveFormSeCacheLocal() {
+    updateFormSeMaxUpdatedAt();
     try {
         localStorage.setItem(FORM_SE_STORAGE_KEY, JSON.stringify({
             forms: formSeState,
@@ -563,7 +593,11 @@ async function pullFormSeFromSupabase(force = false, silent = true) {
                 supabaseSelect('form_se_items', 'select=*&order=sort_order.asc,created_at.asc&limit=20000')
             ]);
             _formSeLastPullAt = Date.now();
+            _formSeLastFullPullAt = _formSeLastPullAt;
             _formSeCloudTableMissing = false;
+
+            const prevFormIds = formSeState.map(f => `${f.id}|${f.status}|${f.show_on_beranda}|${f.judul}|${f.deskripsi}|${f.nama_barang}|${f.photo_url}|${f.photo_media_code}`).join(';;');
+            const prevItemsSig = formSeItemsState.map(it => `${it.id}|${it.status}|${it.taken_at || ''}|${it.taken_by_name || ''}|${it.updated_at || ''}`).join(';;');
 
             if (Array.isArray(formsRows)) {
                 formSeState = formsRows.map(normalizeFormSeHeaderRow).filter(Boolean);
@@ -572,7 +606,17 @@ async function pullFormSeFromSupabase(force = false, silent = true) {
                 formSeItemsState = itemsRows.map(normalizeFormSeItemRow).filter(Boolean);
             }
             saveFormSeCacheLocal();
-            refreshAllFormSeViews();
+
+            const nextFormIds = formSeState.map(f => `${f.id}|${f.status}|${f.show_on_beranda}|${f.judul}|${f.deskripsi}|${f.nama_barang}|${f.photo_url}|${f.photo_media_code}`).join(';;');
+            const nextItemsSig = formSeItemsState.map(it => `${it.id}|${it.status}|${it.taken_at || ''}|${it.taken_by_name || ''}|${it.updated_at || ''}`).join(';;');
+
+            if (prevFormIds !== nextFormIds) {
+                refreshAllFormSeViews('full');
+            } else if (prevItemsSig !== nextItemsSig || !silent) {
+                refreshAllFormSeViews('items');
+            } else {
+                updateFormSeSidebarBadge();
+            }
             if (!silent && typeof showToast === 'function') {
                 showToast('Data Form SE berhasil disinkronkan.', 'success');
             }
@@ -606,6 +650,159 @@ async function pullFormSeFromSupabase(force = false, silent = true) {
     return _formSePullInFlight;
 }
 window.pullFormSeFromSupabase = pullFormSeFromSupabase;
+
+async function pullFormSeDeltaFromSupabase() {
+    ensureFormSeLoaded();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { ok: false, offline: true };
+    }
+    if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured() || typeof supabaseSelect !== 'function') {
+        return { ok: false, skipped: true };
+    }
+    if (_formSeCloudTableMissing || _formSePushInFlight || _formSePullInFlight || _formSeDeltaPullInFlight) {
+        return { ok: true, busy: true };
+    }
+
+    const now = Date.now();
+    // Jika belum pernah full pull di sesi ini atau sudah lewat interval rekonsiliasi penuh (60 dtk), lakukan full pull
+    if (!_formSeLastFullPullAt || !_formSeMaxUpdatedAt || (now - _formSeLastFullPullAt) >= FORM_SE_FULL_RECONCILE_MS) {
+        return pullFormSeFromSupabase(true, true);
+    }
+
+    // Safety margin 30 detik ke belakang untuk mengantisipasi perbedaan jam (clock skew) antar perangkat
+    const maxMs = Date.parse(_formSeMaxUpdatedAt);
+    if (!Number.isFinite(maxMs)) {
+        return pullFormSeFromSupabase(true, true);
+    }
+    const sinceIso = new Date(Math.max(0, maxMs - 30 * 1000)).toISOString();
+    const encodedSince = encodeURIComponent(sinceIso);
+
+    _formSeDeltaPullInFlight = (async () => {
+        try {
+            const [formsRows, itemsRows] = await Promise.all([
+                supabaseSelect('form_se', `select=*&updated_at=gt.${encodedSince}&order=updated_at.asc&limit=200`),
+                supabaseSelect('form_se_items', `select=*&updated_at=gt.${encodedSince}&order=updated_at.asc&limit=1000`)
+            ]);
+            _formSeLastPullAt = Date.now();
+            _formSeCloudTableMissing = false;
+
+            let formsChanged = false;
+            let itemsChanged = false;
+
+            if (Array.isArray(formsRows) && formsRows.length > 0) {
+                formsRows.forEach(raw => {
+                    const norm = normalizeFormSeHeaderRow(raw);
+                    if (!norm) return;
+                    const idx = formSeState.findIndex(f => f.id === norm.id);
+                    if (idx >= 0) {
+                        const prev = formSeState[idx];
+                        if (
+                            prev.updated_at !== norm.updated_at ||
+                            prev.status !== norm.status ||
+                            prev.show_on_beranda !== norm.show_on_beranda ||
+                            prev.judul !== norm.judul ||
+                            prev.deskripsi !== norm.deskripsi ||
+                            prev.nama_barang !== norm.nama_barang ||
+                            prev.photo_url !== norm.photo_url ||
+                            prev.photo_media_code !== norm.photo_media_code
+                        ) {
+                            formSeState[idx] = norm;
+                            formsChanged = true;
+                        }
+                    } else {
+                        formSeState.unshift(norm);
+                        formsChanged = true;
+                    }
+                });
+                if (formsChanged) {
+                    formSeState.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+                }
+            }
+
+            if (Array.isArray(itemsRows) && itemsRows.length > 0) {
+                const itemIdxById = new Map();
+                formSeItemsState.forEach((it, idx) => itemIdxById.set(it.id, idx));
+                itemsRows.forEach(raw => {
+                    const norm = normalizeFormSeItemRow(raw);
+                    if (!norm) return;
+                    const existingIdx = itemIdxById.get(norm.id);
+                    if (existingIdx !== undefined) {
+                        const prev = formSeItemsState[existingIdx];
+                        if (
+                            prev.status !== norm.status ||
+                            prev.taken_at !== norm.taken_at ||
+                            prev.taken_by_name !== norm.taken_by_name ||
+                            prev.taken_by_nrp !== norm.taken_by_nrp ||
+                            prev.is_taken_by_other !== norm.is_taken_by_other ||
+                            prev.evidence_url !== norm.evidence_url ||
+                            prev.item_note !== norm.item_note ||
+                            prev.recipient_nama !== norm.recipient_nama ||
+                            prev.updated_at !== norm.updated_at
+                        ) {
+                            formSeItemsState[existingIdx] = norm;
+                            itemsChanged = true;
+                        }
+                    } else {
+                        itemIdxById.set(norm.id, formSeItemsState.length);
+                        formSeItemsState.push(norm);
+                        itemsChanged = true;
+                    }
+                });
+            }
+
+            if (formsChanged || itemsChanged) {
+                saveFormSeCacheLocal();
+                refreshAllFormSeViews(formsChanged ? 'full' : 'items');
+            }
+            return { ok: true, changed: formsChanged || itemsChanged };
+        } catch (err) {
+            const msg = String(err?.message || err || '');
+            if (/404|PGRST205|does not exist|relation/i.test(msg)) {
+                _formSeCloudTableMissing = true;
+            }
+            return { ok: false, error: err };
+        } finally {
+            _formSeDeltaPullInFlight = null;
+        }
+    })();
+
+    return _formSeDeltaPullInFlight;
+}
+window.pullFormSeDeltaFromSupabase = pullFormSeDeltaFromSupabase;
+
+function ensureFormSeRealtimeSyncWatchers() {
+    if (_formSeRealtimeWatchersBound || typeof window === 'undefined') return;
+    _formSeRealtimeWatchersBound = true;
+
+    const triggerDeltaIfViewing = (forceFull = false) => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+        const sec = typeof currentSection !== 'undefined' ? currentSection : 'informasi';
+        if (sec !== 'informasi' && sec !== 'form-se') return;
+        if (forceFull) {
+            pullFormSeFromSupabase(true, true).catch(() => { });
+        } else {
+            pullFormSeDeltaFromSupabase().catch(() => { });
+        }
+    };
+
+    setInterval(() => {
+        triggerDeltaIfViewing(false);
+    }, FORM_SE_DELTA_POLL_MS);
+
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) triggerDeltaIfViewing(false);
+        });
+    }
+    window.addEventListener('focus', () => {
+        triggerDeltaIfViewing(false);
+    });
+    window.addEventListener('online', () => {
+        triggerDeltaIfViewing(true);
+    });
+}
 
 async function upsertFormSeChunkWithRetry(table, rows, onConflict = 'id', maxAttempts = 3) {
     let lastErr = null;
@@ -712,11 +909,12 @@ async function pushSingleFormSeItemToSupabase(itemObj) {
         return { ok: false, localOnly: true };
     }
     try {
-        await supabaseUpsert('form_se_items', [itemObj], 'id', { returnData: false, keepalive: true });
+        await upsertFormSeChunkWithRetry('form_se_items', [itemObj], 'id', 3);
         if (typeof emitPantauRealtimeBroadcast === 'function') {
             emitPantauRealtimeBroadcast('form_se_items', 'UPSERT', itemObj);
         }
         _formSeCloudTableMissing = false;
+        updateFormSeMaxUpdatedAt();
         return { ok: true };
     } catch (err) {
         const msg = String(err?.message || err || '');
@@ -789,19 +987,108 @@ function hydrateFormSeRealtimeEvent(table, op, record, oldRecord) {
 
     saveFormSeCacheLocal();
     if (!_formSePushInFlight) {
-        refreshAllFormSeViews();
+        const refreshMode = (table === 'form_se_items' && cleanOp !== 'DELETE') ? 'items' : 'full';
+        refreshAllFormSeViews(refreshMode);
     }
 }
 window.hydrateFormSeRealtimeEvent = hydrateFormSeRealtimeEvent;
 
-function refreshAllFormSeViews() {
-    updateFormSeSidebarBadge();
-    if (typeof currentSection !== 'undefined' && currentSection === 'form-se') {
-        renderFormSeSection();
+function buildBerandaFormSeStatsInnerHtml(formObj) {
+    if (!formObj) return '';
+    const isAdmin = isFormSeAdmin();
+    const actor = getFormSeLoginActor();
+    const stats = getFormSeStats(formObj.id);
+    const isActorInList = isAdmin || stats.items.some(it =>
+        isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+    );
+    if (isAdmin) {
+        return `<span>Sudah Diambil: <strong class="text-teal-700 font-mono">${stats.sudah}/${stats.total}</strong> (${stats.pct}%)</span><span>Belum: <strong class="text-amber-600 font-mono">${stats.belum}</strong></span>`;
     }
-    if (document.getElementById('beranda-form-se-host')) {
-        const q = (document.getElementById('info-search')?.value || '').trim().toLowerCase();
-        renderBerandaFormSeCards(q);
+    return !isActorInList ? `<span class="text-gray-400">Anda belum dapat pada form ini</span>` : '';
+}
+
+function tryPatchBerandaFormSeStatsInPlace() {
+    const container = document.getElementById('informasi-list-container');
+    if (!container) return false;
+    const catFilter = document.getElementById('info-category-filter')?.value || 'all';
+    const query = (document.getElementById('info-search')?.value || '').trim().toLowerCase();
+    const dateFilter = String(document.getElementById('info-date-filter')?.value || '').trim();
+    const candidates = (catFilter === 'all') ? getBerandaFormSeCandidates(query, dateFilter) : [];
+
+    const existingArticles = Array.from(container.querySelectorAll('article[id^="beranda-form-se-"]'));
+    if (existingArticles.length !== candidates.length) return false;
+
+    const isAdmin = isFormSeAdmin();
+    const actor = getFormSeLoginActor();
+
+    for (let i = 0; i < candidates.length; i++) {
+        const f = candidates[i];
+        const art = document.getElementById(`beranda-form-se-${f.id}`);
+        const statsEl = document.getElementById(`beranda-form-se-stats-${f.id}`);
+        if (!art || !statsEl) return false;
+        if (!isAdmin) {
+            const stats = getFormSeStats(f.id);
+            const myPending = stats.items.some(it =>
+                it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+            );
+            const prevPending = art.getAttribute('data-form-se-mypending') === '1';
+            if (myPending !== prevPending) return false;
+        }
+    }
+
+    candidates.forEach(f => {
+        const statsEl = document.getElementById(`beranda-form-se-stats-${f.id}`);
+        if (statsEl) {
+            statsEl.innerHTML = buildBerandaFormSeStatsInnerHtml(f);
+        }
+    });
+    return true;
+}
+
+function refreshAllFormSeViews(mode = 'full') {
+    updateFormSeSidebarBadge();
+
+    if (typeof currentSection !== 'undefined' && currentSection === 'form-se') {
+        const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+        if (mode === 'items' && activeForm && patchFormSeDetailInPlace(activeForm)) {
+            // Diperbarui secara in-place tanpa menyentuh banner foto atau input pencarian
+        } else {
+            const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+            const preserveId = (activeEl && (activeEl.id === 'form-se-detail-search' || activeEl.id === 'form-se-list-search'))
+                ? activeEl.id
+                : '';
+            const selStart = preserveId ? activeEl.selectionStart : null;
+            const selEnd = preserveId ? activeEl.selectionEnd : null;
+
+            renderFormSeSection();
+
+            if (preserveId) {
+                const nextInput = document.getElementById(preserveId);
+                if (nextInput) {
+                    nextInput.focus({ preventScroll: true });
+                    try {
+                        if (selStart !== null && selEnd !== null) nextInput.setSelectionRange(selStart, selEnd);
+                    } catch (_) { }
+                }
+            }
+        }
+    }
+
+    // Perbarui kartu Form SE di feed kronologis Beranda (tanpa flicker foto bila hanya perubahan item)
+    if (
+        typeof document !== 'undefined' &&
+        document.getElementById('informasi-list-container') &&
+        !window._pantauInsideRenderInfoFeed &&
+        (typeof activeInfoChatId === 'undefined' || activeInfoChatId === null)
+    ) {
+        if (mode === 'items' && tryPatchBerandaFormSeStatsInPlace()) {
+            return;
+        }
+        if (typeof renderInformasiPreservingComposer === 'function') {
+            renderInformasiPreservingComposer();
+        } else if (typeof renderInformasiSection === 'function') {
+            renderInformasiSection();
+        }
     }
 }
 
@@ -906,6 +1193,9 @@ function openFormSeById(formId) {
     } else {
         renderFormSeSection();
     }
+    if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+        pullFormSeDeltaFromSupabase().catch(() => { });
+    }
 }
 window.openFormSeById = openFormSeById;
 
@@ -991,7 +1281,7 @@ function buildBerandaFormSePostCardHtml(f, isPinned = false) {
     const createdLabel = f.created_at ? formatFormSeTimestampWita(f.created_at) : '';
 
     return `
-        <article id="beranda-form-se-${escapeHtml(f.id)}" class="form-se-beranda-card px-3.5 sm:px-5 py-3 bg-white hover:bg-gray-50/40 transition-colors">
+        <article id="beranda-form-se-${escapeHtml(f.id)}" data-form-se-mypending="${myPending ? '1' : '0'}" class="form-se-beranda-card px-3.5 sm:px-5 py-3 bg-white hover:bg-gray-50/40 transition-colors">
             <div class="flex items-start gap-2.5 max-w-4xl">
                 <!-- Kolom Kiri: Avatar Penulis -->
                 <div class="w-7 shrink-0 flex flex-col items-center self-stretch">
@@ -1066,11 +1356,8 @@ function buildBerandaFormSePostCardHtml(f, isPinned = false) {
                     ${buildFormSeBannerPhotoHtml(f, false)}
 
                     <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap items-center gap-2.5 text-[10px] text-gray-500">
-                            ${isAdmin
-                                ? `<span>Sudah Diambil: <strong class="text-teal-700 font-mono">${stats.sudah}/${stats.total}</strong> (${stats.pct}%)</span><span>Belum: <strong class="text-amber-600 font-mono">${stats.belum}</strong></span>`
-                                : (!isActorInList ? `<span class="text-gray-400">Anda belum dapat pada form ini</span>` : '')
-                            }
+                        <div id="beranda-form-se-stats-${escapeHtml(f.id)}" class="flex flex-wrap items-center gap-2.5 text-[10px] text-gray-500">
+                            ${buildBerandaFormSeStatsInnerHtml(f)}
                         </div>
                         <button type="button" onclick="openFormSeById('${idSafe}')"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold shadow-2xs transition-colors cursor-pointer">
@@ -1137,7 +1424,7 @@ function renderFormSeSection() {
 }
 window.renderFormSeSection = renderFormSeSection;
 
-function renderFormSeListView(host, isAdmin, actor) {
+function buildFormSeListCardsHtml(isAdmin, actor) {
     const q = String(formSeListSearch || '').trim().toLowerCase();
     const filtered = formSeState.filter(f => {
         if (!isAdmin && f.status !== 'open') return false;
@@ -1154,17 +1441,7 @@ function renderFormSeListView(host, isAdmin, actor) {
         );
     });
 
-    const cloudWarnHtml = (isAdmin && _formSeCloudTableMissing) ? `
-        <div class="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-[11px] text-amber-800 flex items-start gap-2.5">
-            <i class="fa-solid fa-database mt-0.5 text-amber-600 shrink-0"></i>
-            <div>
-                <p class="font-bold">Tabel Supabase Form SE belum dibuat</p>
-                <p class="mt-0.5 text-[10.5px]">Data saat ini tersimpan lokal di browser. Jalankan script <code class="font-mono font-semibold">supabase/setup_form_se.sql</code> pada Supabase SQL Editor agar sinkron real-time ke seluruh perangkat.</p>
-            </div>
-        </div>
-    ` : '';
-
-    const cardsHtml = filtered.length ? filtered.map(f => {
+    return filtered.length ? filtered.map(f => {
         const stats = getFormSeStats(f.id);
         const idSafe = escapeJsString(f.id);
         const isClosed = f.status === 'closed';
@@ -1251,6 +1528,28 @@ function renderFormSeListView(host, isAdmin, actor) {
             ` : ''}
         </div>
     `;
+}
+
+function buildFormSeListStatusTabsHtml() {
+    return ['all', 'open', 'closed'].map(st => {
+        const lbl = st === 'all' ? 'Semua' : (st === 'open' ? 'Aktif' : 'Ditutup');
+        const act = formSeListStatusFilter === st;
+        return `<button type="button" onclick="setFormSeListStatusFilter('${st}')" class="px-3 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
+    }).join('');
+}
+
+function renderFormSeListView(host, isAdmin, actor) {
+    const cloudWarnHtml = (isAdmin && _formSeCloudTableMissing) ? `
+        <div class="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-[11px] text-amber-800 flex items-start gap-2.5">
+            <i class="fa-solid fa-database mt-0.5 text-amber-600 shrink-0"></i>
+            <div>
+                <p class="font-bold">Tabel Supabase Form SE belum dibuat</p>
+                <p class="mt-0.5 text-[10.5px]">Data saat ini tersimpan lokal di browser. Jalankan script <code class="font-mono font-semibold">supabase/setup_form_se.sql</code> pada Supabase SQL Editor agar sinkron real-time ke seluruh perangkat.</p>
+            </div>
+        </div>
+    ` : '';
+
+    const cardsHtml = buildFormSeListCardsHtml(isAdmin, actor);
 
     host.innerHTML = `
         ${cloudWarnHtml}
@@ -1284,40 +1583,52 @@ function renderFormSeListView(host, isAdmin, actor) {
                     <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
                     <input type="text" id="form-se-list-search" value="${escapeHtml(formSeListSearch)}"
                         oninput="onFormSeListSearchInput(this.value)"
+                        autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                         placeholder="Cari judul form, nama barang, atau nama/NRP penerima..."
-                        class="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-teal-500">
-                    ${formSeListSearch ? `<button type="button" onclick="onFormSeListSearchInput('')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"><i class="fa-solid fa-xmark text-xs"></i></button>` : ''}
+                        class="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-[15px] sm:text-xs focus:outline-none focus:border-teal-500">
+                    <button type="button" id="form-se-list-search-clear" onclick="onFormSeListSearchInput('', true)" class="${formSeListSearch ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"><i class="fa-solid fa-xmark text-xs"></i></button>
                 </div>
                 ${isAdmin ? `
-                    <div class="inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
-                        ${['all', 'open', 'closed'].map(st => {
-                            const lbl = st === 'all' ? 'Semua' : (st === 'open' ? 'Aktif' : 'Ditutup');
-                            const act = formSeListStatusFilter === st;
-                            return `<button type="button" onclick="setFormSeListStatusFilter('${st}')" class="px-3 py-1 rounded-lg text-[11px] transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
-                        }).join('')}
+                    <div id="form-se-list-status-tabs" class="inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
+                        ${buildFormSeListStatusTabsHtml()}
                     </div>
                 ` : ''}
             </div>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${cardsHtml}</div>
+        <div id="form-se-list-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3 min-h-[50vh] md:min-h-0">${cardsHtml}</div>
     `;
 }
 
-function onFormSeListSearchInput(val) {
+function patchFormSeListInPlace() {
+    const grid = document.getElementById('form-se-list-cards-grid');
+    if (!grid) return false;
+    const isAdmin = isFormSeAdmin();
+    const actor = getFormSeLoginActor();
+    grid.innerHTML = buildFormSeListCardsHtml(isAdmin, actor);
+    const clearBtn = document.getElementById('form-se-list-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !formSeListSearch);
+    const tabsHost = document.getElementById('form-se-list-status-tabs');
+    if (tabsHost && isAdmin) tabsHost.innerHTML = buildFormSeListStatusTabsHtml();
+    return true;
+}
+
+function onFormSeListSearchInput(val, syncInputEl = false) {
     formSeListSearch = String(val || '');
-    renderFormSeSection();
-    const inp = document.getElementById('form-se-list-search');
-    if (inp) {
-        inp.focus();
-        const len = inp.value.length;
-        try { inp.setSelectionRange(len, len); } catch (_) { }
+    if (syncInputEl) {
+        const inp = document.getElementById('form-se-list-search');
+        if (inp) inp.value = formSeListSearch;
+    }
+    if (!patchFormSeListInPlace()) {
+        renderFormSeSection();
     }
 }
 window.onFormSeListSearchInput = onFormSeListSearchInput;
 
 function setFormSeListStatusFilter(st) {
     formSeListStatusFilter = st || 'all';
-    renderFormSeSection();
+    if (!patchFormSeListInPlace()) {
+        renderFormSeSection();
+    }
 }
 window.setFormSeListStatusFilter = setFormSeListStatusFilter;
 
@@ -1348,11 +1659,21 @@ function toggleFormSeDetailSort(col) {
     } else {
         formSeDetailSortState = { column: null, direction: null };
     }
-    renderFormSeSection();
+    const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+    if (!activeForm || !patchFormSeDetailInPlace(activeForm)) {
+        renderFormSeSection();
+    }
 }
 window.toggleFormSeDetailSort = toggleFormSeDetailSort;
 
-function renderFormSeDetailView(host, formObj, isAdmin, actor) {
+function getFormSeItemTakenTimestampMs(it) {
+    if (!it || it.status !== 'sudah') return 0;
+    const raw = it.taken_at || it.updated_at || '';
+    const ms = raw ? Date.parse(raw) : 0;
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+function buildFormSeDetailParts(formObj, isAdmin, actor) {
     const stats = getFormSeStats(formObj.id);
     const idSafe = escapeJsString(formObj.id);
     const isClosed = formObj.status === 'closed';
@@ -1388,45 +1709,74 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
         return `${it.recipient_nama} ${it.recipient_nrp} ${it.recipient_jabatan} ${it.item_note} ${it.taken_by_name} ${it.taken_by_nrp} ${sh.label} ${sh.searchText}`.toLowerCase().includes(q);
     }) : [];
 
-    // Di tampilan Admin, terapkan sortir 3-klik jika kolom aktif dipilih
-    if (isAdmin && visibleItems.length && formSeDetailSortState.column && formSeDetailSortState.direction) {
-        const col = formSeDetailSortState.column;
-        const dir = formSeDetailSortState.direction === 'desc' ? -1 : 1;
-        visibleItems = [...visibleItems].sort((a, b) => {
-            let cmp = 0;
-            if (col === 'no') {
-                cmp = (a.sort_order - b.sort_order) || a.recipient_nama.localeCompare(b.recipient_nama, 'id');
-            } else if (col === 'penerima') {
-                cmp = a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' })
-                    || String(a.recipient_nrp || '').localeCompare(String(b.recipient_nrp || ''), 'id', { numeric: true });
-            } else if (col === 'shift') {
-                const sa = getShiftInfo(a);
-                const sb = getShiftInfo(b);
-                cmp = (sa.sortRank - sb.sortRank)
-                    || sa.label.localeCompare(sb.label, 'id', { sensitivity: 'base' })
-                    || a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' });
-            } else if (col === 'keterangan') {
-                const na = a.item_note || formObj.nama_barang || '';
-                const nb = b.item_note || formObj.nama_barang || '';
-                cmp = compareFormSeNoteValues(na, nb)
-                    || a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' });
-            } else if (col === 'status') {
-                const ra = a.status === 'sudah' ? 1 : 0;
-                const rb = b.status === 'sudah' ? 1 : 0;
-                const ta = a.taken_at ? new Date(a.taken_at).getTime() : 0;
-                const tb = b.taken_at ? new Date(b.taken_at).getTime() : 0;
-                cmp = (ra - rb) || (ta - tb) || a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' });
-            }
-            return cmp * dir;
-        });
+    // Helper prioritas urutan pengambil (diri sendiri / diambil oleh akun login)
+    const getActorTakenRank = (it) => {
+        if (isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)) return 0;
+        if (!isAdmin && it.status === 'sudah' && isFormSeSamePerson(it.taken_by_nrp, it.taken_by_name, actor.nrp, actor.nama)) return 1;
+        return 2;
+    };
+
+    // Di tampilan Admin, terapkan sortir 3-klik jika kolom aktif dipilih; jika default, utamakan yang sudah mengambil & timestamp terbaru di atas
+    if (isAdmin && visibleItems.length) {
+        if (formSeDetailSortState.column && formSeDetailSortState.direction) {
+            const col = formSeDetailSortState.column;
+            const dir = formSeDetailSortState.direction === 'desc' ? -1 : 1;
+            visibleItems = [...visibleItems].sort((a, b) => {
+                let cmp = 0;
+                if (col === 'no') {
+                    cmp = (a.sort_order - b.sort_order) || a.recipient_nama.localeCompare(b.recipient_nama, 'id');
+                } else if (col === 'penerima') {
+                    cmp = a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' })
+                        || String(a.recipient_nrp || '').localeCompare(String(b.recipient_nrp || ''), 'id', { numeric: true });
+                } else if (col === 'shift') {
+                    const sa = getShiftInfo(a);
+                    const sb = getShiftInfo(b);
+                    cmp = (sa.sortRank - sb.sortRank)
+                        || sa.label.localeCompare(sb.label, 'id', { sensitivity: 'base' })
+                        || a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' });
+                } else if (col === 'keterangan') {
+                    const na = a.item_note || formObj.nama_barang || '';
+                    const nb = b.item_note || formObj.nama_barang || '';
+                    cmp = compareFormSeNoteValues(na, nb)
+                        || a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' });
+                } else if (col === 'status') {
+                    const ra = a.status === 'sudah' ? 1 : 0;
+                    const rb = b.status === 'sudah' ? 1 : 0;
+                    const ta = getFormSeItemTakenTimestampMs(a);
+                    const tb = getFormSeItemTakenTimestampMs(b);
+                    cmp = (ra - rb) || (ta - tb) || a.recipient_nama.localeCompare(b.recipient_nama, 'id', { sensitivity: 'base' });
+                }
+                return cmp * dir;
+            });
+        } else {
+            visibleItems = [...visibleItems].sort((a, b) => {
+                const aTaken = a.status === 'sudah' ? 0 : 1;
+                const bTaken = b.status === 'sudah' ? 0 : 1;
+                if (aTaken !== bTaken) return aTaken - bTaken;
+                if (aTaken === 0) {
+                    const aRank = getActorTakenRank(a);
+                    const bRank = getActorTakenRank(b);
+                    if (aRank !== bRank) return aRank - bRank;
+                    const timeDiff = getFormSeItemTakenTimestampMs(b) - getFormSeItemTakenTimestampMs(a);
+                    if (timeDiff !== 0) return timeDiff;
+                }
+                return (a.sort_order - b.sort_order) || a.recipient_nama.localeCompare(b.recipient_nama, 'id');
+            });
+        }
     }
 
-    // Di tampilan Manpower, letakkan nama user yang sedang login di urutan paling atas bila terdaftar
+    // Di tampilan Manpower:
+    // - Tab Sudah: prioritas pertama nama pengambil / milik akun login paling atas, kedua timestamp pengambilan terbaru paling atas
+    // - Tab Belum: Nama akun login paling atas, diikuti urutan normal
     if (!isAdmin && visibleItems.length) {
         visibleItems = [...visibleItems].sort((a, b) => {
-            const aMine = isFormSeSamePerson(a.recipient_nrp, a.recipient_nama, actor.nrp, actor.nama) ? 0 : 1;
-            const bMine = isFormSeSamePerson(b.recipient_nrp, b.recipient_nama, actor.nrp, actor.nama) ? 0 : 1;
-            if (aMine !== bMine) return aMine - bMine;
+            const aRank = getActorTakenRank(a);
+            const bRank = getActorTakenRank(b);
+            if (aRank !== bRank) return aRank - bRank;
+            if (effectiveManpowerStatusFilter === 'sudah') {
+                const timeDiff = getFormSeItemTakenTimestampMs(b) - getFormSeItemTakenTimestampMs(a);
+                if (timeDiff !== 0) return timeDiff;
+            }
             return (a.sort_order - b.sort_order) || a.recipient_nama.localeCompare(b.recipient_nama, 'id');
         });
     }
@@ -1451,6 +1801,39 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
             </div>
         </div>
     ` : '';
+
+    const myPendingBtnHtml = (!isAdmin && myPendingItem) ? `
+        <button type="button" onclick="onFormSeDetailSearchInput('${escapeJsString(actor.nrp || actor.nama)}', true)"
+            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-xs font-semibold shrink-0 cursor-pointer">
+            <i class="fa-solid fa-user text-[10px]"></i>
+            <span>Cari Nama Saya</span>
+        </button>
+    ` : '';
+
+    const statusTabsHtml = isAdmin ? `
+        <div class="fse-status-tab-bar grid grid-cols-2 md:hidden items-center p-1 rounded-xl bg-gray-100 shrink-0">
+            ${['belum', 'sudah'].map(st => {
+                const lbl = st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`;
+                const act = effectiveAdminStatusFilter === st;
+                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1.5 rounded-lg text-[11px] text-center transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
+            }).join('')}
+        </div>
+        <div class="fse-status-tab-bar hidden md:inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
+            ${['all', 'belum', 'sudah'].map(st => {
+                const lbl = st === 'all' ? `Semua (${stats.total})` : (st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`);
+                const act = formSeDetailStatusFilter === st;
+                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1 rounded-lg text-[10.5px] transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
+            }).join('')}
+        </div>
+    ` : `
+        <div class="fse-status-tab-bar grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
+            ${['belum', 'sudah'].map(st => {
+                const lbl = st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`;
+                const act = effectiveManpowerStatusFilter === st;
+                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1.5 rounded-lg text-[11px] text-center transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
+            }).join('')}
+        </div>
+    `;
 
     let listBodyHtml = '';
     if (!isAdmin && !isActorInList) {
@@ -1711,122 +2094,147 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
         `;
     }
 
+    return {
+        stats,
+        isActorInList,
+        myPendingItem,
+        adminStatsHtml,
+        myPendingBtnHtml,
+        statusTabsHtml,
+        listBodyHtml
+    };
+}
+
+function renderFormSeDetailView(host, formObj, isAdmin, actor) {
+    const idSafe = escapeJsString(formObj.id);
+    const isClosed = formObj.status === 'closed';
+    const parts = buildFormSeDetailParts(formObj, isAdmin, actor);
+
     host.innerHTML = `
-        <div class="hidden lg:flex items-center justify-between gap-2">
-            <button type="button" onclick="${isAdmin ? 'closeFormSeDetailView()' : "navigateTo('informasi')"}"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                <i class="fa-solid fa-arrow-left text-[10px]"></i>
-                <span>${isAdmin ? 'Daftar Form SE' : 'Beranda'}</span>
-            </button>
-        </div>
-
-        <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
-            <div class="p-4 sm:p-5 space-y-2.5">
-                <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
-                    <div class="min-w-0 flex-1 w-full md:w-auto">
-                        <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase whitespace-nowrap ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Form Ditutup' : 'Form Aktif'}</span>
-                            ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(formObj.nama_barang)}</span>` : ''}
-                            ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
-                        </div>
-                        <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
-                        ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
-                        ${buildFormSeBannerPhotoHtml(formObj, true)}
-                    </div>
-                    ${isAdmin ? `
-                        <div class="flex flex-wrap items-center gap-1.5 shrink-0 pt-2 border-t border-gray-100 md:pt-0 md:border-t-0">
-                            <button type="button" onclick="openFormSeBuilderModal('${idSafe}')"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                                <i class="fa-solid fa-pen text-[10px]"></i>
-                                <span>Edit / Tambah Nama</span>
-                            </button>
-                            <button type="button" onclick="exportFormSeToCsv('${idSafe}')"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                                <i class="fa-solid fa-file-excel text-emerald-600 text-[11px]"></i>
-                                <span>Export</span>
-                            </button>
-                            <button type="button" onclick="toggleFormSeOpenStatus('${idSafe}')"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-amber-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                                <i class="fa-solid ${isClosed ? 'fa-lock-open' : 'fa-lock'} text-[10px]"></i>
-                                <span>${isClosed ? 'Buka' : 'Tutup'}</span>
-                            </button>
-                            <button type="button" onclick="confirmDeleteFormSe('${idSafe}')"
-                                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold transition-colors cursor-pointer">
-                                <i class="fa-solid fa-trash-can text-[10px]"></i>
-                            </button>
-                        </div>
-                    ` : ''}
-                </div>
-
+        <div id="form-se-detail-root" data-form-id="${escapeHtml(formObj.id)}" data-actor-in-list="${parts.isActorInList ? '1' : '0'}" class="space-y-3">
+            <div class="hidden lg:flex items-center justify-between gap-2">
+                <button type="button" onclick="${isAdmin ? 'closeFormSeDetailView()' : "navigateTo('informasi')"}"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
+                    <i class="fa-solid fa-arrow-left text-[10px]"></i>
+                    <span>${isAdmin ? 'Daftar Form SE' : 'Beranda'}</span>
+                </button>
             </div>
-        </div>
 
-        ${adminStatsHtml}
-
-        <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
-            ${isActorInList ? `
-                <div class="p-3.5 border-b border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <div class="relative flex-1">
-                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
-                        <input type="text" id="form-se-detail-search" value="${escapeHtml(formSeDetailSearch)}"
-                            oninput="onFormSeDetailSearchInput(this.value)"
-                            placeholder="${isAdmin ? 'Cari NRP, nama, shift (Shift 1/2, Cuti, OFF), keterangan...' : 'Ketik Nama, NRP, atau Shift untuk cek daftar pengambilan...'}"
-                            class="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:border-teal-500">
-                        ${formSeDetailSearch ? `<button type="button" onclick="onFormSeDetailSearchInput('')" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"><i class="fa-solid fa-xmark text-xs"></i></button>` : ''}
+            <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
+                <div class="p-4 sm:p-5 space-y-2.5">
+                    <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+                        <div class="min-w-0 flex-1 w-full md:w-auto">
+                            <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase whitespace-nowrap ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Form Ditutup' : 'Form Aktif'}</span>
+                                ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(formObj.nama_barang)}</span>` : ''}
+                                ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
+                            </div>
+                            <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
+                            ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
+                            ${buildFormSeBannerPhotoHtml(formObj, true)}
+                        </div>
+                        ${isAdmin ? `
+                            <div class="flex flex-wrap items-center gap-1.5 shrink-0 pt-2 border-t border-gray-100 md:pt-0 md:border-t-0">
+                                <button type="button" onclick="openFormSeBuilderModal('${idSafe}')"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
+                                    <i class="fa-solid fa-pen text-[10px]"></i>
+                                    <span>Edit / Tambah Nama</span>
+                                </button>
+                                <button type="button" onclick="exportFormSeToCsv('${idSafe}')"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
+                                    <i class="fa-solid fa-file-excel text-emerald-600 text-[11px]"></i>
+                                    <span>Export</span>
+                                </button>
+                                <button type="button" onclick="toggleFormSeOpenStatus('${idSafe}')"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-amber-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
+                                    <i class="fa-solid ${isClosed ? 'fa-lock-open' : 'fa-lock'} text-[10px]"></i>
+                                    <span>${isClosed ? 'Buka' : 'Tutup'}</span>
+                                </button>
+                                <button type="button" onclick="confirmDeleteFormSe('${idSafe}')"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold transition-colors cursor-pointer">
+                                    <i class="fa-solid fa-trash-can text-[10px]"></i>
+                                </button>
+                            </div>
+                        ` : ''}
                     </div>
-                    ${!isAdmin && myPendingItem ? `
-                        <button type="button" onclick="onFormSeDetailSearchInput('${escapeJsString(actor.nrp || actor.nama)}')"
-                            class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-xs font-semibold shrink-0 cursor-pointer">
-                            <i class="fa-solid fa-user text-[10px]"></i>
-                            <span>Cari Nama Saya</span>
-                        </button>
-                    ` : ''}
-                    ${isAdmin ? `
-                        <div class="fse-status-tab-bar grid grid-cols-2 md:hidden items-center p-1 rounded-xl bg-gray-100 shrink-0">
-                            ${['belum', 'sudah'].map(st => {
-                                const lbl = st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`;
-                                const act = effectiveAdminStatusFilter === st;
-                                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1.5 rounded-lg text-[11px] text-center transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
-                            }).join('')}
-                        </div>
-                        <div class="fse-status-tab-bar hidden md:inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
-                            ${['all', 'belum', 'sudah'].map(st => {
-                                const lbl = st === 'all' ? `Semua (${stats.total})` : (st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`);
-                                const act = formSeDetailStatusFilter === st;
-                                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1 rounded-lg text-[10.5px] transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
-                            }).join('')}
-                        </div>
-                    ` : `
-                        <div class="fse-status-tab-bar grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
-                            ${['belum', 'sudah'].map(st => {
-                                const lbl = st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`;
-                                const act = effectiveManpowerStatusFilter === st;
-                                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1.5 rounded-lg text-[11px] text-center transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
-                            }).join('')}
-                        </div>
-                    `}
                 </div>
-            ` : ''}
-            ${listBodyHtml}
+            </div>
+
+            <div id="form-se-detail-stats-host">${parts.adminStatsHtml}</div>
+
+            <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
+                ${parts.isActorInList ? `
+                    <div class="p-3.5 border-b border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <div class="relative flex-1">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
+                            <input type="text" id="form-se-detail-search" value="${escapeHtml(formSeDetailSearch)}"
+                                oninput="onFormSeDetailSearchInput(this.value)"
+                                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                                placeholder="${isAdmin ? 'Cari NRP, nama, shift (Shift 1/2, Cuti, OFF), keterangan...' : 'Ketik Nama, NRP, atau Shift untuk cek daftar pengambilan...'}"
+                                class="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-[15px] sm:text-xs focus:outline-none focus:border-teal-500">
+                            <button type="button" id="form-se-detail-search-clear" onclick="onFormSeDetailSearchInput('', true)" class="${formSeDetailSearch ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"><i class="fa-solid fa-xmark text-xs"></i></button>
+                        </div>
+                        <div id="form-se-detail-mine-btn-host" class="${parts.myPendingBtnHtml ? 'contents' : 'hidden'}">${parts.myPendingBtnHtml}</div>
+                        <div id="form-se-detail-tabs-host" class="shrink-0">${parts.statusTabsHtml}</div>
+                    </div>
+                ` : ''}
+                <div id="form-se-detail-list-body" class="min-h-[60vh] md:min-h-0">${parts.listBodyHtml}</div>
+            </div>
         </div>
     `;
 }
 
-function onFormSeDetailSearchInput(val) {
+function patchFormSeDetailInPlace(formObj) {
+    if (!formObj) return false;
+    const root = document.getElementById('form-se-detail-root');
+    const listBody = document.getElementById('form-se-detail-list-body');
+    if (!root || !listBody) return false;
+    if (root.getAttribute('data-form-id') !== String(formObj.id)) return false;
+
+    const isAdmin = isFormSeAdmin();
+    const actor = getFormSeLoginActor();
+    const parts = buildFormSeDetailParts(formObj, isAdmin, actor);
+    const prevActorInList = root.getAttribute('data-actor-in-list') === '1';
+    if (prevActorInList !== Boolean(parts.isActorInList)) return false;
+
+    const statsHost = document.getElementById('form-se-detail-stats-host');
+    if (statsHost) statsHost.innerHTML = parts.adminStatsHtml;
+
+    const tabsHost = document.getElementById('form-se-detail-tabs-host');
+    if (tabsHost) tabsHost.innerHTML = parts.statusTabsHtml;
+
+    const mineHost = document.getElementById('form-se-detail-mine-btn-host');
+    if (mineHost) {
+        mineHost.innerHTML = parts.myPendingBtnHtml;
+        mineHost.className = parts.myPendingBtnHtml ? 'contents' : 'hidden';
+    }
+
+    const clearBtn = document.getElementById('form-se-detail-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !formSeDetailSearch);
+
+    listBody.innerHTML = parts.listBodyHtml;
+    return true;
+}
+
+function onFormSeDetailSearchInput(val, syncInputEl = false) {
     formSeDetailSearch = String(val || '');
-    renderFormSeSection();
-    const inp = document.getElementById('form-se-detail-search');
-    if (inp) {
-        inp.focus();
-        const len = inp.value.length;
-        try { inp.setSelectionRange(len, len); } catch (_) { }
+    if (syncInputEl) {
+        const inp = document.getElementById('form-se-detail-search');
+        if (inp) inp.value = formSeDetailSearch;
+    }
+    const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+    if (!activeForm || !patchFormSeDetailInPlace(activeForm)) {
+        renderFormSeSection();
     }
 }
 window.onFormSeDetailSearchInput = onFormSeDetailSearchInput;
 
 function setFormSeDetailStatusFilter(st) {
     formSeDetailStatusFilter = st || 'all';
-    renderFormSeSection();
+    const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+    if (!activeForm || !patchFormSeDetailInPlace(activeForm)) {
+        renderFormSeSection();
+    }
 }
 window.setFormSeDetailStatusFilter = setFormSeDetailStatusFilter;
 
@@ -2402,6 +2810,18 @@ async function confirmFormSeTakeSubmit(itemId) {
 
         const nowIso = new Date().toISOString();
         const isTakenByOther = !isFormSeSamePerson(item.recipient_nrp, item.recipient_nama, takenByNrp, takenByName);
+        const prevItemSnapshot = {
+            status: item.status,
+            taken_by_nrp: item.taken_by_nrp,
+            taken_by_name: item.taken_by_name,
+            is_taken_by_other: item.is_taken_by_other,
+            taken_at: item.taken_at,
+            evidence_url: item.evidence_url,
+            evidence_drive_url: item.evidence_drive_url,
+            evidence_file_id: item.evidence_file_id,
+            evidence_media_code: item.evidence_media_code,
+            updated_at: item.updated_at
+        };
 
         item.status = 'sudah';
         item.taken_by_nrp = takenByNrp;
@@ -2414,13 +2834,18 @@ async function confirmFormSeTakeSubmit(itemId) {
         item.evidence_media_code = evidenceMediaCode;
         item.updated_at = nowIso;
 
-        saveFormSeCacheLocal();
-        await pushSingleFormSeItemToSupabase(item);
+        const pushRes = await pushSingleFormSeItemToSupabase(item);
+        if (!pushRes.ok && !pushRes.localOnly && !_formSeCloudTableMissing) {
+            Object.assign(item, prevItemSnapshot);
+            saveFormSeCacheLocal();
+            throw new Error('Gagal menyimpan status pengambilan ke server. Periksa koneksi internet lalu coba lagi.');
+        }
 
+        saveFormSeCacheLocal();
         setFormSeTakeProgress(true, 'Selesai', 100);
         _formSeTakeSubmitting = false;
         closeFormSeTakeModal();
-        refreshAllFormSeViews();
+        refreshAllFormSeViews('items');
 
         if (typeof showToast === 'function') {
             const msg = isTakenByOther
@@ -3637,6 +4062,7 @@ function initFormSeModule() {
     ensureFormSeLoaded();
     ensureFormSeDom();
     ensureFormSeDateAutoRefreshWatcher();
+    ensureFormSeRealtimeSyncWatchers();
     updateFormSeSidebarBadge();
     if (document.getElementById('informasi-list-container')) {
         const q = (document.getElementById('info-search')?.value || '').trim().toLowerCase();
@@ -3645,8 +4071,9 @@ function initFormSeModule() {
     if (typeof currentSection !== 'undefined' && currentSection === 'form-se') {
         renderFormSeSection();
     }
-    if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-        pullFormSeFromSupabase(false, true).catch(() => { });
+    if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && !_formSeBootPullTriggered) {
+        _formSeBootPullTriggered = true;
+        pullFormSeFromSupabase(true, true).catch(() => { });
     }
 }
 window.initFormSeModule = initFormSeModule;

@@ -7688,9 +7688,23 @@ function toggleInfoLike(infoId) {
     ensureInfoSocialState(item);
     const key = getActiveUserProfile().key;
     const idx = item.likes.indexOf(key);
+    const isLiked = idx < 0;
     if (idx >= 0) item.likes.splice(idx, 1);
     else item.likes.push(key);
-    renderInformasiSection();
+    if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+
+    const likeCount = item.likes.length;
+    const btns = document.querySelectorAll(`[data-info-like-btn="${Number(item.id)}"]`);
+    if (btns.length > 0) {
+        btns.forEach(btn => {
+            btn.title = isLiked ? 'Batal Suka' : 'Suka';
+            btn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+            btn.className = `inline-flex items-center gap-1 px-1.5 py-1 rounded-full transition-colors cursor-pointer ${isLiked ? 'text-rose-500 hover:bg-rose-50' : 'text-gray-600 hover:bg-gray-100 hover:text-rose-500'}`;
+            btn.innerHTML = `<i class="${isLiked ? 'fa-solid' : 'fa-regular'} fa-heart text-[11px]"></i>${likeCount > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${likeCount}</span>` : ''}`;
+        });
+    } else {
+        renderInformasiSection();
+    }
     if (typeof schedulePatchInformasiSocial === 'function') schedulePatchInformasiSocial(item);
 }
 
@@ -8001,64 +8015,33 @@ function renderInfoEmojiVisual(emoji, sizePx = 16) {
 function buildThreadsActionBarHtml(item, profile, inChatRoom = false) {
     ensureInfoSocialState(item);
     const key = profile.key;
+    const likeCount = Array.isArray(item.likes) ? item.likes.length : 0;
+    const isLiked = Array.isArray(item.likes) && item.likes.includes(key);
     const commentCount = Array.isArray(item.comments) ? item.comments.length : 0;
-    const reactionEntries = Object.entries(item.reactions).filter(([, users]) => Array.isArray(users) && users.length > 0);
-    const totalReactions = getInfoReactionTotal(item);
-    const isPickerOpen = Number(openInfoEmojiPickerId) === Number(item.id);
-
-    const reactionChipsHtml = reactionEntries.length
-        ? `<div class="flex flex-wrap items-center gap-1 mt-1.5">
-                ${reactionEntries.map(([emoji, users]) => {
-            const active = users.includes(key);
-            return `
-                        <button type="button" onclick="toggleInfoEmojiReaction(${item.id}, '${escapeHtml(emoji)}')"
-                            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] font-medium border transition-colors ${active ? 'bg-teal-50 border-teal-300 text-teal-800' : 'bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700'}"
-                            title="Klik untuk menambah/membatalkan reaksi">
-                            <span class="text-[9.5px] leading-none inline-flex items-center">${renderInfoEmojiVisual(emoji, 13)}</span>
-                            <span class="tabular-nums">${users.length}</span>
-                        </button>
-                    `;
-        }).join('')}
-           </div>`
-        : '';
 
     const commentBtnAction = inChatRoom
         ? `document.getElementById('info-comment-input-${item.id}')?.focus()`
         : `openInfoChatRoom(${item.id})`;
 
-    const pickerPopoverHtml = isPickerOpen
-        ? `<div onclick="event.stopPropagation()" class="info-emoji-popover absolute left-0 bottom-full mb-1.5 z-30 w-max max-w-[90vw] px-2 py-1.5 rounded-2xl bg-white border border-gray-200 shadow-lg">
-                <div class="flex flex-wrap items-center gap-1">
-                    ${INFO_QUICK_EMOJIS.map(em => `
-                        <button type="button" onclick="toggleInfoEmojiReaction(${item.id}, '${em}')"
-                            class="w-7 h-7 rounded-full hover:bg-gray-100 active:scale-90 flex items-center justify-center text-[14px] transition-transform"
-                            title="Reaksi ${em === '🫡' ? 'Hormat' : em}">${renderInfoEmojiVisual(em, 17)}</button>
-                    `).join('')}
-                </div>
-           </div>`
-        : '';
-
     return `
-        ${reactionChipsHtml}
         <div class="relative flex flex-wrap items-center gap-1 sm:gap-1.5 mt-1.5 -ml-1.5 select-none">
+            <button type="button" data-info-like-btn="${Number(item.id)}" onclick="toggleInfoLike(${item.id})" title="${isLiked ? 'Batal Suka' : 'Suka'}" aria-pressed="${isLiked ? 'true' : 'false'}"
+                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full transition-colors cursor-pointer ${isLiked ? 'text-rose-500 hover:bg-rose-50' : 'text-gray-600 hover:bg-gray-100 hover:text-rose-500'}">
+                <i class="${isLiked ? 'fa-solid' : 'fa-regular'} fa-heart text-[11px]"></i>
+                ${likeCount > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${likeCount}</span>` : ''}
+            </button>
+
             <button type="button" onclick="${commentBtnAction}" title="Obrolan &amp; Komentar"
-                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors">
+                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors cursor-pointer">
                 <i class="fa-regular fa-comment text-[11px]"></i>
                 ${commentCount > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${commentCount}</span>` : ''}
             </button>
 
-            <button type="button" onclick="toggleInfoEmojiPicker(${item.id}, event)" title="Kirim Stiker / Emoji"
-                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full transition-colors ${isPickerOpen ? 'bg-teal-50 text-teal-700' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}">
-                <i class="fa-regular fa-face-smile text-[11px]"></i>
-                ${totalReactions > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${totalReactions}</span>` : ''}
-            </button>
-
             <button type="button" onclick="shareInformasiPost(${item.id})" title="Bagikan ke WhatsApp, Facebook, dll."
-                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors">
+                class="inline-flex items-center gap-1 px-1.5 py-1 rounded-full text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors cursor-pointer">
                 <i class="fa-regular fa-paper-plane text-[10.5px]"></i>
                 ${item.shares > 0 ? `<span class="text-[9.5px] font-medium tabular-nums">${item.shares}</span>` : ''}
             </button>
-            ${pickerPopoverHtml}
         </div>
     `;
 }
@@ -8917,7 +8900,7 @@ function renderInformasiSection() {
                                 ${photosHtml}
                                 ${linksHtml}
 
-                                <!-- Bar Aksi Bawah (Obrolan, Emoji, Share) -->
+                                <!-- Bar Aksi Bawah (Like, Obrolan, Share) -->
                                 ${buildThreadsActionBarHtml(item, profile, false)}
 
                                 ${commentCount > 0 ? `
