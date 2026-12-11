@@ -17,7 +17,7 @@ const ROSTER_SUBMENU_CONFIG = {
         roleWord: 'GL',
         defaultJabatan: 'Group Leader',
         usesUnit: false,
-        match: (j) => j.includes('group leader') || j === 'gl' || j.startsWith('gl ') || j.includes('pengawas') || j.includes('section') || /\bsec\.?\s*head\b/.test(j),
+        match: (j) => j.includes('group leader') || /\bgl\b/.test(j) || j.includes('pengawas') || j.includes('section') || /\bsec\.?\s*head\b/.test(j),
         unitMatch: () => false
     },
     'admin': {
@@ -798,12 +798,7 @@ function syncRosterEditToolbarState() {
     if (addBtn) addBtn.title = canEditActiveScope ? 'Tambah personil ke roster' : 'Perlu akses PIC / Password PIC untuk menambah personil';
     if (upBtn) upBtn.title = canEditActiveScope ? 'Upload file Excel roster' : 'Perlu akses PIC / Password PIC untuk upload roster';
     if (blockBtn) {
-        const hasAnyRowAccess = canEditActiveScope || (activeRosterSubMenu === 'all' && !actor.isAdmin && getRosterPicSubMenuKeys().some(k => hasRosterEditAccess(k).allowed));
-        blockBtn.classList.toggle('hidden', !hasAnyRowAccess);
-        if (!hasAnyRowAccess && rosterTouchBlockMode) {
-            rosterTouchBlockMode = false;
-            document.getElementById('table-roster')?.classList.remove('roster-touch-block-mode');
-        }
+        blockBtn.classList.add('hidden');
     }
 }
 
@@ -1821,6 +1816,7 @@ function renderRosterTable() {
             renderSharedPaginationBar(tableEl, 0, 1, rosterTablePageSize, () => { });
         }
         syncRosterEditToolbarState();
+        tbody.dataset.renderedSubMenu = activeRosterSubMenu;
         if (!isViewOnlyUser) renderRosterInfoPanel();
         return;
     }
@@ -1978,14 +1974,16 @@ function renderRosterTable() {
                                         ${canEditRow ? '' : lockedClickAttr}
                                         onmousedown="handleRosterGridMouseDown(event, this)"
                                         onmouseenter="handleRosterGridMouseEnter(event, this)"
+                                        ondblclick="handleRosterGridDblClick(this)"
                                         ontouchstart="handleRosterGridTouchStart(event, this)"
                                         onfocus="handleRosterGridFocus(this)"
                                         oninput="handleRosterGridInput(this)"
                                         onkeydown="handleRosterGridKeydown(event, this)"
                                         onblur="handleRosterGridBlur(this)"
                                         oncopy="handleRosterGridCopy(event, this)"
+                                        oncut="handleRosterGridCut(event, this)"
                                         onpaste="handleRosterGridPaste(event, this)"
-                                        class="roster-grid-input w-full h-full min-h-[28px] px-0.5 py-1.5 text-center font-mono text-[9.5px] uppercase bg-transparent text-inherit placeholder:text-gray-300 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text' : lockedCursorCls}"
+                                        class="roster-grid-input w-full h-full min-h-[28px] px-0.5 py-1.5 text-center font-mono text-[9.5px] uppercase bg-transparent text-inherit placeholder:text-gray-300 border-0 focus:outline-none ${canEditRow ? 'cursor-cell' : lockedCursorCls}"
                                     >${hasCustomUnit ? `<span data-custom-unit-dot="1" class="pointer-events-none absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-500" title="${escapeHtml(customLabel)}"></span>` : ''}
                                 </td>
                             `;
@@ -2010,6 +2008,8 @@ function renderRosterTable() {
         });
     }
     syncRosterEditToolbarState();
+    tbody.dataset.renderedSubMenu = activeRosterSubMenu;
+    rosterCopiedCells.clear();
     clearRosterGridSelection(false);
     updateRosterUndoButton();
     syncRosterStickyHeaderHeight();
@@ -3109,19 +3109,26 @@ function commitRosterOffEdit(rowId, offVal) {
 }
 
 let activeRosterGridInputEl = null;
+let rosterEditingInputEl = null;
 const rosterGridSelection = new Set(); // key: "${rowIdx}:${dayNum}"
+const rosterCopiedCells = new Set();   // key: "${rowIdx}:${dayNum}" untuk border putus-putus Copy ala Excel
+const rosterFillPreviewCells = new Set();
+let rosterFillSourceBounds = null;     // { rMin, rMax, dMin, dMax }
+let rosterFillTargetBounds = null;     // { rMin, rMax, dMin, dMax }
 let rosterGridAnchor = null;           // { rowIdx, day }
 let rosterGridCursor = null;           // { rowIdx, day }
 let isRosterGridDragging = false;
 let rosterGridDragBase = new Set();
-let rosterTouchBlockMode = false;
+let rosterTouchBlockMode = false;      // Dipertahankan untuk kompatibilitas, blok kursor sekarang selalu aktif ala Excel
 let rosterInternalClipboard = '';
 let rosterTouchHoldTimer = null;
 let rosterTouchPending = null;         // { inputEl, pos, startX, startY }
+let rosterAutoScrollTimer = null;
+let rosterLastPointerPos = { x: 0, y: 0 };
 const rosterDragState = {
     active: false,
     viaTouch: false,
-    mode: null,       // 'cell' | 'col' | 'row'
+    mode: null,       // 'cell' | 'col' | 'row' | 'fill'
     moved: false,
     startX: 0,
     startY: 0,
@@ -3129,7 +3136,8 @@ const rosterDragState = {
     anchorRow: null
 };
 const rosterUndoStack = [];            // Array<Array<{ rowId, ymKey, dayNum, before, after }>>
-const ROSTER_UNDO_MAX = 25;
+const rosterRedoStack = [];            // Array<Array<{ rowId, ymKey, dayNum, before, after }>>
+const ROSTER_UNDO_MAX = 40;
 
 function cancelRosterTouchHoldTimer() {
     if (rosterTouchHoldTimer) {
@@ -3139,39 +3147,92 @@ function cancelRosterTouchHoldTimer() {
     rosterTouchPending = null;
 }
 
-function setRosterDraggingVisual(isDragging) {
-    const tbl = document.getElementById('table-roster');
-    if (tbl) tbl.classList.toggle('roster-grid-dragging', Boolean(isDragging));
+function stopRosterAutoScrollLoop() {
+    if (rosterAutoScrollTimer) {
+        clearInterval(rosterAutoScrollTimer);
+        rosterAutoScrollTimer = null;
+    }
 }
 
-function toggleRosterTouchBlockMode(forceState = null) {
-    rosterTouchBlockMode = forceState === null ? !rosterTouchBlockMode : Boolean(forceState);
-    const tbl = document.getElementById('table-roster');
-    if (tbl) tbl.classList.toggle('roster-touch-block-mode', rosterTouchBlockMode);
+function enterRosterCellTextEditMode(inputEl, clearExisting = false) {
+    if (!inputEl || inputEl.readOnly) return;
+    if (rosterEditingInputEl && rosterEditingInputEl !== inputEl) {
+        rosterEditingInputEl.classList.remove('roster-cell-editing');
+    }
+    rosterEditingInputEl = inputEl;
+    inputEl.classList.add('roster-cell-editing');
+    inputEl.focus({ preventScroll: true });
+    if (clearExisting) {
+        inputEl.select();
+    } else {
+        const len = String(inputEl.value || '').length;
+        try { inputEl.setSelectionRange(len, len); } catch (_) { }
+    }
+}
 
+function exitRosterCellTextEditMode() {
+    if (rosterEditingInputEl) {
+        rosterEditingInputEl.classList.remove('roster-cell-editing');
+        rosterEditingInputEl = null;
+    }
+}
+
+function setRosterDraggingVisual(isDragging, mode = null) {
+    const tbl = document.getElementById('table-roster');
+    if (!tbl) return;
+    tbl.classList.toggle('roster-grid-dragging', Boolean(isDragging) && mode !== 'fill');
+    tbl.classList.toggle('roster-grid-filling', Boolean(isDragging) && mode === 'fill');
+}
+
+function toggleRosterTouchBlockMode() {
+    // Mode Blok sudah digantikan dengan blok kursor langsung ala Excel/Spreadsheet
+    rosterTouchBlockMode = false;
     const btn = document.getElementById('btn-roster-block-mode');
-    if (btn) {
-        btn.className = rosterTouchBlockMode
-            ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-600 border border-sky-700 text-white text-[9px] font-bold shadow-xs transition-colors'
-            : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-gray-200 hover:bg-sky-50 hover:border-sky-300 text-gray-700 text-[9px] font-semibold transition-colors';
-        btn.innerHTML = rosterTouchBlockMode
-            ? '<i class="fa-solid fa-vector-square"></i><span>Mode Blok: ON</span>'
-            : '<i class="fa-solid fa-vector-square text-sky-600"></i><span>Mode Blok</span>';
-    }
-
-    if (rosterTouchBlockMode) {
-        showToast('Mode Blok AKTIF — geser jari atau kursor langsung di sel/kolom untuk memblok banyak sel.', 'info');
-    }
+    if (btn) btn.classList.add('hidden');
 }
 
-function autoScrollRosterContainer(clientX) {
-    const tbl = document.getElementById('table-roster');
-    const scroller = tbl?.parentElement;
-    if (!scroller) return;
+function autoScrollRosterContainer(clientX, clientY) {
+    const scroller = document.getElementById('roster-table-scroll-wrap') || document.getElementById('table-roster')?.parentElement;
+    if (!scroller) return false;
     const rect = scroller.getBoundingClientRect();
-    const edge = 40;
-    if (clientX > rect.right - edge) scroller.scrollLeft += 18;
-    else if (clientX < rect.left + edge) scroller.scrollLeft -= 18;
+    const edgeX = 48;
+    const edgeY = 44;
+    let scrolled = false;
+    if (clientX > rect.right - edgeX) {
+        const speed = Math.min(28, Math.max(8, Math.round((clientX - (rect.right - edgeX)) * 0.45)));
+        scroller.scrollLeft += speed;
+        scrolled = true;
+    } else if (clientX < rect.left + edgeX) {
+        const speed = Math.min(28, Math.max(8, Math.round(((rect.left + edgeX) - clientX) * 0.45)));
+        scroller.scrollLeft -= speed;
+        scrolled = true;
+    }
+    if (typeof clientY === 'number') {
+        if (clientY > rect.bottom - edgeY) {
+            const speed = Math.min(24, Math.max(8, Math.round((clientY - (rect.bottom - edgeY)) * 0.45)));
+            scroller.scrollTop += speed;
+            scrolled = true;
+        } else if (clientY < rect.top + edgeY + 56) {
+            const speed = Math.min(24, Math.max(8, Math.round(((rect.top + edgeY + 56) - clientY) * 0.45)));
+            scroller.scrollTop -= speed;
+            scrolled = true;
+        }
+    }
+    return scrolled;
+}
+
+function ensureRosterAutoScrollLoop() {
+    if (rosterAutoScrollTimer) return;
+    rosterAutoScrollTimer = setInterval(() => {
+        if (!rosterDragState.active) {
+            stopRosterAutoScrollLoop();
+            return;
+        }
+        const didScroll = autoScrollRosterContainer(rosterLastPointerPos.x, rosterLastPointerPos.y);
+        if (didScroll) {
+            applyRosterDragPoint(rosterLastPointerPos.x, rosterLastPointerPos.y);
+        }
+    }, 32);
 }
 
 function getRosterMaxRowAndDay() {
@@ -3208,10 +3269,180 @@ function selectRosterRowRange(rowA, rowB, mergeBaseSet = null) {
     setRosterSelectionRect({ rowIdx: rMin, day: 1 }, { rowIdx: rMax, day: maxDay }, mergeBaseSet);
 }
 
+function computeRosterFillPreview(targetRow, targetDay) {
+    rosterFillPreviewCells.clear();
+    rosterFillTargetBounds = null;
+    if (!rosterFillSourceBounds) return;
+    const { rMin, rMax, dMin, dMax } = rosterFillSourceBounds;
+
+    // Tentukan arah dominan (vertikal vs horizontal) persis Excel
+    const distDown = targetRow > rMax ? targetRow - rMax : 0;
+    const distUp = targetRow < rMin ? rMin - targetRow : 0;
+    const distRight = targetDay > dMax ? targetDay - dMax : 0;
+    const distLeft = targetDay < dMin ? dMin - targetDay : 0;
+    const vDist = Math.max(distDown, distUp);
+    const hDist = Math.max(distRight, distLeft);
+
+    if (vDist === 0 && hDist === 0) {
+        refreshRosterSelectionStyles();
+        return;
+    }
+
+    let tRMin = rMin, tRMax = rMax, tDMin = dMin, tDMax = dMax;
+    if (vDist >= hDist) {
+        if (distDown >= distUp) {
+            tRMin = rMax + 1;
+            tRMax = targetRow;
+        } else {
+            tRMin = targetRow;
+            tRMax = rMin - 1;
+        }
+    } else {
+        if (distRight >= distLeft) {
+            tDMin = dMax + 1;
+            tDMax = targetDay;
+        } else {
+            tDMin = targetDay;
+            tDMax = dMin - 1;
+        }
+    }
+
+    rosterFillTargetBounds = { rMin: tRMin, rMax: tRMax, dMin: tDMin, dMax: tDMax };
+    for (let r = tRMin; r <= tRMax; r++) {
+        for (let d = tDMin; d <= tDMax; d++) {
+            if (getRosterGridInputByPos(r, d)) {
+                rosterFillPreviewCells.add(rosterCellKey(r, d));
+            }
+        }
+    }
+    refreshRosterSelectionStyles();
+}
+
+function commitRosterFillHandleDrag() {
+    if (!rosterFillSourceBounds || !rosterFillTargetBounds || rosterFillPreviewCells.size === 0) {
+        rosterFillPreviewCells.clear();
+        rosterFillSourceBounds = null;
+        rosterFillTargetBounds = null;
+        refreshRosterSelectionStyles();
+        return;
+    }
+
+    const src = rosterFillSourceBounds;
+    const dst = rosterFillTargetBounds;
+    const srcRows = src.rMax - src.rMin + 1;
+    const srcCols = src.dMax - src.dMin + 1;
+    const srcMatrix = [];
+    for (let r = src.rMin; r <= src.rMax; r++) {
+        const line = [];
+        for (let d = src.dMin; d <= src.dMax; d++) {
+            const inp = getRosterGridInputByPos(r, d);
+            line.push(inp ? String(inp.value || '').trim().toUpperCase() : '');
+        }
+        srcMatrix.push(line);
+    }
+
+    const specs = [];
+    for (let r = dst.rMin; r <= dst.rMax; r++) {
+        for (let d = dst.dMin; d <= dst.dMax; d++) {
+            const targetInp = getRosterGridInputByPos(r, d);
+            if (!targetInp || targetInp.readOnly) continue;
+            // Modulo positif agar drag ke atas / kiri juga memola dengan rapi
+            const rOff = (((r - src.rMin) % srcRows) + srcRows) % srcRows;
+            const dOff = (((d - src.dMin) % srcCols) + srcCols) % srcCols;
+            const val = srcMatrix[rOff][dOff];
+            const check = validateMasterRosterCode(val);
+            if (!check.valid) continue;
+            specs.push({
+                inputEl: targetInp,
+                rowId: Number(targetInp.dataset.rowId),
+                ymKey: targetInp.dataset.ymKey,
+                dayNum: Number(targetInp.dataset.day),
+                newVal: check.normalized
+            });
+        }
+    }
+
+    const finalRMin = Math.min(src.rMin, dst.rMin);
+    const finalRMax = Math.max(src.rMax, dst.rMax);
+    const finalDMin = Math.min(src.dMin, dst.dMin);
+    const finalDMax = Math.max(src.dMax, dst.dMax);
+
+    rosterFillPreviewCells.clear();
+    rosterFillSourceBounds = null;
+    rosterFillTargetBounds = null;
+
+    if (specs.length > 0) {
+        applyRosterBatchChanges(specs, true);
+        rosterGridAnchor = { rowIdx: finalRMin, day: finalDMin };
+        rosterGridCursor = { rowIdx: finalRMax, day: finalDMax };
+        setRosterSelectionRect(rosterGridAnchor, rosterGridCursor);
+        const firstEl = getRosterGridInputByPos(finalRMin, finalDMin);
+        if (firstEl) {
+            activeRosterGridInputEl = firstEl;
+            firstEl.focus({ preventScroll: true });
+            firstEl.select();
+        }
+        showToast(`Auto-Fill: ${specs.length} sel berhasil diisi.`, 'success');
+    } else {
+        refreshRosterSelectionStyles();
+    }
+}
+
+function handleRosterFillHandleMouseDown(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const selectedItems = getSelectedRosterInputsOrdered();
+    if (!selectedItems.length && activeRosterGridInputEl) {
+        selectedItems.push({
+            rowIdx: Number(activeRosterGridInputEl.dataset.rowIdx),
+            day: Number(activeRosterGridInputEl.dataset.day),
+            inputEl: activeRosterGridInputEl
+        });
+    }
+    if (!selectedItems.length) return;
+
+    if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
+        commitRosterGridInput(activeRosterGridInputEl, false);
+    }
+    exitRosterCellTextEditMode();
+
+    rosterFillSourceBounds = {
+        rMin: Math.min(...selectedItems.map(it => it.rowIdx)),
+        rMax: Math.max(...selectedItems.map(it => it.rowIdx)),
+        dMin: Math.min(...selectedItems.map(it => it.day)),
+        dMax: Math.max(...selectedItems.map(it => it.day))
+    };
+    rosterFillTargetBounds = null;
+    rosterFillPreviewCells.clear();
+
+    isRosterGridDragging = true;
+    rosterDragState.active = true;
+    rosterDragState.viaTouch = false;
+    rosterDragState.mode = 'fill';
+    rosterDragState.moved = true;
+    rosterDragState.startX = event.clientX;
+    rosterDragState.startY = event.clientY;
+    rosterLastPointerPos = { x: event.clientX, y: event.clientY };
+    setRosterDraggingVisual(true, 'fill');
+    ensureRosterAutoScrollLoop();
+}
+
 function applyRosterDragPoint(clientX, clientY) {
     const el = document.elementFromPoint(clientX, clientY);
     if (!el) return;
     const base = rosterGridDragBase.size ? rosterGridDragBase : null;
+
+    if (rosterDragState.mode === 'fill') {
+        const targetInput = el.matches?.('input.roster-grid-input[data-day]')
+            ? el
+            : el.closest('td')?.querySelector('input.roster-grid-input[data-day]');
+        if (targetInput) {
+            computeRosterFillPreview(Number(targetInput.dataset.rowIdx), Number(targetInput.dataset.day));
+        }
+        return;
+    }
 
     if (rosterDragState.mode === 'col') {
         const th = el.closest('th[data-col-day]');
@@ -3247,7 +3478,9 @@ function applyRosterDragPoint(clientX, clientY) {
 
 function finishRosterDrag() {
     cancelRosterTouchHoldTimer();
+    stopRosterAutoScrollLoop();
     const wasActive = rosterDragState.active || isRosterGridDragging;
+    const prevMode = rosterDragState.mode;
     const wasMoved = rosterDragState.moved;
     isRosterGridDragging = false;
     rosterDragState.active = false;
@@ -3256,12 +3489,24 @@ function finishRosterDrag() {
     rosterDragState.moved = false;
     setRosterDraggingVisual(false);
 
-    if (wasActive && wasMoved && rosterGridSelection.size > 1) {
+    if (wasActive && prevMode === 'fill') {
+        commitRosterFillHandleDrag();
+        return;
+    }
+
+    if (wasActive && rosterGridSelection.size > 0) {
         const ordered = getSelectedRosterInputsOrdered();
-        if (ordered.length) {
-            activeRosterGridInputEl = ordered[0].inputEl;
-            if (!rosterTouchBlockMode) {
-                ordered[0].inputEl.focus({ preventScroll: true });
+        const anchorEl = rosterGridAnchor ? getRosterGridInputByPos(rosterGridAnchor.rowIdx, rosterGridAnchor.day) : null;
+        const focusEl = (anchorEl && rosterGridSelection.has(rosterCellKey(rosterGridAnchor.rowIdx, rosterGridAnchor.day)))
+            ? anchorEl
+            : ordered[0]?.inputEl;
+        if (focusEl) {
+            activeRosterGridInputEl = focusEl;
+            if (!rosterEditingInputEl) {
+                focusEl.focus({ preventScroll: true });
+                if (wasMoved || rosterGridSelection.size >= 1) {
+                    try { focusEl.select(); } catch (_) { }
+                }
             }
         }
     }
@@ -3269,23 +3514,25 @@ function finishRosterDrag() {
 
 document.addEventListener('mousemove', (event) => {
     if (!rosterDragState.active || rosterDragState.viaTouch) return;
+    rosterLastPointerPos = { x: event.clientX, y: event.clientY };
     if ((event.buttons & 1) === 0) {
         finishRosterDrag();
         return;
     }
     const dist = Math.hypot(event.clientX - rosterDragState.startX, event.clientY - rosterDragState.startY);
-    if (!rosterDragState.moved && dist < 4) return;
+    if (!rosterDragState.moved && dist < 3) return;
 
     if (!rosterDragState.moved) {
         rosterDragState.moved = true;
-        setRosterDraggingVisual(true);
-        if (window.getSelection) window.getSelection().removeAllRanges();
-        if (document.activeElement && document.activeElement.classList?.contains('roster-grid-input')) {
-            document.activeElement.blur();
+        exitRosterCellTextEditMode();
+        setRosterDraggingVisual(true, rosterDragState.mode);
+        ensureRosterAutoScrollLoop();
+        if (window.getSelection) {
+            try { window.getSelection().removeAllRanges(); } catch (_) { }
         }
     }
 
-    autoScrollRosterContainer(event.clientX);
+    autoScrollRosterContainer(event.clientX, event.clientY);
     applyRosterDragPoint(event.clientX, event.clientY);
 });
 
@@ -3296,6 +3543,7 @@ document.addEventListener('mouseup', () => {
 document.addEventListener('touchmove', (event) => {
     const touch = event.touches && event.touches[0];
     if (!touch) return;
+    rosterLastPointerPos = { x: touch.clientX, y: touch.clientY };
 
     // Jika sedang menunggu long-press 250ms pada sel dan jari bergeser -> batalkan hold agar scroll tabel tetap lancar
     if (rosterTouchPending && !rosterDragState.active) {
@@ -3307,8 +3555,8 @@ document.addEventListener('touchmove', (event) => {
     if (!rosterDragState.active || !rosterDragState.viaTouch) return;
     event.preventDefault();
     rosterDragState.moved = true;
-    setRosterDraggingVisual(true);
-    autoScrollRosterContainer(touch.clientX);
+    setRosterDraggingVisual(true, rosterDragState.mode);
+    autoScrollRosterContainer(touch.clientX, touch.clientY);
     applyRosterDragPoint(touch.clientX, touch.clientY);
 }, { passive: false });
 
@@ -3345,16 +3593,77 @@ function updateRosterUndoButton() {
 function refreshRosterSelectionStyles() {
     const allInputs = getAllVisibleRosterDayInputs();
     const anchorKey = rosterGridAnchor ? rosterCellKey(rosterGridAnchor.rowIdx, rosterGridAnchor.day) : '';
-    const showMultiStyle = rosterGridSelection.size > 1;
+    const hasSelection = rosterGridSelection.size > 0;
+    const isMulti = rosterGridSelection.size > 1;
+
+    // Cari sudut kanan-bawah untuk menempel Fill Handle (hanya bila user punya akses edit)
+    let handleTargetKey = '';
+    if (hasSelection) {
+        let maxR = -1;
+        let maxD = -1;
+        rosterGridSelection.forEach(k => {
+            const { rowIdx, day } = parseRosterCellKey(k);
+            if (rowIdx > maxR || (rowIdx === maxR && day > maxD)) {
+                maxR = rowIdx;
+                maxD = day;
+            }
+        });
+        if (maxR >= 0 && maxD >= 0) {
+            const handleInp = getRosterGridInputByPos(maxR, maxD);
+            if (handleInp && !handleInp.readOnly) {
+                handleTargetKey = rosterCellKey(maxR, maxD);
+            }
+        }
+    }
 
     allInputs.forEach(inp => {
         const td = inp.closest('td');
         if (!td) return;
-        const key = rosterCellKey(inp.dataset.rowIdx, inp.dataset.day);
-        const isSelected = showMultiStyle && rosterGridSelection.has(key);
-        const isAnchor = showMultiStyle && key === anchorKey;
-        td.classList.toggle('roster-cell-selected', isSelected);
-        td.classList.toggle('roster-cell-anchor', isAnchor);
+        const r = Number(inp.dataset.rowIdx);
+        const d = Number(inp.dataset.day);
+        const key = rosterCellKey(r, d);
+
+        const inSel = hasSelection && rosterGridSelection.has(key);
+        const isActive = hasSelection && key === anchorKey;
+        const inCopy = rosterCopiedCells.has(key);
+        const inFillPreview = rosterFillPreviewCells.has(key);
+
+        td.classList.toggle('roster-cell-selected', isMulti && inSel);
+        td.classList.toggle('roster-cell-active', isActive);
+        td.classList.toggle('roster-cell-single', isActive && !isMulti);
+        td.classList.toggle('roster-cell-anchor', isMulti && isActive);
+
+        // Outline luar persegi panjang persis Microsoft Excel / Google Sheets
+        const showEdge = isMulti && inSel;
+        td.classList.toggle('roster-sel-top', showEdge && !rosterGridSelection.has(rosterCellKey(r - 1, d)));
+        td.classList.toggle('roster-sel-bottom', showEdge && !rosterGridSelection.has(rosterCellKey(r + 1, d)));
+        td.classList.toggle('roster-sel-left', showEdge && !rosterGridSelection.has(rosterCellKey(r, d - 1)));
+        td.classList.toggle('roster-sel-right', showEdge && !rosterGridSelection.has(rosterCellKey(r, d + 1)));
+
+        // Outline putus-putus untuk area sumber yang baru di-Copy (Ctrl+C)
+        td.classList.toggle('roster-cell-copied', inCopy);
+        td.classList.toggle('roster-copy-top', inCopy && !rosterCopiedCells.has(rosterCellKey(r - 1, d)));
+        td.classList.toggle('roster-copy-bottom', inCopy && !rosterCopiedCells.has(rosterCellKey(r + 1, d)));
+        td.classList.toggle('roster-copy-left', inCopy && !rosterCopiedCells.has(rosterCellKey(r, d - 1)));
+        td.classList.toggle('roster-copy-right', inCopy && !rosterCopiedCells.has(rosterCellKey(r, d + 1)));
+
+        // Preview Fill Handle
+        td.classList.toggle('roster-cell-fill-preview', inFillPreview);
+
+        // Fill Handle di pojok kanan-bawah seleksi
+        const existingHandle = td.querySelector('.roster-fill-handle');
+        if (key === handleTargetKey && !rosterEditingInputEl) {
+            if (!existingHandle) {
+                const h = document.createElement('span');
+                h.className = 'roster-fill-handle';
+                h.dataset.fillHandle = '1';
+                h.title = 'Tarik untuk isi otomatis (Auto-Fill seperti Excel)';
+                h.addEventListener('mousedown', handleRosterFillHandleMouseDown);
+                td.appendChild(h);
+            }
+        } else if (existingHandle) {
+            existingHandle.remove();
+        }
     });
 
     const statusEl = document.getElementById('roster-selection-status');
@@ -3371,12 +3680,14 @@ function refreshRosterSelectionStyles() {
 
 function clearRosterGridSelection(keepAnchor = false) {
     rosterGridSelection.clear();
+    rosterFillPreviewCells.clear();
     if (keepAnchor && rosterGridAnchor) {
         rosterGridSelection.add(rosterCellKey(rosterGridAnchor.rowIdx, rosterGridAnchor.day));
         rosterGridCursor = { ...rosterGridAnchor };
     } else {
         rosterGridAnchor = null;
         rosterGridCursor = null;
+        exitRosterCellTextEditMode();
     }
     refreshRosterSelectionStyles();
 }
@@ -3427,39 +3738,21 @@ function selectRosterColumn(dayNum, event) {
 
     activeRosterGridInputEl = colInputs[0];
     colInputs[0].focus({ preventScroll: true });
+    try { colInputs[0].select(); } catch (_) { }
 }
 
 function handleRosterColHeaderMouseDown(event, dayNum) {
     if (event.button !== 0) return;
+    event.preventDefault();
     const isCtrl = Boolean(event.ctrlKey || event.metaKey);
     const isShift = Boolean(event.shiftKey);
-    const allowColDrag = Boolean(rosterTouchBlockMode || isCtrl || isShift);
 
     if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
+    exitRosterCellTextEditMode();
 
-    if (!allowColDrag) {
-        // Saat Mode Blok OFF: biarkan klik tahan & tarik menggeser tabel ke samping; klik biasa tetap memilih kolom
-        const startX = event.clientX;
-        const startY = event.clientY;
-        const onUp = (upEv) => {
-            window.removeEventListener('mouseup', onUp);
-            if (Math.hypot(upEv.clientX - startX, upEv.clientY - startY) < 6) {
-                rosterGridDragBase = new Set();
-                selectRosterColumnRange(Number(dayNum), Number(dayNum), null);
-                const firstCell = getRosterGridInputByPos(0, dayNum);
-                if (firstCell) {
-                    activeRosterGridInputEl = firstCell;
-                    firstCell.focus({ preventScroll: true });
-                }
-            }
-        };
-        window.addEventListener('mouseup', onUp);
-        return;
-    }
-
-    event.preventDefault();
+    // Klik & seret langsung di header tanggal untuk memblok 1 atau beberapa kolom sekaligus (ala Excel)
     if (isShift && rosterGridAnchor) {
         selectRosterColumnRange(rosterGridAnchor.day, Number(dayNum), null);
     } else {
@@ -3475,11 +3768,13 @@ function handleRosterColHeaderMouseDown(event, dayNum) {
     rosterDragState.startY = event.clientY;
     rosterDragState.anchorDay = Number(dayNum);
     rosterDragState.anchorRow = null;
+    rosterLastPointerPos = { x: event.clientX, y: event.clientY };
 
     const firstCell = getRosterGridInputByPos(0, dayNum);
     if (firstCell) {
         activeRosterGridInputEl = firstCell;
         firstCell.focus({ preventScroll: true });
+        try { firstCell.select(); } catch (_) { }
     }
 }
 
@@ -3490,6 +3785,7 @@ function handleRosterColHeaderTouchStart(event, dayNum) {
     if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
+    exitRosterCellTextEditMode();
     rosterGridDragBase = new Set();
     selectRosterColumnRange(Number(dayNum), Number(dayNum), null);
     isRosterGridDragging = true;
@@ -3501,7 +3797,7 @@ function handleRosterColHeaderTouchStart(event, dayNum) {
     rosterDragState.startY = touch.clientY;
     rosterDragState.anchorDay = Number(dayNum);
     rosterDragState.anchorRow = null;
-    setRosterDraggingVisual(true);
+    setRosterDraggingVisual(true, 'col');
     const firstCell = getRosterGridInputByPos(0, dayNum);
     if (firstCell) activeRosterGridInputEl = firstCell;
 }
@@ -3521,6 +3817,7 @@ function selectRosterRow(rowIdx, event) {
 
     activeRosterGridInputEl = rowInputs[0];
     rowInputs[0].focus({ preventScroll: true });
+    try { rowInputs[0].select(); } catch (_) { }
 }
 
 function handleRosterRowHeaderMouseDown(event, rowIdx) {
@@ -3529,6 +3826,7 @@ function handleRosterRowHeaderMouseDown(event, rowIdx) {
     if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
+    exitRosterCellTextEditMode();
     const isCtrl = Boolean(event.ctrlKey || event.metaKey);
     const isShift = Boolean(event.shiftKey);
     if (isShift && rosterGridAnchor) {
@@ -3546,11 +3844,13 @@ function handleRosterRowHeaderMouseDown(event, rowIdx) {
     rosterDragState.startY = event.clientY;
     rosterDragState.anchorDay = null;
     rosterDragState.anchorRow = Number(rowIdx);
+    rosterLastPointerPos = { x: event.clientX, y: event.clientY };
 
     const firstCell = getRosterGridInputByPos(rowIdx, 1);
     if (firstCell) {
         activeRosterGridInputEl = firstCell;
         firstCell.focus({ preventScroll: true });
+        try { firstCell.select(); } catch (_) { }
     }
 }
 
@@ -3561,6 +3861,7 @@ function handleRosterRowHeaderTouchStart(event, rowIdx) {
     if (activeRosterGridInputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
+    exitRosterCellTextEditMode();
     rosterGridDragBase = new Set();
     selectRosterRowRange(Number(rowIdx), Number(rowIdx), null);
     isRosterGridDragging = true;
@@ -3572,13 +3873,31 @@ function handleRosterRowHeaderTouchStart(event, rowIdx) {
     rosterDragState.startY = touch.clientY;
     rosterDragState.anchorDay = null;
     rosterDragState.anchorRow = Number(rowIdx);
-    setRosterDraggingVisual(true);
+    setRosterDraggingVisual(true, 'row');
     const firstCell = getRosterGridInputByPos(rowIdx, 1);
     if (firstCell) activeRosterGridInputEl = firstCell;
 }
 
+function handleRosterGridDblClick(inputEl) {
+    if (!inputEl || inputEl.readOnly) return;
+    const pos = { rowIdx: Number(inputEl.dataset.rowIdx), day: Number(inputEl.dataset.day) };
+    rosterGridSelection.clear();
+    rosterGridSelection.add(rosterCellKey(pos.rowIdx, pos.day));
+    rosterGridAnchor = pos;
+    rosterGridCursor = pos;
+    activeRosterGridInputEl = inputEl;
+    enterRosterCellTextEditMode(inputEl, false);
+    refreshRosterSelectionStyles();
+}
+
 function handleRosterGridMouseDown(event, inputEl) {
     if (event.button !== 0 || inputEl?.readOnly) return;
+
+    // Jika sel ini sudah dalam mode edit teks (hasil double-click / F2), biarkan kursor teks bekerja normal
+    if (rosterEditingInputEl === inputEl) {
+        return;
+    }
+
     const pos = { rowIdx: Number(inputEl.dataset.rowIdx), day: Number(inputEl.dataset.day) };
     const key = rosterCellKey(pos.rowIdx, pos.day);
     const isCtrl = Boolean(event.ctrlKey || event.metaKey);
@@ -3588,18 +3907,21 @@ function handleRosterGridMouseDown(event, inputEl) {
     if (activeRosterGridInputEl && activeRosterGridInputEl !== inputEl && document.body.contains(activeRosterGridInputEl)) {
         commitRosterGridInput(activeRosterGridInputEl, false);
     }
+    exitRosterCellTextEditMode();
+
+    // Cegah text-selection drag bawaan input agar seret kursor langsung memblok sel seperti Excel/Spreadsheet
+    event.preventDefault();
 
     if (isShift && rosterGridAnchor) {
-        event.preventDefault();
         rosterGridCursor = pos;
         setRosterSelectionRect(rosterGridAnchor, pos);
         activeRosterGridInputEl = inputEl;
         inputEl.focus({ preventScroll: true });
+        try { inputEl.select(); } catch (_) { }
         return;
     }
 
     if (isCtrl) {
-        event.preventDefault();
         if (rosterGridSelection.has(key) && rosterGridSelection.size > 1) {
             rosterGridSelection.delete(key);
         } else {
@@ -3615,55 +3937,53 @@ function handleRosterGridMouseDown(event, inputEl) {
         rosterDragState.moved = false;
         rosterDragState.startX = event.clientX;
         rosterDragState.startY = event.clientY;
+        rosterLastPointerPos = { x: event.clientX, y: event.clientY };
         activeRosterGridInputEl = inputEl;
         refreshRosterSelectionStyles();
         inputEl.focus({ preventScroll: true });
+        try { inputEl.select(); } catch (_) { }
         return;
     }
 
-    // Jika Mode Blok aktif, langsung cegah fokus teks agar kursor langsung geser blok
-    if (rosterTouchBlockMode) {
-        event.preventDefault();
-        rosterGridSelection.clear();
-        rosterGridSelection.add(key);
-        rosterGridAnchor = pos;
-        rosterGridCursor = pos;
-        rosterGridDragBase = new Set();
-        isRosterGridDragging = true;
-        rosterDragState.active = true;
-        rosterDragState.viaTouch = false;
-        rosterDragState.mode = 'cell';
-        rosterDragState.moved = false;
-        rosterDragState.startX = event.clientX;
-        rosterDragState.startY = event.clientY;
-        activeRosterGridInputEl = inputEl;
-        refreshRosterSelectionStyles();
-        return;
-    }
-
-    // Mode Blok OFF: klik biasa memilih & mengedit sel tunggal; klik tahan + tarik kiri/kanan menggeser tabel horizontal
+    // Mode Excel / Spreadsheet langsung: klik 1x memilih & fokus sel; tahan + seret langsung memblok area sel
     rosterGridSelection.clear();
     rosterGridSelection.add(key);
     rosterGridAnchor = pos;
     rosterGridCursor = pos;
     rosterGridDragBase = new Set();
-    isRosterGridDragging = false;
-    rosterDragState.active = false;
+    isRosterGridDragging = true;
+    rosterDragState.active = true;
+    rosterDragState.viaTouch = false;
+    rosterDragState.mode = 'cell';
+    rosterDragState.moved = false;
+    rosterDragState.startX = event.clientX;
+    rosterDragState.startY = event.clientY;
+    rosterLastPointerPos = { x: event.clientX, y: event.clientY };
     activeRosterGridInputEl = inputEl;
     refreshRosterSelectionStyles();
+    inputEl.focus({ preventScroll: true });
+    try { inputEl.select(); } catch (_) { }
 }
 
 function handleRosterGridMouseEnter(event, inputEl) {
-    if (!isRosterGridDragging || rosterDragState.mode !== 'cell' || !rosterGridAnchor) return;
+    if (!isRosterGridDragging || !rosterDragState.active) return;
     if ((event.buttons & 1) === 0) {
         finishRosterDrag();
         return;
     }
     const pos = { rowIdx: Number(inputEl.dataset.rowIdx), day: Number(inputEl.dataset.day) };
+    if (rosterDragState.mode === 'fill') {
+        computeRosterFillPreview(pos.rowIdx, pos.day);
+        return;
+    }
+    if (rosterDragState.mode !== 'cell' || !rosterGridAnchor) return;
     if (pos.rowIdx !== rosterGridAnchor.rowIdx || pos.day !== rosterGridAnchor.day) {
         rosterDragState.moved = true;
-        setRosterDraggingVisual(true);
-        if (window.getSelection) window.getSelection().removeAllRanges();
+        exitRosterCellTextEditMode();
+        setRosterDraggingVisual(true, 'cell');
+        if (window.getSelection) {
+            try { window.getSelection().removeAllRanges(); } catch (_) { }
+        }
     }
     rosterGridCursor = pos;
     setRosterSelectionRect(rosterGridAnchor, pos, rosterGridDragBase.size ? rosterGridDragBase : null);
@@ -3681,6 +4001,7 @@ function handleRosterGridTouchStart(event, inputEl) {
     }
 
     const startCellTouchDrag = () => {
+        exitRosterCellTextEditMode();
         rosterGridSelection.clear();
         rosterGridSelection.add(key);
         rosterGridAnchor = pos;
@@ -3694,7 +4015,7 @@ function handleRosterGridTouchStart(event, inputEl) {
         rosterDragState.startX = touch.clientX;
         rosterDragState.startY = touch.clientY;
         activeRosterGridInputEl = inputEl;
-        setRosterDraggingVisual(true);
+        setRosterDraggingVisual(true, 'cell');
         refreshRosterSelectionStyles();
         if (document.activeElement && document.activeElement.classList?.contains('roster-grid-input')) {
             document.activeElement.blur();
@@ -3704,13 +4025,7 @@ function handleRosterGridTouchStart(event, inputEl) {
         }
     };
 
-    if (rosterTouchBlockMode) {
-        event.preventDefault();
-        startCellTouchDrag();
-        return;
-    }
-
-    // Mode normal: tahan singkat 250ms lalu geser jari untuk memblok sel (tanpa mengganggu scroll biasa)
+    // Pada perangkat sentuh: tahan singkat 250ms lalu geser jari untuk memblok sel (tanpa mengganggu scroll biasa)
     cancelRosterTouchHoldTimer();
     rosterTouchPending = { inputEl, pos, startX: touch.clientX, startY: touch.clientY };
     rosterTouchHoldTimer = setTimeout(() => {
@@ -3755,6 +4070,7 @@ function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
     if (recordUndo && undoBatch.length > 0) {
         rosterUndoStack.push(undoBatch);
         if (rosterUndoStack.length > ROSTER_UNDO_MAX) rosterUndoStack.shift();
+        rosterRedoStack.length = 0;
         updateRosterUndoButton();
     }
 
@@ -3778,6 +4094,8 @@ function undoRosterGridChange() {
         return false;
     }
     const lastBatch = rosterUndoStack.pop();
+    rosterRedoStack.push(lastBatch);
+    if (rosterRedoStack.length > ROSTER_UNDO_MAX) rosterRedoStack.shift();
     const revertSpecs = lastBatch.map(ch => ({
         rowId: ch.rowId,
         ymKey: ch.ymKey,
@@ -3787,6 +4105,26 @@ function undoRosterGridChange() {
     applyRosterBatchChanges(revertSpecs, false);
     updateRosterUndoButton();
     showToast(`Undo: ${lastBatch.length} sel dikembalikan ke kode sebelumnya.`, 'info');
+    return true;
+}
+
+function redoRosterGridChange() {
+    if (!rosterRedoStack.length) {
+        showToast('Tidak ada perubahan untuk diulang (Redo).', 'info');
+        return false;
+    }
+    const nextBatch = rosterRedoStack.pop();
+    rosterUndoStack.push(nextBatch);
+    if (rosterUndoStack.length > ROSTER_UNDO_MAX) rosterUndoStack.shift();
+    const reapplySpecs = nextBatch.map(ch => ({
+        rowId: ch.rowId,
+        ymKey: ch.ymKey,
+        dayNum: ch.dayNum,
+        newVal: ch.after
+    }));
+    applyRosterBatchChanges(reapplySpecs, false);
+    updateRosterUndoButton();
+    showToast(`Redo: ${nextBatch.length} sel diterapkan kembali.`, 'info');
     return true;
 }
 
@@ -3904,15 +4242,28 @@ function handleRosterUnitDirectInput(inputEl) {
 }
 
 function handleRosterUnitDirectKeydown(event, inputEl) {
-    if (event.key === 'Enter') {
+    event.stopPropagation();
+    const moveVertical = (delta) => {
+        const allUnitInputs = Array.from(document.querySelectorAll('#roster-table-body input[id^="roster-unit-input-"]'));
+        const curIdx = allUnitInputs.indexOf(inputEl);
+        if (curIdx >= 0 && allUnitInputs[curIdx + delta]) {
+            const nextEl = allUnitInputs[curIdx + delta];
+            nextEl.focus();
+            nextEl.select();
+            return true;
+        }
+        return false;
+    };
+
+    if (event.key === 'Enter' || event.key === 'ArrowDown') {
         event.preventDefault();
         if (commitRosterUnitDirectInput(inputEl)) {
-            const rowId = Number(inputEl.dataset.rowId);
-            const lokasiInput = document.getElementById(`roster-lokasi-input-${rowId}`);
-            const firstDay = document.getElementById(`roster-day-input-${rowId}-1`);
-            if (lokasiInput) lokasiInput.focus();
-            else if (firstDay) firstDay.focus();
-            else inputEl.blur();
+            if (!moveVertical(1)) inputEl.blur();
+        }
+    } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (commitRosterUnitDirectInput(inputEl)) {
+            moveVertical(-1);
         }
     } else if (event.key === 'Escape') {
         event.preventDefault();
@@ -4018,8 +4369,8 @@ function handleRosterGridFocus(inputEl) {
         rosterGridCursor = pos;
         refreshRosterSelectionStyles();
     }
-    if (rosterGridSelection.size <= 1) {
-        inputEl.select();
+    if (rosterEditingInputEl !== inputEl) {
+        try { inputEl.select(); } catch (_) { }
     }
 }
 
@@ -4043,9 +4394,13 @@ function updateRosterDayCellVisual(tdEl, inputEl, row, ymKey, dayNum, code) {
     const cellTitle = hasCustomUnit ? `${st.tooltip} • ${customLabel}` : st.tooltip;
 
     if (tdEl) {
-        const wasSelected = tdEl.classList.contains('roster-cell-selected');
-        const wasAnchor = tdEl.classList.contains('roster-cell-anchor');
-        tdEl.className = `p-0 text-center whitespace-nowrap relative ${st.cellCls}${wasSelected ? ' roster-cell-selected' : ''}${wasAnchor ? ' roster-cell-anchor' : ''}`;
+        const keepClasses = [
+            'roster-cell-selected', 'roster-cell-anchor', 'roster-cell-active', 'roster-cell-single',
+            'roster-sel-top', 'roster-sel-bottom', 'roster-sel-left', 'roster-sel-right',
+            'roster-cell-copied', 'roster-copy-top', 'roster-copy-bottom', 'roster-copy-left', 'roster-copy-right',
+            'roster-cell-fill-preview'
+        ].filter(c => tdEl.classList.contains(c));
+        tdEl.className = `p-0 text-center whitespace-nowrap relative ${st.cellCls}${keepClasses.length ? ' ' + keepClasses.join(' ') : ''}`;
         let dot = tdEl.querySelector('[data-custom-unit-dot="1"]');
         if (hasCustomUnit) {
             if (!dot) {
@@ -4114,11 +4469,15 @@ function moveRosterGridFocus(currRowIdx, currDay, dRow, dDay, extendSelection = 
     const target = getRosterGridInputByPos(nextRow, nextDay);
     if (!target) return false;
 
+    exitRosterCellTextEditMode();
+
     if (extendSelection) {
         if (!rosterGridAnchor) rosterGridAnchor = { rowIdx: currRowIdx, day: currDay };
         rosterGridCursor = { rowIdx: nextRow, day: nextDay };
         setRosterSelectionRect(rosterGridAnchor, rosterGridCursor);
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         target.focus({ preventScroll: true });
+        try { target.select(); } catch (_) { }
         return true;
     }
 
@@ -4127,8 +4486,9 @@ function moveRosterGridFocus(currRowIdx, currDay, dRow, dDay, extendSelection = 
     rosterGridAnchor = { rowIdx: nextRow, day: nextDay };
     rosterGridCursor = { rowIdx: nextRow, day: nextDay };
     refreshRosterSelectionStyles();
-    target.focus();
-    target.select();
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    target.focus({ preventScroll: true });
+    try { target.select(); } catch (_) { }
     return true;
 }
 
@@ -4166,6 +4526,116 @@ function fillSelectedRosterCellsWithCode(rawCode, sourceInputEl = null) {
     return { ok: true, count: selectedItems.length, value: check.normalized };
 }
 
+function fillRosterSelectionDown() {
+    const selectedItems = getSelectedRosterInputsOrdered();
+    if (!selectedItems.length) return false;
+    const selRows = Array.from(new Set(selectedItems.map(it => it.rowIdx))).sort((a, b) => a - b);
+    const selDays = Array.from(new Set(selectedItems.map(it => it.day))).sort((a, b) => a - b);
+    const specs = [];
+
+    if (selRows.length === 1) {
+        // 1 baris terpilih: salin dari baris tepat di atasnya (ala Excel Ctrl+D)
+        const targetRow = selRows[0];
+        if (targetRow <= 0) return false;
+        selDays.forEach(d => {
+            const srcInp = getRosterGridInputByPos(targetRow - 1, d);
+            const dstInp = getRosterGridInputByPos(targetRow, d);
+            if (!srcInp || !dstInp || dstInp.readOnly) return;
+            const check = validateMasterRosterCode(srcInp.value);
+            if (!check.valid) return;
+            specs.push({
+                inputEl: dstInp,
+                rowId: Number(dstInp.dataset.rowId),
+                ymKey: dstInp.dataset.ymKey,
+                dayNum: d,
+                newVal: check.normalized
+            });
+        });
+    } else {
+        // Banyak baris terpilih: salin baris paling atas ke seluruh baris di bawahnya
+        const topRow = selRows[0];
+        selDays.forEach(d => {
+            const srcInp = getRosterGridInputByPos(topRow, d);
+            if (!srcInp) return;
+            const check = validateMasterRosterCode(srcInp.value);
+            if (!check.valid) return;
+            for (let i = 1; i < selRows.length; i++) {
+                const dstInp = getRosterGridInputByPos(selRows[i], d);
+                if (!dstInp || dstInp.readOnly) continue;
+                specs.push({
+                    inputEl: dstInp,
+                    rowId: Number(dstInp.dataset.rowId),
+                    ymKey: dstInp.dataset.ymKey,
+                    dayNum: d,
+                    newVal: check.normalized
+                });
+            }
+        });
+    }
+
+    if (specs.length > 0) {
+        applyRosterBatchChanges(specs, true);
+        showToast(`Fill Down (Ctrl+D): ${specs.length} sel berhasil disalin ke bawah.`, 'success');
+        return true;
+    }
+    return false;
+}
+
+function fillRosterSelectionRight() {
+    const selectedItems = getSelectedRosterInputsOrdered();
+    if (!selectedItems.length) return false;
+    const selRows = Array.from(new Set(selectedItems.map(it => it.rowIdx))).sort((a, b) => a - b);
+    const selDays = Array.from(new Set(selectedItems.map(it => it.day))).sort((a, b) => a - b);
+    const specs = [];
+
+    if (selDays.length === 1) {
+        // 1 kolom terpilih: salin dari kolom tepat di kirinya (ala Excel Ctrl+R)
+        const targetDay = selDays[0];
+        if (targetDay <= 1) return false;
+        selRows.forEach(r => {
+            const srcInp = getRosterGridInputByPos(r, targetDay - 1);
+            const dstInp = getRosterGridInputByPos(r, targetDay);
+            if (!srcInp || !dstInp || dstInp.readOnly) return;
+            const check = validateMasterRosterCode(srcInp.value);
+            if (!check.valid) return;
+            specs.push({
+                inputEl: dstInp,
+                rowId: Number(dstInp.dataset.rowId),
+                ymKey: dstInp.dataset.ymKey,
+                dayNum: targetDay,
+                newVal: check.normalized
+            });
+        });
+    } else {
+        // Banyak kolom terpilih: salin kolom paling kiri ke seluruh kolom di kanannya
+        const leftDay = selDays[0];
+        selRows.forEach(r => {
+            const srcInp = getRosterGridInputByPos(r, leftDay);
+            if (!srcInp) return;
+            const check = validateMasterRosterCode(srcInp.value);
+            if (!check.valid) return;
+            for (let i = 1; i < selDays.length; i++) {
+                const dstInp = getRosterGridInputByPos(r, selDays[i]);
+                if (!dstInp || dstInp.readOnly) continue;
+                specs.push({
+                    inputEl: dstInp,
+                    rowId: Number(dstInp.dataset.rowId),
+                    ymKey: dstInp.dataset.ymKey,
+                    dayNum: selDays[i],
+                    newVal: check.normalized
+                });
+            }
+        });
+    }
+
+    if (specs.length > 0) {
+        applyRosterBatchChanges(specs, true);
+        showToast(`Fill Right (Ctrl+R): ${specs.length} sel berhasil disalin ke kanan.`, 'success');
+        return true;
+    }
+    return false;
+}
+
 function handleRosterGridKeydown(event, inputEl) {
     if (inputEl?.readOnly) {
         const navKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'];
@@ -4180,16 +4650,45 @@ function handleRosterGridKeydown(event, inputEl) {
     const rowIdx = Number(inputEl.dataset.rowIdx);
     const dayNum = Number(inputEl.dataset.day);
     const isCtrl = Boolean(event.ctrlKey || event.metaKey);
+    const lowerKey = String(event.key || '').toLowerCase();
+    const isEditingText = rosterEditingInputEl === inputEl;
+
+    // Ctrl + Shift + Z atau Ctrl + Y -> Redo massal / tunggal (ala Excel)
+    if (isCtrl && (lowerKey === 'y' || (lowerKey === 'z' && event.shiftKey))) {
+        event.preventDefault();
+        exitRosterCellTextEditMode();
+        redoRosterGridChange();
+        return;
+    }
 
     // Ctrl + Z -> Undo massal / tunggal
-    if (isCtrl && String(event.key || '').toLowerCase() === 'z') {
+    if (isCtrl && lowerKey === 'z') {
         event.preventDefault();
+        exitRosterCellTextEditMode();
         undoRosterGridChange();
         return;
     }
 
+    // Ctrl + D -> Fill Down (ala Excel)
+    if (isCtrl && lowerKey === 'd') {
+        event.preventDefault();
+        exitRosterCellTextEditMode();
+        commitRosterGridInput(inputEl, false);
+        fillRosterSelectionDown();
+        return;
+    }
+
+    // Ctrl + R -> Fill Right (ala Excel)
+    if (isCtrl && lowerKey === 'r') {
+        event.preventDefault();
+        exitRosterCellTextEditMode();
+        commitRosterGridInput(inputEl, false);
+        fillRosterSelectionRight();
+        return;
+    }
+
     // Ctrl + A -> Blok seluruh sel tanggal terlihat
-    if (isCtrl && String(event.key || '').toLowerCase() === 'a') {
+    if (isCtrl && lowerKey === 'a' && !isEditingText) {
         event.preventDefault();
         const allInputs = getAllVisibleRosterDayInputs();
         rosterGridSelection.clear();
@@ -4204,52 +4703,76 @@ function handleRosterGridKeydown(event, inputEl) {
         return;
     }
 
+    // F2 -> Masuk mode edit teks di dalam sel (ala Excel)
+    if (event.key === 'F2') {
+        event.preventDefault();
+        enterRosterCellTextEditMode(inputEl, false);
+        refreshRosterSelectionStyles();
+        return;
+    }
+
     // Ctrl + Enter -> Isi seluruh sel terblok dengan kode yang sedang diketik (ala Excel)
     if (isCtrl && event.key === 'Enter' && rosterGridSelection.size > 1) {
         event.preventDefault();
+        exitRosterCellTextEditMode();
         fillSelectedRosterCellsWithCode(inputEl.value, inputEl);
         return;
     }
 
-    // Delete / Backspace saat banyak sel terblok -> kosongkan semua sel terblok sekaligus
-    if ((event.key === 'Delete' || event.key === 'Backspace') && rosterGridSelection.size > 1) {
-        event.preventDefault();
-        const selectedItems = getSelectedRosterInputsOrdered();
-        const specs = selectedItems.map(it => ({
-            inputEl: it.inputEl,
-            rowId: Number(it.inputEl.dataset.rowId),
-            ymKey: it.inputEl.dataset.ymKey,
-            dayNum: Number(it.inputEl.dataset.day),
-            newVal: ''
-        }));
-        applyRosterBatchChanges(specs, true);
-        showToast(`${selectedItems.length} sel terblok dikosongkan. Tekan Ctrl+Z untuk membatalkan.`, 'info');
-        return;
+    // Delete / Backspace -> kosongkan seluruh sel terblok, atau kosongkan sel tunggal saat tidak sedang edit teks
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (rosterGridSelection.size > 1) {
+            event.preventDefault();
+            exitRosterCellTextEditMode();
+            clearSelectedRosterCellsBtn();
+            return;
+        }
+        if (!isEditingText) {
+            event.preventDefault();
+            applyRosterBatchChanges([{
+                inputEl,
+                rowId: Number(inputEl.dataset.rowId),
+                ymKey: inputEl.dataset.ymKey,
+                dayNum,
+                newVal: ''
+            }], true);
+            inputEl.focus({ preventScroll: true });
+            try { inputEl.select(); } catch (_) { }
+            return;
+        }
     }
 
     if (event.key === 'Escape') {
         event.preventDefault();
         inputEl.value = inputEl.dataset.prev || '';
         inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        exitRosterCellTextEditMode();
+        rosterCopiedCells.clear();
         if (rosterGridSelection.size > 1) {
             rosterGridAnchor = { rowIdx, day: dayNum };
             clearRosterGridSelection(true);
+        } else {
+            refreshRosterSelectionStyles();
         }
-        inputEl.select();
+        try { inputEl.select(); } catch (_) { }
         return;
     }
 
     if (event.key === 'Enter') {
         event.preventDefault();
+        exitRosterCellTextEditMode();
         const res = commitRosterGridInput(inputEl, true);
         if (res.ok) {
             const moved = moveRosterGridFocus(rowIdx, dayNum, event.shiftKey ? -1 : 1, 0, false);
-            if (!moved) inputEl.select();
+            if (!moved) {
+                try { inputEl.select(); } catch (_) { }
+            }
         }
         return;
     }
 
     if (event.key === 'Tab') {
+        exitRosterCellTextEditMode();
         const res = commitRosterGridInput(inputEl, true);
         if (!res.ok) {
             event.preventDefault();
@@ -4280,20 +4803,34 @@ function handleRosterGridKeydown(event, inputEl) {
             }
             return;
         }
+        if (!isEditingText || rosterGridSelection.size > 1) {
+            event.preventDefault();
+            const res = commitRosterGridInput(inputEl, true);
+            if (res.ok) moveRosterGridFocus(rowIdx, dayNum, 0, event.key === 'ArrowRight' ? 1 : -1, false);
+            return;
+        }
         const valLen = (inputEl.value || '').length;
-        const allSelected = inputEl.selectionStart === 0 && inputEl.selectionEnd === valLen;
         const atEdge = event.key === 'ArrowRight'
             ? (inputEl.selectionStart === valLen && inputEl.selectionEnd === valLen)
             : (inputEl.selectionStart === 0 && inputEl.selectionEnd === 0);
-        if (allSelected || atEdge || rosterGridSelection.size > 1) {
+        if (atEdge) {
             event.preventDefault();
             const res = commitRosterGridInput(inputEl, true);
             if (res.ok) moveRosterGridFocus(rowIdx, dayNum, 0, event.key === 'ArrowRight' ? 1 : -1, false);
         }
+        return;
+    }
+
+    // Ketik langsung karakter cetak saat berada di mode navigasi sel -> langsung timpa nilai sel seperti Excel
+    if (!isCtrl && !event.altKey && event.key && event.key.length === 1 && !isEditingText) {
+        enterRosterCellTextEditMode(inputEl, true);
     }
 }
 
 function handleRosterGridBlur(inputEl) {
+    if (rosterEditingInputEl === inputEl) {
+        exitRosterCellTextEditMode();
+    }
     commitRosterGridInput(inputEl, false);
 }
 
@@ -4306,7 +4843,7 @@ function buildSelectedRosterTsv(fallbackInputEl = null) {
             inputEl: fallbackInputEl
         });
     }
-    if (!selectedItems.length) return { count: 0, text: '' };
+    if (!selectedItems.length) return { count: 0, text: '', items: [] };
 
     const rMin = Math.min(...selectedItems.map(it => it.rowIdx));
     const rMax = Math.max(...selectedItems.map(it => it.rowIdx));
@@ -4323,13 +4860,27 @@ function buildSelectedRosterTsv(fallbackInputEl = null) {
         }
         tsvLines.push(rowCols.join('\t'));
     }
-    return { count: selectedItems.length, text: tsvLines.join('\n') };
+    return { count: selectedItems.length, text: tsvLines.join('\n'), items: selectedItems };
+}
+
+function markRosterCopiedCells(items) {
+    rosterCopiedCells.clear();
+    (items || []).forEach(it => {
+        rosterCopiedCells.add(rosterCellKey(it.rowIdx, it.day));
+    });
+    refreshRosterSelectionStyles();
 }
 
 function handleRosterGridCopy(event, inputEl) {
-    const { count, text } = buildSelectedRosterTsv(inputEl);
+    // Jika sedang edit teks di dalam sel dan sebagian teks diseleksi, biarkan browser menyalin teks tersebut
+    if (rosterEditingInputEl === inputEl && inputEl) {
+        const selLen = Math.abs((inputEl.selectionEnd || 0) - (inputEl.selectionStart || 0));
+        if (selLen > 0 && selLen < String(inputEl.value || '').length) return;
+    }
+    const { count, text, items } = buildSelectedRosterTsv(inputEl);
     if (!count) return;
     rosterInternalClipboard = text;
+    markRosterCopiedCells(items);
 
     if (event && event.clipboardData) {
         event.preventDefault();
@@ -4339,17 +4890,56 @@ function handleRosterGridCopy(event, inputEl) {
     }
 
     if (count > 1) {
-        showToast(`${count} sel disalin (siap tempel ke Roster / Excel).`, 'info');
+        showToast(`${count} sel disalin — blok area tujuan lalu tekan Ctrl+V.`, 'info');
+    }
+}
+
+function handleRosterGridCut(event, inputEl) {
+    if (inputEl?.readOnly) {
+        event.preventDefault();
+        const row = rosterState.find(r => Number(r.id) === Number(inputEl.dataset.rowId));
+        if (row) requireRosterEditAccess(null, row);
+        return;
+    }
+    if (rosterEditingInputEl === inputEl && inputEl) {
+        const selLen = Math.abs((inputEl.selectionEnd || 0) - (inputEl.selectionStart || 0));
+        if (selLen > 0 && selLen < String(inputEl.value || '').length) return;
+    }
+    const { count, text, items } = buildSelectedRosterTsv(inputEl);
+    if (!count) return;
+    rosterInternalClipboard = text;
+    rosterCopiedCells.clear();
+
+    if (event && event.clipboardData) {
+        event.preventDefault();
+        event.clipboardData.setData('text/plain', text);
+    } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).catch(() => { });
+    }
+
+    const specs = items
+        .filter(it => !it.inputEl.readOnly)
+        .map(it => ({
+            inputEl: it.inputEl,
+            rowId: Number(it.inputEl.dataset.rowId),
+            ymKey: it.inputEl.dataset.ymKey,
+            dayNum: Number(it.inputEl.dataset.day),
+            newVal: ''
+        }));
+    if (specs.length > 0) {
+        applyRosterBatchChanges(specs, true);
+        showToast(`${specs.length} sel dipotong (Cut) — blok tujuan lalu tekan Ctrl+V.`, 'info');
     }
 }
 
 function copySelectedRosterCellsBtn() {
-    const { count, text } = buildSelectedRosterTsv(activeRosterGridInputEl);
+    const { count, text, items } = buildSelectedRosterTsv(activeRosterGridInputEl);
     if (!count) {
         showToast('Blok sel terlebih dahulu untuk menyalin.', 'info');
         return;
     }
     rosterInternalClipboard = text;
+    markRosterCopiedCells(items);
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(text).catch(() => { });
     }
@@ -4359,15 +4949,18 @@ function copySelectedRosterCellsBtn() {
 function clearSelectedRosterCellsBtn() {
     const selectedItems = getSelectedRosterInputsOrdered();
     if (!selectedItems.length) return;
-    const specs = selectedItems.map(it => ({
-        inputEl: it.inputEl,
-        rowId: Number(it.inputEl.dataset.rowId),
-        ymKey: it.inputEl.dataset.ymKey,
-        dayNum: Number(it.inputEl.dataset.day),
-        newVal: ''
-    }));
+    const specs = selectedItems
+        .filter(it => !it.inputEl.readOnly)
+        .map(it => ({
+            inputEl: it.inputEl,
+            rowId: Number(it.inputEl.dataset.rowId),
+            ymKey: it.inputEl.dataset.ymKey,
+            dayNum: Number(it.inputEl.dataset.day),
+            newVal: ''
+        }));
+    if (!specs.length) return;
     applyRosterBatchChanges(specs, true);
-    showToast(`${selectedItems.length} sel terblok dikosongkan. Tekan Undo / Ctrl+Z untuk membatalkan.`, 'info');
+    showToast(`${specs.length} sel terblok dikosongkan. Tekan Undo / Ctrl+Z untuk membatalkan.`, 'info');
 }
 
 function pasteToSelectedRosterCellsBtn() {
@@ -4402,24 +4995,35 @@ function handleRosterGridPaste(event, startInputEl) {
         if (row) requireRosterEditAccess(null, row);
         return;
     }
-    const pasted = event.clipboardData?.getData('text') || '';
+    const pasted = event.clipboardData?.getData('text') || rosterInternalClipboard || '';
     if (!pasted) return;
     event.preventDefault();
+    exitRosterCellTextEditMode();
     processRosterGridPasteText(pasted, startInputEl);
 }
 
+/**
+ * Mesin Paste 2D Cerdas ala Excel / Google Sheets:
+ * - Copy 1 sel -> blok banyak sel/kolom/baris -> semua sel terisi sama.
+ * - Copy 1 baris (1 x C) -> blok beberapa baris atau beberapa kolom -> di-paste / di-tile ke seluruh baris & kolom terblok.
+ * - Copy 1 kolom (R x 1) -> blok beberapa kolom (atau blok header tanggal / kotak R x K) -> seluruh kolom terblok langsung sama.
+ * - Copy blok 2D (R x C) -> tempel 1:1 dari sel awal, atau tile 2D bila area yang diblok lebih besar dari ukuran sumber.
+ */
 function processRosterGridPasteText(pasted, startInputEl) {
     if (!pasted || !startInputEl) return;
 
-    const cleaned = pasted.replace(/\r\n/g, '\n').replace(/\n$/, '');
+    const cleaned = String(pasted).replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n$/, '');
     const rowsText = cleaned.split('\n');
     const matrix = rowsText.map(line => line.split('\t'));
-    const isSingleValue = matrix.length === 1 && matrix[0].length === 1;
+    const clipRows = matrix.length;
+    const clipCols = Math.max(1, ...matrix.map(r => r.length));
+    const isSingleValue = clipRows === 1 && clipCols === 1;
 
-    // KASUS 1: Paste 1 nilai ke 1 atau BANYAK sel yang sedang diblok (Drag / Jari / Shift / Ctrl / Header)
+    const selectedItems = getSelectedRosterInputsOrdered();
+
+    // KASUS 1: Paste 1 nilai ke 1 atau BANYAK sel yang sedang diblok
     if (isSingleValue) {
         const rawVal = matrix[0][0];
-        const selectedItems = getSelectedRosterInputsOrdered();
         if (selectedItems.length > 1) {
             fillSelectedRosterCellsWithCode(rawVal, startInputEl);
             return;
@@ -4442,47 +5046,144 @@ function processRosterGridPasteText(pasted, startInputEl) {
         return;
     }
 
-    // KASUS 2: Paste blok multi-sel dari Excel / hasil Copy Roster (Opsi A: valid tersimpan, invalid ditolak)
-    const selectedItems = getSelectedRosterInputsOrdered();
-    const originRowIdx = selectedItems.length > 1
-        ? Math.min(...selectedItems.map(it => it.rowIdx))
-        : Number(startInputEl.dataset.rowIdx);
-    const originDay = selectedItems.length > 1
-        ? Math.min(...selectedItems.map(it => it.day))
-        : Number(startInputEl.dataset.day);
+    // KASUS 2: Paste multi-sel (1 baris, 1 kolom, atau blok 2D) ala Excel / Google Sheets
+    const selRows = selectedItems.length > 0
+        ? Array.from(new Set(selectedItems.map(it => it.rowIdx))).sort((a, b) => a - b)
+        : [Number(startInputEl.dataset.rowIdx)];
+    const selDays = selectedItems.length > 0
+        ? Array.from(new Set(selectedItems.map(it => it.day))).sort((a, b) => a - b)
+        : [Number(startInputEl.dataset.day)];
+
+    const originRowIdx = selRows[0];
+    const originDay = selDays[0];
+    const hasMultiSelection = selectedItems.length > 1;
+
+    const targetCells = []; // Array<{ rowIdx, day, rawVal }>
+
+    if (!hasMultiSelection) {
+        // Hanya 1 sel tujuan -> tempel penuh clipRows x clipCols mulai dari sel aktif
+        for (let rOff = 0; rOff < clipRows; rOff++) {
+            const line = matrix[rOff] || [];
+            for (let cOff = 0; cOff < clipCols; cOff++) {
+                targetCells.push({
+                    rowIdx: originRowIdx + rOff,
+                    day: originDay + cOff,
+                    rawVal: line[cOff] !== undefined ? line[cOff] : ''
+                });
+            }
+        }
+    } else if (clipRows === 1 && clipCols > 1) {
+        // Copy 1 baris (1 x C):
+        if (selDays.length === 1) {
+            // User memblok beberapa baris pada 1 kolom awal -> tempel penuh C kolom ke setiap baris terblok
+            selRows.forEach(r => {
+                for (let cOff = 0; cOff < clipCols; cOff++) {
+                    targetCells.push({
+                        rowIdx: r,
+                        day: originDay + cOff,
+                        rawVal: matrix[0][cOff] !== undefined ? matrix[0][cOff] : ''
+                    });
+                }
+            });
+        } else {
+            // User memblok beberapa kolom (1 baris atau banyak baris) -> isi / tile seluruh kolom & baris terblok
+            selRows.forEach(r => {
+                selDays.forEach((d, cIdx) => {
+                    const val = matrix[0][cIdx % clipCols];
+                    targetCells.push({ rowIdx: r, day: d, rawVal: val !== undefined ? val : '' });
+                });
+            });
+        }
+    } else if (clipRows > 1 && clipCols === 1) {
+        // Copy 1 kolom (R x 1):
+        if (selRows.length === 1) {
+            // User memblok beberapa kolom pada 1 baris awal -> tempel penuh R baris ke setiap kolom terblok
+            selDays.forEach(d => {
+                for (let rOff = 0; rOff < clipRows; rOff++) {
+                    targetCells.push({
+                        rowIdx: originRowIdx + rOff,
+                        day: d,
+                        rawVal: matrix[rOff]?.[0] !== undefined ? matrix[rOff][0] : ''
+                    });
+                }
+            });
+        } else {
+            // User memblok banyak baris x banyak kolom (mis. blok beberapa kolom header) -> seluruh kolom langsung sama
+            selRows.forEach((r, rIdx) => {
+                const val = matrix[rIdx % clipRows]?.[0];
+                selDays.forEach(d => {
+                    targetCells.push({ rowIdx: r, day: d, rawVal: val !== undefined ? val : '' });
+                });
+            });
+        }
+    } else {
+        // Copy blok 2D (R x C):
+        if (selRows.length >= clipRows && selDays.length >= clipCols) {
+            // Area blok >= clipboard -> tile 2D ke seluruh area terblok (ala Google Sheets / Excel)
+            selRows.forEach((r, rIdx) => {
+                const srcRow = matrix[rIdx % clipRows] || [];
+                selDays.forEach((d, cIdx) => {
+                    const val = srcRow[cIdx % clipCols];
+                    targetCells.push({ rowIdx: r, day: d, rawVal: val !== undefined ? val : '' });
+                });
+            });
+        } else {
+            // Area blok lebih kecil -> tempel penuh clipRows x clipCols dari sudut kiri atas
+            for (let rOff = 0; rOff < clipRows; rOff++) {
+                const line = matrix[rOff] || [];
+                for (let cOff = 0; cOff < clipCols; cOff++) {
+                    targetCells.push({
+                        rowIdx: originRowIdx + rOff,
+                        day: originDay + cOff,
+                        rawVal: line[cOff] !== undefined ? line[cOff] : ''
+                    });
+                }
+            }
+        }
+    }
 
     const validSpecs = [];
     const rejectedCodes = [];
+    const pastedPositions = [];
 
-    const uniqueSelRows = Array.from(new Set(selectedItems.map(it => it.rowIdx))).sort((a, b) => a - b);
-    const tileSingleRowAcrossSelectedRows = matrix.length === 1 && uniqueSelRows.length > 1;
-    const targetRows = tileSingleRowAcrossSelectedRows
-        ? uniqueSelRows
-        : matrix.map((_, rOffset) => originRowIdx + rOffset);
-
-    targetRows.forEach((targetRowIdx, idxInTarget) => {
-        const cols = tileSingleRowAcrossSelectedRows ? matrix[0] : matrix[idxInTarget];
-        cols.forEach((rawCell, cOffset) => {
-            const targetInput = getRosterGridInputByPos(targetRowIdx, originDay + cOffset);
-            if (!targetInput) return;
-            const check = validateMasterRosterCode(rawCell);
-            if (!check.valid) {
-                rejectedCodes.push(String(rawCell || '').trim().toUpperCase());
-                flashRosterCellRejected(targetInput.closest('td'));
-                return;
-            }
-            validSpecs.push({
-                inputEl: targetInput,
-                rowId: Number(targetInput.dataset.rowId),
-                ymKey: targetInput.dataset.ymKey,
-                dayNum: Number(targetInput.dataset.day),
-                newVal: check.normalized
-            });
+    targetCells.forEach(tc => {
+        const targetInput = getRosterGridInputByPos(tc.rowIdx, tc.day);
+        if (!targetInput) return;
+        pastedPositions.push({ rowIdx: tc.rowIdx, day: tc.day });
+        if (targetInput.readOnly) return;
+        const check = validateMasterRosterCode(tc.rawVal);
+        if (!check.valid) {
+            rejectedCodes.push(String(tc.rawVal || '').trim().toUpperCase());
+            flashRosterCellRejected(targetInput.closest('td'));
+            return;
+        }
+        validSpecs.push({
+            inputEl: targetInput,
+            rowId: Number(targetInput.dataset.rowId),
+            ymKey: targetInput.dataset.ymKey,
+            dayNum: Number(targetInput.dataset.day),
+            newVal: check.normalized
         });
     });
 
     if (validSpecs.length > 0) {
         applyRosterBatchChanges(validSpecs, true);
+        // Bingkai seluruh area hasil paste persis Excel / Google Sheets
+        if (pastedPositions.length > 0) {
+            const pRMin = Math.min(...pastedPositions.map(p => p.rowIdx));
+            const pRMax = Math.max(...pastedPositions.map(p => p.rowIdx));
+            const pDMin = Math.min(...pastedPositions.map(p => p.day));
+            const pDMax = Math.max(...pastedPositions.map(p => p.day));
+            rosterGridAnchor = { rowIdx: pRMin, day: pDMin };
+            rosterGridCursor = { rowIdx: pRMax, day: pDMax };
+            setRosterSelectionRect(rosterGridAnchor, rosterGridCursor);
+            const focusEl = getRosterGridInputByPos(pRMin, pDMin);
+            if (focusEl) {
+                activeRosterGridInputEl = focusEl;
+                focusEl.focus({ preventScroll: true });
+                try { focusEl.select(); } catch (_) { }
+            }
+        }
     }
 
     if (rejectedCodes.length > 0) {
@@ -4492,6 +5193,83 @@ function processRosterGridPasteText(pasted, startInputEl) {
         showToast(`${validSpecs.length} sel jadwal berhasil ditempel sesuai Master Data Kode Roster.`, 'success');
     }
 }
+
+// =========================================================================
+// DOCUMENT-LEVEL SPREADSHEET SHORTCUTS & OUTSIDE CLICK HANDLER
+// Memastikan Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Y, Ctrl+D, Ctrl+R, Delete
+// selalu bekerja pada blok sel Roster meskipun fokus sempat bergeser keluar input
+// =========================================================================
+function isRosterGridShortcutContext() {
+    if (rosterGridSelection.size === 0) return false;
+    const rosterView = document.getElementById('view-roster');
+    if (!rosterView || rosterView.classList.contains('hidden')) return false;
+    const ae = document.activeElement;
+    if (ae && ae.matches && ae.matches('input.roster-grid-input[data-day]')) return false; // sudah ditangani handler input
+    if (ae && ae.closest && ae.closest('input, textarea, select, [contenteditable="true"]')) return false;
+    return true;
+}
+
+document.addEventListener('copy', (event) => {
+    if (!isRosterGridShortcutContext()) return;
+    handleRosterGridCopy(event, activeRosterGridInputEl || getSelectedRosterInputsOrdered()[0]?.inputEl);
+});
+
+document.addEventListener('cut', (event) => {
+    if (!isRosterGridShortcutContext()) return;
+    handleRosterGridCut(event, activeRosterGridInputEl || getSelectedRosterInputsOrdered()[0]?.inputEl);
+});
+
+document.addEventListener('paste', (event) => {
+    if (!isRosterGridShortcutContext()) return;
+    const targetInput = activeRosterGridInputEl || getSelectedRosterInputsOrdered()[0]?.inputEl;
+    if (targetInput) handleRosterGridPaste(event, targetInput);
+});
+
+document.addEventListener('keydown', (event) => {
+    if (!isRosterGridShortcutContext()) return;
+    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
+    const lowerKey = String(event.key || '').toLowerCase();
+
+    if (isCtrl && (lowerKey === 'y' || (lowerKey === 'z' && event.shiftKey))) {
+        event.preventDefault();
+        redoRosterGridChange();
+        return;
+    }
+    if (isCtrl && lowerKey === 'z') {
+        event.preventDefault();
+        undoRosterGridChange();
+        return;
+    }
+    if (isCtrl && lowerKey === 'd') {
+        event.preventDefault();
+        fillRosterSelectionDown();
+        return;
+    }
+    if (isCtrl && lowerKey === 'r') {
+        event.preventDefault();
+        fillRosterSelectionRight();
+        return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+        clearSelectedRosterCellsBtn();
+        return;
+    }
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        rosterCopiedCells.clear();
+        clearRosterGridSelection(false);
+    }
+});
+
+document.addEventListener('mousedown', (event) => {
+    if (rosterGridSelection.size === 0 && rosterCopiedCells.size === 0) return;
+    const t = event.target;
+    if (!t || typeof t.closest !== 'function') return;
+    if (t.closest('#table-roster, #roster-selection-status, #btn-roster-undo, #roster-legend-wrap')) return;
+    rosterCopiedCells.clear();
+    clearRosterGridSelection(false);
+});
 
 function applyQuickMasterCodeToActiveCell(code) {
     if (rosterGridSelection.size > 1) {

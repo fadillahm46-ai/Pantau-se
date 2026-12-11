@@ -7091,3 +7091,139 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.ro
     background: rgba(255, 255, 255, 0.28) !important;
     color: #FFFFFF !important;
 }
+
+/* =========================================================================
+ * ROSTER ALL — EXCEL / SPREADSHEET INTERACTION & VISUAL SELECTION
+ * - Hilangkan tombol Mode Blok (blok langsung menggunakan kursor)
+ * - Outline persegi panjang luar ala Excel/Google Sheets + Fill Handle
+ * - Indikator Copy (dashed border) & Fill Preview
+ * ========================================================================= */
+#btn-roster-block-mode {
+    display: none !important;
+}
+
+#table-roster input.roster-grid-input[data-day]:not([readonly]) {
+    cursor: cell;
+    caret-color: transparent;
+}
+
+#table-roster input.roster-grid-input[data-day].roster-cell-editing {
+    cursor: text !important;
+    caret-color: currentColor !important;
+}
+
+#table-roster td.roster-cell-selected {
+    --roster-sel-color: #0284c7;
+    background-image: linear-gradient(rgba(14, 165, 233, 0.16), rgba(14, 165, 233, 0.16)) !important;
+    box-shadow:
+        var(--sel-t, inset 0 0 0 0 transparent),
+        var(--sel-r, inset 0 0 0 0 transparent),
+        var(--sel-b, inset 0 0 0 0 transparent),
+        var(--sel-l, inset 0 0 0 0 transparent) !important;
+}
+
+#table-roster td.roster-cell-selected.roster-sel-top {
+    --sel-t: inset 0 2px 0 0 var(--roster-sel-color);
+}
+#table-roster td.roster-cell-selected.roster-sel-right {
+    --sel-r: inset -2px 0 0 0 var(--roster-sel-color);
+}
+#table-roster td.roster-cell-selected.roster-sel-bottom {
+    --sel-b: inset 0 -2px 0 0 var(--roster-sel-color);
+}
+#table-roster td.roster-cell-selected.roster-sel-left {
+    --sel-l: inset 2px 0 0 0 var(--roster-sel-color);
+}
+
+#table-roster td.roster-cell-active {
+    z-index: 2;
+}
+
+#table-roster td.roster-cell-active:not(.roster-cell-selected),
+#table-roster td.roster-cell-active.roster-cell-single {
+    box-shadow: inset 0 0 0 2px #0284c7 !important;
+}
+
+#table-roster td.roster-cell-copied::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    border: 0 dashed #059669;
+    border-top-width: var(--copy-t, 0px);
+    border-right-width: var(--copy-r, 0px);
+    border-bottom-width: var(--copy-b, 0px);
+    border-left-width: var(--copy-l, 0px);
+}
+
+#table-roster td.roster-cell-copied.roster-copy-top { --copy-t: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-right { --copy-r: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-bottom { --copy-b: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-left { --copy-l: 2px; }
+
+#table-roster td.roster-cell-fill-preview {
+    background-image: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)) !important;
+    outline: 1.5px dashed #0284c7;
+    outline-offset: -1.5px;
+}
+
+#table-roster .roster-fill-handle {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 8px;
+    height: 8px;
+    background: #0284c7;
+    border: 1.5px solid #ffffff;
+    border-radius: 1px;
+    cursor: crosshair;
+    z-index: 6;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+}
+
+#table-roster .roster-fill-handle:hover {
+    transform: scale(1.2);
+}
+
+#table-roster.roster-grid-filling,
+#table-roster.roster-grid-filling * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    cursor: crosshair !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-selected {
+    --roster-sel-color: #38bdf8;
+    background-image: linear-gradient(rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.22)) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-active:not(.roster-cell-selected),
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-active.roster-cell-single {
+    box-shadow: inset 0 0 0 2px #38bdf8 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster .roster-fill-handle {
+    background: #38bdf8;
+    border-color: #18181b;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-copied::after {
+    border-color: #34d399;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-day]:focus {
+    background-color: rgba(24, 24, 29, 0.92) !important;
+    color: #FFFFFF !important;
+    --tw-ring-color: transparent !important;
+    box-shadow: none !important;
+}
+
+#table-roster input.roster-grid-input[data-day]:focus {
+    --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+#table-roster input.roster-grid-input[data-day]:not(.roster-cell-editing)::selection {
+    background: transparent !important;
+    color: inherit !important;
+}

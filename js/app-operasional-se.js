@@ -1607,8 +1607,11 @@ function initUniversalTableDragScroll() {
     const syncHoverCursor = (wrap) => {
         if (!wrap) return;
         const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
-        const blockModeOn = isRosterWrap && typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
-        wrap.classList.toggle('table-drag-scrollable', canWrapScrollX(wrap) && !blockModeOn);
+        if (isRosterWrap) {
+            wrap.classList.remove('table-drag-scrollable');
+            return;
+        }
+        wrap.classList.toggle('table-drag-scrollable', canWrapScrollX(wrap));
     };
 
     // Cek kursor grab hanya saat masuk ke container tabel BARU (menghindari layout read di setiap sel td/th)
@@ -1653,19 +1656,13 @@ function initUniversalTableDragScroll() {
             return;
         }
 
-        // Hormati kontrol form interaktif (hanya sel tanggal harian [data-day] yang boleh drag-scroll saat Mode Blok OFF;
-        // kolom input teks seperti Unit & Lokasi wajib bebas seleksi/blok kursor & ketik cepat seperti spreadsheet)
-        const isRosterInput = target.matches('input.roster-grid-input[data-day]');
-        if (!isRosterInput && target.closest('input, textarea, select, option, [contenteditable="true"]')) {
-            return;
-        }
-
-        // Pada Roster SE: bila Mode Blok AKTIF atau Ctrl/Shift ditekan atau drag tombol nomor/urutan baris -> biarkan fitur blok/reorder bekerja penuh
+        // Tabel Roster menggunakan mekanisme blok kursor langsung ala Excel/Spreadsheet
         const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
-        if (isRosterWrap) {
-            const blockModeOn = typeof rosterTouchBlockMode !== 'undefined' && Boolean(rosterTouchBlockMode);
-            if (blockModeOn || e.ctrlKey || e.metaKey || e.shiftKey) return;
-            if (target.closest('.roster-row-select-btn, [data-roster-drag-handle="1"]')) return;
+        if (isRosterWrap) return;
+
+        // Hormati kontrol form interaktif pada tabel lainnya
+        if (target.closest('input, textarea, select, option, [contenteditable="true"]')) {
+            return;
         }
 
         const now = performance.now();

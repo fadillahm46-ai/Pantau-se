@@ -1290,7 +1290,10 @@ function isCachedViewDomReady(section, subSection) {
         return Boolean(document.getElementById(id)?.children.length);
     }
     if (section === 'roster') {
-        if (activeRosterViewMode === 'roster-all') return Boolean(document.getElementById('roster-table-body')?.children.length);
+        if (activeRosterViewMode === 'roster-all') {
+            const tbody = document.getElementById('roster-table-body');
+            return Boolean(tbody && tbody.children.length > 0 && tbody.dataset.renderedSubMenu === activeRosterSubMenu);
+        }
         if (activeRosterViewMode === 'roster-daily') return Boolean(document.getElementById('roster-daily-preview')?.textContent.length);
         return false; // roster-personal ringan (<2ms) & punya logika reset Admin
     }
@@ -1554,6 +1557,16 @@ function navigateTo(section, subSection = null, opts = {}) {
         ['roster-all', 'roster-personal', 'roster-daily'].forEach(mode => {
             setFastFlexVisibility(document.getElementById(`roster-view-${mode.replace('roster-', '')}`), mode === activeRosterViewMode);
         });
+        if (typeof syncRosterCategoryBarForUser === 'function') {
+            syncRosterCategoryBarForUser();
+        } else {
+            document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
+                const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
+                btn.className = isAct
+                    ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
+                    : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
+            });
+        }
 
         // Persiapkan default personil Roster Personal secara sinkron (agar pemanggil seperti Search bisa langsung menimpa)
         if (activeRosterViewMode === 'roster-personal' && !opts.preservePerson) {
