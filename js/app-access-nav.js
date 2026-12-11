@@ -208,13 +208,21 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
         if (sec === 'master') {
             return { section: 'informasi', subSection: '', redirected: true, reason: 'Menu Master Data khusus untuk akses Admin.' };
         }
+        if (sec === 'form-se' && !sub) {
+            return { section: 'informasi', subSection: '', redirected: true, reason: '' };
+        }
         return { section: sec, subSection: sub, redirected: false };
     }
 
-    // Manpower (karyawan): Driver Elf Beranda, Roster, Cari, Profil; tim lain Beranda, KPI SE, Roster, Cari, Profil
+    // Manpower (karyawan): tidak ada menu Form SE terpisah; hanya bisa membuka form pengisian langsung dari Beranda
+    if (sec === 'form-se' && !sub) {
+        return { section: 'informasi', subSection: '', redirected: true, reason: '' };
+    }
+
+    // Manpower (karyawan): Driver Elf Beranda, Roster, Cari, Profil; tim lain tambah KPI SE (+ buka form pengisian dari Beranda)
     const allowedManpowerSections = teamInfo.canAccessKpi
-        ? ['informasi', 'dashboard', 'roster', 'searching', 'profil']
-        : ['informasi', 'roster', 'searching', 'profil'];
+        ? ['informasi', 'dashboard', 'roster', 'form-se', 'searching', 'profil']
+        : ['informasi', 'roster', 'form-se', 'searching', 'profil'];
     if (!allowedManpowerSections.includes(sec)) {
         const msg = teamInfo.canAccessKpi
             ? 'Akses Manpower hanya mencakup Beranda, KPI SE, Roster, Cari, dan Profil.'
@@ -301,6 +309,7 @@ function getSectionDisplayMeta(section, role = getNormalizedAccessRole()) {
         utilitas: { title: 'Utilitas & Operasi Unit', icon: 'fa-gears' },
         operasional: { title: 'Operasional SE', icon: 'fa-truck-fast' },
         roster: { title: 'Roster SE', icon: 'fa-calendar-days' },
+        'form-se': { title: 'Form SE', icon: 'fa-file-signature' },
         master: { title: 'Master Data', icon: 'fa-database' },
         searching: { title: 'Cari', icon: 'fa-magnifying-glass' },
         profil: { title: 'Profil', icon: 'fa-user' }
@@ -339,10 +348,13 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     setVis('sidebar-group-performa', !isManpower);
     setVis('sidebar-group-utilitas', !isManpower);
     setVis('sidebar-group-operasional', !isManpower);
+    if (typeof ensureFormSeSidebarMenuDom === 'function') ensureFormSeSidebarMenuDom();
     setVis('sidebar-group-roster', true);
+    setVis('sidebar-btn-form-se', isAdmin);
     setVis('sidebar-btn-master', isAdmin);
     setVis('sidebar-btn-profil', isManpower);
     setVis('sidebar-group-tema', !isDriver);
+    if (typeof updateFormSeSidebarBadge === 'function') updateFormSeSidebarBadge();
 
     const footerCard = document.getElementById('sidebar-footer-card');
     if (footerCard) {
@@ -442,6 +454,9 @@ function positionMobileNavActivePill(animate = true) {
 
 function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAccessRole()) {
     if (activeSection === 'informasi' && typeof activeInfoChatId !== 'undefined' && activeInfoChatId !== null) {
+        return true;
+    }
+    if (activeSection === 'form-se') {
         return true;
     }
     if (activeSection === 'dashboard' && activeSub && activeSub !== 'kpi-se') {
@@ -569,7 +584,7 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
     if (grid) {
         const items = getMobileDockItemsForRole(role);
         const teamInfo = getManpowerTeamInfo();
-        const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master'];
+        const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master', 'form-se'];
         const highlightedTab = (role !== 'karyawan' && overflowSections.includes(activeSection))
             ? 'profil'
             : activeSection;
@@ -810,9 +825,10 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
         });
     }
 
-    // Master Data (Khusus Admin)
+    // Form SE & Master Data (Khusus Admin)
     if (role === 'admin') {
         items.push(
+            { title: 'Form SE', parent: 'Menu Utama', keywords: 'form se pengambilan barang sepatu helm seragam formulir google form', icon: 'fa-file-signature', action: () => navigateTo('form-se') },
             { title: 'Master Nama Manpower', parent: 'Master Data', keywords: 'master data manpower karyawan password', icon: 'fa-users', action: () => navigateTo('master', 'manpower') },
             { title: 'Master Jabatan', parent: 'Master Data', keywords: 'master data jabatan role posisi', icon: 'fa-briefcase', action: () => navigateTo('master', 'jabatan') },
             { title: 'Master Perusahaan', parent: 'Master Data', keywords: 'master data perusahaan kontraktor ppa bjm srj', icon: 'fa-building', action: () => navigateTo('master', 'perusahaan') },
@@ -1347,6 +1363,13 @@ function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
     ];
 
     if (role === 'admin') {
+        groups.push({
+            key: 'form-se',
+            title: 'Form SE',
+            icon: 'fa-file-signature',
+            iconBg: 'bg-teal-50 text-teal-600',
+            subMenus: []
+        });
         groups.push({
             key: 'master',
             title: 'Master Data',

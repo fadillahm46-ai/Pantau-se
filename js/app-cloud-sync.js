@@ -3855,6 +3855,9 @@ function getGroupsNeededForSection(section, subSection = '') {
  */
 async function ensureSectionSyncedFromSupabase(section, subSection = '') {
     if (!isSupabaseConfigured()) return;
+    if ((section === 'informasi' || section === 'form-se') && typeof pullFormSeFromSupabase === 'function') {
+        pullFormSeFromSupabase(false, true).catch(() => { });
+    }
     const groups = getGroupsNeededForSection(section, subSection);
     for (const grp of groups) {
         if (!isRoleAllowedForSyncGroup(grp)) continue;
@@ -3961,6 +3964,9 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
 
         let syncedCount = 0;
         await syncBerandaFromSupabase({ deltaOnly: false });
+        if (typeof pullFormSeFromSupabase === 'function') {
+            pullFormSeFromSupabase(true, true).catch(() => { });
+        }
         syncedCount++;
 
         const otherGroups = Array.from(groupsToSync).filter(g => g !== 'beranda' && isRoleAllowedForSyncGroup(g));
@@ -4009,13 +4015,13 @@ const PANTAU_RT_LEGACY_DB_TABLES = [
 ];
 const PANTAU_RT_EXTRA_DB_TABLES = [
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah',
-    'master_link_dokumen', 'pengajuan_permit', 'p2h_siaga',
+    'master_link_dokumen', 'pengajuan_permit', 'p2h_siaga', 'form_se', 'form_se_items',
     'roster_daily_log', 'absensi_harian', 'atr_weekly', 'atr_monthly',
     'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload'
 ];
 const PANTAU_RT_DRIVER_TABLES = new Set([
     'pusat_informasi', 'pusat_informasi_komentar', 'roster_bulanan', 'roster_pic',
-    'roster_daily_log', 'manpower', 'komisioning_unit', 'p2h_siaga',
+    'roster_daily_log', 'manpower', 'komisioning_unit', 'p2h_siaga', 'form_se', 'form_se_items',
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah'
 ]);
 
@@ -4620,6 +4626,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 safeCallView('renderRosterTable');
                 safeCallView('renderRosterPersonalCalendar');
                 safeCallView('renderRosterDailyView');
+                if (typeof currentSection !== 'undefined' && currentSection === 'form-se') safeCallView('renderFormSeSection');
                 schedulePersistLocalCache();
             } else if (sourceChannel === 'postgres_changes') {
                 scheduleRealtimeTablePull('roster_bulanan', true);
@@ -4639,6 +4646,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 safeCallView('renderRosterTable');
                 safeCallView('renderRosterPersonalCalendar');
                 safeCallView('renderRosterDailyView');
+                if (typeof currentSection !== 'undefined' && currentSection === 'form-se') safeCallView('renderFormSeSection');
                 schedulePersistLocalCache();
             }
             _pantauCoreBurstTimers.roster_bulanan = setTimeout(() => {
@@ -4649,6 +4657,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                     safeCallView('renderRosterTable');
                     safeCallView('renderRosterPersonalCalendar');
                     safeCallView('renderRosterDailyView');
+                    if (typeof currentSection !== 'undefined' && currentSection === 'form-se') safeCallView('renderFormSeSection');
                     schedulePersistLocalCache();
                 }
             }, 600);
@@ -4661,6 +4670,13 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     if (table === 'p2h_siaga') {
         if (typeof hydrateP2hRealtimeEvent === 'function') {
             hydrateP2hRealtimeEvent(cleanOp, record, oldRecord);
+        }
+        return;
+    }
+
+    if (table === 'form_se' || table === 'form_se_items') {
+        if (typeof hydrateFormSeRealtimeEvent === 'function') {
+            hydrateFormSeRealtimeEvent(table, cleanOp, record, oldRecord);
         }
         return;
     }

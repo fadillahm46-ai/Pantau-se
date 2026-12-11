@@ -8570,6 +8570,9 @@ function renderInformasiSection() {
 
     ensureBerandaDateFilterInput();
     const query = (document.getElementById('info-search')?.value || '').trim().toLowerCase();
+    if (typeof renderBerandaFormSeCards === 'function') {
+        renderBerandaFormSeCards(query);
+    }
     const catFilter = document.getElementById('info-category-filter')?.value || 'all';
     const dateFilter = String(document.getElementById('info-date-filter')?.value || '').trim();
 

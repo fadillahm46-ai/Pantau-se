@@ -7279,3 +7279,93 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfo
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot td.roster-compare-short-s2 {
     background-color: #7F1D1D !important;
 }
+
+/* =========================================================================
+ * FORM SE — THEME ADAPTIVE (DARK GLASS)
+ * ========================================================================= */
+html[data-pantau-theme="obsidian-glass"] #section-form-se .bg-white,
+html[data-pantau-theme="obsidian-glass"] #beranda-form-se-host .form-se-beranda-card {
+    background-color: rgba(28, 28, 33, 0.88) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .bg-gray-50,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .bg-gray-50\/70,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .bg-gray-100 {
+    background-color: rgba(255, 255, 255, 0.06) !important;
+    border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .text-gray-900,
+html[data-pantau-theme="obsidian-glass"] #beranda-form-se-host .text-gray-900 {
+    color: #F5F5F7 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .text-gray-700,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .text-gray-600,
+html[data-pantau-theme="obsidian-glass"] #beranda-form-se-host .text-gray-700 {
+    color: #D4D4D8 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .text-gray-500,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .text-gray-400,
+html[data-pantau-theme="obsidian-glass"] #beranda-form-se-host .text-gray-500 {
+    color: #A1A1AA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .border-gray-200,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .border-gray-100,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+    border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .bg-teal-50\/45 {
+    background-color: rgba(20, 184, 166, 0.14) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .hover\:bg-gray-50\/70:hover,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .hover\:bg-gray-50:hover {
+    background-color: rgba(255, 255, 255, 0.07) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-text {
+    background: transparent !important;
+    border: none !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-s1 {
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-other {
+    color: #D4D4D8 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-s2 {
+    color: #34D399 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-off {
+    color: #F87171 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-cuti {
+    color: #38BDF8 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-induksi {
+    color: #FBBF24 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-training {
+    color: #FDE047 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-mcu {
+    color: #C084FC !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-sakit,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .form-se-shift-izin {
+    color: #FB923C !important;
+}

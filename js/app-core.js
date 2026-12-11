@@ -9,13 +9,20 @@ const APP_CONFIG = {
     GAS_API_TOKEN: _PANTAU_ENV.GAS_API_TOKEN || ''
 };
 
-// Muat modul P2H Siaga secara otomatis tanpa mengubah index.html
+// Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
     p2hScript.src = 'js/app-p2h.js?v=257';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
+}
+if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
+    const formSeScript = document.createElement('script');
+    formSeScript.src = 'js/app-form-se.js?v=310';
+    formSeScript.defer = true;
+    formSeScript.setAttribute('data-pantau-form-se', '1');
+    document.head.appendChild(formSeScript);
 }
 
 /* =====================================================================
@@ -907,6 +914,7 @@ function evaluateDocumentStatus(docKey, dateStr) {
  * ===================================================================== */
 const PAGE_META = {
     'informasi': { title: 'Beranda', subtitle: 'Pengumuman safety alert, operasional, dan administrasi Support Equipment' },
+    'form-se': { title: 'Form SE', subtitle: 'Form pengambilan barang & konfirmasi penerimaan manpower Support Equipment' },
     'dashboard:kpi-se': { title: 'Dashboard — KPI SE', subtitle: 'Ringkasan performa operasional & utilitas Unit Support Equipment' },
     'dashboard:kpi-pengawas': { title: 'Dashboard — KPI Pengawas', subtitle: 'Rekap capaian SAP, Closing Rate, SQI, & ATR Group Leader (sinkron realtime)' },
     'dashboard:dokumen-analisis': { title: 'Dashboard — Dokumen Analisis', subtitle: 'Early warning masa berlaku dokumen legalitas manpower & komisioning' },
@@ -1106,7 +1114,9 @@ function initPantauSpaHistory() {
         const sameSec = currentSection === targetSec;
         const sameSub = targetSec === 'informasi'
             ? (curChat === targetChat)
-            : (currentSubSection === (targetSub || currentSubSection));
+            : (targetSec === 'form-se'
+                ? ((currentSubSection || '') === (targetSub || ''))
+                : (currentSubSection === (targetSub || currentSubSection)));
         if (sameSec && sameSub) return;
 
         _pantauHandlingPopState = true;
@@ -1144,6 +1154,18 @@ function handleMobileAppBack() {
     }
     const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master'];
     const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+    if (currentSection === 'form-se') {
+        if (role === 'admin' && currentSubSection) {
+            navigateTo('form-se', null, { skipHistory: true });
+            return;
+        }
+        if (window.innerWidth < 1024 && role === 'admin') {
+            navigateTo('profil', null, { skipHistory: true });
+            return;
+        }
+        navigateTo('informasi', null, { skipHistory: true });
+        return;
+    }
     if (window.innerWidth < 1024 && currentSection === 'roster' && currentSubSection && currentSubSection !== 'roster-personal') {
         navigateTo('roster', 'roster-personal', { skipHistory: true });
         return;
@@ -1306,6 +1328,9 @@ function isCachedViewDomReady(section, subSection) {
         const qVal = String(document.getElementById('global-search-input')?.value || '').trim();
         return !qVal && Boolean(document.getElementById('global-search-results')?.children.length);
     }
+    if (section === 'form-se') {
+        return false; // Form SE ringan & status pengambilan harus selalu terbaru
+    }
     if (section === 'profil') {
         return Boolean(document.getElementById('profil-content-host')?.children.length);
     }
@@ -1423,6 +1448,9 @@ function navigateTo(section, subSection = null, opts = {}) {
     if (section === 'informasi') {
         activeInfoChatId = (subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
     }
+    if (section === 'form-se' && typeof setFormSeActiveIdFromNav === 'function') {
+        setFormSeActiveIdFromNav(currentSubSection || null);
+    }
     if (typeof syncMobileInfoAddFab === 'function') syncMobileInfoAddFab();
     if (section === 'roster') {
         rosterTeamInfo = typeof getManpowerTeamInfo === 'function' ? getManpowerTeamInfo() : null;
@@ -1517,6 +1545,11 @@ function navigateTo(section, subSection = null, opts = {}) {
     // 1F. Reset scroll SEBELUM mengubah display section besar (mencegah forced synchronous layout!)
     if (isChanged && typeof window !== 'undefined') {
         window.scrollTo(0, 0);
+    }
+
+    // Pastikan DOM Form SE sudah terinjeksi sebelum toggle visibility section
+    if (section === 'form-se' && typeof ensureFormSeDom === 'function') {
+        ensureFormSeDom();
     }
 
     // 1G. Tampilkan section & sub-panel aktif via style.display (tanpa mutasi atribut/class pada <main> atau <body>!)
@@ -1699,6 +1732,8 @@ function navigateTo(section, subSection = null, opts = {}) {
             renderMasterDataSection(currentSubSection);
         } else if (section === 'searching') {
             if (typeof renderGlobalSearchSection === 'function') renderGlobalSearchSection();
+        } else if (section === 'form-se') {
+            if (typeof renderFormSeSection === 'function') renderFormSeSection();
         } else if (section === 'profil') {
             if (typeof renderProfilSection === 'function') renderProfilSection();
         }
@@ -2665,7 +2700,7 @@ function getUnitHmTambahan(unitCode) {
         : null;
     if (unitObj && unitObj.hm_tambahan !== undefined && unitObj.hm_tambahan !== null && !isNaN(Number(unitObj.hm_tambahan))) {
         const val = Number(Number(unitObj.hm_tambahan).toFixed(2));
-        if (val > 0) return val;
+        return val > 0 ? val : 0;
     }
     const localMap = readLocalHmTambahanMap();
     const localVal = Number(localMap[uKey]);
@@ -2695,6 +2730,9 @@ function setUnitHmTambahan(unitCode, offsetVal, options = {}) {
     }
 
     const changed = Math.abs(cleanOffset - prevOffset) > 0.0001;
+    if (changed && typeof schedulePersistLocalCache === 'function') {
+        schedulePersistLocalCache();
+    }
     if (changed && syncCloud && unitObj && typeof pushKomisioningRowsToSupabase === 'function') {
         pushKomisioningRowsToSupabase([unitObj]);
     }
@@ -2806,6 +2844,7 @@ function startEditHmAktualCell(recordKey, unit, dateIso, shift, rowUid) {
                     inputmode="decimal"
                     autocomplete="off"
                     data-prev-val="${escapeHtml(prevAttr)}"
+                    data-initial-val="${escapeHtml(initialDisplayVal)}"
                     value="${escapeHtml(initialDisplayVal)}"
                     placeholder="${hmTambahan > 0 ? `${formatHmCompactNumber(hmTambahan)}+0` : '0.00 atau 500+444'}"
                     oninput="updateHmAktualManual('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', this.value, '${rowUid}')"
@@ -2850,19 +2889,37 @@ function commitHmAktualEdit(recordKey, unit, dateIso, shift, rowUid) {
     const rawVal = inputEl.value;
     const prevRaw = inputEl.getAttribute('data-prev-val') || '';
     const parsedExpr = parseHmAktualExpression(rawVal);
+    const currentHmTambahan = getUnitHmTambahan(unit);
+    let effectiveRaw = rawVal;
+    let offsetChanged = false;
 
-    // Jika ada format "offset+meter" lengkap (mis. 500+444 atau 16794.6+6334.9), rekam HM tambahan ke unit & Supabase
+    // 1. Format "offset+meter" lengkap (mis. 500+444 atau 16794.6+6334.9) -> simpan/update HM tambahan
     if (parsedExpr.hasPlus && !parsedExpr.isIncompletePlus && parsedExpr.hmAktual !== null && parsedExpr.detectedOffset !== null) {
-        const offsetChanged = setUnitHmTambahan(unit, parsedExpr.detectedOffset, { syncCloud: true });
+        offsetChanged = setUnitHmTambahan(unit, parsedExpr.detectedOffset, { syncCloud: true });
         if (offsetChanged && typeof showToast === 'function') {
             const labelOff = parsedExpr.detectedOffset > 0
                 ? `HM Tambahan ${formatHmCompactNumber(parsedExpr.detectedOffset)}+ untuk ${unit} tersimpan otomatis`
-                : `HM Tambahan untuk ${unit} direset ke 0`;
+                : `HM Tambahan untuk ${unit} dihapus`;
             showToast(labelOff, 'success');
+        }
+    } else if (currentHmTambahan > 0 && !parsedExpr.hasPlus) {
+        // 2. Unit punya HM tambahan, lalu user menghapus prefix "+" (kosong, 0, atau angka normal tanpa "+")
+        // -> Hapus HM tambahan secara permanen agar sel ini & pengisian ke depan tetap kosongan
+        if (parsedExpr.isEmpty || parsedExpr.hmAktual === 0) {
+            offsetChanged = setUnitHmTambahan(unit, 0, { syncCloud: true });
+            effectiveRaw = '';
+            if (offsetChanged && typeof showToast === 'function') {
+                showToast(`HM Tambahan untuk ${unit} dihapus.`, 'success');
+            }
+        } else if (parsedExpr.hmAktual !== null) {
+            offsetChanged = setUnitHmTambahan(unit, 0, { syncCloud: true });
+            if (offsetChanged && typeof showToast === 'function') {
+                showToast(`HM Tambahan untuk ${unit} dihapus (menggunakan HM normal).`, 'success');
+            }
         }
     }
 
-    updateHmAktualManual(recordKey, unit, dateIso, shift, rawVal, rowUid);
+    updateHmAktualManual(recordKey, unit, dateIso, shift, effectiveRaw, rowUid);
 
     const rec = hmUaRecordsState[recordKey];
     const nextStr = (rec && rec.hm_aktual !== null && rec.hm_aktual !== undefined) ? Number(rec.hm_aktual).toFixed(2) : '';
@@ -2881,6 +2938,11 @@ function commitHmAktualEdit(recordKey, unit, dateIso, shift, rowUid) {
     if (cellEl) {
         const hmAktual = hmUaRecordsState[recordKey]?.hm_aktual ?? null;
         cellEl.innerHTML = renderHmAktualDisplayHtml(recordKey, unit, dateIso, shift, rowUid, hmAktual);
+    }
+
+    // Jika HM tambahan unit berubah, segarkan tooltip/display baris lain dari unit yang sama
+    if (offsetChanged && typeof renderHmUaTables === 'function') {
+        setTimeout(() => renderHmUaTables('hm'), 0);
     }
 }
 
