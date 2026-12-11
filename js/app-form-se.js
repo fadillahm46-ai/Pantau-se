@@ -1511,7 +1511,6 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                     <span>${it.is_taken_by_other && it.taken_by_name ? 'Diambil ' + escapeHtml(it.taken_by_name) : 'Sudah Diambil'}</span>
                                 </span>
                                 ${it.taken_at ? `<span class="text-[9.5px] text-gray-400 font-mono">${escapeHtml(formatFormSeTimestampWita(it.taken_at))}</span>` : ''}
-                                ${evUrl ? `<button type="button" onclick="openFormSeEvidenceLightbox('${itemIdSafe}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-[9.5px] font-semibold cursor-pointer"><i class="fa-solid fa-image text-[9px]"></i><span>Eviden</span></button>` : ''}
                             </div>
                         `
                         : '';
@@ -1542,9 +1541,10 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                         <i class="fa-solid fa-trash-can text-[10.5px]"></i>
                                     </button>
                                 ` : `
-                                    <button type="button" onclick="confirmResetFormSeItem('${itemIdSafe}')" title="Kembalikan ke Belum Diambil"
-                                        class="px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-gray-600 hover:text-amber-700 text-[11px] font-semibold transition-colors cursor-pointer">
-                                        Reset
+                                    <button type="button" onclick="${evUrl ? `openFormSeEvidenceLightbox('${itemIdSafe}')` : `openFormSeTakenDetailModal('${itemIdSafe}')`}" title="Lihat Eviden Foto"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-semibold transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-image text-[10px]"></i>
+                                        <span>Eviden</span>
                                     </button>
                                 `}
                             </div>
@@ -1600,7 +1600,6 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                             <span>Sudah diambil oleh ${escapeHtml(it.taken_by_name)}</span>
                                         </span>
                                         <p class="text-[10px] text-gray-400 font-mono pl-1">${escapeHtml(formatFormSeTimestampWita(it.taken_at))}${it.taken_by_nrp ? ' • NRP ' + escapeHtml(it.taken_by_nrp) : ''}</p>
-                                        ${evBtnHtml}
                                     </div>
                                 `;
                             } else {
@@ -1611,7 +1610,6 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                             <span>Sudah Diambil</span>
                                         </span>
                                         <p class="text-[10px] text-gray-400 font-mono pl-1">${escapeHtml(formatFormSeTimestampWita(it.taken_at))}</p>
-                                        ${evBtnHtml}
                                     </div>
                                 `;
                             }
@@ -1641,9 +1639,10 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                                     <i class="fa-solid fa-trash-can text-[10px]"></i>
                                                 </button>
                                             ` : `
-                                                <button type="button" onclick="confirmResetFormSeItem('${itemIdSafe}')" title="Kembalikan ke Belum Diambil"
-                                                    class="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-gray-600 hover:text-amber-700 text-[10.5px] font-semibold transition-colors cursor-pointer">
-                                                    Reset
+                                                <button type="button" onclick="${evUrl ? `openFormSeEvidenceLightbox('${itemIdSafe}')` : `openFormSeTakenDetailModal('${itemIdSafe}')`}" title="Lihat Eviden Foto"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 text-[10.5px] font-semibold transition-colors cursor-pointer">
+                                                    <i class="fa-solid fa-image text-[10px]"></i>
+                                                    <span>Eviden</span>
                                                 </button>
                                             `}
                                         </div>
@@ -1673,7 +1672,6 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                     <span>${it.is_taken_by_other && it.taken_by_name ? 'Diambil ' + escapeHtml(it.taken_by_name) : 'Sudah Diambil'}</span>
                                 </span>
                                 ${it.taken_at ? `<span class="text-[9.5px] text-gray-400 font-mono">${escapeHtml(formatFormSeTimestampWita(it.taken_at))}</span>` : ''}
-                                ${evUrl ? `<button type="button" onclick="openFormSeEvidenceLightbox('${itemIdSafe}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-[9.5px] font-semibold cursor-pointer"><i class="fa-solid fa-image text-[9px]"></i><span>Eviden</span></button>` : ''}
                             </div>
                         `
                         : '';
@@ -1699,7 +1697,13 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                     class="px-4 py-2 rounded-xl text-xs font-bold shrink-0 transition-all ${isClosed ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-2xs cursor-pointer'}">
                                     Ambil
                                 </button>
-                            ` : ''}
+                            ` : `
+                                <button type="button" onclick="${evUrl ? `openFormSeEvidenceLightbox('${itemIdSafe}')` : `openFormSeTakenDetailModal('${itemIdSafe}')`}" title="Lihat Eviden Foto"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-semibold shrink-0 transition-colors cursor-pointer">
+                                    <i class="fa-solid fa-image text-[10px]"></i>
+                                    <span>Eviden</span>
+                                </button>
+                            `}
                         </div>
                     `;
                 }).join('')}
@@ -1973,6 +1977,7 @@ function openFormSeEvidenceLightbox(itemId) {
     const driveOpenUrl = String(item.evidence_drive_url || rawUrl).trim();
 
     closeFormSeEvidenceLightbox();
+    const isAdmin = isFormSeAdmin();
     const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
     const cardBg = isDark ? 'rgba(24, 24, 28, 0.98)' : '#FFFFFF';
     const cardBorder = isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0';
@@ -2116,6 +2121,16 @@ function openFormSeTakenDetailModal(itemId) {
                     `}
                 </div>
             </div>
+            ${isAdmin && item.status === 'sudah' ? `
+                <div class="px-4 py-3 flex items-center justify-between gap-2 shrink-0" style="border-top:1px solid ${cardBorder};">
+                    <span class="text-[10.5px]" style="color:${subColor};">Aksi Khusus Admin</span>
+                    <button type="button" onclick="confirmResetFormSeItem('${itemIdSafe}')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-600 text-xs font-bold transition-colors cursor-pointer">
+                        <i class="fa-solid fa-rotate-left text-[11px]"></i>
+                        <span>Reset Pengambilan</span>
+                    </button>
+                </div>
+            ` : ''}
         </div>
     `;
 
@@ -2205,7 +2220,6 @@ function openFormSeTakeModal(itemId, skipOtherConfirm = false) {
                 <div class="space-y-2">
                     <div class="flex items-center justify-between gap-2">
                         <p class="text-[10.5px] font-bold uppercase tracking-wide" style="color:${subColor};">Eviden Foto Pengambilan <span class="text-red-500">*</span></p>
-                        <span class="text-[9.5px]" style="color:${subColor};">Tersimpan ke Google Drive</span>
                     </div>
                     <input type="file" id="form-se-eviden-camera" accept="image/*" capture="environment" class="hidden" onchange="handleFormSeEvidenceFileChange(this)">
                     <input type="file" id="form-se-eviden-gallery" accept="image/*" class="hidden" onchange="handleFormSeEvidenceFileChange(this)">
@@ -2235,7 +2249,7 @@ function openFormSeTakeModal(itemId, skipOtherConfirm = false) {
 
                 <div id="form-se-take-progress-wrap" class="hidden rounded-xl p-3 space-y-1.5" style="background:${boxBg};border:1px solid ${cardBorder};">
                     <div class="flex items-center justify-between text-[11px] font-semibold" style="color:${titleColor};">
-                        <span id="form-se-take-progress-text" class="inline-flex items-center gap-1.5"><i class="fa-solid fa-spinner fa-spin text-teal-600"></i><span>Mengunggah eviden ke Google Drive...</span></span>
+                        <span id="form-se-take-progress-text" class="inline-flex items-center gap-1.5"><i class="fa-solid fa-spinner fa-spin text-teal-600"></i><span>Sedang proses mengunggah...</span></span>
                         <span id="form-se-take-progress-pct" class="font-mono text-teal-600">0%</span>
                     </div>
                     <div class="w-full h-1.5 rounded-full overflow-hidden" style="background:${cardBorder};">
@@ -2349,7 +2363,7 @@ async function confirmFormSeTakeSubmit(itemId) {
     if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
 
     _formSeTakeSubmitting = true;
-    setFormSeTakeProgress(true, 'Mengunggah eviden foto ke Google Drive...', 35);
+    setFormSeTakeProgress(true, 'Sedang proses mengunggah...', 35);
 
     let evidenceUrl = '';
     let evidenceDriveUrl = '';
@@ -2418,7 +2432,7 @@ async function confirmFormSeTakeSubmit(itemId) {
         _formSeTakeSubmitting = false;
         setFormSeTakeProgress(false);
         if (errEl) {
-            errEl.textContent = err?.message || 'Gagal mengunggah eviden foto ke Google Drive. Silakan coba lagi.';
+            errEl.textContent = err?.message || 'Gagal mengunggah eviden foto. Silakan coba lagi.';
             errEl.classList.remove('hidden');
         }
     }
@@ -2496,6 +2510,7 @@ function confirmResetFormSeItem(itemId) {
             item.evidence_file_id = '';
             item.evidence_media_code = '';
             item.updated_at = new Date().toISOString();
+            closeFormSeTakenDetailModal();
             saveFormSeCacheLocal();
             refreshAllFormSeViews();
             if (typeof showToast === 'function') showToast(`Status ${item.recipient_nama} direset menjadi Belum Diambil.`, 'info');
