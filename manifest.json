@@ -1,6 +1,6 @@
 {
-  "name": "PANTAU SE",
-  "short_name": "PANTAU SE",
+  "name": "Pantau SE",
+  "short_name": "Pantau SE",
   "description": "Aplikasi monitoring Support Equipment: Manpower, ATR & Punishment, KPI Pengawas, Utilitas & Operasi Unit, Operasional SE (Lubetruck/Watertruck & Lifting), dan Roster SE.",
   "start_url": "./index.html",
   "scope": "./",

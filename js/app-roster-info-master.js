@@ -1018,6 +1018,510 @@ function getRosterVisibleDays(daysInMonth) {
     return Array.from({ length: daysInMonth }, (_, i) => i + 1);
 }
 
+let _lastRosterFooterCompareData = null;
+
+// Kebutuhan standar Oilman per 1 shift pada masing-masing LS (Lube Station / Oil Storage) untuk Compare Footer
+const ROSTER_COMPARE_OILMAN_LS_QUOTA = {
+    'W1': 2,
+    'W2': 2,
+    'TA': 2,
+    'PU': 2,
+    'PT': 2,
+    'PS': 2,
+    'HL': 2,
+    'PR': 1,
+    'HU': 1,
+    'SP': 1
+};
+
+function isKnownStaticBayQuota(uKey, role) {
+    if (role === 'oilman') {
+        if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+            if (DEFAULT_OIL_STORAGE_BAYS.some(b => canonicalizeRosterUnitKey(b.code, 'oilman') === uKey)) return true;
+        }
+        return Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.oilman, uKey);
+    }
+    if (role === 'washingman') {
+        if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+            if (DEFAULT_WASHPAD_BAYS.some(b => canonicalizeRosterUnitKey(b.code, 'washingman') === uKey)) return true;
+        }
+        return Object.prototype.hasOwnProperty.call(ROSTER_UNIT_QUOTA_FALLBACK.washingman, uKey);
+    }
+    return false;
+}
+
+function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows = []) {
+    const normKey = normalizeRosterSubMenuKey(scopeKey);
+    const cfg = ROSTER_SUBMENU_CONFIG[normKey];
+    if (!cfg || !cfg.usesUnit) {
+        return {
+            scopeKey: normKey,
+            label: cfg?.label || normKey,
+            hasUnits: false,
+            unitCount: 0,
+            ltCount: 0,
+            wtCount: 0,
+            lsCount: 0,
+            wpCount: 0,
+            needS1: 0,
+            needS2: 0,
+            needDaily: 0,
+            items: []
+        };
+    }
+
+    const quotaRole = normKey === 'oilman'
+        ? 'oilman'
+        : (normKey === 'washingman'
+            ? 'washingman'
+            : (normKey === 'rigger-lowboy' ? 'rigger' : 'operator'));
+
+    const haulingWtKeys = (normKey === 'washingman' && typeof getHaulingWtUnitKeysForRosterAlert === 'function')
+        ? getHaulingWtUnitKeysForRosterAlert(allMonthRows)
+        : new Set();
+
+    const itemMap = new Map();
+    (Array.isArray(scopeRows) ? scopeRows : []).forEach(r => {
+        const rawUnit = String(r?.unit || '').trim();
+        if (!rawUnit || rawUnit === '-' || (typeof isRosterSpareUnit === 'function' && isRosterSpareUnit(rawUnit))) return;
+        const uKey = canonicalizeRosterUnitKey(rawUnit, quotaRole);
+        if (!uKey) return;
+
+        if (!itemMap.has(uKey)) {
+            let kind = 'unit';
+            let subType = 'UNIT';
+            if (normKey === 'oilman') {
+                if (/^LT\d+/i.test(uKey)) {
+                    kind = 'unit';
+                    subType = 'LT';
+                } else {
+                    kind = 'ls';
+                    subType = 'LS';
+                }
+            } else if (normKey === 'washingman') {
+                if (/^WT\d+/i.test(uKey)) {
+                    kind = 'unit';
+                    subType = 'WT';
+                } else {
+                    kind = 'wp';
+                    subType = 'WP';
+                }
+            } else if (normKey === 'operator-lt-wt') {
+                if (/^LT\d+/i.test(uKey)) subType = 'LT';
+                else if (/^WT\d+/i.test(uKey)) subType = 'WT';
+            }
+
+            const cleanLok = String(r?.lokasi || '').trim();
+            itemMap.set(uKey, {
+                uKey,
+                code: rawUnit.toUpperCase(),
+                lokasi: (cleanLok && cleanLok !== '-') ? cleanLok : '',
+                kind,
+                subType,
+                assignedRows: 0,
+                qS1: 0,
+                qS2: 0,
+                qDaily: 0,
+                scopeKey: normKey,
+                scopeLabel: cfg.label
+            });
+        }
+        const entry = itemMap.get(uKey);
+        entry.assignedRows++;
+        if (!entry.lokasi) {
+            const cleanLok = String(r?.lokasi || '').trim();
+            if (cleanLok && cleanLok !== '-') entry.lokasi = cleanLok;
+        }
+    });
+
+    // Fallback bila kolom UNIT di baris roster kategori ini belum diisi sama sekali
+    if (itemMap.size === 0 && typeof getScopedUnitsForRosterSubMenu === 'function') {
+        const fallbackUnits = getScopedUnitsForRosterSubMenu(normKey, scopeRows);
+        (fallbackUnits || []).forEach(u => {
+            const rawUnit = String(u?.no_unit || '').trim();
+            if (!rawUnit || rawUnit === '-') return;
+            const uKey = canonicalizeRosterUnitKey(rawUnit, quotaRole);
+            if (!uKey || itemMap.has(uKey)) return;
+            const isArea = Boolean(u?.isArea);
+            let kind = 'unit';
+            let subType = 'UNIT';
+            if (normKey === 'oilman') {
+                kind = (isArea || !/^LT\d+/i.test(uKey)) ? 'ls' : 'unit';
+                subType = kind === 'ls' ? 'LS' : 'LT';
+            } else if (normKey === 'washingman') {
+                kind = (isArea || !/^WT\d+/i.test(uKey)) ? 'wp' : 'unit';
+                subType = kind === 'wp' ? 'WP' : 'WT';
+            } else if (normKey === 'operator-lt-wt') {
+                if (/^LT\d+/i.test(uKey)) subType = 'LT';
+                else if (/^WT\d+/i.test(uKey)) subType = 'WT';
+            }
+            itemMap.set(uKey, {
+                uKey,
+                code: rawUnit.toUpperCase(),
+                lokasi: String(u?.model_tipe || '').trim(),
+                kind,
+                subType,
+                assignedRows: 0,
+                qS1: 0,
+                qS2: 0,
+                qDaily: 0,
+                scopeKey: normKey,
+                scopeLabel: cfg.label
+            });
+        });
+    }
+
+    let unitCount = 0;
+    let ltCount = 0;
+    let wtCount = 0;
+    let lsCount = 0;
+    let wpCount = 0;
+    let needS1 = 0;
+    let needS2 = 0;
+
+    const items = Array.from(itemMap.values());
+    items.forEach(it => {
+        let qBase = 1;
+        if (quotaRole === 'operator') {
+            qBase = 1;
+        } else if (quotaRole === 'oilman') {
+            if (it.kind === 'ls') {
+                if (Object.prototype.hasOwnProperty.call(ROSTER_COMPARE_OILMAN_LS_QUOTA, it.uKey)) {
+                    qBase = ROSTER_COMPARE_OILMAN_LS_QUOTA[it.uKey];
+                } else if (it.assignedRows > 0) {
+                    qBase = Math.max(1, Math.round(it.assignedRows / 2));
+                } else {
+                    qBase = typeof getRosterUnitShiftQuota === 'function' ? getRosterUnitShiftQuota(it.uKey, 'oilman') : 2;
+                }
+            } else {
+                qBase = typeof getRosterUnitShiftQuota === 'function' ? getRosterUnitShiftQuota(it.uKey, 'oilman') : 2;
+            }
+        } else if (quotaRole === 'washingman') {
+            if (it.kind === 'wp' && !isKnownStaticBayQuota(it.uKey, 'washingman') && it.assignedRows > 0) {
+                qBase = Math.max(1, Math.round(it.assignedRows / 2));
+            } else {
+                qBase = typeof getRosterUnitShiftQuota === 'function' ? getRosterUnitShiftQuota(it.uKey, 'washingman') : 2;
+            }
+        } else if (quotaRole === 'rigger') {
+            qBase = typeof getRosterUnitShiftQuota === 'function' ? getRosterUnitShiftQuota(it.uKey, 'rigger') : 1;
+        }
+
+        const skipShift2 = normKey === 'operator-exca-dozer'
+            || (typeof ROSTER_ALERT_SHIFT1_ONLY_UNITS !== 'undefined' && ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(it.uKey))
+            || (normKey === 'washingman' && haulingWtKeys.has(it.uKey))
+            || (normKey === 'rigger-lowboy' && typeof isHelperLowboyUnitForRosterAlert === 'function' && isHelperLowboyUnitForRosterAlert(null, it.uKey, allMonthRows));
+
+        it.qS1 = Math.max(0, Number(qBase) || 0);
+        it.qS2 = skipShift2 ? 0 : it.qS1;
+        it.qDaily = it.qS1 + it.qS2;
+
+        if (it.kind === 'ls') lsCount++;
+        else if (it.kind === 'wp') wpCount++;
+        else {
+            unitCount++;
+            if (it.subType === 'LT') ltCount++;
+            else if (it.subType === 'WT') wtCount++;
+        }
+
+        needS1 += it.qS1;
+        needS2 += it.qS2;
+    });
+
+    items.sort((a, b) => {
+        const order = { unit: 0, ls: 1, wp: 2 };
+        if (order[a.kind] !== order[b.kind]) return order[a.kind] - order[b.kind];
+        return a.code.localeCompare(b.code, 'id', { numeric: true });
+    });
+
+    return {
+        scopeKey: normKey,
+        label: cfg.label,
+        hasUnits: items.length > 0,
+        unitCount,
+        ltCount,
+        wtCount,
+        lsCount,
+        wpCount,
+        needS1,
+        needS2,
+        needDaily: needS1 + needS2,
+        items
+    };
+}
+
+function buildRosterScopeSummaryLabel(req) {
+    if (!req || !req.hasUnits) return '';
+    const k = req.scopeKey;
+    if (k === 'oilman') {
+        const parts = [];
+        if (req.ltCount > 0) parts.push(`${req.ltCount} LT`);
+        if (req.lsCount > 0) parts.push(`${req.lsCount} LS`);
+        return parts.join(' + ') || `${req.unitCount} Unit`;
+    }
+    if (k === 'washingman') {
+        const parts = [];
+        if (req.wtCount > 0) parts.push(`${req.wtCount} WT`);
+        if (req.wpCount > 0) parts.push(`${req.wpCount} WP`);
+        return parts.join(' + ') || `${req.unitCount} Unit`;
+    }
+    if (k === 'operator-lt-wt') {
+        const parts = [];
+        if (req.ltCount > 0) parts.push(`${req.ltCount} LT`);
+        if (req.wtCount > 0) parts.push(`${req.wtCount} WT`);
+        if (parts.length === 2) return `${parts.join(' + ')} (${req.unitCount} Unit)`;
+        return parts[0] || `${req.unitCount} Unit`;
+    }
+    if (k === 'operator-forklift') return `${req.unitCount} Unit FL`;
+    if (k === 'operator-telehandler') return `${req.unitCount} Unit TH`;
+    if (k === 'operator-crane') return `${req.unitCount} Unit Crane`;
+    if (k === 'operator-exca-dozer') return `${req.unitCount} Unit Exca/Dozer`;
+    if (k === 'driver-elf') return `${req.unitCount} Unit Driver`;
+    if (k === 'rigger-lowboy') return `${req.unitCount} Unit Lifting`;
+    if (k === 'all') {
+        const parts = [];
+        if (req.unitCount > 0) parts.push(`${req.unitCount} Unit`);
+        if (req.lsCount > 0) parts.push(`${req.lsCount} LS`);
+        if (req.wpCount > 0) parts.push(`${req.wpCount} WP`);
+        return parts.join(' + ');
+    }
+    return `${req.unitCount} Unit`;
+}
+
+function computeRosterActiveRequirementSummary(rows, ymKey) {
+    const scopeKey = normalizeRosterSubMenuKey(activeRosterSubMenu);
+    const allMonthRows = (typeof rosterState !== 'undefined' && Array.isArray(rosterState))
+        ? rosterState.filter(r => (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true))
+        : rows;
+
+    if (scopeKey !== 'all') {
+        const single = computeSingleRosterScopeRequirement(scopeKey, rows, allMonthRows);
+        single.summaryLabel = buildRosterScopeSummaryLabel(single);
+        single.breakdown = [single];
+        return single;
+    }
+
+    const opScopes = [
+        'operator-lt-wt',
+        'oilman',
+        'washingman',
+        'operator-crane',
+        'operator-telehandler',
+        'operator-forklift',
+        'operator-exca-dozer',
+        'driver-elf',
+        'rigger-lowboy'
+    ];
+    const uniqueUnits = new Set();
+    const uniqueLt = new Set();
+    const uniqueWt = new Set();
+    const uniqueLs = new Set();
+    const uniqueWp = new Set();
+    const breakdown = [];
+    let needS1 = 0;
+    let needS2 = 0;
+
+    opScopes.forEach(sk => {
+        const subRows = rows.filter(r => matchesRosterSubMenu(r.jabatan, sk));
+        if (!subRows.length) return;
+        const subReq = computeSingleRosterScopeRequirement(sk, subRows, allMonthRows);
+        if (!subReq.hasUnits) return;
+        subReq.summaryLabel = buildRosterScopeSummaryLabel(subReq);
+        breakdown.push(subReq);
+        needS1 += subReq.needS1;
+        needS2 += subReq.needS2;
+        subReq.items.forEach(it => {
+            if (it.kind === 'ls') uniqueLs.add(it.uKey);
+            else if (it.kind === 'wp') uniqueWp.add(it.uKey);
+            else {
+                uniqueUnits.add(it.uKey);
+                if (/^LT\d+/i.test(it.uKey)) uniqueLt.add(it.uKey);
+                else if (/^WT\d+/i.test(it.uKey)) uniqueWt.add(it.uKey);
+            }
+        });
+    });
+
+    const combined = {
+        scopeKey: 'all',
+        label: 'Semua Jabatan Operasional',
+        hasUnits: breakdown.length > 0,
+        unitCount: uniqueUnits.size,
+        ltCount: uniqueLt.size,
+        wtCount: uniqueWt.size,
+        lsCount: uniqueLs.size,
+        wpCount: uniqueWp.size,
+        needS1,
+        needS2,
+        needDaily: needS1 + needS2,
+        items: breakdown.flatMap(b => b.items),
+        breakdown
+    };
+    combined.summaryLabel = buildRosterScopeSummaryLabel(combined);
+    return combined;
+}
+
+function closeRosterUnitCompareModal() {
+    const el = document.getElementById('modal-roster-unit-compare');
+    if (el) {
+        if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
+        el.remove();
+    }
+}
+window.closeRosterUnitCompareModal = closeRosterUnitCompareModal;
+
+function openRosterUnitCompareModal() {
+    const data = _lastRosterFooterCompareData;
+    if (!data || !data.req || !data.req.hasUnits) return;
+    closeRosterUnitCompareModal();
+
+    const { req, periodLabel, shortS1Days, shortS2Days, shortDailyDays } = data;
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark
+        ? 'linear-gradient(155deg, rgba(32, 32, 36, 0.98) 0%, rgba(22, 22, 26, 0.99) 100%)'
+        : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const subColor = isDark ? '#A1A1AA' : '#64748B';
+    const statBg = isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC';
+    const rowBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0';
+    const thBg = isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9';
+    const closeBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9';
+    const closeColor = isDark ? '#E4E4E7' : '#475569';
+
+    const isAllMode = req.scopeKey === 'all';
+    const areaTotal = req.lsCount + req.wpCount;
+    const areaTitle = req.lsCount > 0 && req.wpCount > 0
+        ? 'LS & Washpad'
+        : (req.wpCount > 0 ? 'Total Washpad' : 'Total LS');
+
+    let tableBodyHtml = '';
+    if (isAllMode) {
+        tableBodyHtml = (req.breakdown || []).map(b => `
+            <tr style="border-bottom:1px solid ${rowBorder};">
+                <td class="py-2 px-3 font-semibold text-[11.5px]" style="color:${titleColor};">${escapeHtml(b.label)}</td>
+                <td class="py-2 px-2.5 text-[11px] font-mono" style="color:${subColor};">${escapeHtml(b.summaryLabel)}</td>
+                <td class="py-2 px-2 text-center font-mono font-bold text-[11.5px]" style="color:${titleColor};">${b.needS1}</td>
+                <td class="py-2 px-2 text-center font-mono font-bold text-[11.5px]" style="color:${titleColor};">${b.needS2}</td>
+                <td class="py-2 px-2.5 text-center font-mono font-extrabold text-[11.5px]" style="color:${isDark ? '#38BDF8' : '#0284C7'};">${b.needDaily}</td>
+            </tr>
+        `).join('');
+    } else {
+        tableBodyHtml = (req.items || []).map(it => {
+            const typeTag = it.kind === 'ls'
+                ? 'LS'
+                : (it.kind === 'wp' ? 'WP' : (it.subType || 'UNIT'));
+            const tagBg = it.kind === 'ls'
+                ? (isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7')
+                : (it.kind === 'wp'
+                    ? (isDark ? 'rgba(14, 165, 233, 0.18)' : '#E0F2FE')
+                    : (isDark ? 'rgba(16, 185, 129, 0.18)' : '#D1FAE5'));
+            const tagColor = it.kind === 'ls'
+                ? (isDark ? '#FBBF24' : '#B45309')
+                : (it.kind === 'wp'
+                    ? (isDark ? '#38BDF8' : '#0369A1')
+                    : (isDark ? '#34D399' : '#047857'));
+            return `
+                <tr style="border-bottom:1px solid ${rowBorder};">
+                    <td class="py-2 px-3">
+                        <div class="flex items-center gap-1.5">
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold font-mono" style="background:${tagBg};color:${tagColor};">${escapeHtml(typeTag)}</span>
+                            <span class="font-mono font-bold text-[11.5px]" style="color:${titleColor};">${escapeHtml(it.code)}</span>
+                        </div>
+                        ${it.lokasi ? `<p class="text-[10px] mt-0.5 truncate max-w-[210px]" style="color:${subColor};">${escapeHtml(it.lokasi)}</p>` : ''}
+                    </td>
+                    <td class="py-2 px-2 text-center font-mono text-[11px]" style="color:${subColor};">${it.assignedRows}</td>
+                    <td class="py-2 px-2 text-center font-mono font-bold text-[11.5px]" style="color:${titleColor};">${it.qS1}</td>
+                    <td class="py-2 px-2 text-center font-mono font-bold text-[11.5px]" style="color:${it.qS2 === 0 ? subColor : titleColor};">${it.qS2}</td>
+                    <td class="py-2 px-2.5 text-center font-mono font-extrabold text-[11.5px]" style="color:${isDark ? '#38BDF8' : '#0284C7'};">${it.qDaily}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-roster-unit-compare';
+    overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+    overlay.style.background = isDark ? 'rgba(8, 9, 12, 0.74)' : 'rgba(15, 23, 42, 0.45)';
+    overlay.style.backdropFilter = 'blur(8px)';
+    overlay.style.webkitBackdropFilter = 'blur(8px)';
+
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[560px] max-h-[84vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3.5 flex items-start justify-between gap-3 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <div class="min-w-0">
+                    <h3 class="text-[14px] font-extrabold leading-snug" style="color:${titleColor};">Rincian Compare Unit &amp; LS — ${escapeHtml(req.label)}</h3>
+                    <p class="text-[11px] mt-0.5" style="color:${subColor};">${escapeHtml(periodLabel)} • ${escapeHtml(req.summaryLabel)}</p>
+                </div>
+                <button type="button" onclick="closeRosterUnitCompareModal()" class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer" style="background:${closeBg};color:${closeColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-3 overflow-y-auto flex-1">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div class="rounded-xl p-2.5" style="background:${statBg};border:1px solid ${rowBorder};">
+                        <p class="text-[9.5px] font-bold uppercase tracking-wide" style="color:${subColor};">Total Unit</p>
+                        <p class="text-[16px] font-extrabold font-mono mt-0.5" style="color:${titleColor};">${req.unitCount}</p>
+                    </div>
+                    <div class="rounded-xl p-2.5" style="background:${statBg};border:1px solid ${rowBorder};">
+                        <p class="text-[9.5px] font-bold uppercase tracking-wide" style="color:${subColor};">${escapeHtml(areaTitle)}</p>
+                        <p class="text-[16px] font-extrabold font-mono mt-0.5" style="color:${titleColor};">${areaTotal}</p>
+                    </div>
+                    <div class="rounded-xl p-2.5" style="background:${statBg};border:1px solid ${rowBorder};">
+                        <p class="text-[9.5px] font-bold uppercase tracking-wide" style="color:${subColor};">Per Shift (S1 / S2)</p>
+                        <p class="text-[15px] font-extrabold font-mono mt-0.5" style="color:${titleColor};">${req.needS1 === req.needS2 ? req.needS1 : `${req.needS1} / ${req.needS2}`}</p>
+                    </div>
+                    <div class="rounded-xl p-2.5" style="background:${statBg};border:1px solid ${rowBorder};">
+                        <p class="text-[9.5px] font-bold uppercase tracking-wide" style="color:${subColor};">Total / Hari</p>
+                        <p class="text-[16px] font-extrabold font-mono mt-0.5" style="color:${isDark ? '#38BDF8' : '#0284C7'};">${req.needDaily} <span class="text-[10px] font-semibold">org</span></p>
+                    </div>
+                </div>
+                <div class="rounded-xl px-3 py-2 text-[10.5px] flex flex-wrap items-center gap-x-4 gap-y-1" style="background:${statBg};border:1px solid ${rowBorder};color:${subColor};">
+                    <span>Tgl Kurang S1: <strong style="color:${shortS1Days > 0 ? '#EF4444' : '#10B981'};">${shortS1Days} tgl</strong></span>
+                    <span>Tgl Kurang S2: <strong style="color:${shortS2Days > 0 ? '#EF4444' : '#10B981'};">${shortS2Days} tgl</strong></span>
+                    <span>Tgl Kurang Harian: <strong style="color:${shortDailyDays > 0 ? '#EF4444' : '#10B981'};">${shortDailyDays} tgl</strong></span>
+                </div>
+                <div class="rounded-xl overflow-hidden" style="border:1px solid ${rowBorder};">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr style="background:${thBg};border-bottom:1px solid ${rowBorder};">
+                                <th class="py-2 px-3 text-[10px] font-bold uppercase tracking-wide" style="color:${subColor};">${isAllMode ? 'Kategori Roster' : 'Unit / LS'}</th>
+                                <th class="py-2 px-2 text-${isAllMode ? 'left' : 'center'} text-[10px] font-bold uppercase tracking-wide" style="color:${subColor};">${isAllMode ? 'Total Unit &amp; LS' : 'Roster'}</th>
+                                <th class="py-2 px-2 text-center text-[10px] font-bold uppercase tracking-wide" style="color:${subColor};">S1</th>
+                                <th class="py-2 px-2 text-center text-[10px] font-bold uppercase tracking-wide" style="color:${subColor};">S2</th>
+                                <th class="py-2 px-2.5 text-center text-[10px] font-bold uppercase tracking-wide" style="color:${subColor};">Per Hari</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${tableBodyHtml}
+                            <tr style="background:${thBg};">
+                                <td colspan="2" class="py-2 px-3 font-extrabold text-[11px] uppercase" style="color:${titleColor};">Total Kebutuhan MP</td>
+                                <td class="py-2 px-2 text-center font-mono font-extrabold text-[11.5px]" style="color:${titleColor};">${req.needS1}</td>
+                                <td class="py-2 px-2 text-center font-mono font-extrabold text-[11.5px]" style="color:${titleColor};">${req.needS2}</td>
+                                <td class="py-2 px-2.5 text-center font-mono font-extrabold text-[12px]" style="color:${isDark ? '#38BDF8' : '#0284C7'};">${req.needDaily}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-[10px] leading-relaxed" style="color:${subColor};">
+                    ${isAllMode
+                        ? 'Kebutuhan per shift menggabungkan Operator/Driver dan MP pendamping (mis. 1 LT = 1 Operator + 2 Oilman, 1 WT = 1 Operator + 2 Washingman) beserta seluruh LS Oilman dan Washpad. GL dan Admin tidak dihitung dalam kebutuhan unit.'
+                        : 'Selisih negatif (merah) pada footer tabel menandakan jumlah personil masuk pada tanggal tersebut kurang dari total kebutuhan unit/LS.'}
+                </p>
+            </div>
+        </div>
+    `;
+
+    const onKeyDown = (e) => {
+        if (e.key === 'Escape') closeRosterUnitCompareModal();
+    };
+    overlay._escHandler = onKeyDown;
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closeRosterUnitCompareModal();
+    });
+    document.addEventListener('keydown', onKeyDown);
+    document.body.appendChild(overlay);
+}
+window.openRosterUnitCompareModal = openRosterUnitCompareModal;
+
 function renderRosterShiftSummaryFooter(displayRows = null) {
     const tfoot = document.getElementById('roster-table-foot');
     if (!tfoot) return;
@@ -1025,11 +1529,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
     const rows = Array.isArray(displayRows) ? displayRows : getFilteredRosterRows();
     if (!rows.length) {
         tfoot.innerHTML = '';
+        _lastRosterFooterCompareData = null;
         return;
     }
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const monthName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[monthIdx]) ? MONTH_NAMES_ID[monthIdx] : '';
+    const periodLabel = `${monthName ? monthName + ' ' : ''}${year}`;
     const days = getRosterVisibleDays(daysInMonth);
 
     const shift1Counts = new Array(daysInMonth + 1).fill(0);
@@ -1044,70 +1550,179 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
         }
     });
 
+    const req = computeRosterActiveRequirementSummary(rows, ymKey);
+    const hasCompare = Boolean(req.hasUnits && (req.needS1 > 0 || req.needS2 > 0));
+
+    let shortS1Days = 0;
+    let shortS2Days = 0;
+    let shortDailyDays = 0;
+    if (hasCompare) {
+        days.forEach(d => {
+            if (req.needS1 > 0 && shift1Counts[d] < req.needS1) shortS1Days++;
+            if (req.needS2 > 0 && shift2Counts[d] < req.needS2) shortS2Days++;
+            if (req.needDaily > 0 && (shift1Counts[d] + shift2Counts[d]) < req.needDaily) shortDailyDays++;
+        });
+    }
+
+    _lastRosterFooterCompareData = {
+        req,
+        periodLabel,
+        shortS1Days,
+        shortS2Days,
+        shortDailyDays
+    };
+
+    const formatDiffText = (diff) => (diff > 0 ? `+${diff}` : String(diff));
+
     const shift1Cells = days.map(d => {
         const cnt = shift1Counts[d];
-        const titleTxt = `Tgl ${d}${monthName ? ' ' + monthName : ''} ${year} • Shift 1 (Siang): ${cnt} orang`;
-        return `<td title="${escapeHtml(titleTxt)}" class="py-2 px-1 text-center font-mono text-[10px] whitespace-nowrap bg-white ${cnt > 0 ? 'font-bold text-gray-800' : 'font-normal text-gray-300'}">${cnt}</td>`;
+        const diff = hasCompare && req.needS1 > 0 ? (cnt - req.needS1) : null;
+        const isShort = diff !== null && diff < 0;
+        const diffCls = isShort
+            ? 'text-red-600 font-bold'
+            : (diff === 0 ? 'text-emerald-600 font-semibold' : 'text-sky-600 font-semibold');
+        const cellBgCls = isShort ? 'roster-compare-short-s1 bg-red-50/85' : 'bg-white';
+        const titleTxt = hasCompare
+            ? `Tgl ${d} ${periodLabel} • Shift 1 (Siang): ${cnt} org vs Kebutuhan ${req.needS1} org (${formatDiffText(cnt - req.needS1)} org)`
+            : `Tgl ${d} ${periodLabel} • Shift 1 (Siang): ${cnt} orang`;
+        return `<td title="${escapeHtml(titleTxt)}" class="py-1.5 px-1 text-center font-mono text-[10px] leading-tight whitespace-nowrap ${cellBgCls} ${cnt > 0 ? 'font-bold text-gray-800' : 'font-normal text-gray-300'}"><div>${cnt}</div>${diff !== null ? `<div class="text-[8px] leading-none mt-0.5 ${diffCls}">${escapeHtml(formatDiffText(diff))}</div>` : ''}</td>`;
     }).join('');
 
     const shift2Cells = days.map(d => {
         const cnt = shift2Counts[d];
-        const titleTxt = `Tgl ${d}${monthName ? ' ' + monthName : ''} ${year} • Shift 2 (Malam): ${cnt} orang`;
-        return `<td title="${escapeHtml(titleTxt)}" class="py-2 px-1 text-center font-mono text-[10px] whitespace-nowrap bg-[#006740] ${cnt > 0 ? 'font-bold text-white' : 'font-normal text-white/45'}">${cnt}</td>`;
+        const diff = hasCompare && req.needS2 > 0 ? (cnt - req.needS2) : null;
+        const isShort = diff !== null && diff < 0;
+        const diffCls = isShort
+            ? 'text-amber-300 font-extrabold'
+            : (diff === 0 ? 'text-emerald-200 font-semibold' : 'text-white/80 font-semibold');
+        const cellBgCls = isShort ? 'roster-compare-short-s2 bg-[#991B1B]' : 'bg-[#006740]';
+        const titleTxt = hasCompare && req.needS2 > 0
+            ? `Tgl ${d} ${periodLabel} • Shift 2 (Malam): ${cnt} org vs Kebutuhan ${req.needS2} org (${formatDiffText(cnt - req.needS2)} org)`
+            : (hasCompare && req.needS2 === 0
+                ? `Tgl ${d} ${periodLabel} • Shift 2 (Malam): ${cnt} orang (Tidak ada jadwal malam)`
+                : `Tgl ${d} ${periodLabel} • Shift 2 (Malam): ${cnt} orang`);
+        return `<td title="${escapeHtml(titleTxt)}" class="py-1.5 px-1 text-center font-mono text-[10px] leading-tight whitespace-nowrap ${cellBgCls} ${cnt > 0 ? 'font-bold text-white' : 'font-normal text-white/45'}"><div>${cnt}</div>${diff !== null ? `<div class="text-[8px] leading-none mt-0.5 ${diffCls}">${escapeHtml(formatDiffText(diff))}</div>` : ''}</td>`;
+    }).join('');
+
+    const totalDailyCells = days.map(d => {
+        const cnt = shift1Counts[d] + shift2Counts[d];
+        const diff = hasCompare && req.needDaily > 0 ? (cnt - req.needDaily) : null;
+        const isShort = diff !== null && diff < 0;
+        const diffCls = isShort
+            ? 'text-red-600 font-bold'
+            : (diff === 0 ? 'text-emerald-600 font-semibold' : 'text-sky-600 font-semibold');
+        const cellBgCls = isShort ? 'roster-compare-short-daily bg-red-50/90' : 'bg-slate-50';
+        const titleTxt = hasCompare
+            ? `Tgl ${d} ${periodLabel} • Total Harian (S1+S2): ${cnt} org vs Kebutuhan ${req.needDaily} org/hari (${formatDiffText(cnt - req.needDaily)} org)`
+            : `Tgl ${d} ${periodLabel} • Total Harian (S1+S2): ${cnt} orang`;
+        return `<td title="${escapeHtml(titleTxt)}" class="py-1.5 px-1 text-center font-mono text-[10px] leading-tight whitespace-nowrap ${cellBgCls} ${cnt > 0 ? 'font-bold text-slate-900' : 'font-normal text-slate-300'}"><div>${cnt}</div>${diff !== null ? `<div class="text-[8px] leading-none mt-0.5 ${diffCls}">${escapeHtml(formatDiffText(diff))}</div>` : ''}</td>`;
     }).join('');
 
     const isCompactMobKaryawan = (typeof getCurrentRosterActor === 'function' && getCurrentRosterActor().type === 'karyawan')
         && (typeof window !== 'undefined' && window.innerWidth < 1024);
 
+    const s1ShortBadge = hasCompare
+        ? (shortS1Days > 0
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[8.5px] font-bold">${shortS1Days} tgl kurang</span>`
+            : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[8.5px] font-semibold">Terpenuhi</span>`)
+        : '';
+    const s2ShortBadge = hasCompare
+        ? (req.needS2 === 0
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/15 text-white/85 text-[8.5px] font-medium">Tidak ada Shift 2</span>`
+            : (shortS2Days > 0
+                ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-red-900/75 text-amber-200 text-[8.5px] font-bold">${shortS2Days} tgl kurang</span>`
+                : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-white/15 text-emerald-100 text-[8.5px] font-semibold">Terpenuhi</span>`))
+        : '';
+    const dailyShortBadge = hasCompare
+        ? (shortDailyDays > 0
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[8.5px] font-bold">${shortDailyDays} tgl kurang</span>`
+            : `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[8.5px] font-semibold">Terpenuhi</span>`)
+        : '';
+    const unitInfoPillHtml = hasCompare
+        ? `<button type="button" onclick="openRosterUnitCompareModal()" title="Klik untuk melihat rincian Unit, LS &amp; kebutuhan MP" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100/90 hover:bg-sky-200/80 text-sky-800 text-[8.5px] font-bold transition-colors cursor-pointer"><span>${escapeHtml(req.summaryLabel)}</span><i class="fa-solid fa-circle-info text-[8.5px] text-sky-600"></i></button>`
+        : '';
+
     tfoot.innerHTML = isCompactMobKaryawan ? `
         <tr class="roster-summary-s1 bg-white">
-            <td colspan="2" class="py-2 px-3 bg-white whitespace-nowrap">
+            <td colspan="2" class="py-1.5 px-3 bg-white whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white border border-gray-500 shrink-0"></span>
                     <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
                     <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
                 </div>
             </td>
-            <td colspan="2" class="py-2 px-2 bg-white whitespace-nowrap"></td>
+            <td colspan="2" class="py-1.5 px-2 bg-white whitespace-nowrap">${s1ShortBadge}</td>
             ${shift1Cells}
         </tr>
         <tr class="roster-summary-s2 bg-[#006740] text-white">
-            <td colspan="2" class="py-2 px-3 bg-[#006740] whitespace-nowrap">
+            <td colspan="2" class="py-1.5 px-3 bg-[#006740] whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white shrink-0"></span>
                     <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
                     <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
                 </div>
             </td>
-            <td colspan="2" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
+            <td colspan="2" class="py-1.5 px-2 bg-[#006740] whitespace-nowrap">${s2ShortBadge}</td>
             ${shift2Cells}
+        </tr>
+        <tr class="roster-summary-total bg-slate-50">
+            <td colspan="2" class="py-1.5 px-3 bg-slate-50 whitespace-nowrap">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
+                    <span class="font-bold tracking-wide text-slate-900 text-[10px]">TOTAL HARI</span>
+                    <span class="text-[8.5px] font-medium text-slate-500">S1 + S2</span>
+                </div>
+            </td>
+            <td colspan="2" class="py-1.5 px-2 bg-slate-50 whitespace-nowrap">
+                <div class="flex items-center gap-1.5">${unitInfoPillHtml}${dailyShortBadge}</div>
+            </td>
+            ${totalDailyCells}
         </tr>
     ` : `
         <tr class="roster-summary-s1 bg-white">
-            <td colspan="2" data-bulk-merge-col="1" class="py-2 px-3 sticky left-0 z-20 bg-white border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-white border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white border border-gray-500 shrink-0"></span>
                     <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
                 </div>
             </td>
-            <td class="py-2 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
             </td>
-            <td colspan="4" class="py-2 px-2 bg-white whitespace-nowrap"></td>
+            <td colspan="4" class="py-1.5 px-2.5 bg-white whitespace-nowrap">
+                ${hasCompare ? `<div onclick="openRosterUnitCompareModal()" title="Klik untuk melihat rincian Unit &amp; LS" class="inline-flex items-center gap-2 text-[9px] text-gray-600 cursor-pointer"><span>Target: <strong class="font-mono text-gray-800">${req.needS1}</strong> org</span>${s1ShortBadge}</div>` : ''}
+            </td>
             ${shift1Cells}
         </tr>
         <tr class="roster-summary-s2 bg-[#006740] text-white">
-            <td colspan="2" data-bulk-merge-col="1" class="py-2 px-3 sticky left-0 z-20 bg-[#006740] border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-[#006740] border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white shrink-0"></span>
                     <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
                 </div>
             </td>
-            <td class="py-2 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
             </td>
-            <td colspan="4" class="py-2 px-2 bg-[#006740] whitespace-nowrap"></td>
+            <td colspan="4" class="py-1.5 px-2.5 bg-[#006740] whitespace-nowrap">
+                ${hasCompare ? `<div onclick="openRosterUnitCompareModal()" title="Klik untuk melihat rincian Unit &amp; LS" class="inline-flex items-center gap-2 text-[9px] text-white/90 cursor-pointer">${req.needS2 > 0 ? `<span>Target: <strong class="font-mono text-white">${req.needS2}</strong> org</span>` : ''}${s2ShortBadge}</div>` : ''}
+            </td>
             ${shift2Cells}
+        </tr>
+        <tr class="roster-summary-total bg-slate-50">
+            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-slate-50 border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
+                    <span class="font-bold tracking-wide text-slate-900 text-[10px]">TOTAL HARI</span>
+                </div>
+            </td>
+            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-slate-50 sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+                <span class="text-[8.5px] font-medium text-slate-500">Siang + Malam</span>
+            </td>
+            <td colspan="4" class="py-1.5 px-2.5 bg-slate-50 whitespace-nowrap">
+                ${hasCompare ? `<div class="flex items-center gap-2 text-[9px] text-slate-600">${unitInfoPillHtml}<span>Target: <strong class="font-mono text-slate-900">${req.needDaily}</strong> org/hari</span>${dailyShortBadge}</div>` : ''}
+            </td>
+            ${totalDailyCells}
         </tr>
     `;
 
@@ -2653,7 +3268,9 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         if (isAll || cfg.usesUnit) {
             scopedUnits.forEach(u => {
                 const uKey = canonicalizeRosterUnitKey(u.no_unit, scopeKey);
-                const skipShift2 = ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
+                const skipShift2 = scopeKey === 'operator-exca-dozer'
+                    || (isAll && ROSTER_SUBMENU_CONFIG['operator-exca-dozer']?.unitMatch?.(u))
+                    || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
                     || (scopeKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
                     || (scopeKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
                 const minRequired = (scopeKey === 'oilman' && Number(u.minMp) > 1) ? Number(u.minMp) : 1;
@@ -4352,6 +4969,7 @@ function commitRosterUnitDirectInput(inputEl) {
     if (normalizeUnitKey(row.unit) !== normalizeUnitKey(check.canonical)) {
         row.unit = check.canonical;
         if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        renderRosterShiftSummaryFooter();
         renderRosterInfoPanel();
     }
     return true;

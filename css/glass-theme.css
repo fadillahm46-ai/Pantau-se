@@ -7227,3 +7227,55 @@ html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[d
     background: transparent !important;
     color: inherit !important;
 }
+
+/* Footer Compare Total Unit, LS & Harian pada Tabel Roster (Light & Dark Glass) */
+body.theme-glass main #table-roster tfoot tr.roster-summary-need,
+body.theme-glass main #table-roster tfoot tr.roster-summary-need td {
+    background-color: #F0F9FF !important;
+    color: #0C4A6E !important;
+    border-bottom: 1px solid #BAE6FD;
+}
+
+body.theme-glass main #table-roster tfoot tr.roster-summary-total,
+body.theme-glass main #table-roster tfoot tr.roster-summary-total td {
+    background-color: #F8FAFC !important;
+    color: #0F172A !important;
+    border-top: 1px solid #CBD5E1;
+}
+
+body.theme-glass main #table-roster tfoot td.roster-compare-short-s1,
+body.theme-glass main #table-roster tfoot td.roster-compare-short-daily {
+    background-color: #FEF2F2 !important;
+}
+
+body.theme-glass main #table-roster tfoot td.roster-compare-short-s2 {
+    background-color: #991B1B !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot tr.roster-summary-need,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot tr.roster-summary-need td {
+    background-color: #162230 !important;
+    color: #E0F2FE !important;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.24) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot tr.roster-summary-need span,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot tr.roster-summary-need strong {
+    color: #E0F2FE !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot tr.roster-summary-total,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot tr.roster-summary-total td {
+    background-color: #1C1C22 !important;
+    color: #F4F4F5 !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot td.roster-compare-short-s1,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot td.roster-compare-short-daily {
+    background-color: rgba(153, 27, 27, 0.34) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfoot td.roster-compare-short-s2 {
+    background-color: #7F1D1D !important;
+}
