@@ -8525,6 +8525,139 @@ function syncMobileInfoAddFab() {
 }
 window.syncMobileInfoAddFab = syncMobileInfoAddFab;
 
+const BERANDA_PINS_STORAGE_KEY = 'pantau_se_beranda_pins_v1';
+const MAX_BERANDA_PINS = 3;
+let berandaPinnedItemsState = [];
+let berandaPinsLoaded = false;
+
+function ensureBerandaPinsLoaded() {
+    if (berandaPinsLoaded) return;
+    berandaPinsLoaded = true;
+    try {
+        const raw = localStorage.getItem(BERANDA_PINS_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                berandaPinnedItemsState = parsed
+                    .filter(x => x && typeof x.key === 'string' && x.key.trim())
+                    .slice(0, MAX_BERANDA_PINS);
+            }
+        }
+    } catch (_) { /* abaikan */ }
+}
+
+function saveBerandaPinsLocal() {
+    try {
+        localStorage.setItem(BERANDA_PINS_STORAGE_KEY, JSON.stringify(berandaPinnedItemsState));
+    } catch (_) { /* abaikan */ }
+}
+
+function getActiveValidBerandaPins() {
+    ensureBerandaPinsLoaded();
+    const infoIds = new Set((Array.isArray(informasiState) ? informasiState : []).map(i => `info::${i.id}`));
+    const openFormIds = new Set(
+        (typeof formSeState !== 'undefined' && Array.isArray(formSeState) ? formSeState : [])
+            .filter(f => f && f.status === 'open' && f.show_on_beranda)
+            .map(f => `form::${f.id}`)
+    );
+    // Hanya buang pin bila data sumber sudah termuat dan item benar-benar hilang/ditutup
+    const infoLoaded = infoIds.size > 0;
+    const formLoaded = typeof formSeState !== 'undefined' && Array.isArray(formSeState) && formSeState.length > 0;
+    return berandaPinnedItemsState.filter(p => {
+        if (!p || !p.key) return false;
+        if (p.key.startsWith('info::')) return !infoLoaded || infoIds.has(p.key);
+        if (p.key.startsWith('form::')) return !formLoaded || openFormIds.has(p.key);
+        return false;
+    });
+}
+
+function getBerandaPinTimestamp(pinKey) {
+    const active = getActiveValidBerandaPins();
+    const found = active.find(p => p.key === pinKey);
+    return found ? (Number(found.pinnedAt) || 1) : 0;
+}
+
+function toggleBerandaPin(pinKey) {
+    const key = String(pinKey || '').trim();
+    if (!key) return;
+    ensureBerandaPinsLoaded();
+    const active = getActiveValidBerandaPins();
+    const existsIdx = active.findIndex(p => p.key === key);
+
+    let nextPins;
+    let actionMsg = '';
+    if (existsIdx >= 0) {
+        nextPins = active.filter(p => p.key !== key);
+        actionMsg = 'Pin postingan dilepas.';
+    } else {
+        if (active.length >= MAX_BERANDA_PINS) {
+            if (typeof showToast === 'function') {
+                showToast(`Maksimal hanya ${MAX_BERANDA_PINS} postingan yang bisa di-pin. Lepas salah satu pin terlebih dahulu.`, 'warning');
+            }
+            return;
+        }
+        nextPins = [{ key, pinnedAt: Date.now() }, ...active].slice(0, MAX_BERANDA_PINS);
+        actionMsg = `Postingan disematkan ke paling atas (${nextPins.length}/${MAX_BERANDA_PINS}).`;
+    }
+
+    berandaPinnedItemsState = nextPins;
+    saveBerandaPinsLocal();
+    if (typeof pushBerandaPinsToSupabase === 'function') {
+        pushBerandaPinsToSupabase(berandaPinnedItemsState);
+    }
+    if (typeof renderInformasiSection === 'function') renderInformasiSection();
+    if (typeof showToast === 'function') showToast(actionMsg, 'success');
+}
+window.toggleBerandaPin = toggleBerandaPin;
+
+function hydrateBerandaPinsFromConfigRow(rawJson) {
+    ensureBerandaPinsLoaded();
+    try {
+        const parsed = JSON.parse(String(rawJson || '[]'));
+        if (Array.isArray(parsed)) {
+            berandaPinnedItemsState = parsed
+                .filter(x => x && typeof x.key === 'string' && x.key.trim())
+                .slice(0, MAX_BERANDA_PINS);
+            saveBerandaPinsLocal();
+            if (typeof currentSection !== 'undefined' && currentSection === 'informasi' && typeof renderInformasiSection === 'function') {
+                renderInformasiSection();
+            }
+        }
+    } catch (_) { /* abaikan */ }
+}
+window.hydrateBerandaPinsFromConfigRow = hydrateBerandaPinsFromConfigRow;
+
+function closeAllBerandaPostMenus() {
+    document.querySelectorAll('[data-beranda-post-menu]').forEach(el => el.classList.add('hidden'));
+}
+window.closeAllBerandaPostMenus = closeAllBerandaPostMenus;
+
+function toggleBerandaPostMenu(menuId, event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById(menuId);
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    closeAllBerandaPostMenus();
+    if (willOpen) menu.classList.remove('hidden');
+}
+window.toggleBerandaPostMenu = toggleBerandaPostMenu;
+
+if (typeof document !== 'undefined' && !window._pantauBerandaPostMenuOutsideBound) {
+    window._pantauBerandaPostMenuOutsideBound = true;
+    document.addEventListener('click', (e) => {
+        if (!e.target?.closest?.('[data-beranda-post-menu-wrap]')) {
+            closeAllBerandaPostMenus();
+        }
+    });
+}
+
+function parseBerandaPostTimeMs(raw) {
+    if (!raw) return 0;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    const ms = Date.parse(String(raw));
+    return Number.isFinite(ms) ? ms : 0;
+}
+
 function renderInformasiSection() {
     syncMobileInfoAddFab();
     const feedView = document.getElementById('informasi-feed-view');
@@ -8570,8 +8703,13 @@ function renderInformasiSection() {
 
     ensureBerandaDateFilterInput();
     const query = (document.getElementById('info-search')?.value || '').trim().toLowerCase();
-    if (typeof renderBerandaFormSeCards === 'function') {
-        renderBerandaFormSeCards(query);
+    window._pantauInsideRenderInfoFeed = true;
+    try {
+        if (typeof renderBerandaFormSeCards === 'function') {
+            renderBerandaFormSeCards(query);
+        }
+    } finally {
+        window._pantauInsideRenderInfoFeed = false;
     }
     const catFilter = document.getElementById('info-category-filter')?.value || 'all';
     const dateFilter = String(document.getElementById('info-date-filter')?.value || '').trim();
@@ -8589,7 +8727,37 @@ function renderInformasiSection() {
         );
     });
 
-    if (!filtered.length) {
+    const formSeCandidates = (catFilter === 'all' && typeof getBerandaFormSeCandidates === 'function')
+        ? getBerandaFormSeCandidates(query, dateFilter)
+        : [];
+
+    const unifiedFeed = [
+        ...filtered.map(item => ({
+            kind: 'info',
+            pinKey: `info::${item.id}`,
+            pinnedAt: getBerandaPinTimestamp(`info::${item.id}`),
+            createdAtMs: parseBerandaPostTimeMs(item.createdAt || item.created_at) || Number(item.id) || 0,
+            item
+        })),
+        ...formSeCandidates.map(form => ({
+            kind: 'form',
+            pinKey: `form::${form.id}`,
+            pinnedAt: getBerandaPinTimestamp(`form::${form.id}`),
+            createdAtMs: parseBerandaPostTimeMs(form.created_at) || 0,
+            form
+        }))
+    ];
+
+    // Urutan: 1) Postingan yang di-PIN (maks 3) paling atas, 2) Postingan terbaru berdasarkan waktu pembuatan
+    unifiedFeed.sort((a, b) => {
+        const aPin = a.pinnedAt > 0 ? 1 : 0;
+        const bPin = b.pinnedAt > 0 ? 1 : 0;
+        if (aPin !== bPin) return bPin - aPin;
+        if (aPin && bPin && a.pinnedAt !== b.pinnedAt) return b.pinnedAt - a.pinnedAt;
+        return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+    });
+
+    if (!unifiedFeed.length) {
         container.innerHTML = `
                     <div class="py-12 text-center space-y-2">
                         <div class="w-10 h-10 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
@@ -8603,7 +8771,14 @@ function renderInformasiSection() {
         return;
     }
 
-    container.innerHTML = filtered.map(item => {
+    container.innerHTML = unifiedFeed.map(entry => {
+        const isPinned = entry.pinnedAt > 0;
+        if (entry.kind === 'form') {
+            return typeof buildBerandaFormSePostCardHtml === 'function'
+                ? buildBerandaFormSePostCardHtml(entry.form, isPinned)
+                : '';
+        }
+        const item = entry.item;
         ensureInfoSocialState(item);
         const catStyle = INFO_CATEGORY_BADGE[item.kategori] || 'bg-gray-100 text-gray-700';
         const audLabel = item.audiensAll ? 'Semua Karyawan' : (item.audiens && item.audiens.length ? item.audiens.join(', ') : '-');
@@ -8643,8 +8818,14 @@ function renderInformasiSection() {
 
         const photosHtml = buildInformasiPhotosGalleryHtml(item, false);
         const isPendingSync = Boolean(item._pendingSync || Number(item.id) >= 1e12);
-        const adminBadgesRowHtml = (isAdmin || isPendingSync) ? `
+        const adminBadgesRowHtml = (isAdmin || isPendingSync || isPinned) ? `
                                         <div class="flex flex-wrap items-center gap-1 mt-1">
+                                            ${isPinned ? `
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase tracking-wide bg-amber-50 text-amber-700 border border-amber-200/90">
+                                                    <i class="fa-solid fa-thumbtack text-[6.5px]"></i>
+                                                    <span>Disematkan</span>
+                                                </span>
+                                            ` : ''}
                                             ${isAdmin ? `
                                                 <span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold tracking-wide ${catStyle}">${escapeHtml(item.kategori)}</span>
                                                 <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-medium bg-gray-100 text-gray-600">
@@ -8693,18 +8874,40 @@ function renderInformasiSection() {
                                         ${adminBadgesRowHtml}
                                     </div>
 
-                                    <div class="flex items-center gap-0.5 shrink-0">
-                                        ${canEdit ? `
-                                            <button type="button" onclick="openInformasiModal(${item.id})" class="w-5 h-5 rounded-full hover:bg-gray-100 text-gray-400 hover:text-teal-700 inline-flex items-center justify-center transition-colors" title="Edit Informasi">
-                                                <i class="fa-solid fa-pen-to-square text-[9px]"></i>
+                                    ${(isAdmin || canEdit) ? `
+                                        <div class="relative shrink-0" data-beranda-post-menu-wrap>
+                                            <button type="button" onclick="toggleBerandaPostMenu('beranda-menu-info-${Number(item.id)}', event)"
+                                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                                title="Menu Opsi Postingan">
+                                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
                                             </button>
-                                        ` : ''}
-                                        ${isAdmin ? `
-                                            <button type="button" onclick="confirmDeleteInformasi(${item.id})" class="w-5 h-5 rounded-full hover:bg-red-50 text-gray-400 hover:text-red-600 inline-flex items-center justify-center transition-colors" title="Hapus Informasi (Khusus Admin)">
-                                                <i class="fa-solid fa-trash-can text-[9px]"></i>
-                                            </button>
-                                        ` : ''}
-                                    </div>
+                                            <div id="beranda-menu-info-${Number(item.id)}" data-beranda-post-menu
+                                                class="hidden absolute right-0 top-full mt-1 w-44 rounded-xl bg-white border border-gray-200 shadow-xl py-1 z-40">
+                                                ${isAdmin ? `
+                                                    <button type="button" onclick="closeAllBerandaPostMenus(); toggleBerandaPin('info::${Number(item.id)}')"
+                                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold ${isPinned ? 'text-amber-600' : 'text-gray-700'} hover:bg-gray-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                                        <i class="fa-solid fa-thumbtack text-[10px] w-3.5 text-center ${isPinned ? 'text-amber-500' : 'text-gray-400'}"></i>
+                                                        <span>${isPinned ? 'Lepas Sematan' : 'Sematkan ke Atas'}</span>
+                                                    </button>
+                                                ` : ''}
+                                                ${canEdit ? `
+                                                    <button type="button" onclick="closeAllBerandaPostMenus(); openInformasiModal(${item.id})"
+                                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                                        <i class="fa-solid fa-pen-to-square text-[10px] w-3.5 text-center text-teal-600"></i>
+                                                        <span>Edit Postingan</span>
+                                                    </button>
+                                                ` : ''}
+                                                ${isAdmin ? `
+                                                    <div class="my-1 border-t border-gray-100"></div>
+                                                    <button type="button" onclick="closeAllBerandaPostMenus(); confirmDeleteInformasi(${item.id})"
+                                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                                        <i class="fa-solid fa-trash-can text-[10px] w-3.5 text-center"></i>
+                                                        <span>Hapus Postingan</span>
+                                                    </button>
+                                                ` : ''}
+                                            </div>
+                                        </div>
+                                    ` : ''}
                                 </div>
 
                                 <!-- Konten Postingan (Proporsional & Kompak; clamp 9 baris + Selengkapnya...) -->
@@ -9838,6 +10041,13 @@ function hydrateDocumentLinkAndPermitRecords(cfgRows) {
         const key = String(r?.submenu_key || '').trim();
         const rawJson = String(r?.pic_nama || '').trim();
         if (!key || !rawJson) return;
+
+        if (key === '__cfg_beranda_pins_v1') {
+            if (typeof hydrateBerandaPinsFromConfigRow === 'function') {
+                hydrateBerandaPinsFromConfigRow(rawJson);
+            }
+            return;
+        }
 
         if (key === '__cfg_doc_links_v1') {
             try {

@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS public.form_se (
     kategori TEXT DEFAULT 'Pengambilan Barang',
     status TEXT NOT NULL DEFAULT 'open',        -- 'open' | 'closed'
     show_on_beranda BOOLEAN NOT NULL DEFAULT TRUE,
+    photo_media_code TEXT DEFAULT '',           -- Kode media registry GAS (Google Drive)
+    photo_url TEXT DEFAULT '',                  -- URL preview foto lampiran Form SE
+    photo_drive_file_id TEXT DEFAULT '',        -- File ID Google Drive foto lampiran
+    photo_name TEXT DEFAULT '',                 -- Nama file foto lampiran
     created_by TEXT DEFAULT '',
     created_by_nrp TEXT DEFAULT '',
     updated_by TEXT DEFAULT '',
@@ -53,6 +57,12 @@ ALTER TABLE public.form_se_items ADD COLUMN IF NOT EXISTS evidence_url TEXT DEFA
 ALTER TABLE public.form_se_items ADD COLUMN IF NOT EXISTS evidence_drive_url TEXT DEFAULT '';
 ALTER TABLE public.form_se_items ADD COLUMN IF NOT EXISTS evidence_file_id TEXT DEFAULT '';
 ALTER TABLE public.form_se_items ADD COLUMN IF NOT EXISTS evidence_media_code TEXT DEFAULT '';
+
+-- Pastikan kolom foto lampiran Form SE tersedia bagi database yang sudah menjalankan versi SQL sebelumnya
+ALTER TABLE public.form_se ADD COLUMN IF NOT EXISTS photo_media_code TEXT DEFAULT '';
+ALTER TABLE public.form_se ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT '';
+ALTER TABLE public.form_se ADD COLUMN IF NOT EXISTS photo_drive_file_id TEXT DEFAULT '';
+ALTER TABLE public.form_se ADD COLUMN IF NOT EXISTS photo_name TEXT DEFAULT '';
 
 -- 3. Aktifkan RLS dengan policy akses aplikasi (konsisten dengan tabel operasional PANTAU SE)
 ALTER TABLE public.form_se ENABLE ROW LEVEL SECURITY;

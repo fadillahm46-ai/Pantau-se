@@ -1225,6 +1225,28 @@ async function pushDocLinksConfigToSupabase(configObj) {
     return { ok: false, error: lastErr };
 }
 
+async function pushBerandaPinsToSupabase(pinsArray) {
+    if (!isSupabaseConfigured()) return null;
+    const actorName = (typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor()?.nama : '') || 'Admin SE';
+    const row = {
+        submenu_key: '__cfg_beranda_pins_v1',
+        pic_nrp: 'v1',
+        pic_nama: JSON.stringify(Array.isArray(pinsArray) ? pinsArray : []),
+        updated_by: actorName,
+        updated_at: new Date().toISOString()
+    };
+    try {
+        await supabaseUpsert('roster_pic', [row], 'submenu_key', { returnData: false });
+        emitPantauRealtimeBroadcast('roster_pic', 'UPSERT', row);
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal menyinkronkan PIN Beranda ke Supabase:', err);
+        return null;
+    }
+}
+window.pushBerandaPinsToSupabase = pushBerandaPinsToSupabase;
+
 async function pushPermitSubmissionToSupabase(subKey, subObj) {
     if (!isSupabaseConfigured() || !subKey || !subObj) return null;
     const cleanObj = { ...subObj };

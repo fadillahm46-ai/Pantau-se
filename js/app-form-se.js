@@ -437,6 +437,10 @@ function normalizeFormSeHeaderRow(r) {
         kategori: String(r.kategori || 'Pengambilan Barang').trim(),
         status: String(r.status || 'open').toLowerCase() === 'closed' ? 'closed' : 'open',
         show_on_beranda: r.show_on_beranda !== false,
+        photo_media_code: String(r.photo_media_code || '').trim(),
+        photo_url: String(r.photo_url || '').trim(),
+        photo_drive_file_id: String(r.photo_drive_file_id || '').trim(),
+        photo_name: String(r.photo_name || '').trim(),
         created_by: String(r.created_by || '').trim(),
         created_by_nrp: String(r.created_by_nrp || '').trim(),
         updated_by: String(r.updated_by || '').trim(),
@@ -926,26 +930,32 @@ window.closeFormSeDetailView = closeFormSeDetailView;
  * INTEGRASI BERANDA — KARTU FORM SE OTOMATIS TERDAFTAR DI BERANDA
  * ===================================================================== */
 
-function renderBerandaFormSeCards(queryFilter = '') {
-    ensureFormSeLoaded();
-    const listContainer = document.getElementById('informasi-list-container');
-    if (!listContainer || !listContainer.parentNode) return;
-
-    let host = document.getElementById('beranda-form-se-host');
-    if (!host) {
-        host = document.createElement('div');
-        host.id = 'beranda-form-se-host';
-        host.className = 'space-y-2.5 mb-3';
-        listContainer.parentNode.insertBefore(host, listContainer);
+function getFormSeWitaDateIso(isoStr) {
+    if (!isoStr) return '';
+    try {
+        const dt = new Date(isoStr);
+        if (isNaN(dt.getTime())) return '';
+        const wita = new Date(dt.getTime() + (8 * 60 * 60 * 1000));
+        const y = wita.getUTCFullYear();
+        const m = String(wita.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(wita.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    } catch (_) {
+        return '';
     }
+}
 
+function getBerandaFormSeCandidates(queryFilter = '', dateFilter = '') {
+    ensureFormSeLoaded();
     const isAdmin = isFormSeAdmin();
     const actor = getFormSeLoginActor();
     const q = String(queryFilter || '').trim().toLowerCase();
+    const dFilter = String(dateFilter || '').trim();
 
-    const candidates = formSeState.filter(f => {
+    return formSeState.filter(f => {
         if (!f.show_on_beranda) return false;
-        if (!isAdmin && f.status !== 'open') return false;
+        if (f.status !== 'open') return false;
+        if (dFilter && getFormSeWitaDateIso(f.created_at) !== dFilter) return false;
         const stats = getFormSeStats(f.id);
         if (!isAdmin && stats.belum === 0) return false;
         if (!q) return true;
@@ -959,81 +969,132 @@ function renderBerandaFormSeCards(queryFilter = '') {
             `${it.recipient_nama} ${it.recipient_nrp} ${it.item_note}`.toLowerCase().includes(q)
         );
     });
+}
+window.getBerandaFormSeCandidates = getBerandaFormSeCandidates;
 
-    if (!candidates.length) {
-        host.innerHTML = '';
-        host.classList.add('hidden');
-        return;
-    }
+function buildBerandaFormSePostCardHtml(f, isPinned = false) {
+    if (!f) return '';
+    const isAdmin = isFormSeAdmin();
+    const actor = getFormSeLoginActor();
+    const stats = getFormSeStats(f.id);
+    const isActorInList = isAdmin || stats.items.some(it =>
+        isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+    );
+    const myPending = !isAdmin && stats.items.some(it =>
+        it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+    );
+    const idSafe = escapeJsString(f.id);
+    const authorName = String(f.created_by || 'Admin SE').trim() || 'Admin SE';
+    const authorInitials = typeof getInfoAuthorInitials === 'function'
+        ? getInfoAuthorInitials(authorName)
+        : authorName.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
+    const createdLabel = f.created_at ? formatFormSeTimestampWita(f.created_at) : '';
 
-    host.classList.remove('hidden');
+    return `
+        <article id="beranda-form-se-${escapeHtml(f.id)}" class="form-se-beranda-card px-3.5 sm:px-5 py-3 bg-white hover:bg-gray-50/40 transition-colors">
+            <div class="flex items-start gap-2.5 max-w-4xl">
+                <!-- Kolom Kiri: Avatar Penulis -->
+                <div class="w-7 shrink-0 flex flex-col items-center self-stretch">
+                    <div class="relative w-7 h-7 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-[9px] shadow-xs shrink-0">
+                        ${escapeHtml(authorInitials || 'AS')}
+                        <span class="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white" title="Form SE Aktif"></span>
+                    </div>
+                </div>
 
-    const cardsHtml = candidates.map(f => {
-        const stats = getFormSeStats(f.id);
-        const isActorInList = isAdmin || stats.items.some(it =>
-            isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-        );
-        const myPending = !isAdmin && stats.items.some(it =>
-            it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-        );
-        const idSafe = escapeJsString(f.id);
-        const isClosed = f.status === 'closed';
-
-        return `
-            <div class="form-se-beranda-card rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs transition-all hover:border-teal-300">
-                <div class="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="min-w-0 flex-1 space-y-1">
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide bg-teal-50 text-teal-700 border border-teal-200/80">
-                                <i class="fa-solid fa-file-signature text-[8px]"></i>
-                                <span>Form SE</span>
-                            </span>
-                            ${f.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-100 text-gray-700">${escapeHtml(f.nama_barang)}</span>` : ''}
-                            ${myPending ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Nama Anda Terdaftar</span>` : ''}
-                            ${isClosed ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-gray-200 text-gray-600">Ditutup</span>` : ''}
+                <!-- Kolom Kanan: Header Postingan, Badge, Konten, & Aksi -->
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1">
+                                <span class="text-[10px] font-bold text-gray-900 leading-none">${escapeHtml(authorName)}</span>
+                                <i class="fa-solid fa-circle-check text-teal-600 text-[8.5px]" title="Resmi Support Equipment"></i>
+                                ${createdLabel ? `<span class="text-[8.5px] text-gray-400 leading-none">${escapeHtml(createdLabel)}</span>` : ''}
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1 mt-1">
+                                ${isPinned ? `
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase tracking-wide bg-amber-50 text-amber-700 border border-amber-200/90">
+                                        <i class="fa-solid fa-thumbtack text-[6.5px]"></i>
+                                        <span>Disematkan</span>
+                                    </span>
+                                ` : ''}
+                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase tracking-wide bg-teal-50 text-teal-700 border border-teal-200/80">
+                                    <i class="fa-solid fa-file-signature text-[6.5px]"></i>
+                                    <span>Form SE</span>
+                                </span>
+                                ${f.nama_barang ? `<span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase bg-gray-100 text-gray-600">${escapeHtml(f.nama_barang)}</span>` : ''}
+                                ${myPending ? `<span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold bg-amber-100 text-amber-800 border border-amber-200">Nama Anda Terdaftar</span>` : ''}
+                            </div>
                         </div>
-                        <h4 class="text-[13px] font-bold text-gray-900 leading-snug truncate">${escapeHtml(f.judul)}</h4>
-                        ${f.deskripsi ? `<p class="text-[11px] text-gray-500 line-clamp-2">${escapeHtml(f.deskripsi)}</p>` : ''}
-                        <div class="flex flex-wrap items-center gap-3 pt-0.5 text-[10px] text-gray-500">
+
+                        ${isAdmin ? `
+                            <div class="relative shrink-0" data-beranda-post-menu-wrap>
+                                <button type="button" onclick="if(typeof toggleBerandaPostMenu==='function') toggleBerandaPostMenu('beranda-menu-form-${idSafe}', event)"
+                                    class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                    title="Menu Opsi Form SE">
+                                    <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                                </button>
+                                <div id="beranda-menu-form-${escapeHtml(f.id)}" data-beranda-post-menu
+                                    class="hidden absolute right-0 top-full mt-1 w-44 rounded-xl bg-white border border-gray-200 shadow-xl py-1 z-40">
+                                    <button type="button" onclick="if(typeof closeAllBerandaPostMenus==='function') closeAllBerandaPostMenus(); if(typeof toggleBerandaPin==='function') toggleBerandaPin('form::${idSafe}')"
+                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold ${isPinned ? 'text-amber-600' : 'text-gray-700'} hover:bg-gray-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-thumbtack text-[10px] w-3.5 text-center ${isPinned ? 'text-amber-500' : 'text-gray-400'}"></i>
+                                        <span>${isPinned ? 'Lepas Sematan' : 'Sematkan ke Atas'}</span>
+                                    </button>
+                                    <button type="button" onclick="if(typeof closeAllBerandaPostMenus==='function') closeAllBerandaPostMenus(); openFormSeBuilderModal('${idSafe}')"
+                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-pen-to-square text-[10px] w-3.5 text-center text-teal-600"></i>
+                                        <span>Edit Form SE</span>
+                                    </button>
+                                    <button type="button" onclick="if(typeof closeAllBerandaPostMenus==='function') closeAllBerandaPostMenus(); toggleFormSeOpenStatus('${idSafe}')"
+                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-lock text-[10px] w-3.5 text-center text-amber-500"></i>
+                                        <span>Tutup / Nonaktifkan</span>
+                                    </button>
+                                    <div class="my-1 border-t border-gray-100"></div>
+                                    <button type="button" onclick="if(typeof closeAllBerandaPostMenus==='function') closeAllBerandaPostMenus(); confirmDeleteFormSe('${idSafe}')"
+                                        class="w-full px-3 py-2 text-left text-[11px] font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-trash-can text-[10px] w-3.5 text-center"></i>
+                                        <span>Hapus Form SE</span>
+                                    </button>
+                                </div>
+                            </div>
+                        ` : ''}
+                    </div>
+
+                    <h4 class="text-[11px] sm:text-[11.5px] font-bold text-gray-900 leading-snug tracking-tight mt-1.5">${escapeHtml(f.judul)}</h4>
+                    ${f.deskripsi ? `<p class="text-[10px] sm:text-[10.5px] text-gray-700 mt-0.5 leading-relaxed whitespace-pre-line break-words">${escapeHtml(f.deskripsi)}</p>` : ''}
+                    ${buildFormSeBannerPhotoHtml(f, false)}
+
+                    <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2.5 text-[10px] text-gray-500">
                             ${isAdmin
                                 ? `<span>Sudah Diambil: <strong class="text-teal-700 font-mono">${stats.sudah}/${stats.total}</strong> (${stats.pct}%)</span><span>Belum: <strong class="text-amber-600 font-mono">${stats.belum}</strong></span>`
-                                : (isActorInList
-                                    ? `<span>Tersisa belum diambil: <strong class="text-teal-700 font-mono">${stats.belum}</strong> orang</span>`
-                                    : `<span class="text-gray-400">Anda belum dapat pada form ini</span>`)
+                                : (!isActorInList ? `<span class="text-gray-400">Anda belum dapat pada form ini</span>` : '')
                             }
                         </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        ${isAdmin ? `
-                            <button type="button" onclick="openFormSeBuilderModal('${idSafe}')"
-                                title="Edit Form SE"
-                                class="px-2.5 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[11px] font-semibold transition-colors cursor-pointer">
-                                <i class="fa-solid fa-pen text-[10px]"></i>
-                            </button>
-                        ` : ''}
                         <button type="button" onclick="openFormSeById('${idSafe}')"
-                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold shadow-2xs transition-colors cursor-pointer">
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold shadow-2xs transition-colors cursor-pointer">
                             <span>${isAdmin ? 'Buka Rekap' : 'Cek & Ambil'}</span>
-                            <i class="fa-solid fa-arrow-right text-[10px]"></i>
+                            <i class="fa-solid fa-arrow-right text-[9.5px]"></i>
                         </button>
                     </div>
                 </div>
             </div>
-        `;
-    }).join('');
-
-    host.innerHTML = `
-        <div class="flex items-center justify-between gap-2 px-1">
-            <div class="flex items-center gap-1.5">
-                <i class="fa-solid fa-file-signature text-teal-600 text-[11px]"></i>
-                <span class="text-[10.5px] font-bold uppercase tracking-wider text-gray-500">Form SE Aktif (${candidates.length})</span>
-            </div>
-            <div class="flex items-center gap-2">
-                ${isAdmin ? `<button type="button" onclick="openFormSeBuilderModal(null)" class="text-[10.5px] font-semibold text-teal-600 hover:text-teal-700 cursor-pointer">+ Tambah Form</button><button type="button" onclick="navigateTo('form-se')" class="text-[10.5px] font-semibold text-gray-500 hover:text-gray-800 cursor-pointer">Lihat Semua</button>` : ''}
-            </div>
-        </div>
-        <div class="space-y-2">${cardsHtml}</div>
+        </article>
     `;
+}
+window.buildBerandaFormSePostCardHtml = buildBerandaFormSePostCardHtml;
+
+function renderBerandaFormSeCards() {
+    // Sembunyikan container terpisah lama; Form SE kini digabung ke feed kronologis Beranda (renderInformasiSection)
+    const oldHost = document.getElementById('beranda-form-se-host');
+    if (oldHost) {
+        oldHost.innerHTML = '';
+        oldHost.classList.add('hidden');
+    }
+    if (!window._pantauInsideRenderInfoFeed && typeof renderInformasiSection === 'function') {
+        renderInformasiSection();
+    }
 }
 window.renderBerandaFormSeCards = renderBerandaFormSeCards;
 
@@ -1313,10 +1374,15 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
         isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
     );
 
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+    const effectiveAdminStatusFilter = (isAdmin && isMobileViewport && formSeDetailStatusFilter === 'all')
+        ? 'belum'
+        : formSeDetailStatusFilter;
+    const effectiveManpowerStatusFilter = formSeDetailStatusFilter === 'sudah' ? 'sudah' : 'belum';
+
     let visibleItems = isActorInList ? stats.items.filter(it => {
-        // Manpower HANYA melihat barang yang BELUM diambil (yang sudah diambil otomatis hilang!)
-        if (!isAdmin && it.status === 'sudah') return false;
-        if (isAdmin && formSeDetailStatusFilter !== 'all' && it.status !== formSeDetailStatusFilter) return false;
+        if (!isAdmin && it.status !== effectiveManpowerStatusFilter) return false;
+        if (isAdmin && effectiveAdminStatusFilter !== 'all' && it.status !== effectiveAdminStatusFilter) return false;
         if (!q) return true;
         const sh = getShiftInfo(it);
         return `${it.recipient_nama} ${it.recipient_nrp} ${it.recipient_jabatan} ${it.item_note} ${it.taken_by_name} ${it.taken_by_nrp} ${sh.label} ${sh.searchText}`.toLowerCase().includes(q);
@@ -1401,10 +1467,18 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
         `;
     } else if (!visibleItems.length) {
         const emptyTitle = !isAdmin
-            ? (stats.belum === 0
-                ? 'Semua barang pada form ini sudah diambil'
-                : (q ? `Nama atau NRP "${formSeDetailSearch}" tidak ditemukan pada daftar belum diambil` : 'Tidak ada daftar barang yang tersisa'))
-            : (q ? `Tidak ada data yang cocok untuk "${formSeDetailSearch}"` : 'Belum ada daftar nama penerima pada form ini');
+            ? (effectiveManpowerStatusFilter === 'sudah'
+                ? (q ? `Nama atau NRP "${formSeDetailSearch}" tidak ditemukan pada daftar sudah diambil` : 'Belum ada data barang yang sudah diambil')
+                : (stats.belum === 0
+                    ? 'Semua barang pada form ini sudah diambil'
+                    : (q ? `Nama atau NRP "${formSeDetailSearch}" tidak ditemukan pada daftar belum diambil` : 'Tidak ada daftar barang yang tersisa')))
+            : (q
+                ? `Tidak ada data yang cocok untuk "${formSeDetailSearch}"`
+                : (effectiveAdminStatusFilter === 'sudah'
+                    ? 'Belum ada penerima yang sudah mengambil'
+                    : (effectiveAdminStatusFilter === 'belum' && stats.total > 0
+                        ? 'Semua penerima pada form ini sudah mengambil'
+                        : 'Belum ada daftar nama penerima pada form ini')));
         listBodyHtml = `
             <div class="py-12 px-5 text-center space-y-2">
                 <div class="w-10 h-10 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
@@ -1421,8 +1495,67 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
             if (formSeDetailSortState.column === col && formSeDetailSortState.direction === 'desc') return 'fa-sort-down text-teal-600';
             return 'fa-sort text-gray-300';
         };
+        const adminMobileCardsHtml = `
+            <div class="md:hidden divide-y divide-gray-100">
+                ${visibleItems.map((it) => {
+                    const itemIdSafe = escapeJsString(it.id);
+                    const isTaken = it.status === 'sudah';
+                    const shiftInfo = getShiftInfo(it);
+                    const evUrl = String(it.evidence_url || it.evidence_drive_url || '').trim();
+                    const noteText = it.item_note || formObj.nama_barang || '';
+                    const takenDetailHtml = isTaken
+                        ? `
+                            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold ${it.is_taken_by_other && it.taken_by_name ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+                                    <i class="fa-solid ${it.is_taken_by_other && it.taken_by_name ? 'fa-user-check' : 'fa-check'} text-[8.5px]"></i>
+                                    <span>${it.is_taken_by_other && it.taken_by_name ? 'Diambil ' + escapeHtml(it.taken_by_name) : 'Sudah Diambil'}</span>
+                                </span>
+                                ${it.taken_at ? `<span class="text-[9.5px] text-gray-400 font-mono">${escapeHtml(formatFormSeTimestampWita(it.taken_at))}</span>` : ''}
+                                ${evUrl ? `<button type="button" onclick="openFormSeEvidenceLightbox('${itemIdSafe}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-[9.5px] font-semibold cursor-pointer"><i class="fa-solid fa-image text-[9px]"></i><span>Eviden</span></button>` : ''}
+                            </div>
+                        `
+                        : '';
+                    return `
+                        <div class="px-4 py-3 flex items-center justify-between gap-3 hover:bg-gray-50/70 transition-colors">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    ${isTaken
+                                        ? `<button type="button" onclick="openFormSeTakenDetailModal('${itemIdSafe}')" title="Klik untuk lihat detail &amp; eviden foto" class="text-[13px] font-bold text-gray-900 hover:text-teal-600 hover:underline truncate text-left cursor-pointer">${escapeHtml(it.recipient_nama)}</button>`
+                                        : `<p class="text-[13px] font-bold text-gray-900 truncate">${escapeHtml(it.recipient_nama)}</p>`
+                                    }
+                                    ${!shiftInfo.isEmpty ? `<span title="${escapeHtml(shiftInfo.tooltip)}" class="text-[10.5px] font-bold ${shiftInfo.badgeClass}">• ${escapeHtml(shiftInfo.label)}</span>` : ''}
+                                </div>
+                                <p class="text-[10.5px] text-gray-500 font-mono mt-0.5 truncate">
+                                    ${escapeHtml(it.recipient_nrp || '-')}${it.recipient_jabatan ? ' • ' + escapeHtml(it.recipient_jabatan) : ''}
+                                </p>
+                                ${noteText ? `<p class="text-[11px] text-teal-700 font-medium mt-0.5">${escapeHtml(noteText)}</p>` : ''}
+                                ${takenDetailHtml}
+                            </div>
+                            <div class="inline-flex items-center gap-1.5 shrink-0">
+                                ${!isTaken ? `
+                                    <button type="button" onclick="openFormSeTakeModal('${itemIdSafe}')"
+                                        class="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-2xs transition-all cursor-pointer">
+                                        Ambil
+                                    </button>
+                                    <button type="button" onclick="confirmDeleteFormSeItem('${itemIdSafe}')" title="Hapus dari daftar"
+                                        class="w-8 h-8 rounded-xl bg-gray-100 hover:bg-red-50 text-gray-500 hover:text-red-600 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-trash-can text-[10.5px]"></i>
+                                    </button>
+                                ` : `
+                                    <button type="button" onclick="confirmResetFormSeItem('${itemIdSafe}')" title="Kembalikan ke Belum Diambil"
+                                        class="px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-gray-600 hover:text-amber-700 text-[11px] font-semibold transition-colors cursor-pointer">
+                                        Reset
+                                    </button>
+                                `}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
         listBodyHtml = `
-            <div class="overflow-x-auto">
+            ${adminMobileCardsHtml}
+            <div class="hidden md:block overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-gray-50 border-b border-gray-200 text-[10px] font-bold uppercase tracking-wide text-gray-500">
@@ -1487,7 +1620,10 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                 <tr class="hover:bg-gray-50/70 transition-colors">
                                     <td class="py-2.5 px-3 text-center font-mono text-[10.5px] text-gray-400">${idx + 1}</td>
                                     <td class="py-2.5 px-3">
-                                        <p class="font-bold text-gray-900 text-[12px]">${escapeHtml(it.recipient_nama)}</p>
+                                        ${isTaken
+                                            ? `<button type="button" onclick="openFormSeTakenDetailModal('${itemIdSafe}')" title="Klik untuk lihat detail &amp; eviden foto" class="font-bold text-gray-900 hover:text-teal-600 hover:underline text-[12px] text-left cursor-pointer">${escapeHtml(it.recipient_nama)}</button>`
+                                            : `<p class="font-bold text-gray-900 text-[12px]">${escapeHtml(it.recipient_nama)}</p>`
+                                        }
                                         <p class="text-[10px] text-gray-500 font-mono">${escapeHtml(it.recipient_nrp || '-')}${it.recipient_jabatan ? ' • ' + escapeHtml(it.recipient_jabatan) : ''}</p>
                                     </td>
                                     <td class="py-2.5 px-3 whitespace-nowrap">${shiftCellHtml}</td>
@@ -1520,18 +1656,35 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
             </div>
         `;
     } else {
-        // Tampilan Manpower: bersih seperti daftar Google Form, hanya yang belum diambil
+        // Tampilan Manpower: mendukung tab Belum (tombol Ambil) & tab Sudah (status pengambilan)
         listBodyHtml = `
             <div class="divide-y divide-gray-100">
                 ${visibleItems.map((it) => {
                     const itemIdSafe = escapeJsString(it.id);
                     const isMine = isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama);
+                    const isTaken = it.status === 'sudah';
                     const shiftInfo = getShiftInfo(it);
+                    const evUrl = String(it.evidence_url || it.evidence_drive_url || '').trim();
+                    const takenDetailHtml = isTaken
+                        ? `
+                            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold ${it.is_taken_by_other && it.taken_by_name ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
+                                    <i class="fa-solid ${it.is_taken_by_other && it.taken_by_name ? 'fa-user-check' : 'fa-check'} text-[8.5px]"></i>
+                                    <span>${it.is_taken_by_other && it.taken_by_name ? 'Diambil ' + escapeHtml(it.taken_by_name) : 'Sudah Diambil'}</span>
+                                </span>
+                                ${it.taken_at ? `<span class="text-[9.5px] text-gray-400 font-mono">${escapeHtml(formatFormSeTimestampWita(it.taken_at))}</span>` : ''}
+                                ${evUrl ? `<button type="button" onclick="openFormSeEvidenceLightbox('${itemIdSafe}')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-[9.5px] font-semibold cursor-pointer"><i class="fa-solid fa-image text-[9px]"></i><span>Eviden</span></button>` : ''}
+                            </div>
+                        `
+                        : '';
                     return `
                         <div class="px-4 py-3 flex items-center justify-between gap-3 ${isMine ? 'bg-teal-50/45' : 'hover:bg-gray-50/70'} transition-colors">
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-1.5">
-                                    <p class="text-[13px] font-bold text-gray-900 truncate">${escapeHtml(it.recipient_nama)}</p>
+                                    ${isTaken
+                                        ? `<button type="button" onclick="openFormSeTakenDetailModal('${itemIdSafe}')" title="Klik untuk lihat detail &amp; eviden foto" class="text-[13px] font-bold text-gray-900 hover:text-teal-600 hover:underline truncate text-left cursor-pointer">${escapeHtml(it.recipient_nama)}</button>`
+                                        : `<p class="text-[13px] font-bold text-gray-900 truncate">${escapeHtml(it.recipient_nama)}</p>`
+                                    }
                                     ${isMine ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-teal-600 text-white">Nama Anda</span>` : ''}
                                     ${!shiftInfo.isEmpty ? `<span title="${escapeHtml(shiftInfo.tooltip)}" class="text-[10.5px] font-bold ${shiftInfo.badgeClass}">• ${escapeHtml(shiftInfo.label)}</span>` : ''}
                                 </div>
@@ -1539,11 +1692,14 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                     ${escapeHtml(it.recipient_nrp || '-')}${it.recipient_jabatan ? ' • ' + escapeHtml(it.recipient_jabatan) : ''}
                                 </p>
                                 ${it.item_note ? `<p class="text-[11px] text-teal-700 font-medium mt-0.5">${escapeHtml(it.item_note)}</p>` : ''}
+                                ${takenDetailHtml}
                             </div>
-                            <button type="button" ${isClosed ? 'disabled' : `onclick="openFormSeTakeModal('${itemIdSafe}')"`}
-                                class="px-4 py-2 rounded-xl text-xs font-bold shrink-0 transition-all ${isClosed ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-2xs cursor-pointer'}">
-                                Ambil
-                            </button>
+                            ${!isTaken ? `
+                                <button type="button" ${isClosed ? 'disabled' : `onclick="openFormSeTakeModal('${itemIdSafe}')"`}
+                                    class="px-4 py-2 rounded-xl text-xs font-bold shrink-0 transition-all ${isClosed ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-2xs cursor-pointer'}">
+                                    Ambil
+                                </button>
+                            ` : ''}
                         </div>
                     `;
                 }).join('')}
@@ -1552,33 +1708,29 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
     }
 
     host.innerHTML = `
-        <div class="flex items-center justify-between gap-2">
+        <div class="hidden lg:flex items-center justify-between gap-2">
             <button type="button" onclick="${isAdmin ? 'closeFormSeDetailView()' : "navigateTo('informasi')"}"
-                class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
                 <i class="fa-solid fa-arrow-left text-[10px]"></i>
                 <span>${isAdmin ? 'Daftar Form SE' : 'Beranda'}</span>
-            </button>
-            <button type="button" onclick="pullFormSeFromSupabase(true, false)"
-                class="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors cursor-pointer">
-                <i class="fa-solid fa-arrows-rotate text-[10px]"></i>
-                <span>Refresh</span>
             </button>
         </div>
 
         <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
             <div class="p-4 sm:p-5 space-y-2.5">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div class="min-w-0 flex-1">
+                <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+                    <div class="min-w-0 flex-1 w-full md:w-auto">
                         <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Form Ditutup' : 'Form Aktif'}</span>
-                            ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(formObj.nama_barang)}</span>` : ''}
-                            ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase whitespace-nowrap ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Form Ditutup' : 'Form Aktif'}</span>
+                            ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(formObj.nama_barang)}</span>` : ''}
+                            ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
                         </div>
-                        <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug">${escapeHtml(formObj.judul)}</h2>
-                        ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed">${escapeHtml(formObj.deskripsi)}</p>` : ''}
+                        <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
+                        ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
+                        ${buildFormSeBannerPhotoHtml(formObj, true)}
                     </div>
                     ${isAdmin ? `
-                        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <div class="flex flex-wrap items-center gap-1.5 shrink-0 pt-2 border-t border-gray-100 md:pt-0 md:border-t-0">
                             <button type="button" onclick="openFormSeBuilderModal('${idSafe}')"
                                 class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
                                 <i class="fa-solid fa-pen text-[10px]"></i>
@@ -1601,15 +1753,7 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                         </div>
                     ` : ''}
                 </div>
-                ${!isAdmin ? `
-                    <div class="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span class="text-gray-500">Login sebagai: <strong class="text-gray-900">${escapeHtml(actor.nama)}</strong>${actor.nrp ? ` <span class="font-mono text-gray-400">(${escapeHtml(actor.nrp)})</span>` : ''}</span>
-                        ${isActorInList
-                            ? `<span class="text-gray-500">Belum diambil: <strong class="font-mono text-teal-700">${stats.belum}</strong> orang</span>`
-                            : `<span class="text-amber-600 font-semibold">Status: Belum dapat</span>`
-                        }
-                    </div>
-                ` : ''}
+
             </div>
         </div>
 
@@ -1634,14 +1778,29 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                         </button>
                     ` : ''}
                     ${isAdmin ? `
-                        <div class="inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
+                        <div class="fse-status-tab-bar grid grid-cols-2 md:hidden items-center p-1 rounded-xl bg-gray-100 shrink-0">
+                            ${['belum', 'sudah'].map(st => {
+                                const lbl = st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`;
+                                const act = effectiveAdminStatusFilter === st;
+                                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1.5 rounded-lg text-[11px] text-center transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
+                            }).join('')}
+                        </div>
+                        <div class="fse-status-tab-bar hidden md:inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
                             ${['all', 'belum', 'sudah'].map(st => {
                                 const lbl = st === 'all' ? `Semua (${stats.total})` : (st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`);
                                 const act = formSeDetailStatusFilter === st;
                                 return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1 rounded-lg text-[10.5px] transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
                             }).join('')}
                         </div>
-                    ` : ''}
+                    ` : `
+                        <div class="fse-status-tab-bar grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl bg-gray-100 shrink-0">
+                            ${['belum', 'sudah'].map(st => {
+                                const lbl = st === 'belum' ? `Belum (${stats.belum})` : `Sudah (${stats.sudah})`;
+                                const act = effectiveManpowerStatusFilter === st;
+                                return `<button type="button" onclick="setFormSeDetailStatusFilter('${st}')" class="px-2.5 py-1.5 rounded-lg text-[11px] text-center transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${lbl}</button>`;
+                            }).join('')}
+                        </div>
+                    `}
                 </div>
             ` : ''}
             ${listBodyHtml}
@@ -1671,7 +1830,84 @@ window.setFormSeDetailStatusFilter = setFormSeDetailStatusFilter;
  * MODAL KONFIRMASI AMBIL BARANG (SESUAI LOGIN ATAU DIAMBILKAN VIA NRP)
  * ===================================================================== */
 
-function compressFormSeEvidencePhoto(file, maxSide = 1440, quality = 0.8) {
+function formatFormSeWatermarkTimestampWita(dateObj = new Date()) {
+    try {
+        const wita = new Date(dateObj.getTime() + (8 * 60 * 60 * 1000));
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        const dd = String(wita.getUTCDate()).padStart(2, '0');
+        const mm = months[wita.getUTCMonth()] || 'Jan';
+        const yyyy = wita.getUTCFullYear();
+        const hh = String(wita.getUTCHours()).padStart(2, '0');
+        const mi = String(wita.getUTCMinutes()).padStart(2, '0');
+        const ss = String(wita.getUTCSeconds()).padStart(2, '0');
+        return `${dd} ${mm} ${yyyy} • ${hh}:${mi}:${ss} WITA`;
+    } catch (_) {
+        return new Date().toLocaleString('id-ID');
+    }
+}
+
+function drawFormSeTimestampWatermark(ctx, w, h, meta = {}) {
+    const line1 = formatFormSeWatermarkTimestampWita(new Date());
+    const recName = String(meta?.recipientNama || '').trim();
+    const line2 = recName ? `PANTAU SE • ${recName}` : 'PANTAU SE';
+
+    const baseSide = Math.min(w, h);
+    const fontSize1 = Math.max(14, Math.min(34, Math.round(baseSide * 0.032)));
+    const fontSize2 = Math.max(11, Math.min(24, Math.round(fontSize1 * 0.76)));
+    const padX = Math.max(10, Math.round(fontSize1 * 0.65));
+    const padY = Math.max(8, Math.round(fontSize1 * 0.5));
+    const gapY = Math.max(4, Math.round(fontSize1 * 0.25));
+    const margin = Math.max(12, Math.round(baseSide * 0.025));
+
+    ctx.save();
+    ctx.textBaseline = 'top';
+
+    ctx.font = `700 ${fontSize1}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+    const w1 = ctx.measureText(line1).width;
+    ctx.font = `600 ${fontSize2}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+    const w2 = ctx.measureText(line2).width;
+
+    const maxTextW = Math.max(w1, w2);
+    const boxW = Math.min(w - margin * 2, Math.ceil(maxTextW + padX * 2));
+    const boxH = Math.ceil(padY * 2 + fontSize1 + gapY + fontSize2);
+    const x = margin;
+    const y = Math.max(margin, h - boxH - margin);
+    const radius = Math.max(8, Math.round(fontSize1 * 0.45));
+
+    // Kotak gelap semi-transparan di pojok kiri bawah agar teks selalu terbaca jelas
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + boxW - radius, y);
+    ctx.quadraticCurveTo(x + boxW, y, x + boxW, y + radius);
+    ctx.lineTo(x + boxW, y + boxH - radius);
+    ctx.quadraticCurveTo(x + boxW, y + boxH, x + boxW - radius, y + boxH);
+    ctx.lineTo(x + radius, y + boxH);
+    ctx.quadraticCurveTo(x, y + boxH, x, y + boxH - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(10, 12, 16, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, Math.round(baseSide * 0.0018));
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.stroke();
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 1;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `700 ${fontSize1}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+    ctx.fillText(line1, x + padX, y + padY, boxW - padX * 2);
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+    ctx.font = `600 ${fontSize2}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+    ctx.fillText(line2, x + padX, y + padY + fontSize1 + gapY, boxW - padX * 2);
+    ctx.restore();
+}
+
+function compressFormSeEvidencePhoto(file, maxSide = 1440, quality = 0.82, watermarkMeta = null) {
     return new Promise((resolve, reject) => {
         if (!file || !String(file.type || '').startsWith('image/')) {
             reject(new Error('File harus berupa gambar (JPG/PNG/WEBP).'));
@@ -1701,6 +1937,8 @@ function compressFormSeEvidencePhoto(file, maxSide = 1440, quality = 0.8) {
                 ctx.fillStyle = '#FFFFFF';
                 ctx.fillRect(0, 0, w, h);
                 ctx.drawImage(img, 0, 0, w, h);
+                // Otomatis tempel timestamp WITA di pojok kiri bawah (baik kamera maupun galeri)
+                drawFormSeTimestampWatermark(ctx, w, h, watermarkMeta || {});
                 const dataUrl = canvas.toDataURL('image/jpeg', quality);
                 resolve({
                     dataUrl,
@@ -1784,6 +2022,111 @@ function openFormSeEvidenceLightbox(itemId) {
 }
 window.openFormSeEvidenceLightbox = openFormSeEvidenceLightbox;
 
+function closeFormSeTakenDetailModal() {
+    const el = document.getElementById('modal-form-se-taken-detail');
+    if (el) {
+        if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
+        el.remove();
+    }
+}
+window.closeFormSeTakenDetailModal = closeFormSeTakenDetailModal;
+
+function openFormSeTakenDetailModal(itemId) {
+    ensureFormSeLoaded();
+    const item = formSeItemsState.find(it => it.id === String(itemId));
+    if (!item) return;
+    const formObj = formSeState.find(f => f.id === item.form_id);
+    closeFormSeTakenDetailModal();
+
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark ? 'linear-gradient(155deg, rgba(34, 34, 38, 0.98) 0%, rgba(22, 22, 26, 0.99) 100%)' : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const subColor = isDark ? '#A1A1AA' : '#64748B';
+    const boxBg = isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC';
+
+    const rawUrl = String(item.evidence_url || item.evidence_drive_url || '').trim();
+    const displayUrl = rawUrl
+        ? ((typeof toDisplayableMediaUrl === 'function') ? (toDisplayableMediaUrl(rawUrl, item.evidence_file_id) || rawUrl) : rawUrl)
+        : '';
+    const driveOpenUrl = String(item.evidence_drive_url || rawUrl).trim();
+    const itemIdSafe = escapeJsString(item.id);
+    const noteText = item.item_note || formObj?.nama_barang || '-';
+    const statusText = item.is_taken_by_other && item.taken_by_name
+        ? `Diambilkan oleh ${item.taken_by_name}${item.taken_by_nrp ? ' (NRP ' + item.taken_by_nrp + ')' : ''}`
+        : 'Diambil langsung oleh penerima';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-form-se-taken-detail';
+    overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+    overlay.style.cssText = `position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:${isDark ? 'rgba(8, 9, 12, 0.78)' : 'rgba(15, 23, 42, 0.50)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
+
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[460px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:460px;max-height:90vh;display:flex;flex-direction:column;background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3.5 flex items-start justify-between gap-2.5 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <div class="min-w-0">
+                    <h3 class="text-[14px] font-extrabold truncate" style="color:${titleColor};">Detail Pengambilan Barang</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color:${subColor};">${escapeHtml(formObj?.judul || 'Form SE')}</p>
+                </div>
+                <button type="button" onclick="closeFormSeTakenDetailModal()" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer shrink-0" style="background:rgba(148,163,184,0.18);color:${titleColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-3 overflow-y-auto flex-1">
+                <div class="rounded-xl p-3 space-y-1.5" style="background:${boxBg};border:1px solid ${cardBorder};">
+                    <p class="text-[13.5px] font-extrabold" style="color:${titleColor};">${escapeHtml(item.recipient_nama || '-')}</p>
+                    <p class="text-[11px] font-mono" style="color:${subColor};">${escapeHtml(item.recipient_nrp || '-')}${item.recipient_jabatan ? ' • ' + escapeHtml(item.recipient_jabatan) : ''}</p>
+                    <div class="pt-1.5 mt-1.5 space-y-1 text-[11px]" style="border-top:1px solid ${cardBorder};">
+                        <div class="flex items-center justify-between gap-2">
+                            <span style="color:${subColor};">Keterangan</span>
+                            <span class="font-bold text-teal-600">${escapeHtml(noteText)}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <span style="color:${subColor};">Status</span>
+                            <span class="font-semibold text-right" style="color:${titleColor};">${escapeHtml(statusText)}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-2">
+                            <span style="color:${subColor};">Waktu Ambil</span>
+                            <span class="font-mono font-semibold" style="color:${titleColor};">${escapeHtml(formatFormSeTimestampWita(item.taken_at))}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-bold" style="color:${titleColor};">Eviden Foto Pengambilan</span>
+                        ${displayUrl ? `
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="openFormSeEvidenceLightbox('${itemIdSafe}')" class="text-[10.5px] font-semibold text-teal-600 hover:underline cursor-pointer">Perbesar</button>
+                                <a href="${escapeHtml(driveOpenUrl)}" target="_blank" rel="noopener noreferrer" class="text-[10.5px] font-semibold text-sky-600 hover:underline">Buka Drive</a>
+                            </div>
+                        ` : ''}
+                    </div>
+                    ${displayUrl ? `
+                        <button type="button" onclick="openFormSeEvidenceLightbox('${itemIdSafe}')" title="Klik untuk memperbesar foto eviden"
+                            class="block w-full rounded-xl overflow-hidden bg-black/85 border cursor-pointer" style="border-color:${cardBorder};">
+                            <img src="${escapeHtml(displayUrl)}" alt="Eviden ${escapeHtml(item.recipient_nama)}" referrerpolicy="no-referrer"
+                                class="w-full max-h-[320px] object-contain mx-auto block">
+                        </button>
+                    ` : `
+                        <div class="rounded-xl p-5 text-center text-[11px]" style="background:${boxBg};border:1px dashed ${cardBorder};color:${subColor};">
+                            <i class="fa-regular fa-image text-lg mb-1 block opacity-60"></i>
+                            <span>Tidak ada foto eviden terlampir.</span>
+                        </div>
+                    `}
+                </div>
+            </div>
+        </div>
+    `;
+
+    const onKey = (e) => { if (e.key === 'Escape') closeFormSeTakenDetailModal(); };
+    overlay._escHandler = onKey;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeTakenDetailModal(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
+}
+window.openFormSeTakenDetailModal = openFormSeTakenDetailModal;
+
 function closeFormSeTakeModal() {
     if (_formSeTakeSubmitting) return;
     const el = document.getElementById('modal-form-se-take');
@@ -1795,7 +2138,7 @@ function closeFormSeTakeModal() {
 }
 window.closeFormSeTakeModal = closeFormSeTakeModal;
 
-function openFormSeTakeModal(itemId) {
+function openFormSeTakeModal(itemId, skipOtherConfirm = false) {
     ensureFormSeLoaded();
     const item = formSeItemsState.find(it => it.id === String(itemId));
     if (!item || item.status === 'sudah') return;
@@ -1803,6 +2146,21 @@ function openFormSeTakeModal(itemId) {
     if (!formObj) return;
     if (formObj.status === 'closed' && !isFormSeAdmin()) {
         if (typeof showToast === 'function') showToast('Form ini sudah ditutup oleh Admin.', 'info');
+        return;
+    }
+
+    // Jika mengambilkan barang atas nama orang lain, tampilkan peringatan Ya / Tidak terlebih dahulu
+    const actor = getFormSeLoginActor();
+    const isOwnItem = isFormSeSamePerson(item.recipient_nrp, item.recipient_nama, actor.nrp, actor.nama);
+    if (!skipOtherConfirm && !isOwnItem) {
+        openFormSeConfirmDialog({
+            title: 'Ambilkan Barang Orang Lain?',
+            message: `Barang ini atas nama "${item.recipient_nama}"${item.recipient_nrp ? ` (NRP ${item.recipient_nrp})` : ''}. Apakah kamu yakin mengambilkannya?`,
+            confirmLabel: 'Ya',
+            cancelLabel: 'Tidak',
+            danger: false,
+            onConfirm: () => openFormSeTakeModal(itemId, true)
+        });
         return;
     }
 
@@ -1819,6 +2177,7 @@ function openFormSeTakeModal(itemId) {
 
     const overlay = document.createElement('div');
     overlay.id = 'modal-form-se-take';
+    overlay.dataset.recipientNama = String(item.recipient_nama || '');
     overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
     overlay.style.cssText = `position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:${isDark ? 'rgba(8, 9, 12, 0.75)' : 'rgba(15, 23, 42, 0.48)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
 
@@ -1913,7 +2272,9 @@ async function handleFormSeEvidenceFileChange(inputEl) {
     if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
 
     try {
-        const compressed = await compressFormSeEvidencePhoto(file, 1440, 0.8);
+        const takeModalEl = document.getElementById('modal-form-se-take');
+        const recipientNama = takeModalEl?.dataset?.recipientNama || '';
+        const compressed = await compressFormSeEvidencePhoto(file, 1440, 0.82, { recipientNama });
         _formSePendingEvidence = compressed;
         const picker = document.getElementById('form-se-eviden-picker');
         const prevWrap = document.getElementById('form-se-eviden-preview-wrap');
@@ -2068,7 +2429,7 @@ window.confirmFormSeTakeSubmit = confirmFormSeTakeSubmit;
  * ADMIN ACTIONS: RESET, HAPUS ITEM, BUKA/TUTUP, HAPUS FORM, EXPORT CSV
  * ===================================================================== */
 
-function openFormSeConfirmDialog({ title, message, confirmLabel = 'Ya, Lanjutkan', danger = false, onConfirm }) {
+function openFormSeConfirmDialog({ title, message, confirmLabel = 'Ya, Lanjutkan', cancelLabel = 'Batal', danger = false, onConfirm }) {
     const existing = document.getElementById('modal-form-se-confirm');
     if (existing) existing.remove();
 
@@ -2097,7 +2458,7 @@ function openFormSeConfirmDialog({ title, message, confirmLabel = 'Ya, Lanjutkan
                 <p class="text-[12px] leading-relaxed" style="color:${subColor};">${escapeHtml(message)}</p>
             </div>
             <div class="px-4 py-3 flex items-center justify-end gap-2" style="border-top:1px solid ${cardBorder};">
-                <button type="button" data-confirm-cancel class="px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer" style="background:${btnCancelBg};color:${subColor};">Batal</button>
+                <button type="button" data-confirm-cancel class="px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer" style="background:${btnCancelBg};color:${subColor};">${escapeHtml(cancelLabel)}</button>
                 <button type="button" data-confirm-ok class="px-4 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-teal-600 hover:bg-teal-700'}">${escapeHtml(confirmLabel)}</button>
             </div>
         </div>
@@ -2266,6 +2627,165 @@ function closeFormSeBuilderModal(force = false) {
 }
 window.closeFormSeBuilderModal = closeFormSeBuilderModal;
 
+function resolveFormSeBannerDisplayUrl(f) {
+    if (!f) return '';
+    const rawUrl = String(f.photo_url || '').trim();
+    const fileId = String(f.photo_drive_file_id || '').trim();
+    if (!rawUrl && !fileId) return '';
+    if (typeof toDisplayableMediaUrl === 'function') {
+        return toDisplayableMediaUrl(rawUrl, fileId) || rawUrl;
+    }
+    if (rawUrl) return rawUrl;
+    return fileId ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}` : '';
+}
+
+function buildFormSeBannerPhotoHtml(f, isDetail = false) {
+    const displayUrl = resolveFormSeBannerDisplayUrl(f);
+    if (!displayUrl) return '';
+    const idSafe = escapeJsString(f.id);
+    const fileIdClean = String(f.photo_drive_file_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const fbAttr = fileIdClean
+        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1200';}"`
+        : '';
+    const maxHCls = isDetail ? 'max-h-[360px]' : 'max-h-[400px]';
+    return `
+        <div class="mt-2">
+            <button type="button" onclick="openFormSeBannerPhotoLightbox('${idSafe}')"
+                class="block w-full sm:w-auto max-w-full rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 hover:opacity-95 transition-opacity text-left cursor-pointer"
+                title="Klik untuk memperbesar foto">
+                <img src="${escapeHtml(displayUrl)}" alt="${escapeHtml(f.photo_name || f.judul || 'Foto Form SE')}" loading="lazy"
+                    referrerpolicy="no-referrer" ${fbAttr}
+                    class="w-full sm:w-auto max-w-full ${maxHCls} object-contain bg-gray-50 block">
+            </button>
+        </div>
+    `;
+}
+
+function closeFormSeBannerPhotoLightbox() {
+    const el = document.getElementById('modal-form-se-banner-lightbox');
+    if (el) {
+        if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
+        el.remove();
+    }
+}
+window.closeFormSeBannerPhotoLightbox = closeFormSeBannerPhotoLightbox;
+
+function openFormSeBannerPhotoLightbox(formId) {
+    ensureFormSeLoaded();
+    const f = formSeState.find(x => x.id === String(formId));
+    if (!f) return;
+    const displayUrl = resolveFormSeBannerDisplayUrl(f);
+    if (!displayUrl) return;
+    closeFormSeBannerPhotoLightbox();
+
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark ? 'rgba(24, 24, 28, 0.98)' : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const fileIdClean = String(f.photo_drive_file_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const fbAttr = fileIdClean
+        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1200';}"`
+        : '';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'modal-form-se-banner-lightbox';
+    overlay.className = 'fixed inset-0 z-[10000] flex items-center justify-center p-4';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8, 9, 12, 0.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);';
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[720px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:720px;max-height:90vh;display:flex;flex-direction:column;background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3 flex items-center justify-between gap-3 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <h3 class="text-[13.5px] font-extrabold truncate" style="color:${titleColor};">${escapeHtml(f.judul || 'Lampiran Foto')}</h3>
+                <button type="button" onclick="closeFormSeBannerPhotoLightbox()" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style="background:rgba(148,163,184,0.18);color:${titleColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="flex-1 overflow-auto p-3 flex items-center justify-center bg-black/90 min-h-[260px]">
+                <img src="${escapeHtml(displayUrl)}" alt="${escapeHtml(f.judul || 'Foto Form SE')}" referrerpolicy="no-referrer" ${fbAttr}
+                    class="max-w-full max-h-[74vh] object-contain rounded-lg select-none">
+            </div>
+        </div>
+    `;
+    const onKey = (e) => { if (e.key === 'Escape') closeFormSeBannerPhotoLightbox(); };
+    overlay._escHandler = onKey;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeBannerPhotoLightbox(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(overlay);
+}
+window.openFormSeBannerPhotoLightbox = openFormSeBannerPhotoLightbox;
+
+function compressFormSeBannerPhoto(file, maxSide = 1440, quality = 0.84) {
+    return new Promise((resolve, reject) => {
+        if (!file || !String(file.type || '').startsWith('image/')) {
+            reject(new Error('File harus berupa gambar (JPG/PNG/WEBP).'));
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Format gambar tidak dapat diproses.'));
+            img.onload = () => {
+                let w = img.naturalWidth || img.width || 1000;
+                let h = img.naturalHeight || img.height || 1000;
+                if (w > maxSide || h > maxSide) {
+                    if (w >= h) {
+                        h = Math.max(1, Math.round((h * maxSide) / w));
+                        w = maxSide;
+                    } else {
+                        w = Math.max(1, Math.round((w * maxSide) / h));
+                        h = maxSide;
+                    }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, w, h);
+                ctx.drawImage(img, 0, 0, w, h);
+                const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                resolve({
+                    dataUrl,
+                    fileName: String(file.name || `banner_form_se_${Date.now()}.jpg`).replace(/\.[^.]+$/, '') + '.jpg',
+                    sizeBytes: Math.round((dataUrl.length * 3) / 4)
+                });
+            };
+            img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleFormSeBuilderPhotoChange(inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file || !formSeBuilderDraft) return;
+    try {
+        const compressed = await compressFormSeBannerPhoto(file, 1440, 0.84);
+        syncFormSeBuilderHeaderFromDom();
+        formSeBuilderDraft.pendingPhoto = compressed;
+        formSeBuilderDraft.removeExistingPhoto = false;
+        renderFormSeBuilderModal();
+        renderFormSeBuilderPickerBody();
+        renderFormSeBuilderItemsList();
+    } catch (err) {
+        if (typeof showToast === 'function') showToast(err?.message || 'Gagal memproses foto.', 'error');
+    } finally {
+        if (inputEl) inputEl.value = '';
+    }
+}
+window.handleFormSeBuilderPhotoChange = handleFormSeBuilderPhotoChange;
+
+function removeFormSeBuilderPhoto() {
+    if (!formSeBuilderDraft) return;
+    syncFormSeBuilderHeaderFromDom();
+    formSeBuilderDraft.pendingPhoto = null;
+    formSeBuilderDraft.removeExistingPhoto = true;
+    renderFormSeBuilderModal();
+    renderFormSeBuilderPickerBody();
+    renderFormSeBuilderItemsList();
+}
+window.removeFormSeBuilderPhoto = removeFormSeBuilderPhoto;
+
 function openFormSeBuilderModal(formId = null) {
     try {
         if (!isFormSeAdmin()) return;
@@ -2283,6 +2803,12 @@ function openFormSeBuilderModal(formId = null) {
             deskripsi: existing ? existing.deskripsi : '',
             status: existing ? existing.status : 'open',
             show_on_beranda: existing ? existing.show_on_beranda : true,
+            photo_media_code: existing ? String(existing.photo_media_code || '') : '',
+            photo_url: existing ? String(existing.photo_url || '') : '',
+            photo_drive_file_id: existing ? String(existing.photo_drive_file_id || '') : '',
+            photo_name: existing ? String(existing.photo_name || '') : '',
+            pendingPhoto: null,
+            removeExistingPhoto: false,
             items: existingItems.map(it => ({ ...it })),
             originalItemIds: existingItems.map(it => it.id)
         };
@@ -2385,6 +2911,44 @@ function renderFormSeBuilderModal() {
                         <textarea id="fse-b-deskripsi" rows="2" placeholder="Contoh: Silakan cari nama Anda dan klik Ambil saat menerima barang di Office SE."
                             class="w-full px-3 py-2 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
                             style="background:${inputBg};border:1px solid ${cardBorder};color:${titleColor};">${escapeHtml(d.deskripsi)}</textarea>
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-[10.5px] font-bold uppercase tracking-wide mb-1.5" style="color:${subColor};">Foto Lampiran (Opsional)</label>
+                        <input type="file" id="fse-b-photo-file" accept="image/*" class="hidden" onchange="handleFormSeBuilderPhotoChange(this)">
+                        ${(() => {
+                            const previewSrc = d.pendingPhoto
+                                ? d.pendingPhoto.dataUrl
+                                : (!d.removeExistingPhoto ? resolveFormSeBannerDisplayUrl(d) : '');
+                            const previewName = d.pendingPhoto
+                                ? `${d.pendingPhoto.fileName} (${Math.max(1, Math.round(d.pendingPhoto.sizeBytes / 1024))} KB)`
+                                : (d.photo_name || 'Foto terlampir (Google Drive)');
+                            if (previewSrc) {
+                                return `
+                                    <div class="rounded-xl p-2.5 flex items-center gap-3" style="background:${boxBg};border:1px solid ${cardBorder};">
+                                        <img src="${escapeHtml(previewSrc)}" alt="Preview Foto Form SE" referrerpolicy="no-referrer"
+                                            class="w-16 h-16 rounded-lg object-cover shrink-0 bg-black/20 border" style="border-color:${cardBorder};">
+                                        <div class="min-w-0 flex-1">
+                                            <p class="text-[11px] font-bold truncate" style="color:${titleColor};">${escapeHtml(previewName)}</p>
+                                            <p class="text-[10px] mt-0.5" style="color:${subColor};">${d.pendingPhoto ? 'Siap diunggah ke Google Drive (GAS) saat simpan' : 'Tersimpan di Google Drive'}</p>
+                                            <div class="flex items-center gap-2 mt-1.5">
+                                                <button type="button" onclick="document.getElementById('fse-b-photo-file')?.click()"
+                                                    class="px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-teal-600 hover:bg-teal-700 text-white cursor-pointer">Ganti Foto</button>
+                                                <button type="button" onclick="removeFormSeBuilderPhoto()"
+                                                    class="px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-red-500/15 hover:bg-red-500/25 text-red-500 cursor-pointer">Hapus</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                `;
+                            }
+                            return `
+                                <button type="button" onclick="document.getElementById('fse-b-photo-file')?.click()"
+                                    class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                    style="background:${boxBg};border:1px dashed ${cardBorder};color:${titleColor};">
+                                    <i class="fa-regular fa-image text-teal-600"></i>
+                                    <span>Lampirkan Foto</span>
+                                </button>
+                            `;
+                        })()}
                     </div>
                     <div class="sm:col-span-2">
                         <label class="inline-flex items-center gap-2 cursor-pointer select-none">
@@ -2902,6 +3466,66 @@ async function saveFormSeBuilderDraft() {
     const nowIso = new Date().toISOString();
     const existing = formSeState.find(f => f.id === formSeBuilderDraft.id);
 
+    const saveBtnPre = document.getElementById('btn-fse-builder-save');
+    const cancelBtnPre = document.getElementById('btn-fse-builder-cancel');
+    let nextPhotoCode = formSeBuilderDraft.removeExistingPhoto ? '' : String(formSeBuilderDraft.photo_media_code || '');
+    let nextPhotoUrl = formSeBuilderDraft.removeExistingPhoto ? '' : String(formSeBuilderDraft.photo_url || '');
+    let nextPhotoFileId = formSeBuilderDraft.removeExistingPhoto ? '' : String(formSeBuilderDraft.photo_drive_file_id || '');
+    let nextPhotoName = formSeBuilderDraft.removeExistingPhoto ? '' : String(formSeBuilderDraft.photo_name || '');
+    const oldPhotoFileId = existing ? String(existing.photo_drive_file_id || '') : '';
+    const oldPhotoCode = existing ? String(existing.photo_media_code || '') : '';
+
+    if (formSeBuilderDraft.pendingPhoto) {
+        _formSeSavingBuilder = true;
+        if (saveBtnPre) {
+            saveBtnPre.disabled = true;
+            saveBtnPre.style.opacity = '0.75';
+            saveBtnPre.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-[11px]"></i><span>Mengunggah Foto ke Drive...</span>';
+        }
+        if (cancelBtnPre) cancelBtnPre.disabled = true;
+        try {
+            if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
+                throw new Error('Konfigurasi Google Drive (GAS) belum tersedia.');
+            }
+            const safeSlug = String(judul || 'FormSE').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32);
+            const uploadFileName = `Banner_${safeSlug}_${Date.now()}.jpg`;
+            const gasRes = await uploadMediaToGas({
+                module: 'FORM_SE',
+                refId: formSeBuilderDraft.id,
+                nrp: actor.nrp || 'ADMIN',
+                label: `Banner Form SE - ${judul}`,
+                fileName: uploadFileName,
+                mimeType: 'image/jpeg',
+                dataUrl: formSeBuilderDraft.pendingPhoto.dataUrl
+            });
+            if (!gasRes || (!gasRes.viewUrl && !gasRes.driveUrl && !gasRes.fileId)) {
+                throw new Error('Upload foto ke Google Drive gagal.');
+            }
+            nextPhotoCode = String(gasRes.mediaCode || '').trim();
+            nextPhotoUrl = String(gasRes.viewUrl || gasRes.driveUrl || '').trim();
+            nextPhotoFileId = String(gasRes.fileId || '').trim();
+            nextPhotoName = String(formSeBuilderDraft.pendingPhoto.fileName || uploadFileName).trim();
+
+            if ((oldPhotoFileId || oldPhotoCode) && typeof deleteMediaFromGas === 'function') {
+                deleteMediaFromGas({ fileId: oldPhotoFileId, mediaCode: oldPhotoCode }).catch(() => { });
+            }
+        } catch (uploadErr) {
+            _formSeSavingBuilder = false;
+            if (saveBtnPre) {
+                saveBtnPre.disabled = false;
+                saveBtnPre.style.opacity = '1';
+                saveBtnPre.innerHTML = formSeBuilderDraft.isEdit ? 'Simpan Perubahan' : 'Buat Form SE';
+            }
+            if (cancelBtnPre) cancelBtnPre.disabled = false;
+            if (typeof showToast === 'function') {
+                showToast(uploadErr?.message || 'Gagal mengunggah foto ke Google Drive.', 'error');
+            }
+            return;
+        }
+    } else if (formSeBuilderDraft.removeExistingPhoto && (oldPhotoFileId || oldPhotoCode) && typeof deleteMediaFromGas === 'function') {
+        deleteMediaFromGas({ fileId: oldPhotoFileId, mediaCode: oldPhotoCode }).catch(() => { });
+    }
+
     const formObj = {
         id: formSeBuilderDraft.id,
         judul,
@@ -2910,6 +3534,10 @@ async function saveFormSeBuilderDraft() {
         kategori: 'Pengambilan Barang',
         status: formSeBuilderDraft.status === 'closed' ? 'closed' : 'open',
         show_on_beranda: Boolean(formSeBuilderDraft.show_on_beranda),
+        photo_media_code: nextPhotoCode,
+        photo_url: nextPhotoUrl,
+        photo_drive_file_id: nextPhotoFileId,
+        photo_name: nextPhotoName,
         created_by: existing ? existing.created_by : actor.nama,
         created_by_nrp: existing ? existing.created_by_nrp : actor.nrp,
         updated_by: actor.nama,
