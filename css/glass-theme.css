@@ -1417,10 +1417,6 @@ body.theme-glass div[id^="modal-"].fixed.inset-0 {
     -webkit-backdrop-filter: blur(8px);
 }
 
-body.theme-glass #modal-punishment-eviden-preview.fixed.inset-0 {
-    background-color: rgba(10, 12, 16, 0.70);
-}
-
 body.theme-glass div[id^="modal-"].fixed.inset-0>div.bg-white {
     background: var(--glass-modal-bg);
     backdrop-filter: var(--glass-blur-lg);

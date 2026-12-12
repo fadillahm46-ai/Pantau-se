@@ -443,13 +443,32 @@ function setRosterUnitForDate(row, ymKey, dayNum, unitVal) {
 }
 
 function findManpowerForRosterRow(row) {
-    if (!row) return null;
+    if (!row || !Array.isArray(manpowerState)) return null;
     const nrpKey = String(row.nrp || '').trim().toLowerCase();
-    const nameKey = String(row.nama || '').trim().toLowerCase();
-    return manpowerState.find(m =>
-        (nrpKey && String(m.nrp || '').trim().toLowerCase() === nrpKey) ||
-        (nameKey && String(m.nama || '').trim().toLowerCase() === nameKey)
-    ) || null;
+    const hasRowNrp = Boolean(nrpKey && nrpKey !== '-');
+    const rawName = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '');
+    const nameKey = rawName.trim().toLowerCase();
+
+    if (hasRowNrp) {
+        const byNrp = manpowerState.find(m => String(m?.nrp || '').trim().toLowerCase() === nrpKey);
+        if (byNrp) return byNrp;
+        // Jika NRP tidak ketemu, hanya cocokkan nama bila data manpower pembanding tidak punya NRP valid
+        if (nameKey) {
+            return manpowerState.find(m => {
+                const mNrp = String(m?.nrp || '').trim().toLowerCase();
+                if (mNrp && mNrp !== '-') return false;
+                const mName = (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m?.nama) : String(m?.nama || '')).trim().toLowerCase();
+                return mName === nameKey;
+            }) || null;
+        }
+        return null;
+    }
+
+    if (!nameKey) return null;
+    return manpowerState.find(m => {
+        const mName = (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m?.nama) : String(m?.nama || '')).trim().toLowerCase();
+        return mName === nameKey;
+    }) || null;
 }
 
 function findManpowerByName(rawName) {

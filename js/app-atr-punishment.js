@@ -764,16 +764,53 @@ function openPunishmentEvidenPreview(recordId) {
     }
     const modal = document.getElementById('modal-punishment-eviden-preview');
     if (!modal) return;
-    document.getElementById('eviden-preview-title').textContent = `Eviden ${rec.tingkat} — ${rec.nama}`;
-    document.getElementById('eviden-preview-meta').textContent =
-        `${formatPunishmentPeriodLabel(rec.year, rec.monthIdx)} • ${formatDateID(rec.tanggal)} • ${normalizePunishmentCategory(rec.kategori) === 'NON_ATR' ? 'Non-ATR' : 'ATR'}${rec.noSurat ? ` • ${rec.noSurat}` : ''}${rec.evidenMediaCode ? ` • Kode: ${rec.evidenMediaCode}` : ''}`;
+    if (!modal.dataset.framelessUpgraded) {
+        modal.dataset.framelessUpgraded = '1';
+        modal.className = 'fixed inset-0 z-[70] hidden flex-col items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xs';
+        modal.innerHTML = `
+            <div class="w-full max-w-4xl flex items-center justify-between gap-3 mb-2.5 text-white">
+                <div class="min-w-0">
+                    <p id="eviden-preview-title" class="text-xs sm:text-sm font-bold truncate">Eviden Foto Punishment</p>
+                    <p id="eviden-preview-meta" class="text-[10.5px] text-white/80 truncate"></p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <a id="eviden-preview-download" href="#" download="eviden-punishment.jpg"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors">
+                        <i class="fa-solid fa-download text-[11px]"></i>
+                        <span>Unduh</span>
+                    </a>
+                    <button type="button" onclick="closePunishmentEvidenPreview()"
+                        class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer">
+                        <i class="fa-solid fa-xmark text-sm"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="relative w-full max-w-4xl flex-1 min-h-0 flex items-center justify-center">
+                <img id="eviden-preview-img" src="" alt="Eviden Foto Punishment"
+                    class="max-w-full max-h-[80vh] rounded-xl shadow-2xl object-contain bg-black/30 select-none">
+            </div>
+            <p id="eviden-preview-note" class="mt-2.5 max-w-3xl text-center text-[11px] text-white/85 truncate"></p>
+        `;
+    }
+    const titleEl = document.getElementById('eviden-preview-title');
+    if (titleEl) titleEl.textContent = `Eviden ${rec.tingkat} — ${rec.nama}`;
+    const metaEl = document.getElementById('eviden-preview-meta');
+    if (metaEl) {
+        metaEl.textContent =
+            `${formatPunishmentPeriodLabel(rec.year, rec.monthIdx)} • ${formatDateID(rec.tanggal)} • ${normalizePunishmentCategory(rec.kategori) === 'NON_ATR' ? 'Non-ATR' : 'ATR'}${rec.noSurat ? ` • ${rec.noSurat}` : ''}${rec.evidenMediaCode ? ` • Kode: ${rec.evidenMediaCode}` : ''}`;
+    }
     const imgEl = document.getElementById('eviden-preview-img');
     if (imgEl) {
         imgEl.src = previewSrc;
         if (typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
         if (typeof attachDesktopPhotoWheelZoom === 'function') attachDesktopPhotoWheelZoom(modal, imgEl);
     }
-    document.getElementById('eviden-preview-note').textContent = rec.keterangan || '-';
+    const noteEl = document.getElementById('eviden-preview-note');
+    if (noteEl) {
+        const noteText = String(rec.keterangan || '').trim();
+        noteEl.textContent = noteText;
+        noteEl.classList.toggle('hidden', !noteText || noteText === '-');
+    }
     const dl = document.getElementById('eviden-preview-download');
     if (dl) {
         dl.href = previewSrc;
@@ -783,7 +820,7 @@ function openPunishmentEvidenPreview(recordId) {
         modal.dataset.tapAnywhereCloseBound = '1';
         modal.addEventListener('click', (ev) => {
             if (modal.dataset.suppressNextCloseClick === '1') return;
-            if (ev.target.closest('a')) return;
+            if (ev.target.closest('a, button')) return;
             closePunishmentEvidenPreview();
         });
     }

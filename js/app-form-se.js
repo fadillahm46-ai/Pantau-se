@@ -91,24 +91,30 @@ function getFormSeTodayWitaParts() {
 function buildFormSeRosterLookupIndex() {
     const byNrp = new Map();
     const byName = new Map();
+    const byNameNoNrp = new Map();
     const list = (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) ? rosterState : [];
     list.forEach(r => {
         if (!r || typeof r !== 'object') return;
         const nrpKey = normalizeFormSeNrpKey(r.nrp);
-        if (nrpKey && !byNrp.has(nrpKey)) byNrp.set(nrpKey, r);
+        const hasNrp = Boolean(nrpKey && nrpKey !== '-');
+        if (hasNrp && !byNrp.has(nrpKey)) byNrp.set(nrpKey, r);
         const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const nameKey = normalizeFormSeNameKey(cleanNama);
-        if (nameKey && !byName.has(nameKey)) byName.set(nameKey, r);
+        if (nameKey) {
+            if (!byName.has(nameKey)) byName.set(nameKey, r);
+            if (!hasNrp && !byNameNoNrp.has(nameKey)) byNameNoNrp.set(nameKey, r);
+        }
     });
-    return { byNrp, byName };
+    return { byNrp, byName, byNameNoNrp };
 }
 
 function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, rosterIndex) {
     const nrpKey = normalizeFormSeNrpKey(recipientNrp);
+    const hasNrp = Boolean(nrpKey && nrpKey !== '-');
     const nameKey = normalizeFormSeNameKey(recipientNama);
-    const row = (nrpKey && rosterIndex.byNrp.get(nrpKey))
-        || (nameKey && rosterIndex.byName.get(nameKey))
-        || null;
+    const row = hasNrp
+        ? (rosterIndex.byNrp.get(nrpKey) || (nameKey && rosterIndex.byNameNoNrp?.get(nameKey)) || null)
+        : ((nameKey && rosterIndex.byName.get(nameKey)) || null);
 
     if (!row || !row.scheduleByMonth || typeof row.scheduleByMonth !== 'object') {
         return {
@@ -2367,6 +2373,8 @@ function compressFormSeEvidencePhoto(file, maxSide = 1440, quality = 0.82, water
 function closeFormSeEvidenceLightbox() {
     const el = document.getElementById('modal-form-se-evidence-lightbox');
     if (el) {
+        const imgEl = el.querySelector('#form-se-evidence-lightbox-img');
+        if (imgEl && typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
         if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
         el.remove();
     }
@@ -2383,14 +2391,12 @@ function openFormSeEvidenceLightbox(itemId) {
         ? (toDisplayableMediaUrl(rawUrl, item.evidence_file_id) || rawUrl)
         : rawUrl;
     const driveOpenUrl = String(item.evidence_drive_url || rawUrl).trim();
+    const fileIdClean = String(item.evidence_file_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const fbAttr = fileIdClean
+        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1600';}"`
+        : '';
 
     closeFormSeEvidenceLightbox();
-    const isAdmin = isFormSeAdmin();
-    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
-    const cardBg = isDark ? 'rgba(24, 24, 28, 0.98)' : '#FFFFFF';
-    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0';
-    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
-    const subColor = isDark ? '#A1A1AA' : '#64748B';
 
     const statusLine = item.is_taken_by_other && item.taken_by_name
         ? `Sudah diambil oleh ${item.taken_by_name} • ${formatFormSeTimestampWita(item.taken_at)}`
@@ -2398,40 +2404,48 @@ function openFormSeEvidenceLightbox(itemId) {
 
     const overlay = document.createElement('div');
     overlay.id = 'modal-form-se-evidence-lightbox';
-    overlay.className = 'fixed inset-0 z-[10000] flex items-center justify-center p-4';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8, 9, 12, 0.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);';
+    overlay.className = 'fixed inset-0 z-[10000] flex flex-col items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xs';
 
     overlay.innerHTML = `
-        <div role="dialog" aria-modal="true" class="w-full max-w-[680px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:680px;max-height:90vh;display:flex;flex-direction:column;background:${cardBg};border:1px solid ${cardBorder};">
-            <div class="px-4 py-3 flex items-start justify-between gap-3 shrink-0" style="border-bottom:1px solid ${cardBorder};">
-                <div class="min-w-0">
-                    <h3 class="text-[13.5px] font-extrabold truncate" style="color:${titleColor};">Eviden Pengambilan — ${escapeHtml(item.recipient_nama)}</h3>
-                    <p class="text-[10.5px] mt-0.5 truncate" style="color:${subColor};">${escapeHtml(statusLine)}</p>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <a href="${escapeHtml(driveOpenUrl)}" target="_blank" rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold transition-colors">
-                        <i class="fa-brands fa-google-drive text-[11px]"></i>
-                        <span>Buka Drive</span>
-                    </a>
-                    <button type="button" onclick="closeFormSeEvidenceLightbox()" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style="background:rgba(148,163,184,0.18);color:${titleColor};">
-                        <i class="fa-solid fa-xmark text-xs"></i>
-                    </button>
-                </div>
+        <div class="w-full max-w-4xl flex items-center justify-between gap-3 mb-2.5 text-white">
+            <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold truncate">Eviden Pengambilan — ${escapeHtml(item.recipient_nama)}</p>
+                <p class="text-[10.5px] text-white/80 truncate">${escapeHtml(statusLine)}</p>
             </div>
-            <div class="flex-1 overflow-auto p-3 flex items-center justify-center bg-black/90 min-h-[260px]">
-                <img src="${escapeHtml(displayUrl)}" alt="Eviden Pengambilan ${escapeHtml(item.recipient_nama)}"
-                    referrerpolicy="no-referrer"
-                    class="max-w-full max-h-[72vh] object-contain rounded-lg select-none">
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="${escapeHtml(driveOpenUrl)}" target="_blank" rel="noopener noreferrer"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors">
+                    <i class="fa-brands fa-google-drive text-[11px]"></i>
+                    <span>Buka Drive</span>
+                </a>
+                <button type="button" onclick="closeFormSeEvidenceLightbox()"
+                    class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
             </div>
+        </div>
+        <div class="relative w-full max-w-4xl flex-1 min-h-0 flex items-center justify-center">
+            <img id="form-se-evidence-lightbox-img" src="${escapeHtml(displayUrl)}" alt="Eviden Pengambilan ${escapeHtml(item.recipient_nama)}"
+                referrerpolicy="no-referrer" ${fbAttr}
+                class="max-w-full max-h-[82vh] rounded-xl shadow-2xl object-contain bg-black/30 select-none">
         </div>
     `;
 
     const onKey = (e) => { if (e.key === 'Escape') closeFormSeEvidenceLightbox(); };
     overlay._escHandler = onKey;
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeEvidenceLightbox(); });
+    overlay.addEventListener('click', (ev) => {
+        if (overlay.dataset.suppressNextCloseClick === '1') return;
+        if (ev.target.closest('a, button')) return;
+        closeFormSeEvidenceLightbox();
+    });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
+
+    const imgEl = overlay.querySelector('#form-se-evidence-lightbox-img');
+    if (imgEl && typeof attachDesktopPhotoWheelZoom === 'function') {
+        if (typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
+        attachDesktopPhotoWheelZoom(overlay, imgEl);
+    }
 }
 window.openFormSeEvidenceLightbox = openFormSeEvidenceLightbox;
 
@@ -3104,6 +3118,8 @@ function buildFormSeBannerPhotoHtml(f, isDetail = false) {
 function closeFormSeBannerPhotoLightbox() {
     const el = document.getElementById('modal-form-se-banner-lightbox');
     if (el) {
+        const imgEl = el.querySelector('#form-se-banner-lightbox-img');
+        if (imgEl && typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
         if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
         el.remove();
     }
@@ -3118,38 +3134,46 @@ function openFormSeBannerPhotoLightbox(formId) {
     if (!displayUrl) return;
     closeFormSeBannerPhotoLightbox();
 
-    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
-    const cardBg = isDark ? 'rgba(24, 24, 28, 0.98)' : '#FFFFFF';
-    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.15)' : '#E2E8F0';
-    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
     const fileIdClean = String(f.photo_drive_file_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const fbAttr = fileIdClean
-        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1200';}"`
+        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1600';}"`
         : '';
 
     const overlay = document.createElement('div');
     overlay.id = 'modal-form-se-banner-lightbox';
-    overlay.className = 'fixed inset-0 z-[10000] flex items-center justify-center p-4';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8, 9, 12, 0.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);';
+    overlay.className = 'fixed inset-0 z-[10000] flex flex-col items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xs';
     overlay.innerHTML = `
-        <div role="dialog" aria-modal="true" class="w-full max-w-[720px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:720px;max-height:90vh;display:flex;flex-direction:column;background:${cardBg};border:1px solid ${cardBorder};">
-            <div class="px-4 py-3 flex items-center justify-between gap-3 shrink-0" style="border-bottom:1px solid ${cardBorder};">
-                <h3 class="text-[13.5px] font-extrabold truncate" style="color:${titleColor};">${escapeHtml(f.judul || 'Lampiran Foto')}</h3>
-                <button type="button" onclick="closeFormSeBannerPhotoLightbox()" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style="background:rgba(148,163,184,0.18);color:${titleColor};">
-                    <i class="fa-solid fa-xmark text-xs"></i>
+        <div class="w-full max-w-4xl flex items-center justify-between gap-3 mb-2.5 text-white">
+            <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-bold truncate">${escapeHtml(f.judul || 'Lampiran Foto')}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="closeFormSeBannerPhotoLightbox()"
+                    class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer">
+                    <i class="fa-solid fa-xmark text-sm"></i>
                 </button>
             </div>
-            <div class="flex-1 overflow-auto p-3 flex items-center justify-center bg-black/90 min-h-[260px]">
-                <img src="${escapeHtml(displayUrl)}" alt="${escapeHtml(f.judul || 'Foto Form SE')}" referrerpolicy="no-referrer" ${fbAttr}
-                    class="max-w-full max-h-[74vh] object-contain rounded-lg select-none">
-            </div>
+        </div>
+        <div class="relative w-full max-w-4xl flex-1 min-h-0 flex items-center justify-center">
+            <img id="form-se-banner-lightbox-img" src="${escapeHtml(displayUrl)}" alt="${escapeHtml(f.judul || 'Foto Form SE')}" referrerpolicy="no-referrer" ${fbAttr}
+                class="max-w-full max-h-[82vh] rounded-xl shadow-2xl object-contain bg-black/30 select-none">
         </div>
     `;
     const onKey = (e) => { if (e.key === 'Escape') closeFormSeBannerPhotoLightbox(); };
     overlay._escHandler = onKey;
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeBannerPhotoLightbox(); });
+    overlay.addEventListener('click', (ev) => {
+        if (overlay.dataset.suppressNextCloseClick === '1') return;
+        if (ev.target.closest('a, button')) return;
+        closeFormSeBannerPhotoLightbox();
+    });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
+
+    const imgEl = overlay.querySelector('#form-se-banner-lightbox-img');
+    if (imgEl && typeof attachDesktopPhotoWheelZoom === 'function') {
+        if (typeof resetDesktopPhotoZoom === 'function') resetDesktopPhotoZoom(imgEl);
+        attachDesktopPhotoWheelZoom(overlay, imgEl);
+    }
 }
 window.openFormSeBannerPhotoLightbox = openFormSeBannerPhotoLightbox;
 

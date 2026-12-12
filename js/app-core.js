@@ -19,7 +19,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=313';
+    formSeScript.src = 'js/app-form-se.js?v=316';
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
     document.head.appendChild(formSeScript);
@@ -303,6 +303,11 @@ function invalidateRosterOutLookupCache() {
     _rosterOutLookupCache.builtAt = 0;
 }
 
+function isValidPersonNrpKey(rawNrp) {
+    const clean = String(rawNrp || '').trim().toLowerCase();
+    return Boolean(clean && clean !== '-');
+}
+
 function getRosterOutLookupSets() {
     if (!Array.isArray(rosterState) || rosterState.length === 0) return null;
     const now = Date.now();
@@ -316,15 +321,21 @@ function getRosterOutLookupSets() {
     }
     const nrpSet = new Set();
     const nameSet = new Set();
+    const noNrpNameSet = new Set();
     for (let i = 0; i < rosterState.length; i++) {
         const r = rosterState[i];
         if (!r) continue;
         const rNrp = String(r.nrp || '').trim().toLowerCase();
-        const rNama = String(r.nama || '').trim().toLowerCase();
-        if (rNrp) nrpSet.add(rNrp);
-        if (rNama) nameSet.add(rNama);
+        const hasNrp = isValidPersonNrpKey(rNrp);
+        const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
+        const rNama = rawNama.trim().toLowerCase();
+        if (hasNrp) nrpSet.add(rNrp);
+        if (rNama) {
+            nameSet.add(rNama);
+            if (!hasNrp) noNrpNameSet.add(rNama);
+        }
     }
-    _rosterOutLookupCache = { ref: rosterState, len: rosterState.length, builtAt: now, nrpSet, nameSet };
+    _rosterOutLookupCache = { ref: rosterState, len: rosterState.length, builtAt: now, nrpSet, nameSet, noNrpNameSet };
     return _rosterOutLookupCache;
 }
 
@@ -333,8 +344,13 @@ function isPersonOutOfRoster(mp) {
     const sets = getRosterOutLookupSets();
     if (!sets) return false;
     const nrp = String(mp.nrp || '').trim().toLowerCase();
-    const nama = String(mp.nama || '').trim().toLowerCase();
-    if (nrp && sets.nrpSet.has(nrp)) return false;
+    const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : String(mp.nama || '');
+    const nama = rawNama.trim().toLowerCase();
+    if (isValidPersonNrpKey(nrp)) {
+        if (sets.nrpSet.has(nrp)) return false;
+        if (nama && sets.noNrpNameSet && sets.noNrpNameSet.has(nama)) return false;
+        return true;
+    }
     if (nama && sets.nameSet.has(nama)) return false;
     return true;
 }
@@ -347,15 +363,20 @@ function getManpowerRosterReconcileData() {
     }
 
     const mpNrpSet = new Set();
-    const mpNameSet = new Set();
+    const mpAllNameSet = new Set();
+    const mpNoNrpNameSet = new Set();
     for (let i = 0; i < mpList.length; i++) {
         const m = mpList[i];
         if (!m) continue;
         const nrp = String(m.nrp || '').trim().toLowerCase();
+        const hasNrp = isValidPersonNrpKey(nrp);
         const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m.nama) : String(m.nama || '');
         const nama = rawNama.trim().toLowerCase();
-        if (nrp) mpNrpSet.add(nrp);
-        if (nama) mpNameSet.add(nama);
+        if (hasNrp) mpNrpSet.add(nrp);
+        if (nama) {
+            mpAllNameSet.add(nama);
+            if (!hasNrp) mpNoNrpNameSet.add(nama);
+        }
     }
 
     const outList = mpList.filter(mp => isPersonOutOfRoster(mp));
@@ -366,11 +387,16 @@ function getManpowerRosterReconcileData() {
         const r = rbList[i];
         if (!r) continue;
         const nrp = String(r.nrp || '').trim().toLowerCase();
+        const hasNrp = isValidPersonNrpKey(nrp);
         const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
         const nama = rawNama.trim().toLowerCase();
-        if (nrp && mpNrpSet.has(nrp)) continue;
-        if (nama && mpNameSet.has(nama)) continue;
-        const dedupeKey = nrp || nama || String(r.id || i);
+        if (hasNrp) {
+            if (mpNrpSet.has(nrp)) continue;
+            if (nama && mpNoNrpNameSet.has(nama)) continue;
+        } else {
+            if (nama && mpAllNameSet.has(nama)) continue;
+        }
+        const dedupeKey = hasNrp ? `nrp:${nrp}` : (nama ? `name:${nama}` : String(r.id || i));
         if (seenUnreg.has(dedupeKey)) continue;
         seenUnreg.add(dedupeKey);
         unregistered.push(r);

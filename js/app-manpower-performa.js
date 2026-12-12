@@ -265,7 +265,17 @@ function renderManpowerReconcileModalList() {
     }
 
     if (isUnreg) {
-        listEl.innerHTML = filtered.map((r, idx) => {
+        const bulkBarHtml = data.unregistered.length > 0 ? `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-teal-50/70 border border-teal-200/80 mb-2">
+                <span class="text-[11px] font-medium text-teal-800">${data.unregistered.length} karyawan di Roster belum terdaftar di Data Manpower</span>
+                <button type="button" onclick="registerAllUnregisteredRosterToManpower()"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-bold shrink-0 transition-colors cursor-pointer">
+                    <i class="fa-solid fa-users-gear text-[9.5px]"></i>
+                    <span>Daftarkan Semua</span>
+                </button>
+            </div>
+        ` : '';
+        listEl.innerHTML = bulkBarHtml + filtered.map((r, idx) => {
             const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
             const nrpSafe = escapeHtml(String(r.nrp || '-').trim());
             const nrpJs = String(r.nrp || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -282,7 +292,7 @@ function renderManpowerReconcileModalList() {
                         </div>
                     </div>
                     <button type="button" onclick="prefillManpowerFromRoster('${nrpJs}')"
-                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-semibold shrink-0 transition-colors">
+                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-semibold shrink-0 transition-colors cursor-pointer">
                         <i class="fa-solid fa-plus text-[9px]"></i>
                         <span>Daftarkan</span>
                     </button>
@@ -313,6 +323,24 @@ function renderManpowerReconcileModalList() {
     }
 }
 
+function inferDefaultPerusahaanForJabatan(jabatan) {
+    const target = String(jabatan || '').trim().toLowerCase();
+    if (!target || !Array.isArray(manpowerState)) return 'PPA';
+    const counts = new Map();
+    manpowerState.forEach(m => {
+        if (String(m?.jabatan || '').trim().toLowerCase() !== target) return;
+        const p = String(m?.perusahaan || '').trim();
+        if (!p || p === '-') return;
+        counts.set(p, (counts.get(p) || 0) + 1);
+    });
+    let best = '';
+    let bestCount = 0;
+    counts.forEach((cnt, comp) => {
+        if (cnt > bestCount) { bestCount = cnt; best = comp; }
+    });
+    return best || 'PPA';
+}
+
 function prefillManpowerFromRoster(nrp) {
     const cleanNrp = String(nrp || '').trim().toLowerCase();
     const row = Array.isArray(rosterState)
@@ -325,9 +353,78 @@ function prefillManpowerFromRoster(nrp) {
     const namaEl = document.getElementById('mp-nama');
     if (nrpEl) nrpEl.value = String(row.nrp || '').trim();
     if (namaEl) namaEl.value = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '').trim();
-    if (row.jabatan) setManpowerSelectValueSmart('mp-jabatan', row.jabatan);
+    if (row.jabatan) {
+        setManpowerSelectValueSmart('mp-jabatan', row.jabatan);
+        const inferredComp = inferDefaultPerusahaanForJabatan(row.jabatan);
+        if (inferredComp) setManpowerSelectValueSmart('mp-perusahaan', inferredComp);
+    }
     if (typeof updateDocumentFieldsByRole === 'function') updateDocumentFieldsByRole();
 }
+
+async function registerAllUnregisteredRosterToManpower() {
+    const data = typeof getManpowerRosterReconcileData === 'function'
+        ? getManpowerRosterReconcileData()
+        : { unregistered: [] };
+    const list = Array.isArray(data.unregistered) ? data.unregistered.filter(r => {
+        const nrp = String(r?.nrp || '').trim();
+        return Boolean(nrp && nrp !== '-');
+    }) : [];
+    if (!list.length) {
+        if (typeof showToast === 'function') showToast('Semua karyawan Roster sudah terdaftar di Data Manpower.', 'info');
+        return;
+    }
+
+    let nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+    const createdRows = [];
+    list.forEach(r => {
+        const nrp = String(r.nrp || '').trim();
+        const exists = manpowerState.some(m => String(m?.nrp || '').trim().toLowerCase() === nrp.toLowerCase());
+        if (exists) return;
+        const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+        const jabatan = String(r.jabatan || 'Oilman').trim() || 'Oilman';
+        const perusahaan = inferDefaultPerusahaanForJabatan(jabatan);
+        const created = {
+            id: nextId++,
+            nrp,
+            nama,
+            jabatan,
+            perusahaan,
+            domisili: 'Mess',
+            kontak: '',
+            email: '',
+            password: nrp,
+            bapak_asuh: '',
+            mcu_awal: '',
+            mcu_ulang: '',
+            atr: 100.0,
+            docs: {
+                PERMIT_BIB: '',
+                PERMIT_TIA: '',
+                PERMIT_TIA_JENIS: '',
+                MCU: '',
+                LOTOTO: '',
+                SIMPOL: '',
+                SIO: '',
+                KETINGGIAN: ''
+            },
+            media_links: {}
+        };
+        manpowerState.push(created);
+        createdRows.push(created);
+    });
+
+    if (!createdRows.length) return;
+    if (typeof pushManpowerRowsToSupabase === 'function') {
+        await pushManpowerRowsToSupabase(createdRows).catch(() => { });
+    }
+    if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+    else renderManpowerTable();
+    closeManpowerReconcileModal();
+    if (typeof showToast === 'function') {
+        showToast(`${createdRows.length} karyawan dari Roster berhasil didaftarkan ke Data Manpower.`, 'success');
+    }
+}
+window.registerAllUnregisteredRosterToManpower = registerAllUnregisteredRosterToManpower;
 
 function filterManpowerTableToOut() {
     closeManpowerReconcileModal();

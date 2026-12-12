@@ -6595,6 +6595,17 @@ async function applyPendingRosterExcelUpload() {
         const touchedSet = new Set();
         let removedNrps = [];
 
+        const isSameRosterUploadPerson = (r, item) => {
+            const rNrp = String(r.nrp || '').trim().toLowerCase();
+            const iNrp = String(item.nrp || '').trim().toLowerCase();
+            const rHasNrp = Boolean(rNrp && rNrp !== '-');
+            const iHasNrp = Boolean(iNrp && iNrp !== '-');
+            if (rHasNrp && iHasNrp) return rNrp === iNrp;
+            const rNama = (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '')).trim().toLowerCase();
+            const iNama = String(item.nama || '').trim().toLowerCase();
+            return Boolean(iNama && iNama !== '-' && rNama && rNama === iNama);
+        };
+
         if (saveMode === 'replace_all') {
             // Hapus hanya jadwal pada bulan aktif (ymKey); jadwal bulan lain (mis. Desember) tetap dipertahankan!
             rosterState.forEach(r => {
@@ -6612,10 +6623,7 @@ async function applyPendingRosterExcelUpload() {
             });
 
             parsedRows.forEach(item => {
-                const existing = rosterState.find(r =>
-                    (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
-                    (item.nama !== '-' && (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama).trim()).toLowerCase() === item.nama.toLowerCase())
-                );
+                const existing = rosterState.find(r => isSameRosterUploadPerson(r, item));
                 if (existing) {
                     existing.nama = item.nama;
                     existing.jabatan = item.jabatan;
@@ -6662,10 +6670,7 @@ async function applyPendingRosterExcelUpload() {
             removedNrps = orphanNrps.filter(n => !survivingNrpSet.has(n.toLowerCase()));
         } else {
             parsedRows.forEach(item => {
-                const existing = rosterState.find(r =>
-                    (item.nrp !== '-' && String(r.nrp).trim().toLowerCase() === item.nrp.toLowerCase()) ||
-                    (item.nama !== '-' && (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama).trim()).toLowerCase() === item.nama.toLowerCase())
-                );
+                const existing = rosterState.find(r => isSameRosterUploadPerson(r, item));
                 const existsInThisMonth = existing
                     ? (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(existing, ymKey) : true)
                     : false;
@@ -10691,26 +10696,26 @@ function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'modal-permit-proof-preview';
-        modal.className = 'fixed inset-0 z-[95] hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4';
+        modal.className = 'fixed inset-0 z-[95] hidden flex-col items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xs';
         modal.addEventListener('click', (e) => {
             if (modal.dataset.suppressNextCloseClick === '1') return;
-            if (e.target.closest('a')) return;
+            if (e.target.closest('a, button')) return;
             closePermitProofLightbox();
         });
         modal.innerHTML = `
-            <div class="relative w-full max-w-xl bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-                <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
-                    <div class="min-w-0">
-                        <p id="permit-proof-preview-title" class="text-xs font-bold text-gray-800 truncate">Bukti Pengajuan Permit</p>
-                    </div>
+            <div class="w-full max-w-4xl flex items-center justify-between gap-3 mb-2.5 text-white">
+                <div class="min-w-0">
+                    <p id="permit-proof-preview-title" class="text-xs sm:text-sm font-bold truncate">Bukti Pengajuan Permit</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
                     <button type="button" onclick="closePermitProofLightbox()"
-                        class="w-7 h-7 rounded-xl bg-white/80 hover:bg-gray-100 border border-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-xmark text-xs"></i>
+                        class="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer">
+                        <i class="fa-solid fa-xmark text-sm"></i>
                     </button>
                 </div>
-                <div class="p-3 bg-black/90 flex items-center justify-center overflow-auto flex-1">
-                    <img id="permit-proof-preview-img" src="" alt="Bukti Pengajuan" class="max-h-[72vh] max-w-full rounded-lg object-contain">
-                </div>
+            </div>
+            <div class="relative w-full max-w-4xl flex-1 min-h-0 flex items-center justify-center">
+                <img id="permit-proof-preview-img" src="" alt="Bukti Pengajuan" class="max-w-full max-h-[82vh] rounded-xl shadow-2xl object-contain bg-black/30 select-none">
             </div>
         `;
         document.body.appendChild(modal);
