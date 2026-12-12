@@ -13,6 +13,7 @@ const FORM_SE_FULL_RECONCILE_MS = 60 * 1000;
 
 let formSeState = [];
 let formSeItemsState = [];
+let formSeResponsesState = [];
 let _formSeCacheLoaded = false;
 let _formSeLastPullAt = 0;
 let _formSeLastFullPullAt = 0;
@@ -21,6 +22,7 @@ let _formSePullInFlight = null;
 let _formSeDeltaPullInFlight = null;
 let _formSePushInFlight = null;
 let _formSeCloudTableMissing = false;
+let _formSeResponsesTableMissing = false;
 let _formSeIdSeq = 0;
 let _formSeSavingBuilder = false;
 let _formSeRtRefreshTimer = null;
@@ -438,16 +440,78 @@ function formatFormSeTimestampWita(isoStr) {
     }
 }
 
+function parseFormSeJsonSafe(raw, fallback) {
+    if (raw === null || raw === undefined || raw === '') return fallback;
+    if (typeof raw === 'object') return raw;
+    try {
+        const parsed = JSON.parse(String(raw));
+        return (parsed !== null && parsed !== undefined) ? parsed : fallback;
+    } catch (_) {
+        return fallback;
+    }
+}
+
+function normalizeFormSeType(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (clean === 'pengisian' || clean === 'biodata' || clean === 'survey' || clean === 'isian') return 'pengisian';
+    if (clean === 'soal' || clean === 'quiz' || clean === 'ujian' || clean === 'tes') return 'soal';
+    return 'pengambilan';
+}
+
+function getFormSeTypeMeta(rawType) {
+    const type = normalizeFormSeType(rawType);
+    if (type === 'pengisian') {
+        return {
+            type: 'pengisian',
+            label: 'Form Pengisian',
+            shortLabel: 'Pengisian',
+            badgeCls: 'bg-sky-50 text-sky-700 border border-sky-200/80',
+            icon: 'fa-clipboard-list',
+            defaultKategori: 'Pengisian Data',
+            desc: 'Isi biodata, survei, atau pertanyaan lainnya secara langsung.'
+        };
+    }
+    if (type === 'soal') {
+        return {
+            type: 'soal',
+            label: 'Form Soal',
+            shortLabel: 'Soal',
+            badgeCls: 'bg-indigo-50 text-indigo-700 border border-indigo-200/80',
+            icon: 'fa-list-check',
+            defaultKategori: 'Evaluasi & Soal',
+            desc: 'Kerjakan soal dengan kunci jawaban dan nilai akhir otomatis.'
+        };
+    }
+    return {
+        type: 'pengambilan',
+        label: 'Form Pengambilan',
+        shortLabel: 'Pengambilan',
+        badgeCls: 'bg-teal-50 text-teal-700 border border-teal-200/80',
+        icon: 'fa-box-open',
+        defaultKategori: 'Pengambilan Barang',
+        desc: 'Daftar penerima barang (jaket, sepatu, dll.) lengkap dengan eviden foto.'
+    };
+}
+window.normalizeFormSeType = normalizeFormSeType;
+window.getFormSeTypeMeta = getFormSeTypeMeta;
+
 function normalizeFormSeHeaderRow(r) {
     if (!r || typeof r !== 'object') return null;
     const id = String(r.id || '').trim();
     if (!id) return null;
+    const formType = normalizeFormSeType(r.form_type || r.type);
+    const parsedSchema = parseFormSeJsonSafe(r.schema_json ?? r.schema, []);
+    const parsedSettings = parseFormSeJsonSafe(r.settings_json ?? r.settings, {});
+    const typeMeta = getFormSeTypeMeta(formType);
     return {
         id,
         judul: String(r.judul || '').trim() || 'Form SE',
         deskripsi: String(r.deskripsi || '').trim(),
         nama_barang: String(r.nama_barang || '').trim(),
-        kategori: String(r.kategori || 'Pengambilan Barang').trim(),
+        kategori: String(r.kategori || typeMeta.defaultKategori).trim(),
+        form_type: formType,
+        schema_json: Array.isArray(parsedSchema) ? parsedSchema : [],
+        settings_json: (parsedSettings && typeof parsedSettings === 'object' && !Array.isArray(parsedSettings)) ? parsedSettings : {},
         status: String(r.status || 'open').toLowerCase() === 'closed' ? 'closed' : 'open',
         show_on_beranda: r.show_on_beranda !== false,
         photo_media_code: String(r.photo_media_code || '').trim(),
@@ -461,6 +525,34 @@ function normalizeFormSeHeaderRow(r) {
         updated_at: r.updated_at || r.created_at || new Date().toISOString()
     };
 }
+
+function normalizeFormSeResponseRow(r) {
+    if (!r || typeof r !== 'object') return null;
+    const id = String(r.id || '').trim();
+    const formId = String(r.form_id || '').trim();
+    if (!id || !formId) return null;
+    const parsedAnswers = parseFormSeJsonSafe(r.answers_json ?? r.answers, {});
+    const cleanAnswers = (parsedAnswers && typeof parsedAnswers === 'object' && !Array.isArray(parsedAnswers)) ? parsedAnswers : {};
+    const toOptNum = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+    return {
+        id,
+        form_id: formId,
+        respondent_nrp: String(r.respondent_nrp || '').trim(),
+        respondent_nama: String(r.respondent_nama || '').trim() || '-',
+        respondent_jabatan: String(r.respondent_jabatan || '').trim(),
+        respondent_perusahaan: String(r.respondent_perusahaan || '').trim(),
+        answers_json: cleanAnswers,
+        score: toOptNum(r.score),
+        max_score: toOptNum(r.max_score),
+        score_pct: toOptNum(r.score_pct),
+        correct_count: Number(r.correct_count) || 0,
+        total_questions: Number(r.total_questions) || 0,
+        passed: typeof r.passed === 'boolean' ? r.passed : (r.passed === null || r.passed === undefined ? null : Boolean(r.passed)),
+        submitted_at: r.submitted_at || r.created_at || r.updated_at || new Date().toISOString(),
+        updated_at: r.updated_at || r.submitted_at || new Date().toISOString()
+    };
+}
+window.normalizeFormSeResponseRow = normalizeFormSeResponseRow;
 
 function normalizeFormSeItemRow(r) {
     if (!r || typeof r !== 'object') return null;
@@ -512,6 +604,9 @@ function ensureFormSeLoaded() {
         if (Array.isArray(parsed?.items)) {
             formSeItemsState = parsed.items.map(normalizeFormSeItemRow).filter(Boolean);
         }
+        if (Array.isArray(parsed?.responses)) {
+            formSeResponsesState = parsed.responses.map(normalizeFormSeResponseRow).filter(Boolean);
+        }
         updateFormSeMaxUpdatedAt();
     } catch (_) { }
 }
@@ -522,7 +617,7 @@ function updateFormSeMaxUpdatedAt() {
     const scan = (arr) => {
         if (!Array.isArray(arr)) return;
         for (let i = 0; i < arr.length; i++) {
-            const raw = arr[i]?.updated_at || arr[i]?.created_at || '';
+            const raw = arr[i]?.updated_at || arr[i]?.submitted_at || arr[i]?.created_at || '';
             if (!raw) continue;
             const ms = Date.parse(raw);
             if (Number.isFinite(ms) && ms > maxMs) {
@@ -532,6 +627,7 @@ function updateFormSeMaxUpdatedAt() {
     };
     scan(formSeState);
     scan(formSeItemsState);
+    scan(formSeResponsesState);
     if (maxMs > 0) {
         _formSeMaxUpdatedAt = new Date(maxMs).toISOString();
     }
@@ -543,10 +639,45 @@ function saveFormSeCacheLocal() {
         localStorage.setItem(FORM_SE_STORAGE_KEY, JSON.stringify({
             forms: formSeState,
             items: formSeItemsState,
+            responses: formSeResponsesState,
             savedAt: Date.now()
         }));
     } catch (_) { }
 }
+
+function getFormSeResponsesForForm(formId) {
+    ensureFormSeLoaded();
+    return formSeResponsesState
+        .filter(r => r.form_id === String(formId))
+        .sort((a, b) => new Date(b.submitted_at || b.updated_at).getTime() - new Date(a.submitted_at || a.updated_at).getTime());
+}
+window.getFormSeResponsesForForm = getFormSeResponsesForForm;
+
+function getFormSeResponseStats(formId, formObj = null) {
+    const responses = getFormSeResponsesForForm(formId);
+    const total = responses.length;
+    let sumPct = 0;
+    let passedCount = 0;
+    let highestPct = null;
+    const kkm = Number(formObj?.settings_json?.passing_score ?? 70);
+    responses.forEach(r => {
+        const pct = r.score_pct !== null ? Number(r.score_pct) : (r.max_score > 0 ? Math.round((Number(r.score || 0) / Number(r.max_score)) * 100) : 0);
+        if (Number.isFinite(pct)) {
+            sumPct += pct;
+            if (highestPct === null || pct > highestPct) highestPct = pct;
+            if (r.passed === true || (r.passed === null && pct >= kkm)) passedCount++;
+        }
+    });
+    const avgPct = total > 0 ? Math.round(sumPct / total) : 0;
+    return {
+        total,
+        avgPct,
+        passedCount,
+        highestPct: highestPct === null ? 0 : Math.round(highestPct),
+        responses
+    };
+}
+window.getFormSeResponseStats = getFormSeResponseStats;
 
 function getFormSeItemsForForm(formId) {
     ensureFormSeLoaded();
@@ -594,16 +725,23 @@ async function pullFormSeFromSupabase(force = false, silent = true) {
 
     _formSePullInFlight = (async () => {
         try {
-            const [formsRows, itemsRows] = await Promise.all([
+            const [formsRows, itemsRows, responsesRows] = await Promise.all([
                 supabaseSelect('form_se', 'select=*&order=updated_at.desc&limit=2000'),
-                supabaseSelect('form_se_items', 'select=*&order=sort_order.asc,created_at.asc&limit=20000')
+                supabaseSelect('form_se_items', 'select=*&order=sort_order.asc,created_at.asc&limit=20000'),
+                supabaseSelect('form_se_responses', 'select=*&order=submitted_at.desc&limit=20000').catch((rErr) => {
+                    const msg = String(rErr?.message || rErr || '');
+                    if (/404|PGRST205|does not exist|relation/i.test(msg)) _formSeResponsesTableMissing = true;
+                    return null;
+                })
             ]);
             _formSeLastPullAt = Date.now();
             _formSeLastFullPullAt = _formSeLastPullAt;
             _formSeCloudTableMissing = false;
+            if (Array.isArray(responsesRows)) _formSeResponsesTableMissing = false;
 
-            const prevFormIds = formSeState.map(f => `${f.id}|${f.status}|${f.show_on_beranda}|${f.judul}|${f.deskripsi}|${f.nama_barang}|${f.photo_url}|${f.photo_media_code}`).join(';;');
+            const prevFormIds = formSeState.map(f => `${f.id}|${f.form_type}|${f.status}|${f.show_on_beranda}|${f.judul}|${f.deskripsi}|${f.nama_barang}|${f.photo_url}|${f.photo_media_code}|${(f.schema_json || []).length}|${f.updated_at || ''}`).join(';;');
             const prevItemsSig = formSeItemsState.map(it => `${it.id}|${it.status}|${it.taken_at || ''}|${it.taken_by_name || ''}|${it.updated_at || ''}`).join(';;');
+            const prevRespSig = formSeResponsesState.map(rp => `${rp.id}|${rp.score_pct ?? ''}|${rp.updated_at || ''}`).join(';;');
 
             if (Array.isArray(formsRows)) {
                 formSeState = formsRows.map(normalizeFormSeHeaderRow).filter(Boolean);
@@ -611,14 +749,18 @@ async function pullFormSeFromSupabase(force = false, silent = true) {
             if (Array.isArray(itemsRows)) {
                 formSeItemsState = itemsRows.map(normalizeFormSeItemRow).filter(Boolean);
             }
+            if (Array.isArray(responsesRows)) {
+                formSeResponsesState = responsesRows.map(normalizeFormSeResponseRow).filter(Boolean);
+            }
             saveFormSeCacheLocal();
 
-            const nextFormIds = formSeState.map(f => `${f.id}|${f.status}|${f.show_on_beranda}|${f.judul}|${f.deskripsi}|${f.nama_barang}|${f.photo_url}|${f.photo_media_code}`).join(';;');
+            const nextFormIds = formSeState.map(f => `${f.id}|${f.form_type}|${f.status}|${f.show_on_beranda}|${f.judul}|${f.deskripsi}|${f.nama_barang}|${f.photo_url}|${f.photo_media_code}|${(f.schema_json || []).length}|${f.updated_at || ''}`).join(';;');
             const nextItemsSig = formSeItemsState.map(it => `${it.id}|${it.status}|${it.taken_at || ''}|${it.taken_by_name || ''}|${it.updated_at || ''}`).join(';;');
+            const nextRespSig = formSeResponsesState.map(rp => `${rp.id}|${rp.score_pct ?? ''}|${rp.updated_at || ''}`).join(';;');
 
             if (prevFormIds !== nextFormIds) {
                 refreshAllFormSeViews('full');
-            } else if (prevItemsSig !== nextItemsSig || !silent) {
+            } else if (prevItemsSig !== nextItemsSig || prevRespSig !== nextRespSig || !silent) {
                 refreshAllFormSeViews('items');
             } else {
                 updateFormSeSidebarBadge();
@@ -685,12 +827,20 @@ async function pullFormSeDeltaFromSupabase() {
 
     _formSeDeltaPullInFlight = (async () => {
         try {
-            const [formsRows, itemsRows] = await Promise.all([
+            const [formsRows, itemsRows, responsesRows] = await Promise.all([
                 supabaseSelect('form_se', `select=*&updated_at=gt.${encodedSince}&order=updated_at.asc&limit=200`),
-                supabaseSelect('form_se_items', `select=*&updated_at=gt.${encodedSince}&order=updated_at.asc&limit=1000`)
+                supabaseSelect('form_se_items', `select=*&updated_at=gt.${encodedSince}&order=updated_at.asc&limit=1000`),
+                _formSeResponsesTableMissing
+                    ? Promise.resolve(null)
+                    : supabaseSelect('form_se_responses', `select=*&updated_at=gt.${encodedSince}&order=updated_at.asc&limit=1000`).catch((rErr) => {
+                        const msg = String(rErr?.message || rErr || '');
+                        if (/404|PGRST205|does not exist|relation/i.test(msg)) _formSeResponsesTableMissing = true;
+                        return null;
+                    })
             ]);
             _formSeLastPullAt = Date.now();
             _formSeCloudTableMissing = false;
+            if (Array.isArray(responsesRows)) _formSeResponsesTableMissing = false;
 
             let formsChanged = false;
             let itemsChanged = false;
@@ -705,6 +855,7 @@ async function pullFormSeDeltaFromSupabase() {
                         if (
                             prev.updated_at !== norm.updated_at ||
                             prev.status !== norm.status ||
+                            prev.form_type !== norm.form_type ||
                             prev.show_on_beranda !== norm.show_on_beranda ||
                             prev.judul !== norm.judul ||
                             prev.deskripsi !== norm.deskripsi ||
@@ -751,6 +902,27 @@ async function pullFormSeDeltaFromSupabase() {
                     } else {
                         itemIdxById.set(norm.id, formSeItemsState.length);
                         formSeItemsState.push(norm);
+                        itemsChanged = true;
+                    }
+                });
+            }
+
+            if (Array.isArray(responsesRows) && responsesRows.length > 0) {
+                const respIdxById = new Map();
+                formSeResponsesState.forEach((rp, idx) => respIdxById.set(rp.id, idx));
+                responsesRows.forEach(raw => {
+                    const norm = normalizeFormSeResponseRow(raw);
+                    if (!norm) return;
+                    const existingIdx = respIdxById.get(norm.id);
+                    if (existingIdx !== undefined) {
+                        const prev = formSeResponsesState[existingIdx];
+                        if (prev.updated_at !== norm.updated_at || prev.score_pct !== norm.score_pct || prev.submitted_at !== norm.submitted_at) {
+                            formSeResponsesState[existingIdx] = norm;
+                            itemsChanged = true;
+                        }
+                    } else {
+                        respIdxById.set(norm.id, formSeResponsesState.length);
+                        formSeResponsesState.push(norm);
                         itemsChanged = true;
                     }
                 });
@@ -840,7 +1012,25 @@ async function pushFormSeHeaderAndItemsToSupabase(formObj, itemsToUpsert = [], d
     const runPush = (async () => {
         try {
             if (typeof onProgress === 'function') onProgress(0, itemsToUpsert.length, 'Menyimpan header form...');
-            await upsertFormSeChunkWithRetry('form_se', [formObj], 'id', 3);
+            try {
+                await upsertFormSeChunkWithRetry('form_se', [formObj], 'id', 3);
+            } catch (hdrErr) {
+                const hMsg = String(hdrErr?.message || hdrErr || '');
+                if (/PGRST204|column|form_type|schema_json|settings_json/i.test(hMsg)) {
+                    if (normalizeFormSeType(formObj?.form_type) === 'pengambilan') {
+                        const legacyObj = { ...formObj };
+                        delete legacyObj.form_type;
+                        delete legacyObj.schema_json;
+                        delete legacyObj.settings_json;
+                        await upsertFormSeChunkWithRetry('form_se', [legacyObj], 'id', 3);
+                    } else {
+                        _formSeResponsesTableMissing = true;
+                        throw new Error('Kolom jenis Form SE di Supabase belum diperbarui. Jalankan ulang supabase/setup_form_se.sql di Supabase SQL Editor.');
+                    }
+                } else {
+                    throw hdrErr;
+                }
+            }
 
             // Hapus item yang dihilangkan secara bertahap (maks 50 ID per request agar aman batas panjang URL)
             if (Array.isArray(deletedItemIds) && deletedItemIds.length > 0 && typeof supabaseDelete === 'function') {
@@ -948,6 +1138,46 @@ async function deleteFormSeFromSupabase(formId) {
     }
 }
 
+async function pushFormSeResponseToSupabase(respObj) {
+    if (!respObj || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured() || typeof supabaseUpsert !== 'function') {
+        return { ok: false, localOnly: true };
+    }
+    try {
+        await upsertFormSeChunkWithRetry('form_se_responses', [respObj], 'id', 3);
+        if (typeof emitPantauRealtimeBroadcast === 'function') {
+            emitPantauRealtimeBroadcast('form_se_responses', 'UPSERT', respObj);
+        }
+        _formSeResponsesTableMissing = false;
+        updateFormSeMaxUpdatedAt();
+        return { ok: true };
+    } catch (err) {
+        const msg = String(err?.message || err || '');
+        if (/404|PGRST205|does not exist|relation/i.test(msg)) {
+            _formSeResponsesTableMissing = true;
+        }
+        console.warn('Gagal menyimpan jawaban Form SE ke Supabase:', err);
+        return { ok: false, error: err };
+    }
+}
+window.pushFormSeResponseToSupabase = pushFormSeResponseToSupabase;
+
+async function deleteFormSeResponseFromSupabase(respId, formId = '') {
+    if (!respId || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured() || typeof supabaseDelete !== 'function') {
+        return { ok: false, localOnly: true };
+    }
+    try {
+        await supabaseDelete('form_se_responses', `id=eq.${encodeURIComponent(respId)}`);
+        if (typeof emitPantauRealtimeBroadcast === 'function') {
+            emitPantauRealtimeBroadcast('form_se_responses', 'DELETE', { id: respId, form_id: formId });
+        }
+        return { ok: true };
+    } catch (err) {
+        console.warn('Gagal menghapus jawaban Form SE di Supabase:', err);
+        return { ok: false, error: err };
+    }
+}
+window.deleteFormSeResponseFromSupabase = deleteFormSeResponseFromSupabase;
+
 function hydrateFormSeRealtimeEvent(table, op, record, oldRecord) {
     ensureFormSeLoaded();
     const cleanOp = String(op || '').toUpperCase();
@@ -968,6 +1198,7 @@ function hydrateFormSeRealtimeEvent(table, op, record, oldRecord) {
             if (!delId) return;
             formSeState = formSeState.filter(f => f.id !== delId);
             formSeItemsState = formSeItemsState.filter(it => it.form_id !== delId);
+            formSeResponsesState = formSeResponsesState.filter(rp => rp.form_id !== delId);
             if (formSeActiveId === delId) formSeActiveId = null;
         } else {
             const norm = normalizeFormSeHeaderRow(record);
@@ -989,11 +1220,23 @@ function hydrateFormSeRealtimeEvent(table, op, record, oldRecord) {
             if (idx >= 0) formSeItemsState[idx] = norm;
             else formSeItemsState.push(norm);
         }
+    } else if (table === 'form_se_responses') {
+        if (cleanOp === 'DELETE') {
+            const delId = String(oldRecord?.id || record?.id || '').trim();
+            if (!delId) return;
+            formSeResponsesState = formSeResponsesState.filter(rp => rp.id !== delId);
+        } else {
+            const norm = normalizeFormSeResponseRow(record);
+            if (!norm) return;
+            const idx = formSeResponsesState.findIndex(rp => rp.id === norm.id);
+            if (idx >= 0) formSeResponsesState[idx] = norm;
+            else formSeResponsesState.push(norm);
+        }
     }
 
     saveFormSeCacheLocal();
     if (!_formSePushInFlight) {
-        const refreshMode = (table === 'form_se_items' && cleanOp !== 'DELETE') ? 'items' : 'full';
+        const refreshMode = ((table === 'form_se_items' || table === 'form_se_responses') && cleanOp !== 'DELETE') ? 'items' : 'full';
         refreshAllFormSeViews(refreshMode);
     }
 }
@@ -1003,6 +1246,41 @@ function buildBerandaFormSeStatsInnerHtml(formObj) {
     if (!formObj) return '';
     const isAdmin = isFormSeAdmin();
     const actor = getFormSeLoginActor();
+    const formType = normalizeFormSeType(formObj.form_type);
+
+    if (formType === 'pengisian') {
+        const respStats = getFormSeResponseStats(formObj.id, formObj);
+        if (isAdmin) {
+            return `<span>Sudah Mengisi: <strong class="text-sky-700 font-mono">${respStats.total}</strong> orang</span><span>Pertanyaan: <strong class="text-gray-700 font-mono">${(formObj.schema_json || []).length}</strong></span>`;
+        }
+        const mine = respStats.responses.find(r =>
+            isFormSeSamePerson(r.respondent_nrp, r.respondent_nama, actor.nrp, actor.nama)
+        );
+        return mine
+            ? `<span class="text-emerald-600 font-semibold">Sudah Anda isi pada ${escapeHtml(formatFormSeTimestampWita(mine.submitted_at))}</span>`
+            : `<span class="text-gray-500">Silakan isi form ini</span>`;
+    }
+
+    if (formType === 'soal') {
+        const respStats = getFormSeResponseStats(formObj.id, formObj);
+        const totalQ = (formObj.schema_json || []).length;
+        if (isAdmin) {
+            return `<span>Peserta: <strong class="text-indigo-700 font-mono">${respStats.total}</strong></span><span>Rata-rata: <strong class="text-teal-700 font-mono">${respStats.avgPct}</strong></span><span>Lulus: <strong class="text-emerald-700 font-mono">${respStats.passedCount}</strong></span>`;
+        }
+        const mine = respStats.responses.find(r =>
+            isFormSeSamePerson(r.respondent_nrp, r.respondent_nama, actor.nrp, actor.nama)
+        );
+        if (!mine) {
+            return `<span class="text-gray-500">${totalQ} soal tersedia</span>`;
+        }
+        const showScore = formObj.settings_json?.show_score_to_user !== false;
+        const pct = mine.score_pct !== null ? Math.round(Number(mine.score_pct)) : 0;
+        if (!showScore) {
+            return `<span class="text-emerald-600 font-semibold">Sudah dikerjakan</span>`;
+        }
+        return `<span>Nilai Anda: <strong class="font-mono ${mine.passed ? 'text-emerald-700' : 'text-amber-600'}">${pct}/100</strong> (${mine.passed ? 'Lulus' : 'Belum Lulus'})</span>`;
+    }
+
     const stats = getFormSeStats(formObj.id);
     const isActorInList = isAdmin || stats.items.some(it =>
         isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
@@ -1032,13 +1310,16 @@ function tryPatchBerandaFormSeStatsInPlace() {
         const art = document.getElementById(`beranda-form-se-${f.id}`);
         const statsEl = document.getElementById(`beranda-form-se-stats-${f.id}`);
         if (!art || !statsEl) return false;
+        const fType = normalizeFormSeType(f.form_type);
         if (!isAdmin) {
-            const stats = getFormSeStats(f.id);
-            const myPending = stats.items.some(it =>
-                it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-            );
-            const prevPending = art.getAttribute('data-form-se-mypending') === '1';
-            if (myPending !== prevPending) return false;
+            if (fType === 'pengambilan') {
+                const stats = getFormSeStats(f.id);
+                const myPending = stats.items.some(it =>
+                    it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+                );
+                const prevPending = art.getAttribute('data-form-se-mypending') === '1';
+                if (myPending !== prevPending) return false;
+            }
         }
     }
 
@@ -1046,6 +1327,10 @@ function tryPatchBerandaFormSeStatsInPlace() {
         const statsEl = document.getElementById(`beranda-form-se-stats-${f.id}`);
         if (statsEl) {
             statsEl.innerHTML = buildBerandaFormSeStatsInnerHtml(f);
+        }
+        const ctaEl = document.getElementById(`beranda-form-se-cta-${f.id}`);
+        if (ctaEl) {
+            ctaEl.textContent = getBerandaFormSeCtaLabel(f, isAdmin, actor);
         }
     });
     return true;
@@ -1099,28 +1384,8 @@ function refreshAllFormSeViews(mode = 'full') {
 }
 
 function updateFormSeSidebarBadge() {
-    ensureFormSeLoaded();
-    const badge = document.getElementById('sidebar-form-se-badge');
-    if (!badge) return;
-
-    const actor = getFormSeLoginActor();
-    const isAdmin = isFormSeAdmin();
-    const openForms = formSeState.filter(f => f.status === 'open');
-    let count = 0;
-
-    if (isAdmin) {
-        count = openForms.reduce((acc, f) => acc + getFormSeStats(f.id).belum, 0);
-    } else {
-        openForms.forEach(f => {
-            const hasMine = getFormSeItemsForForm(f.id).some(it =>
-                it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-            );
-            if (hasMine) count++;
-        });
-    }
-
-    badge.textContent = count > 99 ? '99+' : String(count);
-    badge.classList.toggle('hidden', count <= 0);
+    const badge = typeof document !== 'undefined' ? document.getElementById('sidebar-form-se-badge') : null;
+    if (badge) badge.remove();
 }
 window.updateFormSeSidebarBadge = updateFormSeSidebarBadge;
 
@@ -1130,7 +1395,10 @@ window.updateFormSeSidebarBadge = updateFormSeSidebarBadge;
 
 function ensureFormSeSidebarMenuDom() {
     if (typeof document === 'undefined') return;
-    if (document.getElementById('sidebar-btn-form-se')) return;
+    if (document.getElementById('sidebar-btn-form-se')) {
+        updateFormSeSidebarBadge();
+        return;
+    }
     const rosterGrp = document.getElementById('sidebar-group-roster');
     if (!rosterGrp || !rosterGrp.parentNode) return;
 
@@ -1144,10 +1412,8 @@ function ensureFormSeSidebarMenuDom() {
             <i class="fa-solid fa-file-signature w-4 text-center shrink-0"></i>
             <span class="truncate">Form SE</span>
         </span>
-        <span id="sidebar-form-se-badge" class="hidden px-1.5 py-0.5 text-[8px] font-bold rounded-full bg-teal-100 text-teal-700 shrink-0">0</span>
     `;
     rosterGrp.parentNode.insertBefore(btn, rosterGrp.nextSibling);
-    updateFormSeSidebarBadge();
 }
 window.ensureFormSeSidebarMenuDom = ensureFormSeSidebarMenuDom;
 
@@ -1252,10 +1518,29 @@ function getBerandaFormSeCandidates(queryFilter = '', dateFilter = '') {
         if (!f.show_on_beranda) return false;
         if (f.status !== 'open') return false;
         if (dFilter && getFormSeWitaDateIso(f.created_at) !== dFilter) return false;
+
+        const formType = normalizeFormSeType(f.form_type);
+        const typeMeta = getFormSeTypeMeta(formType);
+
+        if (formType === 'pengisian' || formType === 'soal') {
+            if (!isAdmin && typeof isFormSeVisibleToActor === 'function' && !isFormSeVisibleToActor(f, actor)) {
+                return false;
+            }
+            if (!q) return true;
+            const audLabel = (typeof getFormSeAudienceSummary === 'function') ? getFormSeAudienceSummary(f).fullLabel : '';
+            const matchHeader = `${f.judul} ${f.nama_barang} ${f.kategori} ${typeMeta.label} ${f.deskripsi} ${audLabel} form se`.toLowerCase().includes(q);
+            if (matchHeader) return true;
+            if (isAdmin) {
+                const resps = getFormSeResponsesForForm(f.id);
+                return resps.some(r => `${r.respondent_nama} ${r.respondent_nrp}`.toLowerCase().includes(q));
+            }
+            return false;
+        }
+
         const stats = getFormSeStats(f.id);
         if (!isAdmin && stats.belum === 0) return false;
         if (!q) return true;
-        const matchHeader = `${f.judul} ${f.nama_barang} ${f.deskripsi} form se`.toLowerCase().includes(q);
+        const matchHeader = `${f.judul} ${f.nama_barang} ${typeMeta.label} ${f.deskripsi} form se`.toLowerCase().includes(q);
         if (matchHeader) return true;
         const isActorInList = isAdmin || stats.items.some(it =>
             isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
@@ -1268,15 +1553,32 @@ function getBerandaFormSeCandidates(queryFilter = '', dateFilter = '') {
 }
 window.getBerandaFormSeCandidates = getBerandaFormSeCandidates;
 
+function getBerandaFormSeCtaLabel(f, isAdmin, actor) {
+    if (isAdmin) return 'Buka Rekap';
+    const formType = normalizeFormSeType(f?.form_type);
+    if (formType === 'pengisian') {
+        const mine = getFormSeResponsesForForm(f.id).find(r =>
+            isFormSeSamePerson(r.respondent_nrp, r.respondent_nama, actor.nrp, actor.nama)
+        );
+        return mine ? 'Lihat Jawaban' : 'Isi Form';
+    }
+    if (formType === 'soal') {
+        const mine = getFormSeResponsesForForm(f.id).find(r =>
+            isFormSeSamePerson(r.respondent_nrp, r.respondent_nama, actor.nrp, actor.nama)
+        );
+        return mine ? 'Lihat Nilai' : 'Kerjakan Soal';
+    }
+    return 'Cek & Ambil';
+}
+
 function buildBerandaFormSePostCardHtml(f, isPinned = false) {
     if (!f) return '';
     const isAdmin = isFormSeAdmin();
     const actor = getFormSeLoginActor();
-    const stats = getFormSeStats(f.id);
-    const isActorInList = isAdmin || stats.items.some(it =>
-        isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-    );
-    const myPending = !isAdmin && stats.items.some(it =>
+    const formType = normalizeFormSeType(f.form_type);
+    const typeMeta = getFormSeTypeMeta(formType);
+    const stats = formType === 'pengambilan' ? getFormSeStats(f.id) : null;
+    const myPending = formType === 'pengambilan' && !isAdmin && stats.items.some(it =>
         it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
     );
     const idSafe = escapeJsString(f.id);
@@ -1285,6 +1587,10 @@ function buildBerandaFormSePostCardHtml(f, isPinned = false) {
         ? getInfoAuthorInitials(authorName)
         : authorName.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
     const createdLabel = f.created_at ? formatFormSeTimestampWita(f.created_at) : '';
+    const ctaLabel = getBerandaFormSeCtaLabel(f, isAdmin, actor);
+    const dynAudSummary = (formType === 'pengisian' || formType === 'soal') && typeof getFormSeAudienceSummary === 'function'
+        ? getFormSeAudienceSummary(f)
+        : null;
 
     return `
         <article id="beranda-form-se-${escapeHtml(f.id)}" data-form-se-mypending="${myPending ? '1' : '0'}" class="form-se-beranda-card px-3.5 sm:px-5 py-3 bg-white hover:bg-gray-50/40 transition-colors">
@@ -1313,10 +1619,16 @@ function buildBerandaFormSePostCardHtml(f, isPinned = false) {
                                         <span>Disematkan</span>
                                     </span>
                                 ` : ''}
-                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase tracking-wide bg-teal-50 text-teal-700 border border-teal-200/80">
-                                    <i class="fa-solid fa-file-signature text-[6.5px]"></i>
-                                    <span>Form SE</span>
+                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase tracking-wide ${typeMeta.badgeCls}">
+                                    <i class="fa-solid ${typeMeta.icon} text-[6.5px]"></i>
+                                    <span>${escapeHtml(typeMeta.label)}</span>
                                 </span>
+                                ${dynAudSummary ? `
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-semibold bg-gray-100 text-gray-600" title="${escapeHtml(dynAudSummary.fullLabel)}">
+                                        <i class="fa-solid fa-users text-[6.5px] text-gray-400"></i>
+                                        <span>${escapeHtml(dynAudSummary.shortLabel)}</span>
+                                    </span>
+                                ` : ''}
                                 ${f.nama_barang ? `<span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold uppercase bg-gray-100 text-gray-600">${escapeHtml(f.nama_barang)}</span>` : ''}
                                 ${myPending ? `<span class="px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-bold bg-amber-100 text-amber-800 border border-amber-200">Nama Anda Terdaftar</span>` : ''}
                             </div>
@@ -1367,7 +1679,7 @@ function buildBerandaFormSePostCardHtml(f, isPinned = false) {
                         </div>
                         <button type="button" onclick="openFormSeById('${idSafe}')"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold shadow-2xs transition-colors cursor-pointer">
-                            <span>${isAdmin ? 'Buka Rekap' : 'Cek & Ambil'}</span>
+                            <span id="beranda-form-se-cta-${escapeHtml(f.id)}">${ctaLabel}</span>
                             <i class="fa-solid fa-arrow-right text-[9.5px]"></i>
                         </button>
                     </div>
@@ -1434,10 +1746,18 @@ function buildFormSeListCardsHtml(isAdmin, actor) {
     const q = String(formSeListSearch || '').trim().toLowerCase();
     const filtered = formSeState.filter(f => {
         if (!isAdmin && f.status !== 'open') return false;
+        if (!isAdmin && typeof isFormSeVisibleToActor === 'function' && !isFormSeVisibleToActor(f, actor)) return false;
         if (isAdmin && formSeListStatusFilter !== 'all' && f.status !== formSeListStatusFilter) return false;
         if (!q) return true;
+        const formType = normalizeFormSeType(f.form_type);
+        const typeMeta = getFormSeTypeMeta(formType);
+        if (`${f.judul} ${f.nama_barang} ${f.kategori} ${typeMeta.label} ${f.deskripsi}`.toLowerCase().includes(q)) return true;
+        if (formType === 'pengisian' || formType === 'soal') {
+            return getFormSeResponsesForForm(f.id).some(r =>
+                `${r.respondent_nama} ${r.respondent_nrp}`.toLowerCase().includes(q)
+            );
+        }
         const stats = getFormSeStats(f.id);
-        if (`${f.judul} ${f.nama_barang} ${f.deskripsi}`.toLowerCase().includes(q)) return true;
         const isActorInList = isAdmin || stats.items.some(it =>
             isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
         );
@@ -1448,15 +1768,72 @@ function buildFormSeListCardsHtml(isAdmin, actor) {
     });
 
     return filtered.length ? filtered.map(f => {
-        const stats = getFormSeStats(f.id);
+        const formType = normalizeFormSeType(f.form_type);
+        const typeMeta = getFormSeTypeMeta(formType);
         const idSafe = escapeJsString(f.id);
         const isClosed = f.status === 'closed';
-        const isActorInList = isAdmin || stats.items.some(it =>
-            isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-        );
-        const myPending = !isAdmin && stats.items.some(it =>
-            it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
-        );
+
+        let cardBodyMetaHtml = '';
+        let badgeExtraHtml = '';
+
+        if (formType === 'pengisian') {
+            const respStats = getFormSeResponseStats(f.id, f);
+            const qCount = (f.schema_json || []).length;
+            const aud = (typeof getFormSeAudienceSummary === 'function') ? getFormSeAudienceSummary(f) : null;
+            if (aud) {
+                badgeExtraHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-100 text-gray-600" title="${escapeHtml(aud.fullLabel)}"><i class="fa-solid fa-users text-[8px] text-gray-400"></i><span>${escapeHtml(aud.shortLabel)}</span></span>`;
+            }
+            cardBodyMetaHtml = `
+                <div class="mt-auto pt-1 flex items-center justify-between text-[10px] text-gray-500">
+                    <span>Jawaban masuk: <strong class="font-mono text-sky-700">${respStats.total}</strong> orang</span>
+                    <span class="font-mono font-semibold text-gray-600">${qCount} Pertanyaan</span>
+                </div>
+            `;
+        } else if (formType === 'soal') {
+            const respStats = getFormSeResponseStats(f.id, f);
+            const qCount = (f.schema_json || []).length;
+            const aud = (typeof getFormSeAudienceSummary === 'function') ? getFormSeAudienceSummary(f) : null;
+            if (aud) {
+                badgeExtraHtml = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-100 text-gray-600" title="${escapeHtml(aud.fullLabel)}"><i class="fa-solid fa-users text-[8px] text-gray-400"></i><span>${escapeHtml(aud.shortLabel)}</span></span>`;
+            }
+            cardBodyMetaHtml = `
+                <div class="mt-auto pt-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-500">
+                    <span>Peserta: <strong class="font-mono text-indigo-700">${respStats.total}</strong> · Lulus: <strong class="font-mono text-emerald-700">${respStats.passedCount}</strong></span>
+                    <span class="font-mono font-bold text-gray-700">Rata-rata ${respStats.avgPct} · ${qCount} Soal</span>
+                </div>
+            `;
+        } else {
+            const stats = getFormSeStats(f.id);
+            const isActorInList = isAdmin || stats.items.some(it =>
+                isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+            );
+            const myPending = !isAdmin && stats.items.some(it =>
+                it.status === 'belum' && isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+            );
+            if (myPending) {
+                badgeExtraHtml = `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Nama Anda Terdaftar</span>`;
+            }
+            cardBodyMetaHtml = isAdmin ? `
+                <div class="mt-auto pt-1 space-y-1.5">
+                    <div class="flex items-center justify-between text-[10px] text-gray-500">
+                        <span>Terambil <strong class="font-mono text-teal-700">${stats.sudah}</strong> / <strong class="font-mono text-gray-800">${stats.total}</strong></span>
+                        <span class="font-mono font-bold text-gray-700">${stats.pct}%</span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-gray-100 overflow-hidden">
+                        <div class="h-full rounded-full bg-teal-500 transition-all" style="width:${stats.pct}%"></div>
+                    </div>
+                </div>
+            ` : `
+                <div class="mt-auto pt-1 text-[10.5px] text-gray-500">
+                    ${!isActorInList
+                        ? `<span class="text-gray-400">Anda belum dapat pada form ini</span>`
+                        : (stats.belum > 0
+                            ? `Sisa belum diambil: <strong class="font-mono text-teal-700">${stats.belum}</strong> orang`
+                            : `<span class="text-emerald-600 font-semibold">Semua barang pada form ini sudah diambil</span>`)
+                    }
+                </div>
+            `;
+        }
 
         return `
             <div class="form-se-card rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs hover:border-teal-300 transition-all flex flex-col">
@@ -1464,45 +1841,27 @@ function buildFormSeListCardsHtml(isAdmin, actor) {
                     <div class="flex items-start justify-between gap-2">
                         <div class="flex flex-wrap items-center gap-1.5">
                             <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Ditutup' : 'Aktif'}</span>
-                            ${f.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(f.nama_barang)}</span>` : ''}
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold ${typeMeta.badgeCls}">
+                                <i class="fa-solid ${typeMeta.icon} text-[8.5px]"></i>
+                                <span>${escapeHtml(typeMeta.shortLabel)}</span>
+                            </span>
+                            ${f.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-gray-100 text-gray-700">${escapeHtml(f.nama_barang)}</span>` : ''}
                             ${isAdmin && f.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium bg-gray-100 text-gray-600">Tampil di Beranda</span>` : ''}
-                            ${myPending ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Nama Anda Terdaftar</span>` : ''}
+                            ${badgeExtraHtml}
                         </div>
                         ${isAdmin ? `
-                            <div class="flex items-center gap-1 shrink-0">
-                                <button type="button" onclick="openFormSeBuilderModal('${idSafe}')" title="Edit Form" class="w-7 h-7 rounded-lg bg-gray-50 hover:bg-teal-50 text-gray-500 hover:text-teal-700 flex items-center justify-center transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-pen text-[10px]"></i>
-                                </button>
-                                <button type="button" onclick="confirmDeleteFormSe('${idSafe}')" title="Hapus Form" class="w-7 h-7 rounded-lg bg-gray-50 hover:bg-red-50 text-gray-500 hover:text-red-600 flex items-center justify-center transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-trash-can text-[10px]"></i>
-                                </button>
-                            </div>
+                            <button type="button" onclick="openFormSeCardKebabMenu(this, event, '${idSafe}')"
+                                title="Menu Opsi Form" aria-label="Menu Opsi Form"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         ` : ''}
                     </div>
                     <div class="min-w-0 cursor-pointer" onclick="openFormSeById('${idSafe}')">
                         <h3 class="text-[14px] font-extrabold text-gray-900 leading-snug">${escapeHtml(f.judul)}</h3>
                         ${f.deskripsi ? `<p class="text-[11px] text-gray-500 mt-1 line-clamp-2">${escapeHtml(f.deskripsi)}</p>` : ''}
                     </div>
-                    ${isAdmin ? `
-                        <div class="mt-auto pt-1 space-y-1.5">
-                            <div class="flex items-center justify-between text-[10px] text-gray-500">
-                                <span>Terambil <strong class="font-mono text-teal-700">${stats.sudah}</strong> / <strong class="font-mono text-gray-800">${stats.total}</strong></span>
-                                <span class="font-mono font-bold text-gray-700">${stats.pct}%</span>
-                            </div>
-                            <div class="w-full h-1.5 rounded-full bg-gray-100 overflow-hidden">
-                                <div class="h-full rounded-full bg-teal-500 transition-all" style="width:${stats.pct}%"></div>
-                            </div>
-                        </div>
-                    ` : `
-                        <div class="mt-auto pt-1 text-[10.5px] text-gray-500">
-                            ${!isActorInList
-                                ? `<span class="text-gray-400">Anda belum dapat pada form ini</span>`
-                                : (stats.belum > 0
-                                    ? `Sisa belum diambil: <strong class="font-mono text-teal-700">${stats.belum}</strong> orang`
-                                    : `<span class="text-emerald-600 font-semibold">Semua barang pada form ini sudah diambil</span>`)
-                            }
-                        </div>
-                    `}
+                    ${cardBodyMetaHtml}
                 </div>
                 <div class="px-4 py-2.5 border-t border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2">
                     <span class="text-[9.5px] text-gray-400 truncate">${escapeHtml(formatFormSeTimestampWita(f.updated_at))}</span>
@@ -1522,8 +1881,8 @@ function buildFormSeListCardsHtml(isAdmin, actor) {
             <p class="text-xs font-bold text-gray-700">${q ? 'Tidak ada Form SE yang cocok dengan pencarian' : 'Belum ada Form SE tersedia'}</p>
             <p class="text-[11px] text-gray-400 max-w-md mx-auto">
                 ${isAdmin
-                    ? 'Klik tombol "Buat Form SE" untuk menambahkan form pengambilan barang dan daftar nama penerimanya.'
-                    : 'Form pengambilan barang yang dibuat Admin akan otomatis tampil di sini dan di Beranda.'}
+                    ? 'Klik tombol "Buat Form SE" untuk memilih jenis form (Form Pengambilan, Form Pengisian, atau Form Soal).'
+                    : 'Form yang dibuat Admin akan otomatis tampil di sini dan di Beranda.'}
             </p>
             ${isAdmin && !q ? `
                 <button type="button" onclick="openFormSeBuilderModal(null)"
@@ -1795,15 +2154,15 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
         <div class="grid grid-cols-3 gap-2.5">
             <div class="rounded-2xl border border-gray-200 bg-white p-3.5 shadow-2xs">
                 <p class="text-[10px] font-bold uppercase tracking-wide text-gray-400">Total Penerima</p>
-                <p class="text-xl font-extrabold font-mono text-gray-900 mt-1">${stats.total}</p>
+                <p class="text-[28px] leading-tight font-extrabold font-mono text-gray-900 mt-1">${stats.total}</p>
             </div>
             <div class="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-3.5 shadow-2xs">
                 <p class="text-[10px] font-bold uppercase tracking-wide text-amber-700">Belum Diambil</p>
-                <p class="text-xl font-extrabold font-mono text-amber-700 mt-1">${stats.belum}</p>
+                <p class="text-[28px] leading-tight font-extrabold font-mono text-amber-700 mt-1">${stats.belum}</p>
             </div>
             <div class="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 shadow-2xs">
                 <p class="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Sudah Diambil</p>
-                <p class="text-xl font-extrabold font-mono text-emerald-700 mt-1">${stats.sudah} <span class="text-[11px] font-semibold">(${stats.pct}%)</span></p>
+                <p class="text-[28px] leading-tight font-extrabold font-mono text-emerald-700 mt-1">${stats.sudah} <span class="text-[15px] font-semibold">(${stats.pct}%)</span></p>
             </div>
         </div>
     ` : '';
@@ -1925,9 +2284,9 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
                                         class="px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-2xs transition-all cursor-pointer">
                                         Ambil
                                     </button>
-                                    <button type="button" onclick="confirmDeleteFormSeItem('${itemIdSafe}')" title="Hapus dari daftar"
-                                        class="w-8 h-8 rounded-xl bg-gray-100 hover:bg-red-50 text-gray-500 hover:text-red-600 inline-flex items-center justify-center transition-colors cursor-pointer">
-                                        <i class="fa-solid fa-trash-can text-[10.5px]"></i>
+                                    <button type="button" onclick="openFormSeItemKebabMenu(this, event, '${itemIdSafe}')" title="Opsi Lainnya" aria-label="Opsi Lainnya"
+                                        class="w-8 h-8 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
                                     </button>
                                 ` : `
                                     <button type="button" onclick="${evUrl ? `openFormSeEvidenceLightbox('${itemIdSafe}')` : `openFormSeTakenDetailModal('${itemIdSafe}')`}" title="Lihat Eviden Foto"
@@ -2023,9 +2382,9 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
                                                     class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold transition-colors cursor-pointer">
                                                     Ambil
                                                 </button>
-                                                <button type="button" onclick="confirmDeleteFormSeItem('${itemIdSafe}')" title="Hapus dari daftar"
-                                                    class="w-7 h-7 rounded-lg bg-gray-100 hover:bg-red-50 text-gray-500 hover:text-red-600 inline-flex items-center justify-center transition-colors cursor-pointer">
-                                                    <i class="fa-solid fa-trash-can text-[10px]"></i>
+                                                <button type="button" onclick="openFormSeItemKebabMenu(this, event, '${itemIdSafe}')" title="Opsi Lainnya" aria-label="Opsi Lainnya"
+                                                    class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                                    <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
                                                 </button>
                                             ` : `
                                                 <button type="button" onclick="${evUrl ? `openFormSeEvidenceLightbox('${itemIdSafe}')` : `openFormSeTakenDetailModal('${itemIdSafe}')`}" title="Lihat Eviden Foto"
@@ -2111,7 +2470,86 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
     };
 }
 
+function openFormSeCardKebabMenu(btn, event, formId) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    const f = formSeState.find(x => x.id === String(formId));
+    const isClosed = f && f.status === 'closed';
+    togglePantauKebabMenu(btn, event, [
+        {
+            label: 'Edit Form',
+            icon: 'fa-pen-to-square',
+            onClick: () => openFormSeBuilderModal(formId)
+        },
+        {
+            label: isClosed ? 'Buka Form' : 'Tutup Form',
+            icon: isClosed ? 'fa-lock-open' : 'fa-lock',
+            iconColor: '#F59E0B',
+            onClick: () => toggleFormSeOpenStatus(formId)
+        },
+        {
+            dividerBefore: true,
+            danger: true,
+            label: 'Hapus Form',
+            icon: 'fa-trash-can',
+            onClick: () => confirmDeleteFormSe(formId)
+        }
+    ]);
+}
+window.openFormSeCardKebabMenu = openFormSeCardKebabMenu;
+
+function openFormSeItemKebabMenu(btn, event, itemId) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    togglePantauKebabMenu(btn, event, [
+        {
+            label: 'Ambil Barang',
+            icon: 'fa-hand-holding-box',
+            onClick: () => openFormSeTakeModal(itemId)
+        },
+        {
+            dividerBefore: true,
+            danger: true,
+            label: 'Hapus dari Daftar',
+            icon: 'fa-trash-can',
+            onClick: () => confirmDeleteFormSeItem(itemId)
+        }
+    ]);
+}
+window.openFormSeItemKebabMenu = openFormSeItemKebabMenu;
+
+function closeAllFormSeDetailAdminMenus() {
+    if (typeof document === 'undefined') return;
+    document.querySelectorAll('[data-form-se-detail-menu]').forEach(el => el.classList.add('hidden'));
+}
+window.closeAllFormSeDetailAdminMenus = closeAllFormSeDetailAdminMenus;
+
+function toggleFormSeDetailAdminMenu(menuId, event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById(menuId);
+    if (!menu) return;
+    const willOpen = menu.classList.contains('hidden');
+    closeAllFormSeDetailAdminMenus();
+    if (willOpen) menu.classList.remove('hidden');
+}
+window.toggleFormSeDetailAdminMenu = toggleFormSeDetailAdminMenu;
+
+if (typeof document !== 'undefined' && !window._pantauFormSeDetailMenuBound) {
+    window._pantauFormSeDetailMenuBound = true;
+    document.addEventListener('click', (e) => {
+        if (!e.target?.closest?.('[data-form-se-detail-menu-wrap]')) {
+            closeAllFormSeDetailAdminMenus();
+        }
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAllFormSeDetailAdminMenus();
+    });
+}
+
 function renderFormSeDetailView(host, formObj, isAdmin, actor) {
+    const formType = normalizeFormSeType(formObj.form_type);
+    if ((formType === 'pengisian' || formType === 'soal') && typeof renderFormSeDynamicDetailView === 'function') {
+        renderFormSeDynamicDetailView(host, formObj, isAdmin, actor);
+        return;
+    }
     const idSafe = escapeJsString(formObj.id);
     const isClosed = formObj.status === 'closed';
     const parts = buildFormSeDetailParts(formObj, isAdmin, actor);
@@ -2126,40 +2564,52 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                 </button>
             </div>
 
-            <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
+            <div class="rounded-2xl border border-gray-200 bg-white overflow-visible shadow-2xs">
                 <div class="p-4 sm:p-5 space-y-2.5">
-                    <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
-                        <div class="min-w-0 flex-1 w-full md:w-auto">
-                            <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-                                <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase whitespace-nowrap ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Form Ditutup' : 'Form Aktif'}</span>
-                                ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(formObj.nama_barang)}</span>` : ''}
-                                ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
+                    <div class="flex items-start justify-between gap-2.5">
+                        <div class="min-w-0 flex-1 flex flex-col md:flex-row md:items-start gap-3 md:gap-5">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
+                                    <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase whitespace-nowrap ${isClosed ? 'bg-gray-100 text-gray-600' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'}">${isClosed ? 'Form Ditutup' : 'Form Aktif'}</span>
+                                    ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-semibold whitespace-nowrap bg-sky-50 text-sky-700 border border-sky-200/70">${escapeHtml(formObj.nama_barang)}</span>` : ''}
+                                    ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
+                                </div>
+                                <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
+                                ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
                             </div>
-                            <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
-                            ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
                             ${buildFormSeBannerPhotoHtml(formObj, true)}
                         </div>
                         ${isAdmin ? `
-                            <div class="flex flex-wrap items-center gap-1.5 shrink-0 pt-2 border-t border-gray-100 md:pt-0 md:border-t-0">
-                                <button type="button" onclick="openFormSeBuilderModal('${idSafe}')"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-teal-50 hover:border-teal-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-pen text-[10px]"></i>
-                                    <span>Edit / Tambah Nama</span>
+                            <div class="relative shrink-0" data-form-se-detail-menu-wrap>
+                                <button type="button" onclick="toggleFormSeDetailAdminMenu('form-se-detail-admin-menu-${idSafe}', event)"
+                                    class="w-8 h-8 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-800 inline-flex items-center justify-center transition-colors cursor-pointer"
+                                    title="Menu Opsi Form SE" aria-label="Menu Opsi Form SE">
+                                    <i class="fa-solid fa-ellipsis-vertical text-sm"></i>
                                 </button>
-                                <button type="button" onclick="exportFormSeToCsv('${idSafe}')"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-file-excel text-emerald-600 text-[11px]"></i>
-                                    <span>Export</span>
-                                </button>
-                                <button type="button" onclick="toggleFormSeOpenStatus('${idSafe}')"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-amber-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid ${isClosed ? 'fa-lock-open' : 'fa-lock'} text-[10px]"></i>
-                                    <span>${isClosed ? 'Buka' : 'Tutup'}</span>
-                                </button>
-                                <button type="button" onclick="confirmDeleteFormSe('${idSafe}')"
-                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-trash-can text-[10px]"></i>
-                                </button>
+                                <div id="form-se-detail-admin-menu-${escapeHtml(formObj.id)}" data-form-se-detail-menu
+                                    class="hidden absolute right-0 top-full mt-1 w-48 rounded-xl bg-white border border-gray-200 shadow-xl py-1 z-40">
+                                    <button type="button" onclick="closeAllFormSeDetailAdminMenus(); openFormSeBuilderModal('${idSafe}')"
+                                        class="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-pen-to-square text-[11px] w-4 text-center text-teal-600"></i>
+                                        <span>Edit / Tambah Nama</span>
+                                    </button>
+                                    <button type="button" onclick="closeAllFormSeDetailAdminMenus(); exportFormSeToCsv('${idSafe}')"
+                                        class="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-file-excel text-[11px] w-4 text-center text-emerald-600"></i>
+                                        <span>Export</span>
+                                    </button>
+                                    <button type="button" onclick="closeAllFormSeDetailAdminMenus(); toggleFormSeOpenStatus('${idSafe}')"
+                                        class="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                        <i class="fa-solid ${isClosed ? 'fa-lock-open' : 'fa-lock'} text-[11px] w-4 text-center text-amber-500"></i>
+                                        <span>${isClosed ? 'Buka' : 'Tutup'}</span>
+                                    </button>
+                                    <div class="my-1 border-t border-gray-100"></div>
+                                    <button type="button" onclick="closeAllFormSeDetailAdminMenus(); confirmDeleteFormSe('${idSafe}')"
+                                        class="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition-colors cursor-pointer">
+                                        <i class="fa-solid fa-trash-can text-[11px] w-4 text-center"></i>
+                                        <span>Hapus Form SE</span>
+                                    </button>
+                                </div>
                             </div>
                         ` : ''}
                     </div>
@@ -2192,6 +2642,10 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
 
 function patchFormSeDetailInPlace(formObj) {
     if (!formObj) return false;
+    const formType = normalizeFormSeType(formObj.form_type);
+    if ((formType === 'pengisian' || formType === 'soal') && typeof patchFormSeDynamicDetailInPlace === 'function') {
+        return patchFormSeDynamicDetailInPlace(formObj);
+    }
     const root = document.getElementById('form-se-detail-root');
     const listBody = document.getElementById('form-se-detail-list-body');
     if (!root || !listBody) return false;
@@ -3013,6 +3467,7 @@ function confirmDeleteFormSe(formId) {
         onConfirm: async () => {
             formSeState = formSeState.filter(f => f.id !== formObj.id);
             formSeItemsState = formSeItemsState.filter(it => it.form_id !== formObj.id);
+            formSeResponsesState = formSeResponsesState.filter(rp => rp.form_id !== formObj.id);
             if (formSeActiveId === formObj.id) formSeActiveId = null;
             saveFormSeCacheLocal();
             refreshAllFormSeViews();
@@ -3026,6 +3481,11 @@ window.confirmDeleteFormSe = confirmDeleteFormSe;
 function exportFormSeToCsv(formId) {
     const formObj = formSeState.find(f => f.id === String(formId));
     if (!formObj) return;
+    const formType = normalizeFormSeType(formObj.form_type);
+    if ((formType === 'pengisian' || formType === 'soal') && typeof exportFormSeDynamicToCsv === 'function') {
+        exportFormSeDynamicToCsv(formObj);
+        return;
+    }
     const items = getFormSeItemsForForm(formObj.id);
     const todayParts = getFormSeTodayWitaParts();
     const rosterIndex = buildFormSeRosterLookupIndex();
@@ -3101,11 +3561,15 @@ function buildFormSeBannerPhotoHtml(f, isDetail = false) {
     const fbAttr = fileIdClean
         ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1200';}"`
         : '';
-    const maxHCls = isDetail ? 'max-h-[360px]' : 'max-h-[400px]';
+    const wrapCls = isDetail ? 'mt-3 md:mt-0 md:shrink-0' : 'mt-2';
+    const btnCls = isDetail
+        ? 'block w-full sm:w-auto max-w-full md:max-w-[260px] lg:max-w-[300px] rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 hover:opacity-95 transition-opacity text-left cursor-pointer'
+        : 'block w-full sm:w-auto max-w-full rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 hover:opacity-95 transition-opacity text-left cursor-pointer';
+    const maxHCls = isDetail ? 'max-h-[360px] md:max-h-[190px] lg:max-h-[210px]' : 'max-h-[400px]';
     return `
-        <div class="mt-2">
+        <div class="${wrapCls}">
             <button type="button" onclick="openFormSeBannerPhotoLightbox('${idSafe}')"
-                class="block w-full sm:w-auto max-w-full rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 hover:opacity-95 transition-opacity text-left cursor-pointer"
+                class="${btnCls}"
                 title="Klik untuk memperbesar foto">
                 <img src="${escapeHtml(displayUrl)}" alt="${escapeHtml(f.photo_name || f.judul || 'Foto Form SE')}" loading="lazy"
                     referrerpolicy="no-referrer" ${fbAttr}
@@ -3250,18 +3714,32 @@ function removeFormSeBuilderPhoto() {
 }
 window.removeFormSeBuilderPhoto = removeFormSeBuilderPhoto;
 
-function openFormSeBuilderModal(formId = null) {
+function openFormSeBuilderModal(formId = null, forcedType = null) {
     try {
         if (!isFormSeAdmin()) return;
         ensureFormSeLoaded();
         closeFormSeBuilderModal();
 
         const existing = formId ? formSeState.find(f => f.id === String(formId)) : null;
+
+        // Jika membuat form baru dan belum memilih jenis form, tampilkan pemilih 3 jenis form terlebih dahulu
+        if (!existing && !forcedType && typeof openFormSeTypePickerModal === 'function') {
+            openFormSeTypePickerModal();
+            return;
+        }
+
+        const targetType = existing ? normalizeFormSeType(existing.form_type) : normalizeFormSeType(forcedType);
+        if ((targetType === 'pengisian' || targetType === 'soal') && typeof openFormSeDynamicBuilderModal === 'function') {
+            openFormSeDynamicBuilderModal(existing || null, targetType);
+            return;
+        }
+
         const existingItems = existing ? getFormSeItemsForForm(existing.id) : [];
 
         formSeBuilderDraft = {
             isEdit: Boolean(existing),
             id: existing ? existing.id : generateFormSeId('fse'),
+            form_type: 'pengambilan',
             judul: existing ? existing.judul : '',
             nama_barang: existing ? existing.nama_barang : '',
             deskripsi: existing ? existing.deskripsi : '',
@@ -3339,8 +3817,11 @@ function renderFormSeBuilderModal() {
     overlay.innerHTML = `
         <div role="dialog" aria-modal="true" class="w-full max-w-[740px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:740px;max-height:90vh;display:flex;flex-direction:column;background:${cardBg};border:1px solid ${cardBorder};">
             <div class="px-5 py-3.5 flex items-center justify-between gap-3 shrink-0" style="border-bottom:1px solid ${cardBorder};">
-                <div>
-                    <h3 class="text-[15px] font-extrabold" style="color:${titleColor};">${d.isEdit ? 'Edit Form SE' : 'Buat Form SE Baru'}</h3>
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-[15px] font-extrabold" style="color:${titleColor};">${d.isEdit ? 'Edit Form Pengambilan' : 'Buat Form Pengambilan'}</h3>
+                        ${!d.isEdit ? `<button type="button" onclick="closeFormSeBuilderModal(true); if(typeof openFormSeTypePickerModal==='function') openFormSeTypePickerModal();" class="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-teal-500/10 text-teal-600 hover:bg-teal-500/20 cursor-pointer">Ganti Jenis</button>` : ''}
+                    </div>
                     <p class="text-[11px]" style="color:${subColor};">Atur informasi form dan masukkan daftar nama penerima barang</p>
                 </div>
                 <button type="button" onclick="closeFormSeBuilderModal()" class="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style="background:${boxBg};color:${subColor};">
@@ -3996,6 +4477,9 @@ async function saveFormSeBuilderDraft() {
         deskripsi: String(formSeBuilderDraft.deskripsi || '').trim(),
         nama_barang: String(formSeBuilderDraft.nama_barang || '').trim(),
         kategori: 'Pengambilan Barang',
+        form_type: 'pengambilan',
+        schema_json: [],
+        settings_json: {},
         status: formSeBuilderDraft.status === 'closed' ? 'closed' : 'open',
         show_on_beranda: Boolean(formSeBuilderDraft.show_on_beranda),
         photo_media_code: nextPhotoCode,

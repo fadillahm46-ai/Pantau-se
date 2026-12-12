@@ -12,18 +12,172 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=257';
+    p2hScript.src = 'js/app-p2h.js?v=325';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=316';
+    formSeScript.src = 'js/app-form-se.js?v=325';
+    formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
     document.head.appendChild(formSeScript);
 }
+
+if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
+    const formSeTypesScript = document.createElement('script');
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=325';
+    formSeTypesScript.async = false;
+    formSeTypesScript.defer = true;
+    formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
+    document.head.appendChild(formSeTypesScript);
+}
+
+/* =====================================================================
+ * FLOATING KEBAB MENU GLOBAL (TITIK 3 BERDIRI UNTUK AKSI KARTU & TABEL)
+ * ===================================================================== */
+let _pantauKebabTriggerEl = null;
+let _pantauKebabListenersBound = false;
+
+function closePantauKebabMenu() {
+    if (typeof document === 'undefined') return;
+    const menuEl = document.getElementById('pantau-floating-kebab-menu');
+    if (menuEl) menuEl.remove();
+    _pantauKebabTriggerEl = null;
+}
+window.closePantauKebabMenu = closePantauKebabMenu;
+
+function togglePantauKebabMenu(triggerEl, event, items = []) {
+    if (event) {
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+    }
+    if (typeof document === 'undefined' || !triggerEl) return;
+
+    const existing = document.getElementById('pantau-floating-kebab-menu');
+    const isSameTrigger = existing && _pantauKebabTriggerEl === triggerEl;
+
+    if (typeof closeAllBerandaPostMenus === 'function') closeAllBerandaPostMenus();
+    if (typeof closeAllFormSeDetailAdminMenus === 'function') closeAllFormSeDetailAdminMenus();
+    closePantauKebabMenu();
+    if (isSameTrigger) return;
+
+    const validItems = (Array.isArray(items) ? items : []).filter(Boolean);
+    if (!validItems.length) return;
+
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const menuEl = document.createElement('div');
+    menuEl.id = 'pantau-floating-kebab-menu';
+    menuEl.setAttribute('role', 'menu');
+    menuEl.style.cssText = [
+        'position:fixed',
+        'z-index:9999',
+        'min-width:176px',
+        'max-width:240px',
+        'border-radius:12px',
+        'padding:4px 0',
+        isDark
+            ? 'background:rgba(28,28,34,0.98);border:1px solid rgba(255,255,255,0.14);box-shadow:0 16px 36px rgba(0,0,0,0.48);color:#F4F4F5;'
+            : 'background:#FFFFFF;border:1px solid #E5E7EB;box-shadow:0 14px 32px rgba(15,23,42,0.14);color:#374151;'
+    ].join(';');
+    menuEl.addEventListener('click', (e) => e.stopPropagation());
+
+    validItems.forEach((item) => {
+        if (item.dividerBefore) {
+            const div = document.createElement('div');
+            div.style.cssText = isDark
+                ? 'margin:4px 0;border-top:1px solid rgba(255,255,255,0.08);'
+                : 'margin:4px 0;border-top:1px solid #F3F4F6;';
+            menuEl.appendChild(div);
+        }
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'menuitem');
+        const dangerColor = isDark ? '#F87171' : '#DC2626';
+        const textColor = item.danger ? dangerColor : (isDark ? '#E4E4E7' : '#374151');
+        const hoverBg = item.danger
+            ? (isDark ? 'rgba(239,68,68,0.16)' : '#FEF2F2')
+            : (isDark ? 'rgba(255,255,255,0.08)' : '#F9FAFB');
+        btn.style.cssText = [
+            'width:100%',
+            'padding:8px 14px',
+            'text-align:left',
+            'font-size:12px',
+            'font-weight:600',
+            'display:flex',
+            'align-items:center',
+            'gap:10px',
+            'background:transparent',
+            'border:none',
+            'cursor:pointer',
+            'transition:background-color 120ms ease',
+            `color:${textColor}`
+        ].join(';');
+        btn.addEventListener('mouseenter', () => { btn.style.background = hoverBg; });
+        btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent'; });
+
+        if (item.icon) {
+            const ic = document.createElement('i');
+            ic.className = `fa-solid ${item.icon}`;
+            ic.style.cssText = `font-size:11px;width:14px;text-align:center;flex-shrink:0;color:${item.danger ? dangerColor : (item.iconColor || (isDark ? '#2DD4BF' : '#0D9488'))};`;
+            btn.appendChild(ic);
+        }
+        const lbl = document.createElement('span');
+        lbl.textContent = String(item.label || '');
+        lbl.style.cssText = 'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        btn.appendChild(lbl);
+
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closePantauKebabMenu();
+            if (typeof item.onClick === 'function') item.onClick();
+        });
+        menuEl.appendChild(btn);
+    });
+
+    menuEl.style.visibility = 'hidden';
+    document.body.appendChild(menuEl);
+    _pantauKebabTriggerEl = triggerEl;
+
+    const rect = triggerEl.getBoundingClientRect();
+    const mRect = menuEl.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 640;
+
+    let left = rect.right - mRect.width;
+    if (left < 8) left = Math.max(8, rect.left);
+    if (left + mRect.width > vw - 8) left = Math.max(8, vw - mRect.width - 8);
+
+    const spaceBelow = vh - rect.bottom;
+    let top = (spaceBelow >= mRect.height + 10 || spaceBelow >= rect.top)
+        ? (rect.bottom + 4)
+        : (rect.top - mRect.height - 4);
+    if (top + mRect.height > vh - 8) top = Math.max(8, vh - mRect.height - 8);
+    if (top < 8) top = 8;
+
+    menuEl.style.left = `${Math.round(left)}px`;
+    menuEl.style.top = `${Math.round(top)}px`;
+    menuEl.style.visibility = 'visible';
+
+    if (!_pantauKebabListenersBound) {
+        _pantauKebabListenersBound = true;
+        document.addEventListener('click', (e) => {
+            const cur = document.getElementById('pantau-floating-kebab-menu');
+            if (!cur) return;
+            if (cur.contains(e.target)) return;
+            if (_pantauKebabTriggerEl && _pantauKebabTriggerEl.contains(e.target)) return;
+            closePantauKebabMenu();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closePantauKebabMenu();
+        });
+        window.addEventListener('resize', closePantauKebabMenu);
+        window.addEventListener('scroll', closePantauKebabMenu, true);
+    }
+}
+window.togglePantauKebabMenu = togglePantauKebabMenu;
 
 /* =====================================================================
  * STATE APLIKASI GLOBAL

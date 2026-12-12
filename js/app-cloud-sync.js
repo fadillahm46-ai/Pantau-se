@@ -4048,7 +4048,7 @@ const PANTAU_RT_EXTRA_DB_TABLES = [
 ];
 const PANTAU_RT_DRIVER_TABLES = new Set([
     'pusat_informasi', 'pusat_informasi_komentar', 'roster_bulanan', 'roster_pic',
-    'roster_daily_log', 'manpower', 'komisioning_unit', 'p2h_siaga', 'form_se', 'form_se_items',
+    'roster_daily_log', 'manpower', 'komisioning_unit', 'p2h_siaga', 'form_se', 'form_se_items', 'form_se_responses',
     'master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah'
 ]);
 
@@ -4056,6 +4056,7 @@ let _pantauRtSocket = null;
 let _pantauRtConnected = false;
 let _pantauRtBroadcastJoined = false;
 let _pantauRtFormSeDbJoined = false;
+let _pantauRtFormSeIncludeResponses = true;
 let _pantauRtPgEnabled = true;
 let _pantauRtPgSchemaTier = 'full'; // 'full' | 'legacy' | 'off'
 let _pantauRtRefSeq = 1;
@@ -4711,7 +4712,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         return;
     }
 
-    if (table === 'form_se' || table === 'form_se_items') {
+    if (table === 'form_se' || table === 'form_se_items' || table === 'form_se_responses') {
         if (typeof hydrateFormSeRealtimeEvent === 'function') {
             hydrateFormSeRealtimeEvent(table, cleanOp, record, oldRecord);
         }
@@ -5054,6 +5055,13 @@ function joinRealtimeDbTopic() {
 function joinRealtimeFormSeDbTopic() {
     if (!_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
     const cfg = getPantauSeConfig();
+    const pgChanges = [
+        { event: '*', schema: 'public', table: 'form_se' },
+        { event: '*', schema: 'public', table: 'form_se_items' }
+    ];
+    if (_pantauRtFormSeIncludeResponses) {
+        pgChanges.push({ event: '*', schema: 'public', table: 'form_se_responses' });
+    }
     return sendRtFrame({
         topic: PANTAU_RT_FORM_SE_DB_TOPIC,
         event: 'phx_join',
@@ -5061,10 +5069,7 @@ function joinRealtimeFormSeDbTopic() {
             config: {
                 broadcast: { ack: false, self: false },
                 presence: { key: '' },
-                postgres_changes: [
-                    { event: '*', schema: 'public', table: 'form_se' },
-                    { event: '*', schema: 'public', table: 'form_se_items' }
-                ]
+                postgres_changes: pgChanges
             },
             access_token: cfg.SUPABASE_ANON_KEY
         },
@@ -5103,7 +5108,15 @@ function handleRealtimeMessage(rawData) {
             _pantauPresenceLastTracked = '';
             trackPantauRealtimePresence(true);
         } else if (msg.topic === PANTAU_RT_FORM_SE_DB_TOPIC) {
-            _pantauRtFormSeDbJoined = msg.payload?.status === 'ok';
+            if (msg.payload?.status === 'ok') {
+                _pantauRtFormSeDbJoined = true;
+            } else {
+                _pantauRtFormSeDbJoined = false;
+                if (msg.payload?.status === 'error' && _pantauRtFormSeIncludeResponses) {
+                    _pantauRtFormSeIncludeResponses = false;
+                    joinRealtimeFormSeDbTopic();
+                }
+            }
         } else if (msg.topic === PANTAU_RT_DB_TOPIC && msg.payload?.status === 'error') {
             downgradeRealtimeDbTierAndRejoin();
         }
@@ -5126,6 +5139,10 @@ function handleRealtimeMessage(rawData) {
             _pantauRtFormSeDbJoined = true;
         } else if (msg.payload?.status === 'error') {
             _pantauRtFormSeDbJoined = false;
+            if (_pantauRtFormSeIncludeResponses) {
+                _pantauRtFormSeIncludeResponses = false;
+                joinRealtimeFormSeDbTopic();
+            }
         }
         return;
     }
@@ -5361,6 +5378,7 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
     if (!wsUrl) return;
 
     closeRealtimeSocketOnly();
+    _pantauRtFormSeIncludeResponses = true;
     if (_pantauRtPgSchemaTier === 'off') {
         _pantauRtPgSchemaTier = 'full';
         _pantauRtPgEnabled = true;

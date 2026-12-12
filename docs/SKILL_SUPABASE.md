@@ -250,6 +250,8 @@ Untuk menghindari pembengkakan Storage & Egress Supabase:
 ## 8. Aturan Wajib (Rules untuk AI)
 
 ### DO's (Wajib Dipatuhi AI)
+- **SELALU (Khusus Proyek PANTAU SE)** nonaktifkan RLS pada setiap tabel baru dengan `ALTER TABLE public.<nama_tabel> DISABLE ROW LEVEL SECURITY;` serta berikan `GRANT ALL PRIVILEGES ON TABLE public.<nama_tabel> TO anon, authenticated, service_role;` agar status tabel **UNRESTRICTED** (konsisten dengan `supabase_schema.sql` dan `AGENTS.md`).
+- **SELALU** letakkan `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` sebelum `CREATE INDEX` dan tutup script migrasi dengan `NOTIFY pgrst, 'reload schema';`.
 - **SELALU** tentukan kolom eksplisit di setiap query `SELECT` (`select=col1,col2,...`).
 - **SELALU** gunakan `Prefer: return=minimal` pada write/upsert/patch/delete.
 - **SELALU** sediakan `updated_at` + trigger `set_updated_at()` dan index pada setiap tabel baru.
@@ -258,6 +260,7 @@ Untuk menghindari pembengkakan Storage & Egress Supabase:
 - **SELALU** tutup/unsubscribe koneksi Realtime saat tab tersembunyi atau keluar halaman.
 
 ### DON'Ts (Dilarang Keras untuk AI)
+- **JANGAN (Khusus Proyek PANTAU SE)** mengaktifkan `ENABLE ROW LEVEL SECURITY` atau membuat `CREATE POLICY` pada tabel baru di PANTAU SE kecuali user meminta secara eksplisit.
 - **JANGAN** menulis `select=*` pada query produksi.
 - **JANGAN** menyimpan `base64`, `data:image`, atau `blob:` ke kolom Supabase.
 - **JANGAN** menaruh `SUPABASE_SERVICE_ROLE_KEY`, `VAPID_PRIVATE_KEY`, atau `PUSH_WEBHOOK_SECRET` di kode frontend.

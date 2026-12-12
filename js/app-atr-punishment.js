@@ -739,21 +739,34 @@ function renderPunishmentHistoryTable() {
                         </td>
                         <td class="py-2.5 px-3 whitespace-nowrap">${evidenHtml}</td>
                         <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div class="inline-flex items-center gap-1">
-                                <button type="button" onclick="openPunishmentModal(${Number(item.id)})" title="Edit Riwayat"
-                                    class="px-2 py-1 rounded-lg bg-gray-100 hover:bg-teal-50 text-gray-600 hover:text-teal-700 text-[10px] font-semibold transition-colors">
-                                    <i class="fa-solid fa-pen-to-square"></i>
-                                </button>
-                                <button type="button" onclick="confirmDeletePunishmentRecord(${Number(item.id)})" title="Hapus Riwayat"
-                                    class="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">
-                                    <i class="fa-solid fa-trash-can"></i>
-                                </button>
-                            </div>
+                            <button type="button" onclick="openPunishmentRowKebabMenu(this, event, ${Number(item.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         </td>
                     </tr>
                 `;
     }).join('');
 }
+
+function openPunishmentRowKebabMenu(btn, event, recordId) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    togglePantauKebabMenu(btn, event, [
+        {
+            label: 'Edit Riwayat',
+            icon: 'fa-pen-to-square',
+            onClick: () => openPunishmentModal(recordId)
+        },
+        {
+            dividerBefore: true,
+            danger: true,
+            label: 'Hapus Riwayat',
+            icon: 'fa-trash-can',
+            onClick: () => confirmDeletePunishmentRecord(recordId)
+        }
+    ]);
+}
+window.openPunishmentRowKebabMenu = openPunishmentRowKebabMenu;
 
 function openPunishmentEvidenPreview(recordId) {
     const rec = punishmentHistoryState.find(p => Number(p.id) === Number(recordId));

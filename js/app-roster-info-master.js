@@ -8234,18 +8234,13 @@ function renderInformasiChatRoom(item, profile) {
                     </div>
                 </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-                ${canEdit ? `
-                    <button type="button" onclick="openInformasiModal(${item.id})" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-teal-50 text-gray-600 hover:text-teal-700 text-[10px] font-semibold transition-colors" title="Edit Informasi">
-                        <i class="fa-solid fa-pen-to-square"></i>
-                    </button>
-                ` : ''}
-                ${isAdmin ? `
-                    <button type="button" onclick="confirmDeleteInformasi(${item.id})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors" title="Hapus Informasi">
-                        <i class="fa-solid fa-trash-can"></i>
-                    </button>
-                ` : ''}
-            </div>
+            ${(canEdit || isAdmin) ? `
+                <button type="button" onclick="openInfoRoomHeaderKebabMenu(this, event, ${item.id}, ${canEdit ? 'true' : 'false'}, ${isAdmin ? 'true' : 'false'})"
+                    title="Menu Opsi Informasi" aria-label="Menu Opsi Informasi"
+                    class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer">
+                    <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                </button>
+            ` : ''}
         </div>
 
         <!-- Area Scroll Terpadu: Full Informasi Utama + Daftar Pesan Obrolan -->
@@ -10793,15 +10788,11 @@ function renderMasterDocLinksTab() {
                             class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[11px] font-semibold transition-colors cursor-pointer">
                             <i class="fa-solid fa-arrow-up-right-from-square text-[10px] text-teal-600"></i><span>Buka</span>
                         </button>` : ''}
-                        <button type="button" onclick="openMasterDocLinkModal('${idSafe}')"
-                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-700 text-[11px] font-semibold transition-colors cursor-pointer">
-                            <i class="fa-solid fa-pen text-[10px]"></i><span>Edit</span>
+                        <button type="button" onclick="openQuickMenuLinkKebabMenu(this, event, '${idSafe}', ${(hasUrl || !isPermitKey) ? 'true' : 'false'})"
+                            title="Menu Opsi Link" aria-label="Menu Opsi Link"
+                            class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                            <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
                         </button>
-                        ${(hasUrl || !isPermitKey) ? `
-                        <button type="button" onclick="deleteQuickMenuLink('${idSafe}')"
-                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100 text-red-600 text-[11px] font-semibold transition-colors cursor-pointer">
-                            <i class="fa-solid fa-trash text-[10px]"></i><span>Hapus</span>
-                        </button>` : ''}
                     </div>
                 </div>
             </div>
@@ -11134,9 +11125,11 @@ function renderMasterTglMerahTable() {
                 <td class="py-2.5 px-4 font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(mName)}</td>
                 <td class="py-2.5 px-4 font-mono text-gray-700 whitespace-nowrap">${yr}</td>
                 <td class="py-2.5 px-4 text-gray-600">${labelBadge}</td>
-                <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
-                    <button type="button" onclick="openMasterItemModal('tgl-merah', ${Number(item.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
-                    <button type="button" onclick="confirmDeleteMasterItem('tgl-merah', ${Number(item.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                    <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'tgl-merah', ${Number(item.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                        class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                        <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                    </button>
                 </td>
             </tr>
         `;
@@ -11256,9 +11249,11 @@ function renderMasterKodeSpiTable() {
                         <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-lg bg-teal-50 border border-teal-200 font-mono font-bold text-teal-800">${escapeHtml(s.kodePengawas)}</span></td>
                         <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 font-mono font-bold text-indigo-800">${escapeHtml(s.kodeOperator)}</span></td>
                         <td class="py-2.5 px-4 text-gray-600">${escapeHtml(cleanKet || '-')}</td>
-                        <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
-                            <button type="button" onclick="openMasterItemModal('kode-spi', ${Number(s.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
-                            <button type="button" onclick="confirmDeleteMasterItem('kode-spi', ${Number(s.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'kode-spi', ${Number(s.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         </td>
                     </tr>
                 `;
@@ -11450,9 +11445,11 @@ function renderMasterJabatanTable() {
                         <td class="py-2.5 px-4 text-gray-800 font-semibold whitespace-nowrap">${escapeHtml(j.nama)}</td>
                         <td class="py-2.5 px-4 text-gray-600">${escapeHtml(docList || '-')}</td>
                         <td class="py-2.5 px-4 text-center font-mono font-semibold text-teal-700">${mpCount} orang</td>
-                        <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
-                            <button type="button" onclick="openMasterItemModal('jabatan', ${Number(j.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
-                            <button type="button" onclick="confirmDeleteMasterItem('jabatan', ${Number(j.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'jabatan', ${Number(j.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         </td>
                     </tr>
                 `;
@@ -11480,9 +11477,11 @@ function renderMasterPerusahaanTable() {
                         <td class="py-2.5 px-4 font-mono font-bold text-teal-700 whitespace-nowrap">${escapeHtml(p.kode)}</td>
                         <td class="py-2.5 px-4 text-gray-700">${escapeHtml(p.keterangan || '-')}</td>
                         <td class="py-2.5 px-4 text-center font-mono font-semibold text-gray-700">${mpCount} orang</td>
-                        <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
-                            <button type="button" onclick="openMasterItemModal('perusahaan', ${Number(p.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
-                            <button type="button" onclick="confirmDeleteMasterItem('perusahaan', ${Number(p.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'perusahaan', ${Number(p.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         </td>
                     </tr>
                 `;
@@ -11525,9 +11524,11 @@ function renderMasterUnitTable() {
                         <td class="py-2.5 px-4 whitespace-nowrap">${catBadge}</td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold text-gray-700 whitespace-nowrap">${hmCharge.toFixed(2)} Jam</td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold text-teal-700 whitespace-nowrap">${formatRupiah(rentalRate)} / Jam</td>
-                        <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
-                            <button type="button" onclick="openMasterItemModal('unit', ${Number(u.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
-                            <button type="button" onclick="confirmDeleteMasterItem('unit', ${Number(u.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'unit', ${Number(u.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         </td>
                     </tr>
                 `;
@@ -11585,14 +11586,80 @@ function renderMasterKodeRosterTable() {
                         <td class="py-2.5 px-4 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[9px] font-semibold ${meta.badgeCls}">${escapeHtml(meta.label)}</span></td>
                         <td class="py-2.5 px-4 whitespace-nowrap">${unitCellHtml}</td>
                         <td class="py-2.5 px-4 text-gray-700">${escapeHtml(k.keterangan)}</td>
-                        <td class="py-2.5 px-4 text-center whitespace-nowrap space-x-1">
-                            <button type="button" onclick="openMasterItemModal('kode-roster', ${Number(k.id)})" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-500 text-teal-700 hover:text-white text-[10px] font-semibold transition-colors">Edit</button>
-                            <button type="button" onclick="confirmDeleteMasterItem('kode-roster', ${Number(k.id)})" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-[10px] font-semibold transition-colors">Hapus</button>
+                        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'kode-roster', ${Number(k.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
                         </td>
                     </tr>
                 `;
     }).join('');
 }
+
+function openInfoRoomHeaderKebabMenu(btn, event, infoId, canEdit, isAdmin) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    const menuItems = [];
+    if (canEdit) {
+        menuItems.push({
+            label: 'Edit Informasi',
+            icon: 'fa-pen-to-square',
+            onClick: () => openInformasiModal(infoId)
+        });
+    }
+    if (isAdmin) {
+        menuItems.push({
+            dividerBefore: menuItems.length > 0,
+            danger: true,
+            label: 'Hapus Informasi',
+            icon: 'fa-trash-can',
+            onClick: () => confirmDeleteInformasi(infoId)
+        });
+    }
+    togglePantauKebabMenu(btn, event, menuItems);
+}
+window.openInfoRoomHeaderKebabMenu = openInfoRoomHeaderKebabMenu;
+
+function openQuickMenuLinkKebabMenu(btn, event, linkId, allowDelete) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    const menuItems = [
+        {
+            label: 'Edit Link',
+            icon: 'fa-pen-to-square',
+            onClick: () => openMasterDocLinkModal(linkId)
+        }
+    ];
+    if (allowDelete) {
+        menuItems.push({
+            dividerBefore: true,
+            danger: true,
+            label: 'Hapus Link',
+            icon: 'fa-trash-can',
+            onClick: () => deleteQuickMenuLink(linkId)
+        });
+    }
+    togglePantauKebabMenu(btn, event, menuItems);
+}
+window.openQuickMenuLinkKebabMenu = openQuickMenuLinkKebabMenu;
+
+function openMasterItemRowKebabMenu(btn, event, typeKey, itemId) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    togglePantauKebabMenu(btn, event, [
+        {
+            label: 'Edit',
+            icon: 'fa-pen-to-square',
+            onClick: () => openMasterItemModal(typeKey, itemId)
+        },
+        {
+            dividerBefore: true,
+            danger: true,
+            label: 'Hapus',
+            icon: 'fa-trash-can',
+            onClick: () => confirmDeleteMasterItem(typeKey, itemId)
+        }
+    ]);
+}
+window.openMasterItemRowKebabMenu = openMasterItemRowKebabMenu;
 
 let pendingMasterExcelUpload = { type: '', rows: [] };
 

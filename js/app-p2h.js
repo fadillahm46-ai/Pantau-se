@@ -956,6 +956,25 @@ function openP2hConfirmDialog(opts = {}) {
     });
 }
 
+function openP2hOwnCardKebabMenu(btn, event, recordId) {
+    if (typeof togglePantauKebabMenu !== 'function') return;
+    togglePantauKebabMenu(btn, event, [
+        {
+            label: 'Edit P2H',
+            icon: 'fa-pen-to-square',
+            onClick: () => editOwnP2hRecord(recordId)
+        },
+        {
+            dividerBefore: true,
+            danger: true,
+            label: 'Hapus P2H',
+            icon: 'fa-trash-can',
+            onClick: () => deleteOwnP2hRecord(recordId)
+        }
+    ]);
+}
+window.openP2hOwnCardKebabMenu = openP2hOwnCardKebabMenu;
+
 async function deleteOwnP2hRecord(recordId) {
     ensureP2hRecordsLoaded();
     const rec = p2hRecordsState.find(r => String(r.id) === String(recordId));
@@ -1409,20 +1428,16 @@ function renderP2hSiagaOperatorPage() {
                                 ${footerInfo}
                             </span>
                             <div class="flex items-center gap-1.5">
-                                ${!isApproved ? `
-                                <button type="button" onclick="deleteOwnP2hRecord('${idSafe}')" title="Hapus P2H"
-                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-trash text-[10px]"></i><span>Hapus</span>
-                                </button>
-                                <button type="button" onclick="editOwnP2hRecord('${idSafe}')" title="Edit P2H"
-                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-semibold transition-colors cursor-pointer">
-                                    <i class="fa-solid fa-pen text-[10px]"></i><span>Edit</span>
-                                </button>` : ''}
                                 <button type="button" onclick="openP2hDocumentPreview('${idSafe}')" title="Pratinjau & Download PDF"
                                     class="p2h-preview-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer">
                                     ${getP2hPreviewIconSvg('w-4 h-4')}
                                     <span>Pratinjau</span>
                                 </button>
+                                ${!isApproved ? `
+                                <button type="button" onclick="openP2hOwnCardKebabMenu(this, event, '${idSafe}')" title="Opsi P2H" aria-label="Opsi P2H"
+                                    class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0">
+                                    <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                                </button>` : ''}
                             </div>
                         </div>
                     </div>
