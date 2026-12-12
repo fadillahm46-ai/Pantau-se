@@ -526,7 +526,7 @@ function openRosterPicManageModal() {
         const currentPic = getRosterPicForScope(key);
         const currentNrp = currentPic?.nrp || '';
         const isCurrentTab = key === activeRosterSubMenu;
-        const optsHtml = ['<option value="">— Belum Ditentukan —</option>'].concat(
+        const optsHtml = ['<option value="">Belum Ditentukan</option>'].concat(
             gls.map(gl => {
                 const sel = String(gl.nrp).trim().toLowerCase() === currentNrp.toLowerCase() ? 'selected' : '';
                 return `<option value="${escapeHtml(gl.nrp)}" ${sel}>${escapeHtml(gl.nama)} (${escapeHtml(gl.nrp)})</option>`;
@@ -900,7 +900,7 @@ function getRosterCodePalette(rawCode) {
     }
     const rule = resolveRosterCodeRule(code);
     const arti = rule?.artiSistem || '';
-    const tooltip = rule ? `${code} — ${rule.keterangan}` : code;
+    const tooltip = rule ? `${code} · ${rule.keterangan}` : code;
 
     if (arti === 'LIBUR' || /^O+FF/.test(code)) {
         return { cellCls: 'bg-[#FF0000] text-white font-bold', fillHex: 'FF0000', fontHex: 'FFFFFF', bold: true, tooltip };
@@ -1448,7 +1448,7 @@ function openRosterUnitCompareModal() {
         <div role="dialog" aria-modal="true" class="w-full max-w-[560px] max-h-[84vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="background:${cardBg};border:1px solid ${cardBorder};">
             <div class="px-4 py-3.5 flex items-start justify-between gap-3 shrink-0" style="border-bottom:1px solid ${cardBorder};">
                 <div class="min-w-0">
-                    <h3 class="text-[14px] font-extrabold leading-snug" style="color:${titleColor};">Rincian Compare Unit &amp; LS — ${escapeHtml(req.label)}</h3>
+                    <h3 class="text-[14px] font-extrabold leading-snug" style="color:${titleColor};">Rincian Compare Unit &amp; LS · ${escapeHtml(req.label)}</h3>
                     <p class="text-[11px] mt-0.5" style="color:${subColor};">${escapeHtml(periodLabel)} • ${escapeHtml(req.summaryLabel)}</p>
                 </div>
                 <button type="button" onclick="closeRosterUnitCompareModal()" class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer" style="background:${closeBg};color:${closeColor};">
@@ -2464,8 +2464,8 @@ function renderRosterTable() {
         const lockedHint = isViewOnlyUser
             ? 'Mode lihat saja (View Only)'
             : (rowAccess.pic
-                ? `Terkunci — hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
-                : 'Terkunci — PIC roster belum ditentukan. Hubungi Admin.');
+                ? `Terkunci · hanya PIC (${rowAccess.pic.nama}) atau Admin. Klik untuk masukkan Password PIC.`
+                : 'Terkunci · PIC roster belum ditentukan. Hubungi Admin.');
 
         const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const noCellHtml = isViewOnlyUser
@@ -2499,7 +2499,7 @@ function renderRosterTable() {
 
         const offCellHtml = isViewOnlyUser
             ? `<span class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'}">${escapeHtml(offDisplay)}</span>`
-            : `<button type="button" onclick="openRosterOffInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? `${offTitle} — Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}" class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none">${escapeHtml(offDisplay)}</button>`;
+            : `<button type="button" onclick="openRosterOffInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? `${offTitle} · Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}" class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none">${escapeHtml(offDisplay)}</button>`;
 
         const readonlyAttr = canEditRow ? '' : (isViewOnlyUser ? 'readonly tabindex="-1"' : 'readonly');
         const lockedClickAttr = (!canEditRow && !isViewOnlyUser) ? `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"` : '';
@@ -2569,7 +2569,7 @@ function renderRosterTable() {
                 ? `Settingan Khusus Kode ${code} → Unit ${unitOnDay}`
                 : `Settingan Unit Tgl ${d}: ${unitOnDay}`;
             const baseCellTitle = hasCustomUnit ? `${st.tooltip} • ${customLabel}` : st.tooltip;
-            const cellTitle = (canEditRow || isViewOnlyUser) ? baseCellTitle : `${baseCellTitle} — ${lockedHint}`;
+            const cellTitle = (canEditRow || isViewOnlyUser) ? baseCellTitle : `${baseCellTitle} · ${lockedHint}`;
             return `
                                 <td id="roster-day-cell-${r.id}-${d}" class="p-0 text-center whitespace-nowrap relative ${st.cellCls}">
                                     <input
@@ -3286,7 +3286,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 if (!hasS1 && !hasS2) {
                     const isPartial = minRequired >= 2 && (countS1 > 0 || countS2 > 0);
                     const desc = isPartial
-                        ? `Manpower ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) kurang dari wajib ${minRequired} orang — Shift 1: ${countS1}/${minRequired} MP, Shift 2: ${countS2}/${minRequired} MP.`
+                        ? `Manpower ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) kurang dari wajib ${minRequired} orang · Shift 1: ${countS1}/${minRequired} MP, Shift 2: ${countS2}/${minRequired} MP.`
                         : `Tidak ada ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 & Shift 2${reqSuffix}.`;
                     alerts.push({
                         key: `${ymKey}::${scopeKey}::unit_kosong::${d}::ALL::${uKey}`,
@@ -3306,7 +3306,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                     const isPartial = minRequired >= 2 && countS1 > 0;
                     const namesS1 = s1List.map(o => o.nama).join(', ');
                     const desc = isPartial
-                        ? `Kurang ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 (Siang): baru ${countS1}/${minRequired} MP (${namesS1}) — wajib ${minRequired} orang.`
+                        ? `Kurang ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 (Siang): baru ${countS1}/${minRequired} MP (${namesS1}) · wajib ${minRequired} orang.`
                         : `Belum ada ${roleWord} aktif di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 1 (Siang)${minRequired >= 2 ? ` (wajib ${minRequired} MP)` : ''}.`;
                     alerts.push({
                         key: `${ymKey}::${scopeKey}::unit_kosong::${d}::S1::${uKey}`,
@@ -3326,7 +3326,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                     const isPartial = minRequired >= 2 && countS2 > 0;
                     const namesS2 = s2List.map(o => o.nama).join(', ');
                     const desc = isPartial
-                        ? `Kurang ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 2 (Malam): baru ${countS2}/${minRequired} MP (${namesS2}) — wajib ${minRequired} orang.`
+                        ? `Kurang ${roleWord} di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 2 (Malam): baru ${countS2}/${minRequired} MP (${namesS2}) · wajib ${minRequired} orang.`
                         : `Belum ada ${roleWord} aktif di ${entityNoun} ${u.no_unit} (${u.model_tipe}) pada Shift 2 (Malam)${minRequired >= 2 ? ` (wajib ${minRequired} MP)` : ''}.`;
                     alerts.push({
                         key: `${ymKey}::${scopeKey}::unit_kosong::${d}::S2::${uKey}`,
@@ -3722,7 +3722,7 @@ function commitRosterOffEdit(rowId, offVal) {
 
     renderRosterTable();
     const offLabel = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(parsed.value) : parsed.value;
-    showToast(`OFF ${row.nama} diubah ke ${offLabel} — jadwal ${MONTH_NAMES_ID[monthIdx]} ${year} otomatis dibuat (6 DWS + 7 NWS + OFF).`, 'success');
+    showToast(`OFF ${row.nama} diubah ke ${offLabel} · jadwal ${MONTH_NAMES_ID[monthIdx]} ${year} otomatis dibuat (6 DWS + 7 NWS + OFF).`, 'success');
 }
 
 let activeRosterGridInputEl = null;
@@ -4960,7 +4960,7 @@ function commitRosterUnitDirectInput(inputEl) {
         inputEl.value = prevVal;
         flashRosterCellRejected(inputEl.closest('td'));
         const validUnits = komisioningState.map(u => u.no_unit).join(', ');
-        showToast(`Unit "${rawVal.toUpperCase()}" ditolak — tidak ada di Master Data Unit (${validUnits || '-'}).`, 'error');
+        showToast(`Unit "${rawVal.toUpperCase()}" ditolak · tidak ada di Master Data Unit (${validUnits || '-'}).`, 'error');
         return false;
     }
 
@@ -5064,7 +5064,7 @@ function commitRosterGridInput(inputEl, keepFocusOnError = false) {
         inputEl.value = prevVal;
         flashRosterCellRejected(inputEl.closest('td'));
         const validList = getValidMasterRosterCodesList().join(', ');
-        showToast(`Kode "${rawVal}" ditolak — tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
+        showToast(`Kode "${rawVal}" ditolak · tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
         if (keepFocusOnError) {
             setTimeout(() => { inputEl.focus(); inputEl.select(); }, 0);
         }
@@ -5128,7 +5128,7 @@ function fillSelectedRosterCellsWithCode(rawCode, sourceInputEl = null) {
             flashRosterCellRejected(it.inputEl.closest('td'));
         });
         const validList = getValidMasterRosterCodesList().join(', ');
-        showToast(`Kode "${String(rawCode || '').trim().toUpperCase()}" ditolak — tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
+        showToast(`Kode "${String(rawCode || '').trim().toUpperCase()}" ditolak · tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
         return { ok: false, rejected: true };
     }
 
@@ -5508,7 +5508,7 @@ function handleRosterGridCopy(event, inputEl) {
     }
 
     if (count > 1) {
-        showToast(`${count} sel disalin — blok area tujuan lalu tekan Ctrl+V.`, 'info');
+        showToast(`${count} sel disalin · blok area tujuan lalu tekan Ctrl+V.`, 'info');
     }
 }
 
@@ -5546,7 +5546,7 @@ function handleRosterGridCut(event, inputEl) {
         }));
     if (specs.length > 0) {
         applyRosterBatchChanges(specs, true);
-        showToast(`${specs.length} sel dipotong (Cut) — blok tujuan lalu tekan Ctrl+V.`, 'info');
+        showToast(`${specs.length} sel dipotong (Cut) · blok tujuan lalu tekan Ctrl+V.`, 'info');
     }
 }
 
@@ -5561,7 +5561,7 @@ function copySelectedRosterCellsBtn() {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         navigator.clipboard.writeText(text).catch(() => { });
     }
-    showToast(`${count} sel terblok disalin — blok tujuan lalu tekan Tempel / Ctrl+V.`, 'success');
+    showToast(`${count} sel terblok disalin · blok tujuan lalu tekan Tempel / Ctrl+V.`, 'success');
 }
 
 function clearSelectedRosterCellsBtn() {
@@ -5931,15 +5931,15 @@ function openAddRosterRowModal() {
         const others = manpowerState.filter(mp => !matchesRosterSubMenu(mp.jabatan, activeRosterSubMenu));
         const ordered = [...preferred, ...others];
         mpSel.innerHTML = ordered.map(mp =>
-            `<option value="${Number(mp.id)}">${escapeHtml(mp.nama)} (${escapeHtml(mp.nrp)}) — ${escapeHtml(mp.jabatan)}</option>`
+            `<option value="${Number(mp.id)}">${escapeHtml(mp.nama)} (${escapeHtml(mp.nrp)}) · ${escapeHtml(mp.jabatan)}</option>`
         ).join('');
     }
     if (unitSel) {
         unitSel.innerHTML = [
             '<option value="-">- (Tanpa Unit)</option>',
-            '<option value="SPARE">SPARE — MP Cadangan / Standby</option>'
+            '<option value="SPARE">SPARE · MP Cadangan / Standby</option>'
         ].concat(
-            komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.no_unit)} — ${escapeHtml(u.model_tipe)}</option>`)
+            komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.no_unit)} · ${escapeHtml(u.model_tipe)}</option>`)
         ).join('');
     }
     const lokasiEl = document.getElementById('roster-add-lokasi');
@@ -7824,7 +7824,7 @@ function buildInfoSharePayload(item) {
     if (firstLink) lines.push(`Lampiran: ${firstLink}`);
     const shareTextNoUrl = lines.join('\n').trim();
     const fullText = shareUrl ? `${shareTextNoUrl}\n\n${shareUrl}` : shareTextNoUrl;
-    const shortText = `${shareTitle} — ${String(item.deskripsi || '').replace(/\s+/g, ' ').trim().slice(0, 180)}`;
+    const shortText = `${shareTitle} · ${String(item.deskripsi || '').replace(/\s+/g, ' ').trim().slice(0, 180)}`;
     return {
         infoId: item.id,
         shareTitle,
@@ -7962,7 +7962,7 @@ async function triggerInfoShareTarget(target) {
     closeInfoShareSheet();
     recordInfoShareSuccess(item);
     showToast(
-        copied ? 'Isi & link informasi berhasil disalin — siap ditempel di aplikasi apa saja!' : 'Siap dibagikan.',
+        copied ? 'Isi & link informasi berhasil disalin · siap ditempel di aplikasi apa saja!' : 'Siap dibagikan.',
         copied ? 'success' : 'info'
     );
 }
@@ -8668,7 +8668,7 @@ function renderInformasiSection() {
         chatView.classList.add('flex');
         renderInformasiChatRoom(activeItem, profile);
         const titleEl = document.getElementById('header-page-title');
-        if (titleEl && currentSection === 'informasi') titleEl.textContent = 'Beranda — Obrolan';
+        if (titleEl && currentSection === 'informasi') titleEl.textContent = 'Beranda › Obrolan';
         syncInfoCooldownTicker();
         return;
     }
@@ -8821,7 +8821,7 @@ function renderInformasiSection() {
                                                 </span>
                                             ` : ''}
                                             ${isPendingSync ? `
-                                                <button type="button" onclick="if(typeof syncBerandaFromSupabase==='function'){syncBerandaFromSupabase({deltaOnly:false});}" title="Belum tersinkron ke server — klik untuk kirim ulang" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100">
+                                                <button type="button" onclick="if(typeof syncBerandaFromSupabase==='function'){syncBerandaFromSupabase({deltaOnly:false});}" title="Belum tersinkron ke server · klik untuk kirim ulang" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7.5px] leading-tight font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100">
                                                     <i class="fa-solid fa-cloud-arrow-up text-[6.5px]"></i>
                                                     <span>Menunggu Sinkron</span>
                                                 </button>
@@ -9377,7 +9377,7 @@ async function handleInformasiSubmit(event) {
                         if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
                         showToast('Informasi baru berhasil disimpan & dikirim realtime ke seluruh audiens.', 'success');
                     } else {
-                        showToast('Informasi tersimpan lokal — respon server kosong, akan otomatis disinkronkan ulang.', 'info');
+                        showToast('Informasi tersimpan lokal · respon server kosong, akan otomatis disinkronkan ulang.', 'info');
                     }
                 } catch (err) {
                     showToast(`Informasi tersimpan di perangkat (gagal kirim ke server: ${err?.message || 'koneksi terganggu'}). Otomatis dicoba ulang saat refresh/online.`, 'error');
@@ -9643,7 +9643,7 @@ function renderRosterLegend() {
         datalist.innerHTML = masterKodeRosterState
             .map(item => {
                 const ut = String(item.unitTarget || '').trim().toUpperCase();
-                const desc = ut ? `Unit ${ut} — ${item.keterangan || ''}` : (item.keterangan || '');
+                const desc = ut ? `Unit ${ut} · ${item.keterangan || ''}` : (item.keterangan || '');
                 return `<option value="${escapeHtml(item.kode)}">${escapeHtml(desc)}</option>`;
             })
             .join('');
@@ -9708,7 +9708,7 @@ function syncMasterDropdownOptions() {
         .map(p => `<option value="${escapeHtml(p.kode)}">${escapeHtml(p.kode)}</option>`)
         .join('');
     const companyModalOpts = masterPerusahaanState
-        .map(p => `<option value="${escapeHtml(p.kode)}">${escapeHtml(p.kode)}${p.keterangan ? ` — ${escapeHtml(p.keterangan)}` : ''}</option>`)
+        .map(p => `<option value="${escapeHtml(p.kode)}">${escapeHtml(p.kode)}${p.keterangan ? ` · ${escapeHtml(p.keterangan)}` : ''}</option>`)
         .join('');
     fillSelectPreserveValue(document.getElementById('master-mp-company-filter'), '<option value="all">Semua Perusahaan</option>', companyFilterOpts);
     fillSelectPreserveValue(document.getElementById('mp-perusahaan'), '', companyModalOpts);
@@ -10320,7 +10320,7 @@ function openMasterDocLinkModal(targetId = null) {
         initialTitle = cfg.label || (editingQuickMenuLinkId === 'PERMIT_BIB' ? 'Pengajuan Permit BIB' : 'Pengajuan Permit TIA');
         initialUrl = cfg.url || '';
         initialNote = cfg.note || '';
-        if (headingEl) headingEl.textContent = `Edit Link — ${initialTitle}`;
+        if (headingEl) headingEl.textContent = `Edit Link · ${initialTitle}`;
     } else if (editingQuickMenuLinkId) {
         const target = (docLinksConfigState.customLinks || []).find(x => String(x.id) === editingQuickMenuLinkId);
         if (target) {
@@ -10545,7 +10545,7 @@ function openQuickMenuLinkUrl(linkId, fromManpowerMenu = false) {
                 if (isDueForRenewal) {
                     if (typeof navigateTo === 'function') navigateTo('profil');
                     if (typeof showToast === 'function') {
-                        showToast(`${docLabel} sudah masuk masa pengajuan — lanjutkan pengajuan bertahap di halaman Profil.`, 'info');
+                        showToast(`${docLabel} sudah masuk masa pengajuan · lanjutkan pengajuan bertahap di halaman Profil.`, 'info');
                     }
                     setTimeout(() => {
                         const docRow = document.querySelector(`#profil-content-host [data-profil-doc-key="${idStr}"]`);
@@ -10998,7 +10998,7 @@ function renderManpowerPengajuanPermitTableBody() {
             ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-bold">Berkas Diterima PPD</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[9.5px] font-bold">Menunggu Bukti Foto</span>';
         const proofBtn = s.proofUrl
-            ? `<button type="button" onclick="openPermitProofLightbox('${escapeJsString(s.proofUrl)}', '${escapeJsString(`${docLabel} — ${s.nama || s.nrp} (${s.proofTimestampText || ''})`)}')"
+            ? `<button type="button" onclick="openPermitProofLightbox('${escapeJsString(s.proofUrl)}', '${escapeJsString(`${docLabel} · ${s.nama || s.nrp} (${s.proofTimestampText || ''})`)}')"
                     class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10px] font-semibold transition-colors">
                     <i class="fa-solid fa-image text-[9px]"></i><span>Lihat Bukti</span>
                </button>`
@@ -11544,7 +11544,7 @@ function populateMasterKodeUnitDatalist() {
         const clean = String(code || '').trim().toUpperCase();
         if (!clean || clean === '-' || seen.has(clean)) return;
         seen.add(clean);
-        opts.push(`<option value="${escapeHtml(clean)}">${escapeHtml(label ? `${clean} — ${label}` : clean)}</option>`);
+        opts.push(`<option value="${escapeHtml(clean)}">${escapeHtml(label ? `${clean} · ${label}` : clean)}</option>`);
     };
     if (Array.isArray(komisioningState)) {
         komisioningState.forEach(u => pushOpt(u.no_unit, u.model_tipe || ''));
@@ -11964,7 +11964,7 @@ function handleMasterItemSubmit(event) {
         const rawUnitTarget = String(document.getElementById('master-kode-roster-unit-target')?.value || '').trim().toUpperCase();
         const unitTarget = (rawUnitTarget && rawUnitTarget !== '-') ? rawUnitTarget : '';
         const keterangan = document.getElementById('master-kode-roster-ket').value.trim()
-            || (unitTarget ? `${artiSistem === 'SHIFT_2' ? 'SHIFT 2' : 'SHIFT 1'} — Settingan Khusus ${unitTarget}` : '');
+            || (unitTarget ? `${artiSistem === 'SHIFT_2' ? 'SHIFT 2' : 'SHIFT 1'} · Settingan Khusus ${unitTarget}` : '');
         if (!kode || !keterangan) { showToast('Kode roster dan keterangan wajib diisi.', 'error'); return; }
 
         const dup = masterKodeRosterState.some(k => k.kode.toUpperCase() === kode && Number(k.id) !== editId);
@@ -12155,8 +12155,8 @@ function downloadMasterItemExcelTemplate() {
         ['KODE ROSTER', 'PEMBACAAN SISTEM', 'UNIT SETTINGAN KHUSUS', 'KETERANGAN'],
         ['DWS', 'SHIFT_1', '', 'SHIFT 1 (Reguler ikut Unit Batangan)'],
         ['NWS', 'SHIFT_2', '', 'SHIFT 2 (Reguler ikut Unit Batangan)'],
-        ['DS08', 'SHIFT_1', 'WT2645', 'SHIFT 1 — Settingan Khusus WT2645'],
-        ['NS08', 'SHIFT_2', 'WT2645', 'SHIFT 2 — Settingan Khusus WT2645'],
+        ['DS08', 'SHIFT_1', 'WT2645', 'SHIFT 1 · Settingan Khusus WT2645'],
+        ['NS08', 'SHIFT_2', 'WT2645', 'SHIFT 2 · Settingan Khusus WT2645'],
         ['OOFF', 'LIBUR', '', 'LIBUR / OFF'],
         ['CCUTI', 'CUTI', '', 'CUTI']
     ];
@@ -12394,7 +12394,7 @@ function handleMasterItemExcelFileChange(event) {
                     const unitTarget = (rawUnit && rawUnit !== '-' && rawUnit !== 'IKUT BATANGAN') ? rawUnit : '';
                     const rawKet = ketCol >= 0 ? String(row[ketCol] ?? '').trim() : '';
                     const defaultKet = unitTarget
-                        ? `${artiSistem === 'SHIFT_2' ? 'SHIFT 2' : 'SHIFT 1'} — Settingan Khusus ${unitTarget}`
+                        ? `${artiSistem === 'SHIFT_2' ? 'SHIFT 2' : 'SHIFT 1'} · Settingan Khusus ${unitTarget}`
                         : (ROSTER_SYSTEM_ACTION_META[artiSistem]?.label || artiSistem);
                     parsed.push({ kode, artiSistem, unitTarget, keterangan: rawKet || defaultKet });
                 }
@@ -12480,7 +12480,7 @@ function handleMasterItemExcelFileChange(event) {
                 if (btn) btn.disabled = false;
             } else {
                 if (sumEl) {
-                    sumEl.textContent = '0 baris valid ditemukan — periksa format header Excel';
+                    sumEl.textContent = '0 baris valid ditemukan · periksa format header Excel';
                     sumEl.classList.remove('hidden');
                 }
                 if (prevEl) { prevEl.classList.add('hidden'); prevEl.innerHTML = ''; }

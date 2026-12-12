@@ -3527,7 +3527,7 @@ function renderKpiGlVisualBoard(rows, weekObj) {
         <div class="rounded-xl bg-red-50/90 border border-dashed border-red-300 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#991B1B] font-semibold">
             <span class="flex items-center gap-2">
                 <i class="fa-solid fa-up-down-left-right text-red-600"></i>
-                <span>Mode Edit Posisi Aktif — Tarik &amp; lepas (drag) kartu papan nama atau gunakan tombol panah untuk mengatur siapa di atas / bawah.</span>
+                <span>Mode Edit Posisi Aktif · Tarik &amp; lepas (drag) kartu papan nama atau gunakan tombol panah untuk mengatur siapa di atas / bawah.</span>
             </span>
             <button type="button" onclick="toggleKpiGlReorderMode(false)"
                 class="px-2.5 py-1 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-[9.5px] font-bold">Selesai</button>
@@ -3789,11 +3789,11 @@ function setDocAnalisisPage(nextPage) {
 
 function renderDocPriorityFlagHtml(priority) {
     const cfgMap = {
-        urgent: { ring: 'border-red-400 bg-red-50/70 text-red-600', title: 'Urgent — Expired / Lewat Batas' },
-        high: { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'High — Kritis Mendekati Expired' },
-        normal: { ring: 'border-sky-400 bg-sky-50/70 text-sky-500', title: 'Normal — Masa Warning' },
-        low: { ring: 'border-emerald-300 bg-emerald-50/60 text-emerald-500', title: 'Low — Dokumen Valid / Aman' },
-        none: { ring: 'border-gray-200 bg-gray-50 text-gray-300', title: 'None — Tanggal Belum Diisi' }
+        urgent: { ring: 'border-red-400 bg-red-50/70 text-red-600', title: 'Urgent · Expired / Lewat Batas' },
+        high: { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'High · Kritis Mendekati Expired' },
+        normal: { ring: 'border-sky-400 bg-sky-50/70 text-sky-500', title: 'Normal · Masa Warning' },
+        low: { ring: 'border-emerald-300 bg-emerald-50/60 text-emerald-500', title: 'Low · Dokumen Valid / Aman' },
+        none: { ring: 'border-gray-200 bg-gray-50 text-gray-300', title: 'None · Tanggal Belum Diisi' }
     };
     const c = cfgMap[priority] || cfgMap.none;
     return `

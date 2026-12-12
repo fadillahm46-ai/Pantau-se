@@ -153,7 +153,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'OFF',
-            tooltip: `${code} — Libur / OFF (${todayParts.fullLabel})`,
+            tooltip: `${code} · Libur / OFF (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-off text-red-600',
             sortRank: 4,
             isEmpty: false,
@@ -164,7 +164,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Cuti',
-            tooltip: `${code} — Cuti (${todayParts.fullLabel})`,
+            tooltip: `${code} · Cuti (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-cuti text-sky-600',
             sortRank: 3,
             isEmpty: false,
@@ -175,7 +175,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Induksi',
-            tooltip: `${code} — Induksi (${todayParts.fullLabel})`,
+            tooltip: `${code} · Induksi (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-induksi text-amber-600',
             sortRank: 6,
             isEmpty: false,
@@ -186,7 +186,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'MCU',
-            tooltip: `${code} — Medical Check Up (${todayParts.fullLabel})`,
+            tooltip: `${code} · Medical Check Up (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-mcu text-purple-700',
             sortRank: 7,
             isEmpty: false,
@@ -197,7 +197,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Training',
-            tooltip: `${code} — Training (${todayParts.fullLabel})`,
+            tooltip: `${code} · Training (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-training text-amber-700',
             sortRank: 5,
             isEmpty: false,
@@ -208,7 +208,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Sakit',
-            tooltip: `${code} — Sakit (${todayParts.fullLabel})`,
+            tooltip: `${code} · Sakit (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-sakit text-orange-600',
             sortRank: 8,
             isEmpty: false,
@@ -219,7 +219,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Izin',
-            tooltip: `${code} — Izin (${todayParts.fullLabel})`,
+            tooltip: `${code} · Izin (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-izin text-orange-600',
             sortRank: 9,
             isEmpty: false,
@@ -230,7 +230,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Shift 2',
-            tooltip: `${code} — Shift 2 / Malam (${todayParts.fullLabel})`,
+            tooltip: `${code} · Shift 2 / Malam (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-s2 text-[#006740]',
             sortRank: 2,
             isEmpty: false,
@@ -241,7 +241,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
         return {
             code,
             label: 'Shift 1',
-            tooltip: `${code} — Shift 1 / Siang (${todayParts.fullLabel})`,
+            tooltip: `${code} · Shift 1 / Siang (${todayParts.fullLabel})`,
             badgeClass: 'form-se-shift-text form-se-shift-s1 text-gray-800',
             sortRank: 1,
             isEmpty: false,
@@ -253,7 +253,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
     return {
         code,
         label: customLabel,
-        tooltip: `${code}${ruleKet ? ' — ' + ruleKet : ''} (${todayParts.fullLabel})`,
+        tooltip: `${code}${ruleKet ? ' · ' + ruleKet : ''} (${todayParts.fullLabel})`,
         badgeClass: 'form-se-shift-text form-se-shift-other text-gray-600',
         sortRank: 10,
         isEmpty: false,
@@ -2209,7 +2209,7 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
                 </div>
                 <p class="text-xs font-bold text-gray-900">Anda belum dapat pada form ini</p>
                 <p class="text-[11px] text-gray-500 max-w-md mx-auto">
-                    Nama Anda (<strong class="text-gray-700">${escapeHtml(actor.nama)}</strong>${actor.nrp ? ` — <span class="font-mono">${escapeHtml(actor.nrp)}</span>` : ''}) belum terdaftar pada daftar penerima form ini.
+                    Nama Anda (<strong class="text-gray-700">${escapeHtml(actor.nama)}</strong>${actor.nrp ? ` · <span class="font-mono">${escapeHtml(actor.nrp)}</span>` : ''}) belum terdaftar pada daftar penerima form ini.
                 </p>
             </div>
         `;
@@ -2863,7 +2863,7 @@ function openFormSeEvidenceLightbox(itemId) {
     overlay.innerHTML = `
         <div class="w-full max-w-4xl flex items-center justify-between gap-3 mb-2.5 text-white">
             <div class="min-w-0">
-                <p class="text-xs sm:text-sm font-bold truncate">Eviden Pengambilan — ${escapeHtml(item.recipient_nama)}</p>
+                <p class="text-xs sm:text-sm font-bold truncate">Eviden Pengambilan · ${escapeHtml(item.recipient_nama)}</p>
                 <p class="text-[10.5px] text-white/80 truncate">${escapeHtml(statusLine)}</p>
             </div>
             <div class="flex items-center gap-2 shrink-0">

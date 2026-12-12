@@ -468,7 +468,7 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
                     <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
                         <p class="text-[11px] font-bold text-emerald-800 inline-flex items-center gap-1.5">
                             <i class="fa-solid fa-shield-check text-emerald-600"></i>
-                            Status Aman — Tidak Ada Pembinaan Aktif
+                            Status Aman · Tidak Ada Pembinaan Aktif
                         </p>
                     </div>
                 `;
@@ -806,7 +806,7 @@ function openPunishmentEvidenPreview(recordId) {
         `;
     }
     const titleEl = document.getElementById('eviden-preview-title');
-    if (titleEl) titleEl.textContent = `Eviden ${rec.tingkat} — ${rec.nama}`;
+    if (titleEl) titleEl.textContent = `Eviden ${rec.tingkat} · ${rec.nama}`;
     const metaEl = document.getElementById('eviden-preview-meta');
     if (metaEl) {
         metaEl.textContent =
@@ -861,7 +861,7 @@ function openPunishmentModal(recordId = null, prefill = null) {
     mpSel.innerHTML = manpowerState
         .slice()
         .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
-        .map(mp => `<option value="${Number(mp.id)}">${escapeHtml(mp.nama)} (${escapeHtml(mp.nrp)} — ${escapeHtml(mp.jabatan || '-')})</option>`)
+        .map(mp => `<option value="${Number(mp.id)}">${escapeHtml(mp.nama)} (${escapeHtml(mp.nrp)} · ${escapeHtml(mp.jabatan || '-')})</option>`)
         .join('');
 
     form.reset();
@@ -971,17 +971,17 @@ async function handlePunishmentFormSubmit(event) {
                     throw new Error(gasRes?.error || 'GAS tidak mengembalikan link Google Drive.');
                 }
             } catch (err) {
-                console.warn('Upload eviden ke GAS gagal — foto diblokir dari Supabase:', err);
+                console.warn('Upload eviden ke GAS gagal · foto diblokir dari Supabase:', err);
                 gasUploadFailed = true;
                 finalPhotoUrl = cleanSafeUrl(existingRec?.evidenPhoto || '');
                 localOnlyPreview = rawPhotoData;
-                showToast('Upload ke Google Drive gagal — data tersimpan tanpa mengirim foto ke Supabase. Silakan upload ulang foto.', 'error');
+                showToast('Upload ke Google Drive gagal · data tersimpan tanpa mengirim foto ke Supabase. Silakan upload ulang foto.', 'error');
             }
         } else {
             gasUploadFailed = true;
             finalPhotoUrl = cleanSafeUrl(existingRec?.evidenPhoto || '');
             localOnlyPreview = rawPhotoData;
-            showToast('GAS Drive belum aktif — foto TIDAK dikirim ke Supabase (hanya pratinjau lokal sementara).', 'error');
+            showToast('GAS Drive belum aktif · foto TIDAK dikirim ke Supabase (hanya pratinjau lokal sementara).', 'error');
         }
     }
 

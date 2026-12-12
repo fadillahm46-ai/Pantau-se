@@ -40,7 +40,7 @@ async function fetchManpowerData(showFeedback = false) {
         renderManpowerTable();
 
         if (showFeedback) {
-            showToast(hasSupabaseCfg ? 'Data manpower & performa berhasil disinkronisasi.' : 'Konfigurasi Supabase belum diisi — menampilkan data sesi saat ini.', 'info');
+            showToast(hasSupabaseCfg ? 'Data manpower & performa berhasil disinkronisasi.' : 'Konfigurasi Supabase belum diisi · menampilkan data sesi saat ini.', 'info');
         }
     } catch (err) {
         console.error('Gagal mengambil data manpower:', err);
@@ -1087,7 +1087,7 @@ function startEditBapakAsuhCell(mpId, scope = 'monitoring') {
     const hasPrevInList = prevVal && options.some(o => o.nama.toLowerCase() === prevKey);
 
     const optionsHtml = [
-        `<option value="">— Pilih Bapak Asuh —</option>`,
+        `<option value="">Pilih Bapak Asuh</option>`,
         ...(prevVal && !hasPrevInList ? [`<option value="${escapeHtml(prevVal)}" selected>${escapeHtml(prevVal)}</option>`] : []),
         ...options.map(o => {
             const selectedAttr = (prevKey && o.nama.toLowerCase() === prevKey) ? ' selected' : '';
@@ -4985,7 +4985,7 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     }
 
     if (validFiles.length > 3) {
-        showToast('Maksimal 3 foto — 3 file pertama yang akan diunggah.', 'info');
+        showToast('Maksimal 3 foto · 3 file pertama yang akan diunggah.', 'info');
     }
     const selectedFiles = validFiles.slice(0, 3);
     if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
@@ -5037,7 +5037,7 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
             };
             clearUploadProgress();
             refreshDocViews();
-            showToast('GAS Drive belum aktif — dokumen hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
+            showToast('GAS Drive belum aktif · dokumen hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
             return;
         }
 
@@ -5092,7 +5092,7 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
         console.warn('Upload foto dokumen manpower ke GAS Drive gagal:', err);
         clearUploadProgress();
         refreshDocViews();
-        showToast('Upload ke Google Drive gagal — coba lagi beberapa saat.', 'error');
+        showToast('Upload ke Google Drive gagal · coba lagi beberapa saat.', 'error');
     } finally {
         clearUploadProgress();
         if (event.target) event.target.value = '';

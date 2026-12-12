@@ -703,7 +703,7 @@ function notifyGlNewP2hRequest(rec, { showInAppToast = true } = {}) {
     seenMap[glKey] = Array.from(seenSet).slice(-150);
     try { localStorage.setItem(PANTAU_P2H_NOTIFIED_KEY, JSON.stringify(seenMap)); } catch (_) { /* abaikan */ }
 
-    const title = `Approval P2H Siaga — ${rec.unitCode}`;
+    const title = `Approval P2H Siaga · ${rec.unitCode}`;
     const body = `${rec.operatorNama || 'Operator'} meminta approval P2H unit ${rec.unitCode} (${rec.readinessStatus || 'Siap Operasi'}).`;
     if (typeof dispatchSystemMobileNotification === 'function') {
         dispatchSystemMobileNotification(title, body, {
@@ -1348,7 +1348,7 @@ async function submitP2hSiagaForm() {
     const syncRes = await pushP2hRecordToSupabase(record);
     if (typeof showToast === 'function') {
         if (syncRes.ok) {
-            showToast(`P2H unit ${unitCode} berhasil dikirim — Menunggu Approval GL ${record.glNama}.`, 'success');
+            showToast(`P2H unit ${unitCode} berhasil dikirim · Menunggu Approval GL ${record.glNama}.`, 'success');
         } else {
             showToast(`P2H unit ${unitCode} tersimpan lokal. Jalankan SQL p2h_siaga untuk sinkron cloud.`, 'info');
         }
@@ -1820,7 +1820,7 @@ function openP2hDocumentPreview(recordId) {
     const bodyEl = document.getElementById('p2h-prev-modal-body');
     const dlBtn = document.getElementById('btn-p2h-download-pdf');
 
-    if (titleEl) titleEl.textContent = `P2H ${rec.unitCode} — ${rec.operatorNama} (${formatP2hDateDisplay(rec.tanggal)})`;
+    if (titleEl) titleEl.textContent = `P2H ${rec.unitCode} · ${rec.operatorNama} (${formatP2hDateDisplay(rec.tanggal)})`;
     if (bodyEl) {
         bodyEl.innerHTML = `<div class="min-w-[760px] max-w-[920px] mx-auto shadow-md">${buildP2hOfficialDocumentHtml(rec)}</div>`;
     }

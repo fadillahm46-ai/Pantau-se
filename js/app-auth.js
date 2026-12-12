@@ -444,21 +444,21 @@ function ensurePantauLoginScreenElement() {
                 <div id="auth-hero-image" class="auth-hero-media select-none">
                     <img
                         src="${PANTAU_AUTH_HERO_BG_LIGHT}"
-                        alt="PANTAU SE — Support Equipment"
+                        alt="PANTAU SE · Support Equipment"
                         class="auth-hero-img auth-hero-img-bg-light select-none"
                         draggable="false"
                         decoding="async"
                     >
                     <img
                         src="${PANTAU_AUTH_LOGO_LIGHT}"
-                        alt="PANTAU SE — Support Equipment"
+                        alt="PANTAU SE · Support Equipment"
                         class="auth-hero-img auth-hero-img-light select-none"
                         draggable="false"
                         decoding="async"
                     >
                     <img
                         src="${PANTAU_AUTH_LOGO_DARK}"
-                        alt="PANTAU SE — Support Equipment"
+                        alt="PANTAU SE · Support Equipment"
                         class="auth-hero-img auth-hero-img-dark select-none"
                         draggable="false"
                         decoding="async"

@@ -32,7 +32,7 @@ function getAccessRoleMeta(role = getNormalizedAccessRole()) {
             return {
                 key: 'admin',
                 label: 'Admin',
-                fullLabel: 'Admin — Full Akses',
+                fullLabel: 'Admin · Full Akses',
                 badgeCls: 'bg-teal-50 text-teal-700 border-teal-200',
                 heroBadgeCls: 'bg-white/15 text-emerald-100 border-white/25',
                 icon: 'fa-shield-halved'
@@ -493,7 +493,7 @@ function ensureUnifiedLocalBrandLogos() {
         const span = document.createElement('span');
         span.id = 'sidebar-brand-full';
         span.className = 'sidebar-brand-full pantau-brand-wordmark select-none';
-        span.setAttribute('aria-label', 'PANTAU SE — Support Equipment Hub');
+        span.setAttribute('aria-label', 'PANTAU SE · Support Equipment Hub');
         span.innerHTML = `
             <img src="${PANTAU_BRAND_LOGO_LIGHT}"
                 alt="PANTAU SE" class="pantau-brand-img pantau-brand-img-light select-none" draggable="false" decoding="async">
@@ -2983,7 +2983,7 @@ function applyDesktopSidebarAutoHoverUi(enabled) {
         toggleBtn.setAttribute('aria-checked', _desktopSidebarAutoHover ? 'true' : 'false');
         toggleBtn.title = _desktopSidebarAutoHover
             ? 'Auto Buka/Tutup Sidebar: ON (klik untuk menonaktifkan & kunci sidebar terbuka)'
-            : 'Auto Buka/Tutup Sidebar: OFF (sidebar terkunci terbuka — klik untuk aktifkan animasi hover)';
+            : 'Auto Buka/Tutup Sidebar: OFF (sidebar terkunci terbuka · klik untuk aktifkan animasi hover)';
     }
     if (labelEl) {
         labelEl.textContent = _desktopSidebarAutoHover ? 'ON' : 'OFF';
@@ -3830,8 +3830,8 @@ function formatIndonesianTimestampNow(dateObj = new Date()) {
 function getDocExpiryAdminHintText(docKey, docLabel, dt, ev) {
     if (!dt) return 'Informasi ke admin';
     const k = String(docKey || '').toUpperCase();
-    if (k === 'LOTOTO') return 'Informasi ke admin — segera lakukan training LOTOTO';
-    if (k === 'MCU') return 'Informasi ke admin — segera jadwalkan MCU ulang';
+    if (k === 'LOTOTO') return 'Informasi ke admin · segera lakukan training LOTOTO';
+    if (k === 'MCU') return 'Informasi ke admin · segera jadwalkan MCU ulang';
     return 'Informasi ke admin';
 }
 
@@ -3923,7 +3923,7 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
             <div class="permit-step-panel-card space-y-2">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                        <p class="text-[12.5px] lg:text-[10.5px] font-bold text-gray-800">Tahap 1 — Pengajuan ${escapeHtml(docLabel)}</p>
+                        <p class="text-[12.5px] lg:text-[10.5px] font-bold text-gray-800">Tahap 1 · Pengajuan ${escapeHtml(docLabel)}</p>
                         <p class="text-[11px] lg:text-[9.5px] text-gray-500 mt-0.5 leading-snug">
                             ${hasLinkUrl
                 ? (linkCfg.note ? escapeHtml(linkCfg.note) : `Klik tombol di bawah untuk mengajukan ${escapeHtml(docLabel)}, lalu lanjutkan upload bukti.`)
@@ -3935,7 +3935,7 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
                     onclick="handlePermitStepLinkClick(${Number(mp.id)}, '${escapeJsString(docKey)}')"
                     class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl ${hasLinkUrl ? 'bg-teal-500 hover:bg-teal-600 text-white shadow-xs' : 'bg-gray-100 text-gray-500 border border-gray-200'} text-[12px] lg:text-[10.5px] font-bold transition-all">
                     <i class="fa-solid fa-arrow-up-right-from-square text-[11px]"></i>
-                    <span>${hasLinkUrl ? `Pengajuan ${escapeHtml(docLabel)}` : 'Tautan Belum Tersedia — Info ke Admin'}</span>
+                    <span>${hasLinkUrl ? `Pengajuan ${escapeHtml(docLabel)}` : 'Tautan Belum Tersedia · Info ke Admin'}</span>
                 </button>
                 ${subRec?.linkClickedAt ? `<p class="text-[10px] text-emerald-600 font-medium"><i class="fa-solid fa-circle-check mr-1"></i>Tautan pengajuan sudah pernah dibuka. Anda dapat klik titik ke-2 untuk upload bukti.</p>` : ''}
             </div>
@@ -3945,7 +3945,7 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
         panelBodyHtml = `
             <div class="permit-step-panel-card space-y-2.5">
                 <div>
-                    <p class="text-[12.5px] lg:text-[10.5px] font-bold text-gray-800">Tahap 2 — Upload Bukti Pengajuan</p>
+                    <p class="text-[12.5px] lg:text-[10.5px] font-bold text-gray-800">Tahap 2 · Upload Bukti Pengajuan</p>
                     <p class="text-[11px] lg:text-[9.5px] text-gray-500 mt-0.5 leading-snug">
                         Unggah foto bukti pengajuan ${escapeHtml(docLabel)}. Sistem otomatis menempelkan <strong>timestamp</strong> waktu upload pada foto.
                     </p>
@@ -3953,13 +3953,13 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
                 ${hasProof ? `
                 <div class="flex items-center gap-2.5 p-2 rounded-xl bg-gray-50 border border-gray-200/80">
                     <img src="${escapeHtml(subRec.proofUrl)}" alt="Bukti Pengajuan"
-                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} — ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
                         class="w-14 h-14 rounded-lg object-cover border border-gray-200 cursor-pointer shrink-0">
                     <div class="min-w-0 flex-1">
                         <p class="text-[11px] font-bold text-emerald-700 truncate">Bukti Terunggah</p>
                         <p class="text-[10px] text-gray-500 font-mono truncate">${escapeHtml(subRec.proofTimestampText || '')}</p>
                         <button type="button"
-                            onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} — ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                            onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
                             class="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-600 hover:underline">
                             <i class="fa-solid fa-magnifying-glass-plus text-[9.5px]"></i><span>Lihat Foto</span>
                         </button>
@@ -3992,7 +3992,7 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
                 <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100/80">
                     <span class="text-[10px] text-gray-400">Ketuk titik 1 atau 2 untuk melihat ulang</span>
                     <button type="button"
-                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} — ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
                         class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10.5px] font-semibold transition-colors shrink-0">
                         <i class="fa-solid fa-image text-[9.5px]"></i><span>Lihat Bukti</span>
                     </button>
@@ -4165,7 +4165,7 @@ function stampPermitProofPhotoWithTimestamp(file, meta = {}) {
 
                     const tsText = meta.timestampText || formatIndonesianTimestampNow(new Date());
                     const docLabel = String(meta.docLabel || 'PERMIT').toUpperCase();
-                    const identityLine = `BUKTI ${docLabel} • ${meta.nrp || '-'} — ${String(meta.nama || '').toUpperCase()}`;
+                    const identityLine = `BUKTI ${docLabel} • ${meta.nrp || '-'} · ${String(meta.nama || '').toUpperCase()}`;
 
                     const padX = Math.max(14, Math.round(w * 0.022));
                     const padY = Math.max(10, Math.round(h * 0.018));
@@ -4388,7 +4388,7 @@ function buildActiveNotificationsListForUser() {
             type: 'p2h',
             p2hId: String(rec.id),
             severity: rec.readinessStatus === 'TIDAK SIAP OPERASI' ? 'mati' : 'warning',
-            title: `Approval P2H Siaga — ${rec.unitCode}`,
+            title: `Approval P2H Siaga · ${rec.unitCode}`,
             body: `${rec.operatorNama || 'Operator'} meminta approval P2H unit ${rec.unitCode} (${rec.readinessStatus || 'Siap Operasi'}).`,
             timeLabel: `${tglDisp} • ${shiftDisp}`,
             unread: !userReadIds.has(notifId)
@@ -4532,7 +4532,7 @@ function notifyMobileNewBerandaPost(post) {
         writeJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, seenMap);
         if (mp) {
             dispatchSystemMobileNotification(
-                `PANTAU SE — Info Baru [${post.kategori || 'Beranda'}]`,
+                `PANTAU SE · Info Baru [${post.kategori || 'Beranda'}]`,
                 post.judul || 'Ada informasi baru di Beranda.',
                 { targetSection: 'informasi', infoId: numId, tag: `info-${numId}` }
             );
@@ -4566,7 +4566,7 @@ function runMobileUserNotificationCheck() {
             seenMap[userKey] = maxPostId;
             writeJsonStorageSafe(PANTAU_NOTIF_SEEN_INFO_KEY, seenMap);
             dispatchSystemMobileNotification(
-                `PANTAU SE — Info Baru [${newest.kategori || 'Beranda'}]`,
+                `PANTAU SE · Info Baru [${newest.kategori || 'Beranda'}]`,
                 newest.judul || 'Ada pengumuman baru di Beranda.',
                 { targetSection: 'informasi', infoId: maxPostId, tag: `info-${maxPostId}` }
             );
@@ -4645,7 +4645,7 @@ function runMobileUserNotificationCheck() {
         };
         sentChanged = true;
         dispatchSystemMobileNotification(
-            ev.level === 'mati' ? `PANTAU SE — ${label} Expired` : `PANTAU SE — Pengingat ${label}`,
+            ev.level === 'mati' ? `PANTAU SE · ${label} Expired` : `PANTAU SE · Pengingat ${label}`,
             msg,
             { targetSection: 'profil', docKey, tag: `doc-${userKey}-${docKey}-${todayIso}` }
         );

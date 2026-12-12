@@ -3953,7 +3953,7 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
     if (!isSupabaseConfigured()) {
         if (syncIcon) setTimeout(() => syncIcon.classList.remove('fa-spin'), 300);
         if (showFeedback && typeof showToast === 'function') {
-            showToast('Kredensial Supabase belum diisi di index.html — menggunakan data lokal.', 'info');
+            showToast('Kredensial Supabase belum diisi di index.html · menggunakan data lokal.', 'info');
         }
         return { ok: false, source: 'local' };
     }
@@ -4010,7 +4010,7 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
     } catch (err) {
         console.error('Sinkronisasi Supabase gagal:', err);
         if (showFeedback && typeof showToast === 'function') {
-            showToast('Gagal sinkronisasi ke Supabase — menggunakan data lokal.', 'error');
+            showToast('Gagal sinkronisasi ke Supabase · menggunakan data lokal.', 'error');
         }
         return { ok: false, source: 'local', error: err.message };
     } finally {
@@ -5087,7 +5087,7 @@ function downgradeRealtimeDbTierAndRejoin() {
     if (_pantauRtPgSchemaTier === 'legacy') {
         _pantauRtPgSchemaTier = 'off';
         _pantauRtPgEnabled = false;
-        console.info('[PANTAU SE Realtime] Postgres WAL publication belum aktif — menggunakan saluran Broadcast Realtime + catch-up aktif.');
+        console.info('[PANTAU SE Realtime] Postgres WAL publication belum aktif · menggunakan saluran Broadcast Realtime + catch-up aktif.');
     }
 }
 

@@ -12,14 +12,14 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=325';
+    p2hScript.src = 'js/app-p2h.js?v=326';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=325';
+    formSeScript.src = 'js/app-form-se.js?v=326';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=325';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=326';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -1095,47 +1095,47 @@ function evaluateDocumentStatus(docKey, dateStr) {
 const PAGE_META = {
     'informasi': { title: 'Beranda', subtitle: 'Pengumuman safety alert, operasional, dan administrasi Support Equipment' },
     'form-se': { title: 'Form SE', subtitle: 'Form pengambilan barang & konfirmasi penerimaan manpower Support Equipment' },
-    'dashboard:kpi-se': { title: 'Dashboard — KPI SE', subtitle: 'Ringkasan performa operasional & utilitas Unit Support Equipment' },
-    'dashboard:kpi-pengawas': { title: 'Dashboard — KPI Pengawas', subtitle: 'Rekap capaian SAP, Closing Rate, SQI, & ATR Group Leader (sinkron realtime)' },
-    'dashboard:dokumen-analisis': { title: 'Dashboard — Dokumen Analisis', subtitle: 'Early warning masa berlaku dokumen legalitas manpower & komisioning' },
-    'manpower': { title: 'Data Manpower — Dokumen Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
-    'manpower:dokumen': { title: 'Data Manpower — Dokumen Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
-    'manpower:pengajuan-permit': { title: 'Data Manpower — Pengajuan Permit', subtitle: 'Pantauan status pengajuan Permit BIB & Permit TIA serta bukti upload karyawan' },
-    'performa:atr': { title: 'Performa Manpower — Data ATR', subtitle: 'Monitoring Attendance Ratio (Weekly & Monthly) serta upload data mentah web perusahaan' },
-    'performa:absensi': { title: 'Performa Manpower — Data Absensi Harian', subtitle: 'Monitoring cekin harian, rekap bulanan, dan validasi status absensi' },
-    'performa:input-kpi-pengawas': { title: 'Performa Manpower — Input KPI Pengawas', subtitle: 'Update berkala MTD harian hingga closing per week (Minggu–Sabtu)' },
-    'utilitas:hm': { title: 'Utilitas & Operasi Unit — HM & UA', subtitle: 'Monitoring HM Daily, UA Unit, UA Weekly, UA MTD, dan upload data mentah operasi unit' },
-    'utilitas:rental': { title: 'Utilitas & Operasi Unit — Rental BIB', subtitle: 'Pencatatan utilisasi & jadwal sewa unit lifting area BIB' },
-    'utilitas:crane': { title: 'Utilitas & Operasi Unit — Time Frame Big Crane', subtitle: 'Monitoring status operasi, standby, dan maintenance Big Crane' },
-    'utilitas:komisioning': { title: 'Utilitas & Operasi Unit — Data Komisioning Unit', subtitle: 'Monitoring masa berlaku komisioning BIB, TIA, dan TMA unit SE' },
-    'utilitas:p2h': { title: 'Utilitas & Operasi Unit — Approval P2H Siaga', subtitle: 'Pantau, pratinjau PDF, dan approval pemeriksaan P2H harian operator' },
-    'operasional': { title: 'Operasional SE — Lubetruck / Watertruck', subtitle: 'Data operasional gabungan multi-sheet Lubetruck & Watertruck' },
-    'operasional:lt-wt': { title: 'Operasional SE — Lubetruck / Watertruck', subtitle: 'Data operasional gabungan multi-sheet Lubetruck & Watertruck' },
-    'operasional:lifting': { title: 'Operasional SE — Lifting', subtitle: 'Data WO & realisasi pekerjaan operasional Lifting SE' },
-    'roster': { title: 'Roster SE — Roster ALL', subtitle: 'Jadwal shift kerja bulanan per jabatan, edit manual Master Data, & upload Excel' },
-    'roster:roster-all': { title: 'Roster SE — Roster ALL', subtitle: 'Jadwal shift bulanan seluruh personil SE (edit inline, Hari OFF, & layar informasi settingan)' },
-    'roster:roster-personal': { title: 'Roster SE — Roster Personal', subtitle: 'Kalender bulanan per personil (View Only — jadwal & settingan unit otomatis dari Roster ALL)' },
-    'roster:roster-daily': { title: 'Roster SE — Roster Daily', subtitle: 'Format laporan update crew harian siap salin & kirim ke grup (tersinkron Kode SPI Master Data)' },
-    'roster:all': { title: 'Roster SE — Roster ALL (Semua Jabatan)', subtitle: 'Jadwal shift bulanan seluruh personil SE (edit inline & sinkron Master Data)' },
-    'roster:gl': { title: 'Roster SE — GL (Group Leader)', subtitle: 'Jadwal shift bulanan Group Leader Support Equipment' },
-    'roster:admin': { title: 'Roster SE — Admin', subtitle: 'Jadwal shift bulanan Admin Support Equipment' },
-    'roster:operator-crane': { title: 'Roster SE — Operator Crane', subtitle: 'Jadwal shift bulanan Operator Crane' },
-    'roster:operator-telehandler': { title: 'Roster SE — Operator Telehandler', subtitle: 'Jadwal shift bulanan Operator Telehandler' },
-    'roster:operator-forklift': { title: 'Roster SE — Operator Forklift', subtitle: 'Jadwal shift bulanan Operator Forklift' },
-    'roster:operator-lt-wt': { title: 'Roster SE — Operator LT & WT', subtitle: 'Jadwal shift bulanan Operator Lube Truck & Water Truck' },
-    'roster:operator-exca-dozer': { title: 'Roster SE — Operator Exca & Dozer', subtitle: 'Jadwal shift bulanan Operator Excavator & Dozer' },
-    'roster:driver-elf': { title: 'Roster SE — Driver Elf', subtitle: 'Jadwal shift bulanan Driver Elf' },
-    'roster:rigger-lowboy': { title: 'Roster SE — Rigger & Helper Lowboy', subtitle: 'Jadwal shift bulanan Rigger & Helper Lowboy' },
-    'roster:oilman': { title: 'Roster SE — Oilman', subtitle: 'Jadwal shift bulanan Oilman' },
-    'roster:washingman': { title: 'Roster SE — Washingman', subtitle: 'Jadwal shift bulanan Washingman' },
-    'master:manpower': { title: 'Master Data — Nama Manpower', subtitle: 'Atur master personil terhubung ke seluruh tabel, filter, & dropdown aplikasi' },
-    'master:jabatan': { title: 'Master Data — Jabatan', subtitle: 'Atur daftar jabatan/role yang terhubung ke filter & pemetaan dokumen wajib' },
-    'master:perusahaan': { title: 'Master Data — Perusahaan', subtitle: 'Atur daftar perusahaan mitra/kontraktor terhubung ke data manpower' },
-    'master:unit': { title: 'Master Data — Unit, HM Charge & Rental Rate', subtitle: 'Atur nama unit, type unit, standar HM charge, & harga rental per unit' },
-    'master:kode-roster': { title: 'Master Data — Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
-    'master:kode-spi': { title: 'Master Data — Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
-    'master:tgl-merah': { title: 'Master Data — Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
-    'master:link-dokumen': { title: 'Master Data — Link Tautan Dokumen', subtitle: 'Atur link tautan pengajuan Permit BIB & Permit TIA serta pantau bukti pengajuan karyawan' },
+    'dashboard:kpi-se': { title: 'Dashboard › KPI SE', subtitle: 'Ringkasan performa operasional & utilitas Unit Support Equipment' },
+    'dashboard:kpi-pengawas': { title: 'Dashboard › KPI Pengawas', subtitle: 'Rekap capaian SAP, Closing Rate, SQI, & ATR Group Leader (sinkron realtime)' },
+    'dashboard:dokumen-analisis': { title: 'Dashboard › Dokumen Analisis', subtitle: 'Early warning masa berlaku dokumen legalitas manpower & komisioning' },
+    'manpower': { title: 'Data Manpower › Dokumen Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
+    'manpower:dokumen': { title: 'Data Manpower › Dokumen Manpower', subtitle: 'Database personil, legalitas dokumen, dan pemetaan wajib per jabatan' },
+    'manpower:pengajuan-permit': { title: 'Data Manpower › Pengajuan Permit', subtitle: 'Pantauan status pengajuan Permit BIB & Permit TIA serta bukti upload karyawan' },
+    'performa:atr': { title: 'Performa Manpower › Data ATR', subtitle: 'Monitoring Attendance Ratio (Weekly & Monthly) serta upload data mentah web perusahaan' },
+    'performa:absensi': { title: 'Performa Manpower › Data Absensi Harian', subtitle: 'Monitoring cekin harian, rekap bulanan, dan validasi status absensi' },
+    'performa:input-kpi-pengawas': { title: 'Performa Manpower › Input KPI Pengawas', subtitle: 'Update berkala MTD harian hingga closing per week (Minggu–Sabtu)' },
+    'utilitas:hm': { title: 'Utilitas & Operasi Unit › HM & UA', subtitle: 'Monitoring HM Daily, UA Unit, UA Weekly, UA MTD, dan upload data mentah operasi unit' },
+    'utilitas:rental': { title: 'Utilitas & Operasi Unit › Rental BIB', subtitle: 'Pencatatan utilisasi & jadwal sewa unit lifting area BIB' },
+    'utilitas:crane': { title: 'Utilitas & Operasi Unit › Time Frame Big Crane', subtitle: 'Monitoring status operasi, standby, dan maintenance Big Crane' },
+    'utilitas:komisioning': { title: 'Utilitas & Operasi Unit › Data Komisioning Unit', subtitle: 'Monitoring masa berlaku komisioning BIB, TIA, dan TMA unit SE' },
+    'utilitas:p2h': { title: 'Utilitas & Operasi Unit › Approval P2H Siaga', subtitle: 'Pantau, pratinjau PDF, dan approval pemeriksaan P2H harian operator' },
+    'operasional': { title: 'Operasional SE › Lubetruck / Watertruck', subtitle: 'Data operasional gabungan multi-sheet Lubetruck & Watertruck' },
+    'operasional:lt-wt': { title: 'Operasional SE › Lubetruck / Watertruck', subtitle: 'Data operasional gabungan multi-sheet Lubetruck & Watertruck' },
+    'operasional:lifting': { title: 'Operasional SE › Lifting', subtitle: 'Data WO & realisasi pekerjaan operasional Lifting SE' },
+    'roster': { title: 'Roster SE › Roster ALL', subtitle: 'Jadwal shift kerja bulanan per jabatan, edit manual Master Data, & upload Excel' },
+    'roster:roster-all': { title: 'Roster SE › Roster ALL', subtitle: 'Jadwal shift bulanan seluruh personil SE (edit inline, Hari OFF, & layar informasi settingan)' },
+    'roster:roster-personal': { title: 'Roster SE › Roster Personal', subtitle: 'Kalender bulanan per personil (View Only · jadwal & settingan unit otomatis dari Roster ALL)' },
+    'roster:roster-daily': { title: 'Roster SE › Roster Daily', subtitle: 'Format laporan update crew harian siap salin & kirim ke grup (tersinkron Kode SPI Master Data)' },
+    'roster:all': { title: 'Roster SE › Roster ALL (Semua Jabatan)', subtitle: 'Jadwal shift bulanan seluruh personil SE (edit inline & sinkron Master Data)' },
+    'roster:gl': { title: 'Roster SE › GL (Group Leader)', subtitle: 'Jadwal shift bulanan Group Leader Support Equipment' },
+    'roster:admin': { title: 'Roster SE › Admin', subtitle: 'Jadwal shift bulanan Admin Support Equipment' },
+    'roster:operator-crane': { title: 'Roster SE › Operator Crane', subtitle: 'Jadwal shift bulanan Operator Crane' },
+    'roster:operator-telehandler': { title: 'Roster SE › Operator Telehandler', subtitle: 'Jadwal shift bulanan Operator Telehandler' },
+    'roster:operator-forklift': { title: 'Roster SE › Operator Forklift', subtitle: 'Jadwal shift bulanan Operator Forklift' },
+    'roster:operator-lt-wt': { title: 'Roster SE › Operator LT & WT', subtitle: 'Jadwal shift bulanan Operator Lube Truck & Water Truck' },
+    'roster:operator-exca-dozer': { title: 'Roster SE › Operator Exca & Dozer', subtitle: 'Jadwal shift bulanan Operator Excavator & Dozer' },
+    'roster:driver-elf': { title: 'Roster SE › Driver Elf', subtitle: 'Jadwal shift bulanan Driver Elf' },
+    'roster:rigger-lowboy': { title: 'Roster SE › Rigger & Helper Lowboy', subtitle: 'Jadwal shift bulanan Rigger & Helper Lowboy' },
+    'roster:oilman': { title: 'Roster SE › Oilman', subtitle: 'Jadwal shift bulanan Oilman' },
+    'roster:washingman': { title: 'Roster SE › Washingman', subtitle: 'Jadwal shift bulanan Washingman' },
+    'master:manpower': { title: 'Master Data › Nama Manpower', subtitle: 'Atur master personil terhubung ke seluruh tabel, filter, & dropdown aplikasi' },
+    'master:jabatan': { title: 'Master Data › Jabatan', subtitle: 'Atur daftar jabatan/role yang terhubung ke filter & pemetaan dokumen wajib' },
+    'master:perusahaan': { title: 'Master Data › Perusahaan', subtitle: 'Atur daftar perusahaan mitra/kontraktor terhubung ke data manpower' },
+    'master:unit': { title: 'Master Data › Unit, HM Charge & Rental Rate', subtitle: 'Atur nama unit, type unit, standar HM charge, & harga rental per unit' },
+    'master:kode-roster': { title: 'Master Data › Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
+    'master:kode-spi': { title: 'Master Data › Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
+    'master:tgl-merah': { title: 'Master Data › Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
+    'master:link-dokumen': { title: 'Master Data › Link Tautan Dokumen', subtitle: 'Atur link tautan pengajuan Permit BIB & Permit TIA serta pantau bukti pengajuan karyawan' },
     'searching': { title: 'Cari', subtitle: 'Cari menu, sub-menu, tautan cepat, dan data lintas modul' },
     'profil': { title: 'Profil', subtitle: 'Informasi akun pengguna dan akses menu lainnya' }
 };
@@ -1664,7 +1664,7 @@ function navigateTo(section, subSection = null, opts = {}) {
     const meta = PAGE_META[metaKey] || PAGE_META[section] || { title: 'PANTAU SE', subtitle: '' };
     const titleEl = document.getElementById('header-page-title');
     const subEl = document.getElementById('header-page-subtitle');
-    const nextTitle = (section === 'informasi' && activeInfoChatId !== null) ? 'Beranda — Obrolan' : meta.title;
+    const nextTitle = (section === 'informasi' && activeInfoChatId !== null) ? 'Beranda › Obrolan' : meta.title;
     if (titleEl && titleEl.textContent !== nextTitle) {
         if (titleEl.childNodes.length === 1 && titleEl.firstChild.nodeType === 3) titleEl.firstChild.nodeValue = nextTitle;
         else titleEl.textContent = nextTitle;
@@ -5647,7 +5647,7 @@ function renderRentalBibTable() {
                                 type="button"
                                 data-rental-unit-btn="1"
                                 onclick="openRentalDetailModal(${idArg})"
-                                title="${r.isAutoLifting ? 'Data sinkron dari Operasional Lifting — klik untuk detail/tarif atau hapus' : 'Klik No Unit untuk edit atau hapus data rental'}"
+                                title="${r.isAutoLifting ? 'Data sinkron dari Operasional Lifting · klik untuk detail/tarif atau hapus' : 'Klik No Unit untuk edit atau hapus data rental'}"
                                 class="font-mono font-semibold text-teal-600 hover:text-teal-800 hover:underline cursor-pointer"
                             >${escapeHtml(r.no_unit)}</button>${sourceTag}
                         </td>
@@ -5813,8 +5813,8 @@ function openRentalDetailModal(id) {
     const delBtn = document.getElementById('btn-delete-rental');
 
     if (titleEl) titleEl.textContent = rec.isAutoLifting
-        ? `Detail Rental (Auto Lifting) — ${rec.no_unit}`
-        : `Detail & Edit Rental BIB — ${rec.no_unit}`;
+        ? `Detail Rental (Auto Lifting) · ${rec.no_unit}`
+        : `Detail & Edit Rental BIB · ${rec.no_unit}`;
     if (subEl) subEl.textContent = rec.isAutoLifting
         ? `Sinkron Operasional Lifting • ${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`
         : `${formatDateID(rec.tanggal)} • ${rec.shift} • ${rec.pic_dept}`;
@@ -6198,7 +6198,7 @@ function openCraneScheduleDetailModal(id) {
     const delBtn = document.getElementById('btn-delete-crane-schedule');
     const rangeWrap = document.getElementById('crane-plan-range-wrap');
 
-    if (titleEl) titleEl.textContent = `Detail & Edit Schedule — ${sched.no_unit}`;
+    if (titleEl) titleEl.textContent = `Detail & Edit Schedule · ${sched.no_unit}`;
     if (subEl) subEl.textContent = `${sched.user} • ${MONTH_NAMES_ID[sched.month]} ${sched.year}`;
     if (submitTxt) submitTxt.textContent = 'Simpan Perubahan';
     if (delBtn) { delBtn.classList.remove('hidden'); delBtn.classList.add('inline-flex'); }
@@ -6295,7 +6295,7 @@ function deleteCraneScheduleFromModal() {
 
     openConfirmDeleteModal({
         title: 'Konfirmasi Hapus Schedule Big Crane',
-        message: `Apakah Anda yakin ingin menghapus schedule unit <strong>${escapeHtml(sched.no_unit)}</strong> — ${escapeHtml(sched.pekerjaan)} (${escapeHtml(sched.user)})?`,
+        message: `Apakah Anda yakin ingin menghapus schedule unit <strong>${escapeHtml(sched.no_unit)}</strong> · ${escapeHtml(sched.pekerjaan)} (${escapeHtml(sched.user)})?`,
         confirmText: 'Ya, Hapus Schedule',
         onConfirm: () => {
             bigCraneTimeframeState = bigCraneTimeframeState.filter(item => Number(item.id) !== Number(editId));
@@ -6483,7 +6483,7 @@ function openKomisioningDetailModal(id) {
     if (switcher) switcher.classList.add('hidden');
     switchKomisioningModalMode('manual');
 
-    if (titleEl) titleEl.textContent = `Detail & Edit Unit — ${unit.no_unit}`;
+    if (titleEl) titleEl.textContent = `Detail & Edit Unit · ${unit.no_unit}`;
     if (subEl) subEl.textContent = `${unit.model_tipe} • Perubahan otomatis tersinkron ke HM & UA`;
     if (submitTxt) submitTxt.textContent = 'Simpan Perubahan';
     if (delBtn) { delBtn.classList.remove('hidden'); delBtn.classList.add('inline-flex'); }

@@ -766,15 +766,15 @@ function populateRosterPersonalSelect(triggerRender = false) {
     const isDefaultAdmin = isBuiltInAdminAccount();
 
     if (!filtered.length) {
-        sel.innerHTML = '<option value="">— Tidak ada personil pada bulan ini —</option>';
+        sel.innerHTML = '<option value="">Tidak ada personil pada bulan ini</option>';
         sel.value = '';
     } else {
         const placeholderOpt = isDefaultAdmin
-            ? '<option value="">— Cari / Pilih Manpower terlebih dahulu —</option>'
+            ? '<option value="">Cari / Pilih Manpower terlebih dahulu</option>'
             : '';
         sel.innerHTML = placeholderOpt + filtered.map(r => {
             const cleanOptNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
-            return `<option value="${Number(r.id)}">${escapeHtml(cleanOptNama)} (${escapeHtml(r.nrp)}) — ${escapeHtml(r.jabatan || '-')}</option>`;
+            return `<option value="${Number(r.id)}">${escapeHtml(cleanOptNama)} (${escapeHtml(r.nrp)}) · ${escapeHtml(r.jabatan || '-')}</option>`;
         }).join('');
         const ownInFiltered = ownRow ? filtered.find(r => Number(r.id) === Number(ownRow.id)) : null;
         if (isDefaultAdmin) {
