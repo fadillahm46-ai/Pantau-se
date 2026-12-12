@@ -3879,7 +3879,7 @@ async function ensureSectionSyncedFromSupabase(section, subSection = '') {
     if (!isSupabaseConfigured()) return;
     if (section === 'informasi' || section === 'form-se') {
         if (typeof pullFormSeDeltaFromSupabase === 'function') {
-            pullFormSeDeltaFromSupabase().catch(() => { });
+            pullFormSeDeltaFromSupabase({ respectRealtimeCooldown: true }).catch(() => { });
         } else if (typeof pullFormSeFromSupabase === 'function') {
             pullFormSeFromSupabase(false, true).catch(() => { });
         }
@@ -4075,6 +4075,17 @@ let _pantauRtLifecycleBound = false;
 let _pantauPresenceState = {};
 const _pantauRtPullTimers = new Map();
 const _pantauRtClientId = `pse_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+function isPantauFormSeRealtimeHealthy() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    const now = Date.now();
+    const wsOpen = Boolean(_pantauRtConnected && _pantauRtSocket && _pantauRtSocket.readyState === WebSocket.OPEN);
+    if (!wsOpen) return false;
+    const pongFresh = Boolean(_pantauRtLastMsgAt && (now - _pantauRtLastMsgAt) < PANTAU_RT_ZOMBIE_TIMEOUT_MS);
+    if (!pongFresh) return false;
+    return Boolean(_pantauRtFormSeDbJoined || _pantauRtBroadcastJoined);
+}
+if (typeof window !== 'undefined') window.isPantauFormSeRealtimeHealthy = isPantauFormSeRealtimeHealthy;
 
 function isPureBuiltInAdminSession() {
     try {
@@ -4452,12 +4463,15 @@ async function syncForegroundCatchupFromSupabase(reason = 'resume', forceFullChe
     const tasks = [];
     tasks.push(syncBerandaFromSupabase({ deltaOnly: !forceFullCheck }).catch(() => { }));
     tasks.push(syncTableGroupFromSupabase('core', { deltaOnly: !forceFullCheck, forceMaster: forceFullCheck }).catch(() => { }));
-    if (forceFullCheck || reason === 'online' || reason === 'ws_reconnect') {
+    if (forceFullCheck) {
         if (typeof pullFormSeFromSupabase === 'function') {
             tasks.push(pullFormSeFromSupabase(true, true).catch(() => { }));
         }
     } else if (typeof pullFormSeDeltaFromSupabase === 'function') {
-        tasks.push(pullFormSeDeltaFromSupabase().catch(() => { }));
+        tasks.push(pullFormSeDeltaFromSupabase({
+            bypassCooldown: reason === 'online' || reason === 'ws_reconnect',
+            respectRealtimeCooldown: reason !== 'online' && reason !== 'ws_reconnect'
+        }).catch(() => { }));
     } else if (typeof pullFormSeFromSupabase === 'function') {
         tasks.push(pullFormSeFromSupabase(false, true).catch(() => { }));
     }

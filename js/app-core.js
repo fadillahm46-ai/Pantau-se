@@ -19,7 +19,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=326';
+    formSeScript.src = 'js/app-form-se.js?v=327';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
