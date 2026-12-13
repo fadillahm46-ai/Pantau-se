@@ -2742,10 +2742,19 @@ function openHmUaUploadModal() {
             if (uploadYear && yVal) uploadYear.value = yVal;
         }
     } else if (activeHmUaSubView === 'ua-mtd') {
-        const mVal = document.getElementById('ua-mtd-month')?.value;
-        const yVal = document.getElementById('ua-mtd-year')?.value;
-        if (uploadMonth && mVal && mVal !== 'all') uploadMonth.value = mVal;
-        if (uploadYear && yVal) uploadYear.value = yVal;
+        const todayMtd = new Date(getTodayISO() + 'T00:00:00');
+        const targetMonth = String(todayMtd.getMonth());
+        const targetYear = String(todayMtd.getFullYear());
+        if (uploadMonth) uploadMonth.value = targetMonth;
+        if (uploadYear) {
+            if (!Array.from(uploadYear.options).some(o => o.value === targetYear)) {
+                const opt = document.createElement('option');
+                opt.value = targetYear;
+                opt.textContent = targetYear;
+                uploadYear.appendChild(opt);
+            }
+            uploadYear.value = targetYear;
+        }
     }
 
     resetHmUaUploadState();

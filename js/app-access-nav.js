@@ -1002,7 +1002,10 @@ function renderGlobalSearchResults() {
             </button>
         ` : '';
 
-        const allLinks = (typeof getQuickMenuLinks === 'function') ? getQuickMenuLinks() : [];
+        const rawLinks = (typeof getQuickMenuLinks === 'function') ? getQuickMenuLinks() : [];
+        const activeCtx = typeof getActiveProfileDataContext === 'function' ? getActiveProfileDataContext() : null;
+        const hidePermitQuickLinks = isSrjManpower(activeCtx?.matchedMp || activeCtx);
+        const allLinks = hidePermitQuickLinks ? rawLinks.filter(item => !item.isPermitKey) : rawLinks;
         const filtered = query
             ? allLinks.filter(item => `${item.title || ''} ${item.note || ''} ${item.url || ''}`.toLowerCase().includes(query))
             : allLinks;
@@ -2025,7 +2028,7 @@ function renderProfilSection() {
             const statusCls = ev ? ev.subColor : 'text-gray-400';
             const docLabel = docLabels[docKey] || docKey;
             const extraWorkflowHtml = buildProfilDocumentWorkflowHtml(matchedMp, docKey, docLabel, dt, ev);
-            const isTiaToggleable = docKey === 'PERMIT_TIA' && !dt;
+            const isTiaToggleable = docKey === 'PERMIT_TIA' && !dt && !isSrjManpower(matchedMp);
             const tiaSubKey = isTiaToggleable
                 ? (typeof normalizePermitSubKey === 'function' ? normalizePermitSubKey(matchedMp.nrp, 'PERMIT_TIA') : `${String(matchedMp.nrp || '').trim().toUpperCase()}::PERMIT_TIA`)
                 : '';
@@ -3827,15 +3830,25 @@ function formatIndonesianTimestampNow(dateObj = new Date()) {
     return `${dd} ${mon} ${yyyy} • ${hh}:${mm}:${ss}`;
 }
 
-function getDocExpiryAdminHintText(docKey, docLabel, dt, ev) {
-    if (!dt) return 'Informasi ke admin';
+function isSrjManpower(mp) {
+    if (!mp) return false;
+    const comp = String(mp.perusahaan || mp.company || '').trim().toUpperCase();
+    const jab = String(mp.jabatan || '').trim().toUpperCase();
+    return /\bSRJ\b/.test(comp) || /\bSRJ\b/.test(jab);
+}
+
+function getDocExpiryAdminHintText(docKey, docLabel, dt, ev, mp = null) {
     const k = String(docKey || '').toUpperCase();
+    if ((k === 'PERMIT_BIB' || k === 'PERMIT_TIA') && isSrjManpower(mp)) {
+        return 'Segera informasikan ke admin SRJ untuk perpanjangan permit';
+    }
+    if (!dt) return 'Informasi ke admin';
     if (k === 'LOTOTO') return 'Informasi ke admin · segera lakukan training LOTOTO';
     if (k === 'MCU') return 'Informasi ke admin · segera jadwalkan MCU ulang';
     return 'Informasi ke admin';
 }
 
-function getDocExpiryNotifMessage(docKey, docLabel, dt, ev) {
+function getDocExpiryNotifMessage(docKey, docLabel, dt, ev, mp = null) {
     const isPermit = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
     const isExpired = ev && ev.level === 'mati';
     const remainLabel = ev && ev.diffDays !== null
@@ -3846,6 +3859,9 @@ function getDocExpiryNotifMessage(docKey, docLabel, dt, ev) {
         : `sebentar lagi expired (${remainLabel})`;
 
     if (isPermit) {
+        if (isSrjManpower(mp)) {
+            return `${docLabel} Anda ${timingPhrase}. Segera informasikan ke admin SRJ untuk perpanjangan permit.`;
+        }
         return `${docLabel} Anda ${timingPhrase}. Segera ajukan melalui Link Pengajuan di menu Profil.`;
     }
     if (docKey === 'LOTOTO') {
@@ -4029,8 +4045,21 @@ function buildProfilDocumentWorkflowHtml(mp, docKey, docLabel, dt, ev) {
     const isPermitLinkDoc = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
     const isExpiringOrExpired = Boolean(ev && (ev.level === 'warning' || ev.level === 'kritis' || ev.level === 'mati'));
     const isEmpty = !dt;
+    const isSrj = isSrjManpower(mp);
 
     if (isPermitLinkDoc) {
+        if (isSrj) {
+            if (docKey === 'PERMIT_TIA' && isEmpty) return '';
+            if (!isEmpty && !isExpiringOrExpired) return '';
+            const srjHintText = getDocExpiryAdminHintText(docKey, docLabel, dt, ev, mp);
+            return `
+                <div class="doc-admin-hint-pill">
+                    <i class="fa-solid fa-circle-info text-[11px] shrink-0"></i>
+                    <span>${escapeHtml(srjHintText)}</span>
+                </div>
+            `;
+        }
+
         const subRec = typeof getPermitSubmissionRecord === 'function'
             ? getPermitSubmissionRecord(mp.nrp, docKey)
             : null;
@@ -4061,7 +4090,7 @@ function buildProfilDocumentWorkflowHtml(mp, docKey, docLabel, dt, ev) {
 
     // Dokumen lain (MCU, LOTOTO, SIMPOL, SIO, Sert. Ketinggian): cukup keterangan "Informasi ke admin" saat belum diisi atau mendekati/sudah expired
     if (!isEmpty && !isExpiringOrExpired) return '';
-    const hintText = getDocExpiryAdminHintText(docKey, docLabel, dt, ev);
+    const hintText = getDocExpiryAdminHintText(docKey, docLabel, dt, ev, mp);
     return `
         <div class="doc-admin-hint-pill">
             <i class="fa-solid fa-circle-info text-[11px] shrink-0"></i>
@@ -4105,6 +4134,13 @@ function handlePermitStepLinkClick(mpId, docKey) {
         ? manpowerState.find(m => Number(m.id) === Number(mpId))
         : null;
     if (!mp) return;
+
+    if (isSrjManpower(mp)) {
+        if (typeof showToast === 'function') {
+            showToast('Segera informasikan ke admin SRJ untuk perpanjangan permit.', 'info');
+        }
+        return;
+    }
 
     const docLabel = docKey === 'PERMIT_BIB' ? 'Permit BIB' : 'Permit TIA';
     const linkCfg = typeof getPermitDocLinkConfig === 'function' ? getPermitDocLinkConfig(docKey) : { url: '' };
@@ -4417,7 +4453,7 @@ function buildActiveNotificationsListForUser() {
             const ev = typeof evaluateDocumentStatus === 'function' ? evaluateDocumentStatus(docKey, dt) : null;
             if (!ev || !['warning', 'kritis', 'mati'].includes(ev.level)) return;
 
-            const isPermitLink = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
+            const isPermitLink = (docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA') && !isSrjManpower(mp);
             if (isPermitLink && typeof getPermitSubmissionRecord === 'function') {
                 const sub = getPermitSubmissionRecord(mp.nrp, docKey);
                 if (sub && Number(sub.step) >= 3 && (!sub.docDateAtSubmit || sub.docDateAtSubmit === dt)) return;
@@ -4429,7 +4465,7 @@ function buildActiveNotificationsListForUser() {
                 : `doc::${mp.nrp}::${docKey}::${dt}::${(ev.diffDays !== null && ev.diffDays <= 10) ? 'h10' : 'warn'}`;
             if (userDismissedIds.has(notifId)) return;
 
-            const body = getDocExpiryNotifMessage(docKey, label, dt, ev);
+            const body = getDocExpiryNotifMessage(docKey, label, dt, ev, mp);
             items.push({
                 id: notifId,
                 type: 'doc',
@@ -4605,7 +4641,7 @@ function runMobileUserNotificationCheck() {
         const ev = typeof evaluateDocumentStatus === 'function' ? evaluateDocumentStatus(docKey, dt) : null;
         if (!ev || !['warning', 'kritis', 'mati'].includes(ev.level)) return;
 
-        const isPermitLink = docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA';
+        const isPermitLink = (docKey === 'PERMIT_BIB' || docKey === 'PERMIT_TIA') && !isSrjManpower(mp);
         const logKey = `${userKey}::${docKey}::${dt}`;
         const prevLog = (sentMap[logKey] && typeof sentMap[logKey] === 'object') ? sentMap[logKey] : {};
 
@@ -4637,7 +4673,7 @@ function runMobileUserNotificationCheck() {
         if (!shouldSend) return;
 
         const label = docLabels[docKey] || docKey;
-        const msg = getDocExpiryNotifMessage(docKey, label, dt, ev);
+        const msg = getDocExpiryNotifMessage(docKey, label, dt, ev, mp);
         sentMap[logKey] = {
             firstSentDate: prevLog.firstSentDate || todayIso,
             lastSentDate: todayIso,

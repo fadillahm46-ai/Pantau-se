@@ -12724,11 +12724,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const now = new Date();
     const currMonth = String(now.getMonth());
     const currYear = String(now.getFullYear());
-    ['atr-monitoring-month', 'atr-weekly-month', 'atr-upload-month', 'absensi-monthly-month', 'ua-weekly-month', 'hmua-upload-month', 'rental-filter-month', 'crane-filter-month', 'roster-filter-month', 'roster-personal-month'].forEach(id => {
+    ['atr-monitoring-month', 'atr-weekly-month', 'atr-upload-month', 'absensi-monthly-month', 'ua-weekly-month', 'ua-mtd-month', 'hmua-upload-month', 'rental-filter-month', 'crane-filter-month', 'roster-filter-month', 'roster-personal-month'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = currMonth;
     });
-    ['atr-monitoring-year', 'atr-weekly-year', 'atr-monthly-year', 'atr-upload-year', 'absensi-monthly-year', 'ua-weekly-year', 'hmua-upload-year', 'rental-filter-year', 'crane-filter-year', 'roster-filter-year', 'roster-personal-year'].forEach(id => {
+    ['atr-monitoring-year', 'atr-weekly-year', 'atr-monthly-year', 'atr-upload-year', 'absensi-monthly-year', 'ua-weekly-year', 'ua-mtd-year', 'hmua-upload-year', 'rental-filter-year', 'crane-filter-year', 'roster-filter-year', 'roster-personal-year'].forEach(id => {
         const el = document.getElementById(id);
         if (el && Array.from(el.options).some(o => o.value === currYear)) el.value = currYear;
     });
