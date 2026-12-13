@@ -2723,14 +2723,24 @@ function openHmUaUploadModal() {
     const modeEl = document.getElementById('hmua-upload-mode');
     if (modeEl) modeEl.value = activeHmUaSubView || 'hm';
 
-    // Sinkronkan periode target dari filter menu yang sedang aktif
+    // Sinkronkan periode target: untuk ua-weekly otomatis week - 1 (termasuk batas bulan/tahun)
     const uploadMonth = document.getElementById('hmua-upload-month');
     const uploadYear = document.getElementById('hmua-upload-year');
+    let preferredWeekKey = '';
     if (activeHmUaSubView === 'ua-weekly') {
-        const mVal = document.getElementById('ua-weekly-month')?.value;
-        const yVal = document.getElementById('ua-weekly-year')?.value;
-        if (uploadMonth && mVal && mVal !== 'all') uploadMonth.value = mVal;
-        if (uploadYear && yVal) uploadYear.value = yVal;
+        const prevWeek = typeof getPreviousCalendarWeekInfo === 'function' ? getPreviousCalendarWeekInfo() : null;
+        if (prevWeek) {
+            if (uploadYear && Array.from(uploadYear.options).some(o => o.value === String(prevWeek.year))) {
+                uploadYear.value = String(prevWeek.year);
+            }
+            if (uploadMonth) uploadMonth.value = String(prevWeek.monthIdx);
+            preferredWeekKey = prevWeek.key;
+        } else {
+            const mVal = document.getElementById('ua-weekly-month')?.value;
+            const yVal = document.getElementById('ua-weekly-year')?.value;
+            if (uploadMonth && mVal && mVal !== 'all') uploadMonth.value = mVal;
+            if (uploadYear && yVal) uploadYear.value = yVal;
+        }
     } else if (activeHmUaSubView === 'ua-mtd') {
         const mVal = document.getElementById('ua-mtd-month')?.value;
         const yVal = document.getElementById('ua-mtd-year')?.value;
@@ -2739,7 +2749,7 @@ function openHmUaUploadModal() {
     }
 
     resetHmUaUploadState();
-    populateHmUaUploadWeekOptions();
+    populateHmUaUploadWeekOptions(preferredWeekKey);
     toggleHmUaUploadTargetFields();
     const modal = document.getElementById('modal-hmua-upload');
     if (modal) {
@@ -4318,21 +4328,25 @@ function getHmUaUploadMode() {
     return document.getElementById('hmua-upload-mode')?.value || 'hm';
 }
 
-function populateHmUaUploadWeekOptions() {
+function populateHmUaUploadWeekOptions(preferredWeekKey = '') {
     const monthVal = parseInt(document.getElementById('hmua-upload-month')?.value || '10', 10);
     const yearVal = parseInt(document.getElementById('hmua-upload-year')?.value || '2026', 10);
     const weekSel = document.getElementById('hmua-upload-week');
     if (!weekSel) return;
 
     const weeks = getWeeksInYearSunSat(yearVal).filter(w => w.months.includes(monthVal));
-    const currWeek = getCurrentCalendarWeekInfo();
+    const targetWeek = typeof getPreviousCalendarWeekInfo === 'function' ? getPreviousCalendarWeekInfo() : getCurrentCalendarWeekInfo();
     const prevVal = weekSel.value;
 
     weekSel.innerHTML = weeks.map(w => `<option value="${w.key}">${w.label} (${w.shortRange})</option>`).join('');
-    if (weeks.some(w => w.key === prevVal)) {
+    if (preferredWeekKey && weeks.some(w => w.key === preferredWeekKey)) {
+        weekSel.value = preferredWeekKey;
+    } else if (targetWeek && weeks.some(w => w.key === targetWeek.key)) {
+        weekSel.value = targetWeek.key;
+    } else if (weeks.some(w => w.key === prevVal)) {
         weekSel.value = prevVal;
-    } else if (weeks.some(w => w.key === currWeek.key)) {
-        weekSel.value = currWeek.key;
+    } else if (weeks.length) {
+        weekSel.value = weeks[weeks.length - 1].key;
     }
     renderHmUaUploadPreview();
 }

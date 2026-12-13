@@ -722,6 +722,20 @@ function getCurrentCalendarWeekInfo() {
     return found;
 }
 
+function getPreviousCalendarWeekInfo() {
+    const curr = getCurrentCalendarWeekInfo();
+    const weeksThisYear = getWeeksInYearSunSat(curr.year);
+    const idx = weeksThisYear.findIndex(w => w.key === curr.key);
+    let prevWeek = null;
+    if (idx > 0) {
+        prevWeek = weeksThisYear[idx - 1];
+    } else {
+        const prevYearWeeks = getWeeksInYearSunSat(curr.year - 1);
+        prevWeek = prevYearWeeks[prevYearWeeks.length - 1];
+    }
+    return { ...prevWeek, monthIdx: prevWeek.endDate.getMonth() };
+}
+
 function getAvailableCalendarWeeks(year = null) {
     const targetYear = year || new Date(getTodayISO() + 'T00:00:00').getFullYear();
     const allWeeks = getWeeksInYearSunSat(targetYear);
@@ -807,14 +821,17 @@ function openAtrUploadModal() {
     const modeEl = document.getElementById('atr-upload-mode');
     if (modeEl) modeEl.value = mode;
 
-    // Sinkronkan bulan & tahun dari filter tab ATR yang sedang dibuka
+    // Sinkronkan periode target: untuk weekly otomatis week - 1 (termasuk batas bulan/tahun)
     const uploadMonth = document.getElementById('atr-upload-month');
     const uploadYear = document.getElementById('atr-upload-year');
-    if (activeAtrSubView === 'weekly') {
-        const mVal = document.getElementById('atr-weekly-month')?.value;
-        const yVal = document.getElementById('atr-weekly-year')?.value;
-        if (uploadMonth && mVal && mVal !== 'all') uploadMonth.value = mVal;
-        if (uploadYear && yVal) uploadYear.value = yVal;
+    let preferredWeekKey = '';
+    if (mode === 'weekly') {
+        const prevWeek = getPreviousCalendarWeekInfo();
+        if (uploadYear && Array.from(uploadYear.options).some(o => o.value === String(prevWeek.year))) {
+            uploadYear.value = String(prevWeek.year);
+        }
+        if (uploadMonth) uploadMonth.value = String(prevWeek.monthIdx);
+        preferredWeekKey = prevWeek.key;
     } else if (activeAtrSubView === 'monthly') {
         const yVal = document.getElementById('atr-monthly-year')?.value;
         if (uploadYear && yVal) uploadYear.value = yVal;
@@ -826,7 +843,7 @@ function openAtrUploadModal() {
     }
 
     resetAtrUploadState();
-    populateAtrUploadWeekOptions();
+    populateAtrUploadWeekOptions(preferredWeekKey);
     toggleAtrUploadTargetFields();
     const modal = document.getElementById('modal-atr-upload');
     if (modal) {
@@ -2303,7 +2320,7 @@ function toggleAtrUploadTargetFields() {
     renderAtrUploadPreview();
 }
 
-function populateAtrUploadWeekOptions() {
+function populateAtrUploadWeekOptions(preferredWeekKey = '') {
     const monthIdx = parseInt(document.getElementById('atr-upload-month')?.value ?? '10', 10);
     const year = parseInt(document.getElementById('atr-upload-year')?.value || '2026', 10);
     const weekSel = document.getElementById('atr-upload-week');
@@ -2311,7 +2328,14 @@ function populateAtrUploadWeekOptions() {
 
     const weeks = getWeeksInYearSunSat(year).filter(w => w.months.includes(monthIdx));
     weekSel.innerHTML = weeks.map(w => `<option value="${w.key}">${w.fullLabel}</option>`).join('');
-    if (weeks.length) weekSel.value = weeks[weeks.length - 1].key;
+    const prevWeek = getPreviousCalendarWeekInfo();
+    if (preferredWeekKey && weeks.some(w => w.key === preferredWeekKey)) {
+        weekSel.value = preferredWeekKey;
+    } else if (prevWeek && weeks.some(w => w.key === prevWeek.key)) {
+        weekSel.value = prevWeek.key;
+    } else if (weeks.length) {
+        weekSel.value = weeks[weeks.length - 1].key;
+    }
     toggleAtrUploadTargetFields();
 }
 
