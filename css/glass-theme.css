@@ -7404,3 +7404,47 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .fse-status-tab-bar > 
     color: #FFFFFF !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px -4px rgba(0, 0, 0, 0.45) !important;
 }
+
+/* Dashboard Pengambilan Form SE (Bento & SVG Chart Adaptif Semua Tema) */
+.fse-dash-svg-title {
+    font-size: 20px;
+    font-weight: 800;
+    fill: #0F172A;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.fse-dash-svg-sub {
+    font-size: 10.5px;
+    font-weight: 600;
+    fill: #64748B;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-card {
+    background: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-inner,
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-size-tile {
+    background: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-toggle {
+    background: rgba(255, 255, 255, 0.07) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-toggle > button.bg-white {
+    background: rgba(255, 255, 255, 0.2) !important;
+    color: #FFFFFF !important;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-day-pill:not(.is-active) {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+    color: #CBD5E1 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-day-pill:not(.is-active):hover {
+    background: rgba(255, 255, 255, 0.12) !important;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-svg-title {
+    fill: #F8FAFC;
+}
+html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-svg-sub {
+    fill: #94A3B8;
+}

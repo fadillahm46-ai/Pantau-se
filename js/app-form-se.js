@@ -43,7 +43,13 @@ let formSeListSearch = '';
 let formSeListStatusFilter = 'all';
 let formSeDetailSearch = '';
 let formSeDetailStatusFilter = 'all';
+let formSeDetailExactSizeFilter = '';
 let formSeDetailSortState = { column: null, direction: null };
+let formSeDetailViewMode = 'list'; // 'list' | 'dashboard'
+let formSeDashCompanyMode = 'count'; // 'count' | 'pct'
+let formSeDashWeekKey = 'auto'; // 'auto' | 'all' | 'YYYY-MM-DD'
+let formSeDashSelectedDay = null; // 0..6 | null
+let formSeDashJabatanSort = 'sisa'; // 'sisa' | 'total' | 'name'
 
 let formSeBuilderDraft = null;
 let formSeBuilderTab = 'manpower'; // 'manpower' | 'paste' | 'manual'
@@ -352,7 +358,8 @@ function lookupFormSeManpowerByNrp(rawNrp) {
         return {
             nrp: String(foundMp.nrp || '').trim(),
             nama: cleanNama || String(foundMp.nama || '').trim(),
-            jabatan: String(foundMp.jabatan || '').trim()
+            jabatan: String(foundMp.jabatan || '').trim(),
+            perusahaan: String(foundMp.perusahaan || foundMp.company || '').trim()
         };
     }
 
@@ -362,10 +369,12 @@ function lookupFormSeManpowerByNrp(rawNrp) {
         const cleanNama = typeof stripLegacyTiaSuffix === 'function'
             ? stripLegacyTiaSuffix(foundR.nama)
             : String(foundR.nama || '').trim();
+        const fallbackComp = String(foundR.perusahaan || foundR.company || '').trim();
         return {
             nrp: String(foundR.nrp || '').trim(),
             nama: cleanNama || String(foundR.nama || '').trim(),
-            jabatan: String(foundR.jabatan || '').trim()
+            jabatan: String(foundR.jabatan || '').trim(),
+            perusahaan: fallbackComp
         };
     }
 
@@ -388,7 +397,8 @@ function lookupFormSeManpowerByName(rawName) {
         return {
             nrp: String(foundMp.nrp || '').trim(),
             nama: cleanNama || String(foundMp.nama || '').trim(),
-            jabatan: String(foundMp.jabatan || '').trim()
+            jabatan: String(foundMp.jabatan || '').trim(),
+            perusahaan: String(foundMp.perusahaan || foundMp.company || '').trim()
         };
     }
 
@@ -401,10 +411,12 @@ function lookupFormSeManpowerByName(rawName) {
         const cleanNama = typeof stripLegacyTiaSuffix === 'function'
             ? stripLegacyTiaSuffix(foundR.nama)
             : String(foundR.nama || '').trim();
+        const fallbackComp = String(foundR.perusahaan || foundR.company || '').trim();
         return {
             nrp: String(foundR.nrp || '').trim(),
             nama: cleanNama || String(foundR.nama || '').trim(),
-            jabatan: String(foundR.jabatan || '').trim()
+            jabatan: String(foundR.jabatan || '').trim(),
+            perusahaan: fallbackComp
         };
     }
 
@@ -1590,7 +1602,11 @@ function openFormSeById(formId) {
     formSeActiveId = targetId;
     formSeDetailSearch = '';
     formSeDetailStatusFilter = 'all';
+    formSeDetailExactSizeFilter = '';
     formSeDetailSortState = { column: null, direction: null };
+    formSeDetailViewMode = 'list';
+    formSeDashWeekKey = 'auto';
+    formSeDashSelectedDay = null;
     if (typeof navigateTo === 'function') {
         navigateTo('form-se', targetId, { forceRender: true });
     } else {
@@ -1606,7 +1622,11 @@ function closeFormSeDetailView() {
     formSeActiveId = null;
     formSeDetailSearch = '';
     formSeDetailStatusFilter = 'all';
+    formSeDetailExactSizeFilter = '';
     formSeDetailSortState = { column: null, direction: null };
+    formSeDetailViewMode = 'list';
+    formSeDashWeekKey = 'auto';
+    formSeDashSelectedDay = null;
     if (!isFormSeAdmin()) {
         if (typeof navigateTo === 'function') navigateTo('informasi');
         return;
@@ -2197,12 +2217,34 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
         : formSeDetailStatusFilter;
     const effectiveManpowerStatusFilter = formSeDetailStatusFilter === 'sudah' ? 'sudah' : 'belum';
 
+    const mpCompByNrp = new Map();
+    const mpCompByName = new Map();
+    const mpListAll = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
+    mpListAll.forEach(m => {
+        const comp = String(m?.perusahaan || m?.company || '').trim();
+        if (!comp) return;
+        const nk = normalizeFormSeNrpKey(m?.nrp);
+        if (nk && !mpCompByNrp.has(nk)) mpCompByNrp.set(nk, comp);
+        const nmRaw = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m?.nama) : m?.nama;
+        const nmk = normalizeFormSeNameKey(nmRaw);
+        if (nmk && !mpCompByName.has(nmk)) mpCompByName.set(nmk, comp);
+    });
+    const getCompanyText = (it) => {
+        const nk = normalizeFormSeNrpKey(it.recipient_nrp);
+        if (nk && mpCompByNrp.has(nk)) return mpCompByNrp.get(nk);
+        const nmRaw = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(it.recipient_nama) : it.recipient_nama;
+        const nmk = normalizeFormSeNameKey(nmRaw);
+        return (nmk && mpCompByName.get(nmk)) || '';
+    };
+
     let visibleItems = isActorInList ? stats.items.filter(it => {
         if (!isAdmin && it.status !== effectiveManpowerStatusFilter) return false;
         if (isAdmin && effectiveAdminStatusFilter !== 'all' && it.status !== effectiveAdminStatusFilter) return false;
+        if (formSeDetailExactSizeFilter && normalizeFormSeSizeLabel(it.item_note) !== formSeDetailExactSizeFilter) return false;
         if (!q) return true;
         const sh = getShiftInfo(it);
-        return `${it.recipient_nama} ${it.recipient_nrp} ${it.recipient_jabatan} ${it.item_note} ${it.taken_by_name} ${it.taken_by_nrp} ${sh.label} ${sh.searchText}`.toLowerCase().includes(q);
+        const comp = getCompanyText(it);
+        return `${it.recipient_nama} ${it.recipient_nrp} ${it.recipient_jabatan} ${comp} ${it.item_note} ${it.taken_by_name} ${it.taken_by_nrp} ${sh.label} ${sh.searchText}`.toLowerCase().includes(q);
     }) : [];
 
     // Helper prioritas urutan pengambil (diri sendiri / diambil oleh akun login)
@@ -2675,6 +2717,814 @@ if (typeof document !== 'undefined' && !window._pantauFormSeDetailMenuBound) {
     });
 }
 
+const FORM_SE_DASH_SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL', '7XL'];
+const FORM_SE_DASH_COMPANY_PALETTE = ['#0D9488', '#2563EB', '#EC4899', '#F59E0B', '#8B5CF6', '#10B981', '#06B6D4', '#64748B'];
+const FORM_SE_DASH_DAYS_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const FORM_SE_DASH_DAYS_FULL = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+function normalizeFormSeSizeLabel(raw) {
+    const clean = String(raw || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return 'Tanpa Ukuran';
+    if (/^(xs|s|m|l|xl|xxl|xxxl|xxxxl|[2-7]xl|jumbo|all\s*size)$/i.test(clean)) {
+        return clean.toUpperCase();
+    }
+    return clean;
+}
+
+function compareFormSeSizeOrder(aRaw, bRaw) {
+    const a = String(aRaw || '');
+    const b = String(bRaw || '');
+    if (a === 'Tanpa Ukuran' && b !== 'Tanpa Ukuran') return 1;
+    if (b === 'Tanpa Ukuran' && a !== 'Tanpa Ukuran') return -1;
+
+    const aU = a.toUpperCase();
+    const bU = b.toUpperCase();
+    const idxA = FORM_SE_DASH_SIZE_ORDER.indexOf(aU);
+    const idxB = FORM_SE_DASH_SIZE_ORDER.indexOf(bU);
+    if (idxA >= 0 && idxB >= 0) return idxA - idxB;
+    if (idxA >= 0) return -1;
+    if (idxB >= 0) return 1;
+
+    const numA = Number(a);
+    const numB = Number(b);
+    const aIsNum = /^\d+(\.\d+)?$/.test(a) && Number.isFinite(numA);
+    const bIsNum = /^\d+(\.\d+)?$/.test(b) && Number.isFinite(numB);
+    if (aIsNum && bIsNum) return numA - numB;
+    if (aIsNum) return -1;
+    if (bIsNum) return 1;
+
+    return a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' });
+}
+
+function getFormSeSundayWeekBoundsWita(dateIso) {
+    const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const baseMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const baseDate = new Date(baseMs);
+    const dayIdx = baseDate.getUTCDay(); // 0=Minggu .. 6=Sabtu
+    const sundayMs = baseMs - (dayIdx * 86400000);
+    const fmtIso = (ms) => {
+        const d = new Date(ms);
+        const yy = d.getUTCFullYear();
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        return `${yy}-${mm}-${dd}`;
+    };
+    const fmtShort = (ms) => {
+        const d = new Date(ms);
+        return `${String(d.getUTCDate()).padStart(2, '0')} ${FORM_SE_SHORT_MONTHS_ID[d.getUTCMonth()] || ''}`;
+    };
+    const sundayKey = fmtIso(sundayMs);
+    const satMs = sundayMs + (6 * 86400000);
+    const satYear = new Date(satMs).getUTCFullYear();
+    const dates = [];
+    for (let i = 0; i < 7; i++) {
+        const ms = sundayMs + (i * 86400000);
+        dates.push({
+            idx: i,
+            shortName: FORM_SE_DASH_DAYS_SHORT[i],
+            fullName: FORM_SE_DASH_DAYS_FULL[i],
+            dateIso: fmtIso(ms),
+            shortDate: fmtShort(ms)
+        });
+    }
+    return {
+        weekKey: sundayKey,
+        dayIdx,
+        label: `${fmtShort(sundayMs)} – ${fmtShort(satMs)} ${satYear}`,
+        dates
+    };
+}
+
+function computeFormSePickupDashboardData(formObj, stats) {
+    const items = Array.isArray(stats?.items) ? stats.items : [];
+    const total = items.length;
+    let sudah = 0;
+    let belum = 0;
+    let todayTaken = 0;
+
+    const todayParts = getFormSeTodayWitaParts();
+    const todayIso = todayParts.dateKey;
+
+    const mpByNrp = new Map();
+    const mpByName = new Map();
+    const mpList = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
+    mpList.forEach(m => {
+        const comp = String(m?.perusahaan || m?.company || '').trim();
+        const jab = String(m?.jabatan || '').trim();
+        const rec = { perusahaan: comp, jabatan: jab };
+        const nk = normalizeFormSeNrpKey(m?.nrp);
+        if (nk && !mpByNrp.has(nk)) mpByNrp.set(nk, rec);
+        const nmRaw = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m?.nama) : m?.nama;
+        const nmk = normalizeFormSeNameKey(nmRaw);
+        if (nmk && !mpByName.has(nmk)) mpByName.set(nmk, rec);
+    });
+
+    const rosterByNrp = new Map();
+    const rosterByName = new Map();
+    const rList = (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) ? rosterState : [];
+    rList.forEach(r => {
+        const comp = String(r?.perusahaan || r?.company || '').trim();
+        const jab = String(r?.jabatan || '').trim();
+        const rec = { perusahaan: comp, jabatan: jab };
+        const nk = normalizeFormSeNrpKey(r?.nrp);
+        if (nk && !rosterByNrp.has(nk)) rosterByNrp.set(nk, rec);
+        const nmRaw = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r?.nama) : r?.nama;
+        const nmk = normalizeFormSeNameKey(nmRaw);
+        if (nmk && !rosterByName.has(nmk)) rosterByName.set(nmk, rec);
+    });
+
+    const sizeMap = new Map();
+    const companyMap = new Map();
+    const jabatanMap = new Map();
+    const weekMap = new Map();
+    const allDayCounts = [0, 0, 0, 0, 0, 0, 0];
+
+    const currBounds = getFormSeSundayWeekBoundsWita(todayIso);
+    if (currBounds) {
+        weekMap.set(currBounds.weekKey, {
+            weekKey: currBounds.weekKey,
+            label: currBounds.label,
+            total: 0,
+            days: currBounds.dates.map(d => ({ ...d, count: 0 }))
+        });
+    }
+
+    const ensureCounter = (map, key) => {
+        if (!map.has(key)) {
+            map.set(key, { label: key, total: 0, sudah: 0, belum: 0, sizeRemMap: new Map() });
+        }
+        return map.get(key);
+    };
+
+    items.forEach(it => {
+        const isTaken = it.status === 'sudah';
+        if (isTaken) sudah++;
+        else belum++;
+
+        const nrpKey = normalizeFormSeNrpKey(it.recipient_nrp);
+        const nameRaw = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(it.recipient_nama) : it.recipient_nama;
+        const nameKey = normalizeFormSeNameKey(nameRaw);
+        const mpMatch = (nrpKey && mpByNrp.get(nrpKey)) || (nameKey && mpByName.get(nameKey)) || null;
+        const rMatch = (nrpKey && rosterByNrp.get(nrpKey)) || (nameKey && rosterByName.get(nameKey)) || null;
+
+        const sizeLabel = normalizeFormSeSizeLabel(it.item_note);
+        const compLabel = (mpMatch?.perusahaan || rMatch?.perusahaan || '').trim() || 'Lainnya';
+        const jabLabel = String(it.recipient_jabatan || mpMatch?.jabatan || rMatch?.jabatan || '').trim() || 'Belum Diisi';
+
+        const sEntry = ensureCounter(sizeMap, sizeLabel);
+        sEntry.total++;
+        if (isTaken) sEntry.sudah++;
+        else sEntry.belum++;
+
+        const cEntry = ensureCounter(companyMap, compLabel);
+        cEntry.total++;
+        if (isTaken) cEntry.sudah++;
+        else cEntry.belum++;
+
+        const jEntry = ensureCounter(jabatanMap, jabLabel);
+        jEntry.total++;
+        if (isTaken) jEntry.sudah++;
+        else {
+            jEntry.belum++;
+            if (sizeLabel !== 'Tanpa Ukuran' || items.some(x => String(x.item_note || '').trim())) {
+                jEntry.sizeRemMap.set(sizeLabel, (jEntry.sizeRemMap.get(sizeLabel) || 0) + 1);
+            }
+        }
+
+        if (isTaken) {
+            const rawTs = it.taken_at || it.updated_at || '';
+            const witaDate = getFormSeWitaDateIso(rawTs);
+            if (witaDate) {
+                if (witaDate === todayIso) todayTaken++;
+                const b = getFormSeSundayWeekBoundsWita(witaDate);
+                if (b) {
+                    if (!weekMap.has(b.weekKey)) {
+                        weekMap.set(b.weekKey, {
+                            weekKey: b.weekKey,
+                            label: b.label,
+                            total: 0,
+                            days: b.dates.map(d => ({ ...d, count: 0 }))
+                        });
+                    }
+                    const wb = weekMap.get(b.weekKey);
+                    wb.total++;
+                    wb.days[b.dayIdx].count++;
+                    allDayCounts[b.dayIdx]++;
+                }
+            }
+        }
+    });
+
+    const sizeRows = Array.from(sizeMap.values())
+        .map(r => ({
+            ...r,
+            pct: r.total > 0 ? Math.round((r.sudah / r.total) * 100) : 0
+        }))
+        .sort((a, b) => compareFormSeSizeOrder(a.label, b.label));
+
+    const companyRows = Array.from(companyMap.values())
+        .map(r => ({
+            ...r,
+            pct: r.total > 0 ? Math.round((r.sudah / r.total) * 100) : 0
+        }))
+        .sort((a, b) => (b.belum - a.belum) || (b.total - a.total) || a.label.localeCompare(b.label, 'id'))
+        .map((r, idx) => ({
+            ...r,
+            color: FORM_SE_DASH_COMPANY_PALETTE[idx % FORM_SE_DASH_COMPANY_PALETTE.length]
+        }));
+
+    const jabatanRows = Array.from(jabatanMap.values())
+        .map(r => {
+            const remainingSizes = Array.from(r.sizeRemMap.entries())
+                .map(([label, count]) => ({ label, count }))
+                .sort((a, b) => compareFormSeSizeOrder(a.label, b.label));
+            return {
+                label: r.label,
+                total: r.total,
+                sudah: r.sudah,
+                belum: r.belum,
+                pct: r.total > 0 ? Math.round((r.sudah / r.total) * 100) : 0,
+                remainingSizes
+            };
+        });
+
+    if (formSeDashJabatanSort === 'total') {
+        jabatanRows.sort((a, b) => (b.total - a.total) || (b.belum - a.belum) || a.label.localeCompare(b.label, 'id'));
+    } else if (formSeDashJabatanSort === 'name') {
+        jabatanRows.sort((a, b) => a.label.localeCompare(b.label, 'id', { sensitivity: 'base' }));
+    } else {
+        jabatanRows.sort((a, b) => (b.belum - a.belum) || (b.total - a.total) || a.label.localeCompare(b.label, 'id'));
+    }
+
+    const weekBuckets = Array.from(weekMap.values()).sort((a, b) => b.weekKey.localeCompare(a.weekKey));
+    const currentWeekKey = currBounds ? currBounds.weekKey : '';
+    const latestWithData = weekBuckets.find(w => w.total > 0);
+    let resolvedWeekKey = formSeDashWeekKey;
+    if (resolvedWeekKey === 'auto' || (resolvedWeekKey !== 'all' && !weekMap.has(resolvedWeekKey))) {
+        const currBucket = currentWeekKey ? weekMap.get(currentWeekKey) : null;
+        if (currBucket && currBucket.total > 0) resolvedWeekKey = currBucket.weekKey;
+        else if (latestWithData) resolvedWeekKey = latestWithData.weekKey;
+        else if (currBucket) resolvedWeekKey = currBucket.weekKey;
+        else resolvedWeekKey = 'all';
+    }
+
+    let trendDays = [];
+    let trendPeriodTotal = 0;
+    let trendPeriodLabel = 'Semua Minggu';
+    if (resolvedWeekKey === 'all') {
+        trendDays = FORM_SE_DASH_DAYS_SHORT.map((shortName, idx) => ({
+            idx,
+            shortName,
+            fullName: FORM_SE_DASH_DAYS_FULL[idx],
+            dateIso: '',
+            shortDate: 'Akumulasi',
+            count: allDayCounts[idx]
+        }));
+        trendPeriodTotal = allDayCounts.reduce((acc, v) => acc + v, 0);
+        trendPeriodLabel = 'Semua Minggu (Min–Sab)';
+    } else {
+        const activeBucket = weekMap.get(resolvedWeekKey);
+        trendDays = activeBucket ? activeBucket.days : FORM_SE_DASH_DAYS_SHORT.map((shortName, idx) => ({
+            idx, shortName, fullName: FORM_SE_DASH_DAYS_FULL[idx], dateIso: '', shortDate: '', count: 0
+        }));
+        trendPeriodTotal = activeBucket ? activeBucket.total : 0;
+        trendPeriodLabel = activeBucket ? activeBucket.label : 'Minggu Ini';
+    }
+
+    let activeDayIdx = formSeDashSelectedDay;
+    if (activeDayIdx === null || activeDayIdx < 0 || activeDayIdx > 6) {
+        const todayIdxInBucket = trendDays.findIndex(d => d.dateIso === todayIso && d.count > 0);
+        if (todayIdxInBucket >= 0) {
+            activeDayIdx = todayIdxInBucket;
+        } else {
+            let bestIdx = currBounds ? currBounds.dayIdx : 0;
+            let bestVal = -1;
+            trendDays.forEach((d, idx) => {
+                if (d.count > bestVal) {
+                    bestVal = d.count;
+                    bestIdx = idx;
+                }
+            });
+            activeDayIdx = bestVal > 0 ? bestIdx : (currBounds ? currBounds.dayIdx : 0);
+        }
+    }
+
+    let peakDay = trendDays[0] || { fullName: 'Minggu', count: 0 };
+    trendDays.forEach(d => {
+        if (d.count > peakDay.count) peakDay = d;
+    });
+
+    return {
+        total,
+        sudah,
+        belum,
+        pct: total > 0 ? Math.round((sudah / total) * 100) : 0,
+        belumPct: total > 0 ? Math.max(0, 100 - Math.round((sudah / total) * 100)) : 0,
+        todayTaken,
+        sizeRows,
+        companyRows,
+        jabatanRows,
+        weekBuckets,
+        currentWeekKey,
+        resolvedWeekKey,
+        trendDays,
+        trendPeriodTotal,
+        trendPeriodLabel,
+        activeDayIdx,
+        peakDay
+    };
+}
+
+function buildFormSeDonutSvg(companyRows, totalCount, sudahCount, pctTaken) {
+    const cx = 84;
+    const cy = 84;
+    const r = 62;
+    const circ = 2 * Math.PI * r;
+    const centerMain = formSeDashCompanyMode === 'pct'
+        ? `${pctTaken}%`
+        : `${sudahCount}/${totalCount}`;
+    const centerSub = formSeDashCompanyMode === 'pct' ? 'sudah diambil' : 'diambil';
+
+    let arcsHtml = '';
+    if (totalCount <= 0 || !companyRows.length) {
+        arcsHtml = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="16"></circle>`;
+    } else {
+        const activeRows = companyRows.filter(row => row.total > 0);
+        const gap = activeRows.length > 1 ? 5 : 0;
+        let offset = 0;
+        arcsHtml = activeRows.map(row => {
+            const rawLen = (row.total / totalCount) * circ;
+            const segLen = Math.max(2, rawLen - gap);
+            const dashOffset = -offset;
+            offset += rawLen;
+            return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${row.color}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"></circle>`;
+        }).join('');
+    }
+
+    return `
+        <svg viewBox="0 0 168 168" class="w-[152px] h-[152px] mx-auto block overflow-visible" aria-hidden="true">
+            <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="16"></circle>
+            ${arcsHtml}
+            <text x="${cx}" y="${cy - 3}" text-anchor="middle" dominant-baseline="central" class="fse-dash-svg-title">${escapeHtml(centerMain)}</text>
+            <text x="${cx}" y="${cy + 18}" text-anchor="middle" dominant-baseline="central" class="fse-dash-svg-sub">${escapeHtml(centerSub)}</text>
+        </svg>
+    `;
+}
+
+function buildFormSeWeeklyTrendSvg(days, activeDayIdx) {
+    const W = 350;
+    const H = 132;
+    const padX = 20;
+    const padTop = 18;
+    const padBot = 16;
+    const usableW = W - (padX * 2);
+    const usableH = H - padTop - padBot;
+
+    const counts = days.map(d => Number(d.count) || 0);
+    const maxVal = Math.max(4, ...counts);
+    const pts = days.map((d, i) => {
+        const x = padX + (days.length > 1 ? (i / (days.length - 1)) * usableW : usableW / 2);
+        const ratio = maxVal > 0 ? (d.count / maxVal) : 0;
+        const y = padTop + usableH - (ratio * usableH);
+        return { x, y, count: d.count, idx: i };
+    });
+
+    // Buat kurva Bezier halus antar titik
+    let lineD = '';
+    if (pts.length) {
+        lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[i];
+            const p1 = pts[i + 1];
+            const cpx = ((p0.x + p1.x) / 2).toFixed(1);
+            lineD += ` C ${cpx} ${p0.y.toFixed(1)}, ${cpx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+        }
+    }
+    const baseLineY = (padTop + usableH).toFixed(1);
+    const areaD = pts.length
+        ? `${lineD} L ${pts[pts.length - 1].x.toFixed(1)} ${baseLineY} L ${pts[0].x.toFixed(1)} ${baseLineY} Z`
+        : '';
+
+    const activePt = pts[activeDayIdx] || pts[0];
+    const gridLines = [0.25, 0.5, 0.75, 1].map(r => {
+        const gy = (padTop + usableH * (1 - r)).toFixed(1);
+        return `<line x1="${padX}" y1="${gy}" x2="${W - padX}" y2="${gy}" stroke="rgba(148,163,184,0.22)" stroke-dasharray="3 4" stroke-width="1"></line>`;
+    }).join('');
+
+    const dotsHtml = pts.map(p => {
+        const isAct = p.idx === activePt.idx;
+        return `
+            <g onclick="selectFormSeDashDay(${p.idx})" class="cursor-pointer">
+                <rect x="${(p.x - 22).toFixed(1)}" y="0" width="44" height="${H}" fill="transparent"></rect>
+                ${isAct ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="9" fill="rgba(13,148,136,0.2)"></circle>` : ''}
+                <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isAct ? '4.8' : '3'}" fill="${isAct ? '#0D9488' : '#FFFFFF'}" stroke="#0D9488" stroke-width="${isAct ? '2.5' : '1.8'}"></circle>
+            </g>
+        `;
+    }).join('');
+
+    return `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-[132px] block select-none overflow-visible" aria-hidden="true">
+            <defs>
+                <linearGradient id="fseDashTrendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#0D9488" stop-opacity="0.24"></stop>
+                    <stop offset="100%" stop-color="#0D9488" stop-opacity="0.01"></stop>
+                </linearGradient>
+            </defs>
+            ${gridLines}
+            <line x1="${padX}" y1="${baseLineY}" x2="${W - padX}" y2="${baseLineY}" stroke="rgba(148,163,184,0.28)" stroke-width="1"></line>
+            ${activePt ? `<line x1="${activePt.x.toFixed(1)}" y1="6" x2="${activePt.x.toFixed(1)}" y2="${baseLineY}" stroke="rgba(13,148,136,0.45)" stroke-width="1.5" stroke-dasharray="3 3"></line>` : ''}
+            ${areaD ? `<path d="${areaD}" fill="url(#fseDashTrendAreaGrad)"></path>` : ''}
+            ${lineD ? `<path d="${lineD}" fill="none" stroke="#0D9488" stroke-width="2.6" stroke-linecap="round"></path>` : ''}
+            ${dotsHtml}
+        </svg>
+    `;
+}
+
+function buildFormSePickupDashboardHtml(formObj, stats) {
+    const d = computeFormSePickupDashboardData(formObj, stats);
+    const activeDay = d.trendDays[d.activeDayIdx] || d.trendDays[0] || { fullName: 'Minggu', shortDate: '', count: 0 };
+    const sizeLeftKinds = d.sizeRows.filter(s => s.belum > 0).length;
+
+    const sizeCardsHtml = d.sizeRows.length ? d.sizeRows.map(s => {
+        const isDone = s.belum === 0;
+        const sizeSafe = escapeJsString(s.label);
+        const statusTarget = isDone ? 'all' : 'belum';
+        const clickableAttr = s.label !== 'Tanpa Ukuran'
+            ? `onclick="jumpFormSeDashboardToFilter('', '${statusTarget}', '${sizeSafe}')" title="Klik untuk melihat penerima ukuran ${escapeHtml(s.label)}"`
+            : '';
+        return `
+            <div ${clickableAttr}
+                class="fse-dash-size-tile rounded-xl p-2.5 border transition-all ${s.label !== 'Tanpa Ukuran' ? 'cursor-pointer hover:-translate-y-0.5' : ''} ${isDone ? 'border-emerald-200/80 bg-emerald-50/45' : 'border-gray-200 bg-gray-50/70'}">
+                <div class="flex items-center justify-between gap-1.5">
+                    <span class="text-xs font-extrabold text-gray-900 truncate">${escapeHtml(s.label)}</span>
+                    <span class="px-1.5 py-0.5 rounded-md text-[9.5px] font-bold font-mono shrink-0 ${isDone ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+                        ${isDone ? 'Habis' : `Sisa ${s.belum}`}
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline justify-between gap-1">
+                    <span class="text-[20px] leading-none font-extrabold font-mono ${isDone ? 'text-emerald-700' : 'text-gray-900'}">${s.belum}</span>
+                    <span class="text-[10px] font-mono text-gray-500">${s.sudah}/${s.total} (${s.pct}%)</span>
+                </div>
+                <div class="mt-2 h-1.5 rounded-full bg-gray-200/80 overflow-hidden">
+                    <div class="h-full rounded-full transition-all ${isDone ? 'bg-emerald-500' : 'bg-teal-500'}" style="width:${s.pct}%;"></div>
+                </div>
+            </div>
+        `;
+    }).join('') : `
+        <div class="col-span-full py-8 text-center text-xs text-gray-400">Belum ada data ukuran pada form ini.</div>
+    `;
+
+    const companyRowsHtml = d.companyRows.length ? d.companyRows.map(c => {
+        const compSafe = escapeJsString(c.label);
+        const valText = formSeDashCompanyMode === 'pct' ? `${c.pct}%` : `${c.sudah}/${c.total}`;
+        const canJump = c.label !== 'Lainnya';
+        return `
+            <div ${canJump ? `onclick="jumpFormSeDashboardToFilter('${compSafe}', '${c.belum > 0 ? 'belum' : 'all'}')" title="Lihat daftar penerima ${escapeHtml(c.label)}"` : ''}
+                class="space-y-1.5 ${canJump ? 'cursor-pointer rounded-xl p-1.5 -mx-1.5 hover:bg-gray-50/80 transition-colors' : ''}">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${c.color};"></span>
+                        <span class="font-bold text-gray-800 truncate">${escapeHtml(c.label)}</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span class="px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold font-mono ${c.belum === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">
+                            ${c.belum === 0 ? 'Selesai' : `Sisa ${c.belum}`}
+                        </span>
+                        <span class="font-mono font-bold text-gray-700 text-[11px] min-w-[44px] text-right">${escapeHtml(valText)}</span>
+                    </div>
+                </div>
+                <div class="h-2 rounded-full bg-gray-100 overflow-hidden">
+                    <div class="h-full rounded-full transition-all" style="width:${c.pct}%; background:${c.color};"></div>
+                </div>
+            </div>
+        `;
+    }).join('') : `<p class="text-xs text-gray-400 text-center py-4">Belum ada data perusahaan.</p>`;
+
+    const weekOptionsHtml = [
+        ...d.weekBuckets.map(w => `
+            <option value="${escapeHtml(w.weekKey)}" ${d.resolvedWeekKey === w.weekKey ? 'selected' : ''}>
+                ${w.weekKey === d.currentWeekKey ? `Minggu Ini (${escapeHtml(w.label)})` : escapeHtml(w.label)}
+            </option>
+        `),
+        `<option value="all" ${d.resolvedWeekKey === 'all' ? 'selected' : ''}>Semua Minggu (Min–Sab)</option>`
+    ].join('');
+
+    const dayPillsHtml = d.trendDays.map(day => {
+        const isAct = day.idx === d.activeDayIdx;
+        return `
+            <button type="button" onclick="selectFormSeDashDay(${day.idx})"
+                class="fse-dash-day-pill flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-center transition-all cursor-pointer ${isAct ? 'is-active bg-teal-600 text-white shadow-xs' : 'bg-white/90 text-gray-600 hover:bg-gray-100 border border-gray-200/80'}">
+                <span class="text-[10px] font-bold leading-tight">${escapeHtml(day.shortName)}</span>
+                <span class="text-[10px] font-mono font-semibold mt-0.5 ${isAct ? 'text-white' : (day.count > 0 ? 'text-teal-700' : 'text-gray-400')}">${day.count}</span>
+            </button>
+        `;
+    }).join('');
+
+    const jabatanCardsHtml = d.jabatanRows.length ? d.jabatanRows.map(j => {
+        const isDone = j.belum === 0;
+        const jabSafe = escapeJsString(j.label);
+        const remSizeHtml = j.remainingSizes.length
+            ? j.remainingSizes.map(rs => `
+                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white border border-gray-200 text-[9.5px] font-mono text-gray-700">
+                    <strong class="font-bold text-gray-900">${escapeHtml(rs.label)}</strong>
+                    <span class="text-amber-700 font-bold">${rs.count}</span>
+                </span>
+            `).join('')
+            : `<span class="text-[10px] text-emerald-700 font-semibold">${isDone ? 'Semua sudah diambil' : 'Tidak ada rincian ukuran'}</span>`;
+
+        return `
+            <div onclick="jumpFormSeDashboardToFilter('${jabSafe}', '${isDone ? 'all' : 'belum'}')"
+                title="Klik untuk memfilter daftar penerima jabatan ${escapeHtml(j.label)}"
+                class="fse-dash-inner rounded-xl border border-gray-200 bg-gray-50/70 hover:border-teal-300 p-3 transition-all cursor-pointer space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-bold text-gray-900 truncate">${escapeHtml(j.label)}</p>
+                        <p class="text-[10.5px] font-mono text-gray-500 mt-0.5">Diambil ${j.sudah} dari ${j.total} (${j.pct}%)</p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono shrink-0 ${isDone ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+                        ${isDone ? 'Selesai' : `Sisa ${j.belum}`}
+                    </span>
+                </div>
+                <div class="h-1.5 rounded-full bg-gray-200/80 overflow-hidden">
+                    <div class="h-full rounded-full transition-all ${isDone ? 'bg-emerald-500' : 'bg-teal-500'}" style="width:${j.pct}%;"></div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1 pt-0.5">
+                    ${remSizeHtml}
+                </div>
+            </div>
+        `;
+    }).join('') : `<div class="col-span-full py-8 text-center text-xs text-gray-400">Belum ada data jabatan pada form ini.</div>`;
+
+    return `
+        <div class="space-y-3">
+            <!-- Baris 1: 3 Kartu Ringkasan Bento -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div class="fse-dash-card rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs flex flex-col justify-between">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-9 h-9 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-users text-sm"></i>
+                            </span>
+                            <div>
+                                <p class="text-[11px] font-bold text-gray-600">Total Penerima</p>
+                                <p class="text-[10px] text-gray-400">${d.companyRows.length} Perusahaan · ${d.jabatanRows.length} Jabatan</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="setFormSeDetailViewMode('list')" title="Lihat Daftar Penerima"
+                            class="w-7 h-7 rounded-full border border-gray-200 bg-gray-50 hover:bg-teal-50 text-gray-500 hover:text-teal-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </button>
+                    </div>
+                    <div class="mt-3 flex items-baseline justify-between gap-2">
+                        <p class="text-[30px] leading-none font-extrabold font-mono text-gray-900">${d.total}</p>
+                        ${formObj.nama_barang ? `<span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[10px] font-semibold truncate max-w-[140px]">${escapeHtml(formObj.nama_barang)}</span>` : ''}
+                    </div>
+                </div>
+
+                <div class="fse-dash-card rounded-2xl border border-emerald-200/80 bg-emerald-50/35 p-4 shadow-2xs flex flex-col justify-between">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-circle-check text-sm"></i>
+                            </span>
+                            <div>
+                                <p class="text-[11px] font-bold text-emerald-800">Sudah Diambil</p>
+                                <p class="text-[10px] text-emerald-700/80">Hari ini: <strong class="font-mono">${d.todayTaken}</strong> diambil</p>
+                            </div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-bold font-mono">${d.pct}%</span>
+                    </div>
+                    <div class="mt-3 flex items-baseline justify-between gap-2">
+                        <p class="text-[30px] leading-none font-extrabold font-mono text-emerald-700">${d.sudah}</p>
+                        <span class="text-[10.5px] font-semibold text-emerald-700/80">dari ${d.total} penerima</span>
+                    </div>
+                </div>
+
+                <div class="fse-dash-card rounded-2xl border border-amber-200/80 bg-amber-50/35 p-4 shadow-2xs flex flex-col justify-between">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-9 h-9 rounded-full bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                                <i class="fa-solid fa-box-open text-sm"></i>
+                            </span>
+                            <div>
+                                <p class="text-[11px] font-bold text-amber-800">Sisa Belum Diambil</p>
+                                <p class="text-[10px] text-amber-700/80">${sizeLeftKinds} varian ukuran tersisa</p>
+                            </div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10.5px] font-bold font-mono">${d.belumPct}%</span>
+                    </div>
+                    <div class="mt-3 flex items-baseline justify-between gap-2">
+                        <p class="text-[30px] leading-none font-extrabold font-mono text-amber-700">${d.belum}</p>
+                        <button type="button" onclick="jumpFormSeDashboardToFilter('', 'belum')"
+                            class="text-[10.5px] font-bold text-amber-800 hover:underline cursor-pointer">
+                            Lihat sisa &rarr;
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Baris 2: 3 Kartu Analitik Bento -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                <!-- Kiri: Sisa Masing-Masing Ukuran -->
+                <div class="lg:col-span-4 fse-dash-card rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs flex flex-col justify-between space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-gray-900">Sisa Per Ukuran</h3>
+                            <p class="text-[10.5px] text-gray-500 mt-0.5">${escapeHtml(formObj.nama_barang || 'Jaket / Baju / Celana')} · klik ukuran untuk filter</p>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-lg bg-gray-100 text-gray-700 text-[10px] font-bold font-mono shrink-0">${d.sizeRows.length} Ukuran</span>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2 max-h-[330px] overflow-y-auto pr-0.5">
+                        ${sizeCardsHtml}
+                    </div>
+                </div>
+
+                <!-- Tengah: Per Perusahaan (Donut + Progress Bars) -->
+                <div class="lg:col-span-4 fse-dash-card rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs flex flex-col justify-between space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-gray-900">Per Perusahaan</h3>
+                            <p class="text-[10.5px] text-gray-500 mt-0.5">Distribusi &amp; progres pengambilan</p>
+                        </div>
+                        <div class="fse-dash-toggle inline-flex items-center p-0.5 rounded-xl bg-gray-100 border border-gray-200/70 shrink-0">
+                            <button type="button" onclick="setFormSeDashCompanyMode('count')"
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${formSeDashCompanyMode === 'count' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500 hover:text-gray-800'}"
+                                title="Tampilkan angka">&Sigma;</button>
+                            <button type="button" onclick="setFormSeDashCompanyMode('pct')"
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${formSeDashCompanyMode === 'pct' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500 hover:text-gray-800'}"
+                                title="Tampilkan persentase">%</button>
+                        </div>
+                    </div>
+                    <div class="py-1">
+                        ${buildFormSeDonutSvg(d.companyRows, d.total, d.sudah, d.pct)}
+                    </div>
+                    <div class="space-y-2.5 max-h-[190px] overflow-y-auto pr-0.5">
+                        ${companyRowsHtml}
+                    </div>
+                </div>
+
+                <!-- Kanan: Trafik Harian Minggu - Sabtu -->
+                <div class="lg:col-span-4 fse-dash-card rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs flex flex-col justify-between space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <h3 class="text-sm font-extrabold text-gray-900">Trafik Harian</h3>
+                            <p class="text-[10.5px] text-gray-500 mt-0.5 truncate">${escapeHtml(d.trendPeriodLabel)}</p>
+                        </div>
+                        <select onchange="setFormSeDashWeekKey(this.value)" aria-label="Pilih periode minggu"
+                            class="max-w-[165px] px-2.5 py-1 rounded-xl border border-gray-200 bg-gray-50 text-[10.5px] font-semibold text-gray-700 focus:outline-none focus:border-teal-500 cursor-pointer shrink-0">
+                            ${weekOptionsHtml}
+                        </select>
+                    </div>
+
+                    <div class="fse-dash-inner rounded-2xl bg-gray-50/85 border border-gray-200/70 p-3 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-900 text-white text-[10.5px] font-semibold shadow-2xs">
+                                <span class="w-1.5 h-1.5 rounded-full bg-teal-400"></span>
+                                <span>${escapeHtml(activeDay.fullName)}${activeDay.shortDate && activeDay.shortDate !== 'Akumulasi' ? ` (${escapeHtml(activeDay.shortDate)})` : ''}: <strong class="font-mono">${activeDay.count}</strong> diambil</span>
+                            </span>
+                        </div>
+
+                        ${buildFormSeWeeklyTrendSvg(d.trendDays, d.activeDayIdx)}
+
+                        <div class="grid grid-cols-7 gap-1">
+                            ${dayPillsHtml}
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5 pt-0.5">
+                        <div>
+                            <p class="text-[10px] font-semibold text-gray-500">Total Periode</p>
+                            <p class="text-lg font-extrabold font-mono text-gray-900 mt-0.5">${d.trendPeriodTotal} <span class="text-[11px] font-normal text-gray-500">org</span></p>
+                        </div>
+                        <div>
+                            <p class="text-[10px] font-semibold text-gray-500">Puncak Harian</p>
+                            <p class="text-lg font-extrabold font-mono text-teal-700 mt-0.5">${escapeHtml(d.peakDay.shortName)} <span class="text-xs font-bold">(${d.peakDay.count})</span></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Baris 3: Pengambilan Per Jabatan -->
+            <div class="fse-dash-card rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-gray-900">Pengambilan Per Jabatan</h3>
+                        <p class="text-[10.5px] text-gray-500 mt-0.5">${d.jabatanRows.length} jabatan · sisa per jabatan beserta rincian sisa ukuran</p>
+                    </div>
+                    <div class="fse-dash-toggle inline-flex items-center p-1 rounded-xl bg-gray-100 border border-gray-200/70 self-start sm:self-auto shrink-0">
+                        ${[
+                            { k: 'sisa', lbl: 'Sisa Terbanyak' },
+                            { k: 'total', lbl: 'Total Terbanyak' },
+                            { k: 'name', lbl: 'A–Z' }
+                        ].map(opt => {
+                            const act = formSeDashJabatanSort === opt.k;
+                            return `<button type="button" onclick="setFormSeDashJabatanSort('${opt.k}')" class="px-2.5 py-1 rounded-lg text-[10.5px] transition-all cursor-pointer ${act ? 'bg-white text-teal-700 font-bold shadow-2xs' : 'text-gray-600 font-medium hover:text-gray-900'}">${opt.lbl}</button>`;
+                        }).join('')}
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                    ${jabatanCardsHtml}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function refreshFormSeDashboardInPlace() {
+    const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+    if (!activeForm) return;
+    const host = document.getElementById('form-se-detail-dashboard-host');
+    if (!host) {
+        renderFormSeSection();
+        return;
+    }
+    const stats = getFormSeStats(activeForm.id);
+    host.innerHTML = buildFormSePickupDashboardHtml(activeForm, stats);
+}
+
+function setFormSeDetailViewMode(mode) {
+    const nextMode = mode === 'dashboard' ? 'dashboard' : 'list';
+    formSeDetailViewMode = nextMode;
+    const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+    if (!activeForm) {
+        renderFormSeSection();
+        return;
+    }
+    const listWrap = document.getElementById('form-se-detail-list-wrap');
+    const dashHost = document.getElementById('form-se-detail-dashboard-host');
+    const btnList = document.getElementById('btn-form-se-view-list');
+    const btnDash = document.getElementById('btn-form-se-view-dashboard');
+    if (!listWrap || !dashHost || !btnList || !btnDash) {
+        renderFormSeSection();
+        return;
+    }
+
+    const isDash = nextMode === 'dashboard';
+    listWrap.classList.toggle('hidden', isDash);
+    dashHost.classList.toggle('hidden', !isDash);
+    btnList.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${!isDash ? 'bg-teal-600 border-teal-600 text-white shadow-2xs' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`;
+    btnDash.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${isDash ? 'bg-teal-600 border-teal-600 text-white shadow-2xs' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`;
+
+    if (isDash) {
+        const stats = getFormSeStats(activeForm.id);
+        dashHost.innerHTML = buildFormSePickupDashboardHtml(activeForm, stats);
+    } else {
+        patchFormSeDetailInPlace(activeForm);
+    }
+}
+window.setFormSeDetailViewMode = setFormSeDetailViewMode;
+
+function setFormSeDashCompanyMode(mode) {
+    formSeDashCompanyMode = mode === 'pct' ? 'pct' : 'count';
+    refreshFormSeDashboardInPlace();
+}
+window.setFormSeDashCompanyMode = setFormSeDashCompanyMode;
+
+function setFormSeDashWeekKey(weekKey) {
+    formSeDashWeekKey = String(weekKey || 'auto');
+    formSeDashSelectedDay = null;
+    refreshFormSeDashboardInPlace();
+}
+window.setFormSeDashWeekKey = setFormSeDashWeekKey;
+
+function selectFormSeDashDay(dayIdx) {
+    const n = Number(dayIdx);
+    if (!Number.isFinite(n) || n < 0 || n > 6) return;
+    formSeDashSelectedDay = n;
+    refreshFormSeDashboardInPlace();
+}
+window.selectFormSeDashDay = selectFormSeDashDay;
+
+function setFormSeDashJabatanSort(sortKey) {
+    formSeDashJabatanSort = ['sisa', 'total', 'name'].includes(sortKey) ? sortKey : 'sisa';
+    refreshFormSeDashboardInPlace();
+}
+window.setFormSeDashJabatanSort = setFormSeDashJabatanSort;
+
+function jumpFormSeDashboardToFilter(queryText, statusFilter = 'belum', exactSize = '') {
+    formSeDetailExactSizeFilter = String(exactSize || '').trim();
+    formSeDetailSearch = formSeDetailExactSizeFilter ? '' : String(queryText || '').trim();
+    formSeDetailStatusFilter = ['all', 'belum', 'sudah'].includes(statusFilter) ? statusFilter : 'belum';
+    setFormSeDetailViewMode('list');
+    const inp = document.getElementById('form-se-detail-search');
+    if (inp) inp.value = formSeDetailSearch;
+    const listWrap = document.getElementById('form-se-detail-list-wrap');
+    if (listWrap && typeof listWrap.scrollIntoView === 'function') {
+        setTimeout(() => listWrap.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }
+}
+window.jumpFormSeDashboardToFilter = jumpFormSeDashboardToFilter;
+
+function clearFormSeDetailExactSizeFilter() {
+    formSeDetailExactSizeFilter = '';
+    const activeForm = formSeActiveId ? formSeState.find(f => f.id === formSeActiveId) : null;
+    if (!activeForm || !patchFormSeDetailInPlace(activeForm)) {
+        renderFormSeSection();
+    }
+}
+window.clearFormSeDetailExactSizeFilter = clearFormSeDetailExactSizeFilter;
+
 function renderFormSeDetailView(host, formObj, isAdmin, actor) {
     const formType = normalizeFormSeType(formObj.form_type);
     if ((formType === 'pengisian' || formType === 'soal') && typeof renderFormSeDynamicDetailView === 'function') {
@@ -2684,6 +3534,8 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
     const idSafe = escapeJsString(formObj.id);
     const isClosed = formObj.status === 'closed';
     const parts = buildFormSeDetailParts(formObj, isAdmin, actor);
+    const canViewDashboard = isAdmin || actor.role === 'gl' || actor.role === 'section';
+    const isDash = canViewDashboard && formSeDetailViewMode === 'dashboard';
 
     host.innerHTML = `
         <div id="form-se-detail-root" data-form-id="${escapeHtml(formObj.id)}" data-actor-in-list="${parts.isActorInList ? '1' : '0'}" class="space-y-3">
@@ -2707,6 +3559,20 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                                 </div>
                                 <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
                                 ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
+                                ${canViewDashboard ? `
+                                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                                        <button type="button" id="btn-form-se-view-list" onclick="setFormSeDetailViewMode('list')"
+                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${!isDash ? 'bg-teal-600 border-teal-600 text-white shadow-2xs' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}">
+                                            <i class="fa-solid fa-list-check text-[11px]"></i>
+                                            <span>Daftar Penerima</span>
+                                        </button>
+                                        <button type="button" id="btn-form-se-view-dashboard" onclick="setFormSeDetailViewMode('dashboard')"
+                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${isDash ? 'bg-teal-600 border-teal-600 text-white shadow-2xs' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}">
+                                            <i class="fa-solid fa-chart-pie text-[11px]"></i>
+                                            <span>Dashboard</span>
+                                        </button>
+                                    </div>
+                                ` : ''}
                             </div>
                             ${buildFormSeBannerPhotoHtml(formObj, true)}
                         </div>
@@ -2747,25 +3613,36 @@ function renderFormSeDetailView(host, formObj, isAdmin, actor) {
                 </div>
             </div>
 
-            <div id="form-se-detail-stats-host">${parts.adminStatsHtml}</div>
+            <div id="form-se-detail-dashboard-host" class="${isDash ? '' : 'hidden'}">${isDash ? buildFormSePickupDashboardHtml(formObj, parts.stats) : ''}</div>
 
-            <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
-                ${parts.isActorInList ? `
-                    <div class="p-3.5 border-b border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <div class="relative flex-1">
-                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
-                            <input type="text" id="form-se-detail-search" value="${escapeHtml(formSeDetailSearch)}"
-                                oninput="onFormSeDetailSearchInput(this.value)"
-                                autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-                                placeholder="${isAdmin ? 'Cari NRP, nama, shift (Shift 1/2, Cuti, OFF), keterangan...' : 'Ketik Nama, NRP, atau Shift untuk cek daftar pengambilan...'}"
-                                class="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-[15px] sm:text-xs focus:outline-none focus:border-teal-500">
-                            <button type="button" id="form-se-detail-search-clear" onclick="onFormSeDetailSearchInput('', true)" class="${formSeDetailSearch ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"><i class="fa-solid fa-xmark text-xs"></i></button>
+            <div id="form-se-detail-list-wrap" class="${isDash ? 'hidden' : 'space-y-3'}">
+                <div id="form-se-detail-stats-host">${parts.adminStatsHtml}</div>
+
+                <div class="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-2xs">
+                    ${parts.isActorInList ? `
+                        <div class="p-3.5 border-b border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <div class="relative flex-1">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none"></i>
+                                <input type="text" id="form-se-detail-search" value="${escapeHtml(formSeDetailSearch)}"
+                                    oninput="onFormSeDetailSearchInput(this.value)"
+                                    autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                                    placeholder="${isAdmin ? 'Cari NRP, nama, shift (Shift 1/2, Cuti, OFF), keterangan...' : 'Ketik Nama, NRP, atau Shift untuk cek daftar pengambilan...'}"
+                                    class="w-full pl-9 pr-8 py-2 rounded-xl border border-gray-200 text-[15px] sm:text-xs focus:outline-none focus:border-teal-500">
+                                <button type="button" id="form-se-detail-search-clear" onclick="onFormSeDetailSearchInput('', true)" class="${formSeDetailSearch ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"><i class="fa-solid fa-xmark text-xs"></i></button>
+                            </div>
+                            <div id="form-se-detail-size-filter-host" class="${formSeDetailExactSizeFilter ? 'contents' : 'hidden'}">${formSeDetailExactSizeFilter ? `
+                                <button type="button" onclick="clearFormSeDetailExactSizeFilter()" title="Hapus filter ukuran"
+                                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-xs font-bold shrink-0 cursor-pointer">
+                                    <span>Ukuran: ${escapeHtml(formSeDetailExactSizeFilter)}</span>
+                                    <i class="fa-solid fa-xmark text-[10px]"></i>
+                                </button>
+                            ` : ''}</div>
+                            <div id="form-se-detail-mine-btn-host" class="${parts.myPendingBtnHtml ? 'contents' : 'hidden'}">${parts.myPendingBtnHtml}</div>
+                            <div id="form-se-detail-tabs-host" class="shrink-0">${parts.statusTabsHtml}</div>
                         </div>
-                        <div id="form-se-detail-mine-btn-host" class="${parts.myPendingBtnHtml ? 'contents' : 'hidden'}">${parts.myPendingBtnHtml}</div>
-                        <div id="form-se-detail-tabs-host" class="shrink-0">${parts.statusTabsHtml}</div>
-                    </div>
-                ` : ''}
-                <div id="form-se-detail-list-body" class="min-h-[60vh] md:min-h-0">${parts.listBodyHtml}</div>
+                    ` : ''}
+                    <div id="form-se-detail-list-body" class="min-h-[60vh] md:min-h-0">${parts.listBodyHtml}</div>
+                </div>
             </div>
         </div>
     `;
@@ -2794,6 +3671,18 @@ function patchFormSeDetailInPlace(formObj) {
     const tabsHost = document.getElementById('form-se-detail-tabs-host');
     if (tabsHost) tabsHost.innerHTML = parts.statusTabsHtml;
 
+    const sizeFilterHost = document.getElementById('form-se-detail-size-filter-host');
+    if (sizeFilterHost) {
+        sizeFilterHost.innerHTML = formSeDetailExactSizeFilter ? `
+            <button type="button" onclick="clearFormSeDetailExactSizeFilter()" title="Hapus filter ukuran"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 text-xs font-bold shrink-0 cursor-pointer">
+                <span>Ukuran: ${escapeHtml(formSeDetailExactSizeFilter)}</span>
+                <i class="fa-solid fa-xmark text-[10px]"></i>
+            </button>
+        ` : '';
+        sizeFilterHost.className = formSeDetailExactSizeFilter ? 'contents' : 'hidden';
+    }
+
     const mineHost = document.getElementById('form-se-detail-mine-btn-host');
     if (mineHost) {
         mineHost.innerHTML = parts.myPendingBtnHtml;
@@ -2804,6 +3693,11 @@ function patchFormSeDetailInPlace(formObj) {
     if (clearBtn) clearBtn.classList.toggle('hidden', !formSeDetailSearch);
 
     listBody.innerHTML = parts.listBodyHtml;
+
+    const dashHost = document.getElementById('form-se-detail-dashboard-host');
+    if (dashHost && formSeDetailViewMode === 'dashboard') {
+        dashHost.innerHTML = buildFormSePickupDashboardHtml(formObj, parts.stats);
+    }
     return true;
 }
 
