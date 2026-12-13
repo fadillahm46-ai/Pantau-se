@@ -1675,7 +1675,7 @@ function navigateTo(section, subSection = null, opts = {}) {
     }
 
     // 1C. Pastikan hanya dropdown milik section aktif yang terbuka (kecuali refresh latar belakang agar submenu yang sedang dibuka user tidak tertutup)
-    if (!options || !options.preserveSidebarDropdowns) {
+    if (!opts || !opts.preserveSidebarDropdowns) {
         SIDEBAR_DROPDOWN_KEYS.forEach(key => {
             setSidebarDropdown(key, key === section);
         });
