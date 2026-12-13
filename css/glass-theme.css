@@ -5317,10 +5317,11 @@ input.has-search-clear-btn {
 .pantau-upload-progress-fill {
     height: 100%;
     width: 0%;
-    min-width: 12px;
+    min-width: 0;
     border-radius: 9999px !important;
     background: #00b833 !important;
-    transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: none;
+    will-change: width;
 }
 
 /* Roster Daily — Highlight background merah samar untuk unit tanpa operator */

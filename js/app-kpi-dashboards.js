@@ -3789,9 +3789,9 @@ function setDocAnalisisPage(nextPage) {
 
 function renderDocPriorityFlagHtml(priority) {
     const cfgMap = {
-        urgent: { ring: 'border-red-400 bg-red-50/70 text-red-600', title: 'Urgent · Expired / Lewat Batas' },
-        high: { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'High · Kritis Mendekati Expired' },
-        normal: { ring: 'border-sky-400 bg-sky-50/70 text-sky-500', title: 'Normal · Masa Warning' },
+        urgent: { ring: 'border-gray-900 bg-gray-100 text-gray-900', title: 'Urgent · Expired / Lewat Batas' },
+        high: { ring: 'border-red-400 bg-red-50/70 text-red-600', title: 'High · Kritis Mendekati Expired' },
+        normal: { ring: 'border-amber-400 bg-amber-50/70 text-amber-500', title: 'Normal · Masa Warning' },
         low: { ring: 'border-emerald-300 bg-emerald-50/60 text-emerald-500', title: 'Low · Dokumen Valid / Aman' },
         none: { ring: 'border-gray-200 bg-gray-50 text-gray-300', title: 'None · Tanggal Belum Diisi' }
     };
@@ -3916,7 +3916,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                     <div class="flex-1 min-w-0 space-y-2">
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('urgent')"
                             class="w-full text-left hover:bg-gray-50 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors">
-                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#FB7185] shrink-0"></span><span class="truncate">Expired &amp; Kritis</span></p>
+                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#EF4444] shrink-0"></span><span class="truncate">Expired &amp; Kritis</span></p>
                             <p class="text-xs font-extrabold text-gray-900 pl-3.5 font-mono">${pad2(expCritCount)}</p>
                         </button>
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('low')"
@@ -3926,7 +3926,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                         </button>
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('normal')"
                             class="w-full text-left hover:bg-gray-50 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors">
-                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#FBBF24] shrink-0"></span><span class="truncate">Warning</span></p>
+                            <p class="flex items-center gap-1.5 text-[10px] text-gray-500"><span class="w-2 h-2 rounded-full bg-[#FACC15] shrink-0"></span><span class="truncate">Warning</span></p>
                             <p class="text-xs font-extrabold text-gray-900 pl-3.5 font-mono">${pad2(normalCount)}</p>
                         </button>
                     </div>
@@ -3979,17 +3979,17 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                     <div class="flex-1 min-w-0 grid grid-cols-2 gap-x-2 gap-y-2">
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('urgent')"
                             class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
-                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] shrink-0"></span>Urgent</p>
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#111827] shrink-0"></span>Urgent</p>
                             <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(urgentCount)}</p>
                         </button>
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('low')"
                             class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
-                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#CBD5E1] shrink-0"></span>Low</p>
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0"></span>Low</p>
                             <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(lowCount)}</p>
                         </button>
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('high')"
                             class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors">
-                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#FACC15] shrink-0"></span>High</p>
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#EF4444] shrink-0"></span>High</p>
                             <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(highCount)}</p>
                         </button>
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('none')"
@@ -3999,7 +3999,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                         </button>
                         <button type="button" onclick="quickFilterDocAnalisisByPriority('normal')"
                             class="text-left hover:bg-gray-50 rounded-md px-1 py-0.5 -mx-1 transition-colors col-span-2">
-                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shrink-0"></span>Normal (Warning)</p>
+                            <p class="flex items-center gap-1 text-[9.5px] text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-[#FACC15] shrink-0"></span>Normal (Warning)</p>
                             <p class="text-[11px] font-extrabold text-gray-900 pl-2.5 font-mono leading-tight">${pad2(normalCount)}</p>
                         </button>
                     </div>
@@ -4043,7 +4043,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                 'doc-chart-status',
                 ['Expired & Kritis', 'Valid / Aman', 'Warning'],
                 [expCritCount, lowCount, normalCount],
-                ['#FB7185', '#10B981', '#FBBF24'],
+                ['#EF4444', '#10B981', '#FACC15'],
                 '68%'
             );
 
@@ -4061,7 +4061,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                 'doc-chart-priority',
                 ['Urgent (Expired)', 'High (Kritis)', 'Normal (Warning)', 'Low (Aman)', 'None (Kosong)'],
                 [urgentCount, highCount, normalCount, lowCount, noneCount],
-                ['#EF4444', '#FACC15', '#38BDF8', '#CBD5E1', '#E5E7EB'],
+                ['#111827', '#EF4444', '#FACC15', '#10B981', '#E5E7EB'],
                 '68%'
             );
         }
@@ -4122,9 +4122,9 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
     // MODE BOARD (Kanban 4 Kolom Prioritas — Referensi Tab Board Foto 1)
     if (docAnalisisViewMode === 'board') {
         const columns = [
-            { key: 'urgent', title: 'Urgent (Expired)', dot: 'bg-red-500', badge: 'bg-red-50 text-red-700' },
-            { key: 'high', title: 'High (Kritis)', dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700' },
-            { key: 'normal', title: 'Normal (Warning)', dot: 'bg-sky-400', badge: 'bg-sky-50 text-sky-700' },
+            { key: 'urgent', title: 'Urgent (Expired)', dot: 'bg-gray-900', badge: 'bg-gray-900 text-white' },
+            { key: 'high', title: 'High (Kritis)', dot: 'bg-red-500', badge: 'bg-red-50 text-red-700' },
+            { key: 'normal', title: 'Normal (Warning)', dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700' },
             { key: 'low', title: 'Valid / Aman', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
         ];
         listEl.innerHTML = `
@@ -4157,7 +4157,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                                             <p class="doc-board-card-meta text-[9.5px] text-gray-500 truncate">${escapeHtml(r.code)} • ${escapeHtml(r.meta)}</p>
                                             <div class="doc-board-card-foot pt-1 border-t border-gray-100 flex items-center justify-between text-[9.5px]">
                                                 <span class="doc-board-card-date font-mono text-gray-600">${r.dateStr ? formatDateID(r.dateStr) : '-'}</span>
-                                                <span class="font-bold ${r.priority === 'urgent' ? 'text-red-600' : (r.priority === 'high' ? 'text-amber-600' : (r.priority === 'normal' ? 'text-sky-600' : 'text-emerald-600'))}">${escapeHtml(r.subText)}</span>
+                                                <span class="font-bold ${r.priority === 'urgent' ? 'text-gray-900' : (r.priority === 'high' ? 'text-red-600' : (r.priority === 'normal' ? 'text-amber-600' : 'text-emerald-600'))}">${escapeHtml(r.subText)}</span>
                                             </div>
                                         </button>
                                     `;
@@ -4209,9 +4209,9 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
             ? `<span class="w-7 h-7 rounded-full bg-teal-50 text-teal-700 border border-teal-200/70 text-[9.5px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initials)}</span>`
             : `<span class="w-7 h-7 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 text-[10px] flex items-center justify-center shrink-0"><i class="fa-solid fa-truck-front"></i></span>`;
         const statusTxtCls = r.priority === 'urgent'
-            ? 'text-red-600 font-extrabold'
-            : (r.priority === 'high' ? 'text-amber-600 font-bold'
-                : (r.priority === 'normal' ? 'text-sky-600 font-semibold'
+            ? 'text-gray-900 font-extrabold'
+            : (r.priority === 'high' ? 'text-red-600 font-bold'
+                : (r.priority === 'normal' ? 'text-amber-600 font-semibold'
                     : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
         const actFn = r.source === 'manpower'
             ? `openManpowerDetailModal(${Number(r.id)})`

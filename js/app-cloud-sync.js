@@ -696,7 +696,7 @@ async function pushMasterKodeRosterToSupabase(rows = null) {
                 }
             }
             const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan Kode Roster (${doneCount}/${payload.length})...`);
+            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan Kode Roster (${doneCount}/${payload.length})...`);
         }
         _pantauWatermarks._masterSavedAt = Date.now();
         saveSyncWatermarks();
@@ -817,7 +817,7 @@ async function pushMasterKodeSpiToSupabase(rows = null) {
             const batch = mapped.slice(i, i + 100);
             await supabaseUpsert('master_kode_spi', batch, 'tahun,bulan', { returnData: false });
             const doneCount = Math.min(mapped.length, i + batch.length);
-            reportUploadProgress(Math.round(15 + (doneCount / mapped.length) * 80), `Menyimpan Kode SPI (${doneCount}/${mapped.length})...`);
+            reportUploadProgress(Math.round(5 + (doneCount / mapped.length) * 90), `Menyimpan Kode SPI (${doneCount}/${mapped.length})...`);
         }
         _pantauWatermarks._masterSavedAt = Date.now();
         saveSyncWatermarks();
@@ -1365,16 +1365,85 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
     let fillEl = null;
     let pctEl = null;
     let labelEl = null;
-    let currentPct = 0;
-    let trickleTimer = null;
+
+    let displayPct = 0;
+    let targetPct = 0;
+    let softCapPct = 4;
+    let lastShownInt = -1;
+    let hasRealProgress = false;
+    let lastBatchStep = 8;
+    let rafId = null;
+    let lastTickTs = 0;
     let completedVisually = false;
+    let isCompleting = false;
+    let completeResolve = null;
     let succeeded = false;
 
-    const applyProgress = (rawPct, nextLabel = null) => {
-        const clamped = Math.max(0, Math.min(100, Math.round(Number(rawPct) || 0)));
-        if (clamped > currentPct) currentPct = clamped;
-        if (fillEl) fillEl.style.width = `${currentPct}%`;
-        if (pctEl) pctEl.textContent = `${currentPct}%`;
+    const renderBarFrame = (forceLabel = null) => {
+        const pctInt = Math.max(0, Math.min(100, Math.round(displayPct)));
+        if (fillEl) fillEl.style.width = `${displayPct.toFixed(2)}%`;
+        if (pctEl && pctInt !== lastShownInt) {
+            lastShownInt = pctInt;
+            pctEl.textContent = `${pctInt}%`;
+        }
+        if (forceLabel && labelEl) labelEl.textContent = String(forceLabel);
+    };
+
+    const tickAnimation = (ts) => {
+        if (!lastTickTs) lastTickTs = ts;
+        const dtSec = Math.min(0.06, Math.max(0.004, (ts - lastTickTs) / 1000));
+        lastTickTs = ts;
+
+        if (isCompleting) {
+            // Luncurkan mulus 1-per-1 sampai tepat 100%
+            const remaining = 100 - displayPct;
+            const speed = Math.max(45, remaining * 8.5);
+            displayPct = Math.min(100, displayPct + speed * dtSec);
+            renderBarFrame();
+            if (displayPct >= 99.92) {
+                displayPct = 100;
+                renderBarFrame();
+                rafId = null;
+                if (completeResolve) {
+                    const resolveFn = completeResolve;
+                    completeResolve = null;
+                    resolveFn();
+                }
+                return;
+            }
+            rafId = requestAnimationFrame(tickAnimation);
+            return;
+        }
+
+        if (displayPct < targetPct) {
+            // Kejar angka target riil dengan kecepatan terukur agar angka 1, 2, 3... terbaca berurutan
+            const gap = targetPct - displayPct;
+            const stepPerSec = Math.max(18, Math.min(72, gap * 3.8));
+            displayPct = Math.min(targetPct, displayPct + stepPerSec * dtSec);
+        } else {
+            // Saat menunggu batch berikutnya di jaringan, rayapkan perlahan tanpa melebihi batas aman
+            const cap = hasRealProgress ? softCapPct : 85;
+            if (displayPct < cap) {
+                const remain = cap - displayPct;
+                const creepPerSec = hasRealProgress
+                    ? Math.max(0.6, Math.min(3.5, remain * 0.45))
+                    : Math.max(1.2, Math.min(14, remain * 0.25));
+                displayPct = Math.min(cap, displayPct + creepPerSec * dtSec);
+            }
+        }
+
+        renderBarFrame();
+        rafId = requestAnimationFrame(tickAnimation);
+    };
+
+    const applyRealUpdate = (rawPct, nextLabel = null) => {
+        const clamped = Math.max(0, Math.min(99, Math.round(Number(rawPct) || 0)));
+        if (clamped > targetPct) {
+            lastBatchStep = Math.max(2, clamped - targetPct);
+            targetPct = clamped;
+        }
+        hasRealProgress = true;
+        softCapPct = Math.min(97, targetPct + Math.min(8, Math.max(2, lastBatchStep * 0.65)));
         if (nextLabel && labelEl) labelEl.textContent = String(nextLabel);
     };
 
@@ -1400,28 +1469,45 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
         labelEl = progressWrap.querySelector('.pantau-upload-progress-label');
         pctEl = progressWrap.querySelector('.pantau-upload-progress-pct');
         fillEl = progressWrap.querySelector('.pantau-upload-progress-fill');
-        if (labelEl) labelEl.textContent = loadingLabel;
         footerEl.appendChild(progressWrap);
 
-        // Mulai dengan animasi lembut agar ujung kapsul hijau & persentase langsung terlihat
-        applyProgress(8, loadingLabel);
-        trickleTimer = setInterval(() => {
-            if (currentPct < 88) {
-                const step = Math.max(1, Math.round((90 - currentPct) * 0.14));
-                applyProgress(Math.min(88, currentPct + step));
-            }
-        }, 140);
+        displayPct = 0;
+        targetPct = 2;
+        renderBarFrame(loadingLabel);
+        if (typeof requestAnimationFrame === 'function') {
+            rafId = requestAnimationFrame(tickAnimation);
+        }
     }
 
     const prevController = _pantauUploadProgressController;
     _pantauUploadProgressController = {
-        update: (pct, lbl) => applyProgress(pct, lbl),
+        update: (pct, lbl) => applyRealUpdate(pct, lbl),
         complete: async (doneLabel = 'Selesai tersimpan!') => {
             if (completedVisually) return;
             completedVisually = true;
-            if (trickleTimer) { clearInterval(trickleTimer); trickleTimer = null; }
-            applyProgress(100, doneLabel);
-            await new Promise(resolve => setTimeout(resolve, 260));
+            isCompleting = true;
+            targetPct = 100;
+            if (doneLabel && labelEl) labelEl.textContent = String(doneLabel);
+
+            if (typeof requestAnimationFrame === 'function' && progressWrap) {
+                await new Promise(resolve => {
+                    let done = false;
+                    const finishNow = () => {
+                        if (done) return;
+                        done = true;
+                        displayPct = 100;
+                        renderBarFrame(doneLabel);
+                        resolve();
+                    };
+                    completeResolve = finishNow;
+                    if (!rafId) rafId = requestAnimationFrame(tickAnimation);
+                    setTimeout(finishNow, 480);
+                });
+            } else {
+                displayPct = 100;
+                renderBarFrame(doneLabel);
+            }
+            await new Promise(resolve => setTimeout(resolve, 180));
         }
     };
 
@@ -1433,7 +1519,11 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
         }
         return res;
     } finally {
-        if (trickleTimer) { clearInterval(trickleTimer); trickleTimer = null; }
+        if (rafId && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        completeResolve = null;
         _pantauUploadProgressController = prevController;
         if (progressWrap && progressWrap.parentNode) {
             progressWrap.parentNode.removeChild(progressWrap);
@@ -1449,6 +1539,7 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
 
 async function pushRosterRowsToSupabase(rows = null) {
     if (!isSupabaseConfigured()) return null;
+    let bulkMarked = false;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof rosterState !== 'undefined' ? rosterState : []));
         let payload = dedupSupabaseRowsByKey(
@@ -1456,6 +1547,10 @@ async function pushRosterRowsToSupabase(rows = null) {
             'nrp'
         );
         if (!payload.length) return [];
+        if (payload.length > 5) {
+            markLocalBulkWriteActive('roster_bulanan', true);
+            bulkMarked = true;
+        }
         // Chunk per 100 baris agar payload hemat & tidak timeout
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
@@ -1475,7 +1570,7 @@ async function pushRosterRowsToSupabase(rows = null) {
                 }
             }
             const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan Roster (${doneCount}/${payload.length} personil)...`);
+            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan Roster (${doneCount}/${payload.length} personil)...`);
         }
         if (payload.length <= 20) {
             payload.forEach((row) => emitPantauRealtimeBroadcast('roster_bulanan', 'UPSERT', row));
@@ -1487,6 +1582,8 @@ async function pushRosterRowsToSupabase(rows = null) {
     } catch (err) {
         console.warn('Gagal menyinkronkan roster_bulanan ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('roster_bulanan', false, 12000);
     }
 }
 
@@ -1515,6 +1612,7 @@ async function deleteRosterRowsFromSupabase(nrpList = []) {
 
 async function pushManpowerRowsToSupabase(rows = null) {
     if (!isSupabaseConfigured()) return null;
+    let bulkMarked = false;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof manpowerState !== 'undefined' ? manpowerState : []));
         const payload = dedupSupabaseRowsByKey(
@@ -1522,6 +1620,10 @@ async function pushManpowerRowsToSupabase(rows = null) {
             'nrp'
         );
         if (!payload.length) return [];
+        if (payload.length > 5) {
+            markLocalBulkWriteActive('manpower', true);
+            bulkMarked = true;
+        }
         const idByNrp = new Map();
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
@@ -1532,7 +1634,7 @@ async function pushManpowerRowsToSupabase(rows = null) {
                 });
             }
             const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(20 + (doneCount / payload.length) * 75), `Menyimpan Manpower (${doneCount}/${payload.length} orang)...`);
+            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan Manpower (${doneCount}/${payload.length} orang)...`);
         }
         if (idByNrp.size > 0 && typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
             manpowerState.forEach((mp) => {
@@ -1550,6 +1652,8 @@ async function pushManpowerRowsToSupabase(rows = null) {
     } catch (err) {
         console.warn('Gagal menyinkronkan manpower ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('manpower', false, 12000);
     }
 }
 
@@ -1986,12 +2090,17 @@ async function pushHmUaDailyToSupabase(entries = null) {
         'record_key'
     );
     if (!payload.length) return [];
+    let bulkMarked = false;
     try {
+        if (payload.length > 5) {
+            markLocalBulkWriteActive('hm_ua_daily', true);
+            bulkMarked = true;
+        }
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
             await supabaseUpsert('hm_ua_daily', batch, 'record_key', { returnData: false });
             const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan HM/UA (${doneCount}/${payload.length} data)...`);
+            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan HM/UA (${doneCount}/${payload.length} data)...`);
         }
         emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: payload.length });
         schedulePersistLocalCache();
@@ -1999,6 +2108,8 @@ async function pushHmUaDailyToSupabase(entries = null) {
     } catch (err) {
         console.warn('Gagal menyinkronkan hm_ua_daily ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('hm_ua_daily', false, 12000);
     }
 }
 
@@ -2199,6 +2310,7 @@ function buildOpsLtWtSupabaseRow(r, fallbackIdx = 0) {
 
 async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {}) {
     if (!isSupabaseConfigured()) return null;
+    let bulkMarked = false;
     try {
         const src = Array.isArray(rows) ? rows : (typeof opsLtWtState !== 'undefined' ? opsLtWtState : []);
         const usedKeys = new Set();
@@ -2223,7 +2335,12 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
         });
         const payload = dedupSupabaseRowsByKey(mappedList, 'dedup_key');
 
+        if (replaceAll || payload.length > 5) {
+            markLocalBulkWriteActive('operasional_lt_wt', true);
+            bulkMarked = true;
+        }
         if (replaceAll) {
+            reportUploadProgress(2, 'Menyiapkan database LT/WT...');
             await supabaseDelete('operasional_lt_wt', 'id=gt.0');
         }
         if (!payload.length) {
@@ -2231,6 +2348,7 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
             return true;
         }
 
+        reportUploadProgress(5, `Menyimpan LT/WT (0/${payload.length} data)...`);
         const idByDedup = new Map();
         for (let i = 0; i < payload.length; i += 200) {
             const batch = payload.slice(i, i + 200);
@@ -2241,7 +2359,7 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
                 });
             }
             const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan LT/WT (${doneCount}/${payload.length} data)...`);
+            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan LT/WT (${doneCount}/${payload.length} data)...`);
         }
         if (idByDedup.size > 0 && typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) {
             opsLtWtState.forEach((item) => {
@@ -2262,6 +2380,8 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
     } catch (err) {
         console.error('Gagal menyinkronkan operasional_lt_wt ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('operasional_lt_wt', false, 12000);
     }
 }
 
@@ -2337,6 +2457,7 @@ function buildOpsLiftingSupabaseRow(r, fallbackIdx = 0) {
 
 async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } = {}) {
     if (!isSupabaseConfigured()) return null;
+    let bulkMarked = false;
     try {
         const src = Array.isArray(rows) ? rows : (typeof opsLiftingState !== 'undefined' ? opsLiftingState : []);
         const usedKeys = new Set();
@@ -2360,6 +2481,10 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
         });
         const payload = dedupSupabaseRowsByKey(mappedList, 'dedup_key');
 
+        if (replaceAll || payload.length > 5) {
+            markLocalBulkWriteActive('operasional_lifting', true);
+            bulkMarked = true;
+        }
         if (replaceAll) {
             await supabaseDelete('operasional_lifting', 'id=gt.0');
         }
@@ -2368,6 +2493,7 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
             return true;
         }
 
+        reportUploadProgress(5, `Menyimpan Lifting (0/${payload.length} data)...`);
         const idByDedup = new Map();
         for (let i = 0; i < payload.length; i += 200) {
             const batch = payload.slice(i, i + 200);
@@ -2378,7 +2504,7 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
                 });
             }
             const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(15 + (doneCount / payload.length) * 80), `Menyimpan Lifting (${doneCount}/${payload.length} data)...`);
+            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan Lifting (${doneCount}/${payload.length} data)...`);
         }
         if (idByDedup.size > 0 && typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) {
             opsLiftingState.forEach((item) => {
@@ -2399,6 +2525,8 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
     } catch (err) {
         console.error('Gagal menyinkronkan operasional_lifting ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('operasional_lifting', false, 12000);
     }
 }
 
@@ -2551,6 +2679,28 @@ function markLocalRecentWrite(table, id) {
 function isLocalRecentWrite(table, id, windowMs = 15000) {
     const ts = _pantauLocalRecentWrites.get(`${table}:${id}`);
     return Boolean(ts && (Date.now() - ts) < windowMs);
+}
+
+const _pantauLocalBulkWriteMute = new Map(); // table -> { activeCount, muteUntil }
+
+function markLocalBulkWriteActive(table, active, cooldownMs = 12000) {
+    if (!table) return;
+    const prev = _pantauLocalBulkWriteMute.get(table) || { activeCount: 0, muteUntil: 0 };
+    if (active) {
+        prev.activeCount += 1;
+        prev.muteUntil = Math.max(prev.muteUntil, Date.now() + 60000);
+    } else {
+        prev.activeCount = Math.max(0, prev.activeCount - 1);
+        prev.muteUntil = Date.now() + Math.max(2000, Number(cooldownMs) || 12000);
+    }
+    _pantauLocalBulkWriteMute.set(table, prev);
+}
+
+function isLocalBulkWriteMuted(table) {
+    const rec = _pantauLocalBulkWriteMute.get(table);
+    if (!rec) return false;
+    if (rec.activeCount > 0) return true;
+    return Date.now() < rec.muteUntil;
 }
 
 function buildInformasiSupabaseRow(item, includeSocial = true, includePhotos = true) {
@@ -3537,9 +3687,24 @@ function refreshViewsForGroup(group) {
         navigateTo(activeSec, activeSub || null, {
             skipHistory: true,
             forceRender: true,
-            preservePerson: true
+            preservePerson: true,
+            preserveSidebarDropdowns: true
         });
     }
+}
+
+const _pantauRtViewRefreshTimers = new Map();
+
+function scheduleRealtimeViewRefresh(group, delayMs = 220) {
+    if (!group) return;
+    if (_pantauRtViewRefreshTimers.has(group)) {
+        clearTimeout(_pantauRtViewRefreshTimers.get(group));
+    }
+    const timer = setTimeout(() => {
+        _pantauRtViewRefreshTimers.delete(group);
+        refreshViewsForGroup(group);
+    }, Math.max(80, Number(delayMs) || 220));
+    _pantauRtViewRefreshTimers.set(group, timer);
 }
 
 function safeRefreshAllPantauViews() {
@@ -4538,7 +4703,7 @@ function renderInformasiPreservingComposer() {
 function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChannel = 'broadcast') {
     const cleanOp = String(op || '').toUpperCase();
     const recKey = extractRealtimeRecordKey(record) || extractRealtimeRecordKey(oldRecord);
-    if (sourceChannel === 'postgres_changes' && ((recKey && isLocalRecentWrite(table, recKey, 5000)) || isLocalRecentWrite(table, '*', 2500))) {
+    if (sourceChannel === 'postgres_changes' && (isLocalBulkWriteMuted(table) || (recKey && isLocalRecentWrite(table, recKey, 5000)) || isLocalRecentWrite(table, '*', 2500))) {
         return;
     }
 
@@ -4811,7 +4976,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const delId = Number(record?.id || oldRecord?.id);
             if (nrp || delId) {
                 manpowerState = manpowerState.filter(m => (nrp ? String(m.nrp) !== nrp : Number(m.id) !== delId));
-                refreshViewsForGroup('core');
+                scheduleRealtimeViewRefresh('core');
                 schedulePersistLocalCache();
             } else if (sourceChannel === 'postgres_changes') {
                 scheduleRealtimeTablePull('manpower', true);
@@ -4825,7 +4990,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             _pantauCoreBurstCounts.manpower = (_pantauCoreBurstCounts.manpower || 0) + 1;
             if (_pantauCoreBurstTimers.manpower) clearTimeout(_pantauCoreBurstTimers.manpower);
             if (_pantauCoreBurstCounts.manpower <= 5) {
-                refreshViewsForGroup('core');
+                scheduleRealtimeViewRefresh('core');
                 schedulePersistLocalCache();
             }
             _pantauCoreBurstTimers.manpower = setTimeout(() => {
@@ -4833,7 +4998,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
                 _pantauCoreBurstCounts.manpower = 0;
                 _pantauCoreBurstTimers.manpower = null;
                 if (count > 5) {
-                    refreshViewsForGroup('core');
+                    scheduleRealtimeViewRefresh('core');
                     schedulePersistLocalCache();
                 }
             }, 600);
@@ -4910,7 +5075,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             scheduleRealtimeTablePull('komisioning_unit');
             return;
         }
-        refreshViewsForGroup('utilitas');
+        scheduleRealtimeViewRefresh('utilitas');
         schedulePersistLocalCache();
         return;
     }
@@ -4933,13 +5098,13 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const delKey = String(record?.record_key || oldRecord?.record_key || '').trim();
             if (delKey && typeof absensiRecordsState !== 'undefined' && absensiRecordsState[delKey]) {
                 delete absensiRecordsState[delKey];
-                refreshViewsForGroup('performa');
+                scheduleRealtimeViewRefresh('performa');
             }
             return;
         }
         if (record && record.record_key) {
             applyFetchedTableRows('absensi_harian', [record], true);
-            refreshViewsForGroup('performa');
+            scheduleRealtimeViewRefresh('performa');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
         }
@@ -4951,7 +5116,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const delId = Number(record?.id || oldRecord?.id);
             if (delId) {
                 punishmentHistoryState = punishmentHistoryState.filter(p => Number(p.id) !== delId);
-                refreshViewsForGroup('performa');
+                scheduleRealtimeViewRefresh('performa');
             }
             return;
         }
@@ -4959,7 +5124,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             advanceWatermarkFromRows('atr_punishment_history', [record]);
             const mapped = mapSupabaseToPunishment(record);
             punishmentHistoryState = mergeArrayByKey(punishmentHistoryState, [mapped], x => x.id, true);
-            refreshViewsForGroup('performa');
+            scheduleRealtimeViewRefresh('performa');
         } else if (cleanOp === 'REFRESH' || sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
         }
@@ -4973,7 +5138,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         }
         if (record && record.record_key) {
             applyFetchedTableRows(table, [record], true);
-            refreshViewsForGroup('performa');
+            scheduleRealtimeViewRefresh('performa');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
         }
@@ -4987,7 +5152,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         }
         if (record && record.record_key) {
             applyFetchedTableRows(table, [record], true);
-            refreshViewsForGroup('utilitas');
+            scheduleRealtimeViewRefresh('utilitas');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
         }
@@ -5004,17 +5169,17 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const delId = `${prefix}${record?.id || oldRecord?.id}`;
             if (table === 'operasional_lt_wt' && typeof opsLtWtState !== 'undefined') {
                 opsLtWtState = opsLtWtState.filter(r => r.id !== delId);
-                if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
+                schedulePersistLocalCache();
             } else if (table === 'operasional_lifting' && typeof opsLiftingState !== 'undefined') {
                 opsLiftingState = opsLiftingState.filter(r => r.id !== delId);
-                if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState();
+                schedulePersistLocalCache();
             }
-            refreshViewsForGroup('operasional');
-            if (table === 'operasional_lifting') refreshViewsForGroup('utilitas');
+            scheduleRealtimeViewRefresh('operasional');
+            if (table === 'operasional_lifting') scheduleRealtimeViewRefresh('utilitas');
         } else if (record && record.id) {
             applyFetchedTableRows(table, [record], true);
-            refreshViewsForGroup('operasional');
-            if (table === 'operasional_lifting') refreshViewsForGroup('utilitas');
+            scheduleRealtimeViewRefresh('operasional');
+            if (table === 'operasional_lifting') scheduleRealtimeViewRefresh('utilitas');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
         }
@@ -5034,7 +5199,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             } else {
                 applyFetchedTableRows(table, [record], true);
             }
-            refreshViewsForGroup('utilitas');
+            scheduleRealtimeViewRefresh('utilitas');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
         }

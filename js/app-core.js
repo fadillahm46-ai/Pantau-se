@@ -1674,10 +1674,12 @@ function navigateTo(section, subSection = null, opts = {}) {
         else subEl.textContent = meta.subtitle;
     }
 
-    // 1C. Pastikan hanya dropdown milik section aktif yang terbuka
-    SIDEBAR_DROPDOWN_KEYS.forEach(key => {
-        setSidebarDropdown(key, key === section);
-    });
+    // 1C. Pastikan hanya dropdown milik section aktif yang terbuka (kecuali refresh latar belakang agar submenu yang sedang dibuka user tidak tertutup)
+    if (!options || !options.preserveSidebarDropdowns) {
+        SIDEBAR_DROPDOWN_KEYS.forEach(key => {
+            setSidebarDropdown(key, key === section);
+        });
+    }
 
     // 1D. Perbarui styling aktif tombol Sidebar Utama via data-nav-active (ZERO mutasi classList -> bebas scan cdn.tailwindcss.com!)
     document.querySelectorAll('.nav-sidebar-item').forEach(btn => {
