@@ -37,11 +37,13 @@ function kpiGetOpsLiftingRows() {
 
 function kpiGetOpsLtWtRows() {
     if (typeof initOperasionalSeState === 'function') initOperasionalSeState();
-    if (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) {
-        window.opsLtWtState = opsLtWtState;
-        return opsLtWtState;
-    }
-    return Array.isArray(window.opsLtWtState) ? window.opsLtWtState : [];
+    const raw = (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState))
+        ? opsLtWtState
+        : (Array.isArray(window.opsLtWtState) ? window.opsLtWtState : []);
+    const clean = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(raw) : raw;
+    if (typeof opsLtWtState !== 'undefined') opsLtWtState = clean;
+    window.opsLtWtState = clean;
+    return clean;
 }
 
 function kpiGetSelectedWeekContext() {
@@ -365,7 +367,7 @@ function kpiParseFullDateTimeMs(dateRaw, timeRaw = '') {
     }
     const isoDate = kpiParseDateIso(s);
     if (!isoDate) return null;
-    const tMin = kpiParseTimeToMinutes(timeRaw);
+    const tMin = kpiParseTimeToMinutes(timeRaw || s);
     const [y, mo, da] = isoDate.split('-').map(Number);
     const hh = tMin !== null ? Math.floor(tMin / 60) : 0;
     const mm = tMin !== null ? (tMin % 60) : 0;
@@ -526,7 +528,7 @@ function classifyLiftingDeptGroup(row) {
     return 'Non Plant PPA';
 }
 
-const LIFTING_SCHEDULE_RULE_HOURS = 4;
+const LIFTING_SCHEDULE_RULE_HOURS = 6;
 const LIFTING_SCHEDULE_RULE_MS = LIFTING_SCHEDULE_RULE_HOURS * 60 * 60 * 1000;
 
 function isLiftingPpaPlantRow(row) {
@@ -557,12 +559,11 @@ function classifyLiftingDelay(row) {
         return null;
     }
 
-    // Bandingkan langsung Jam Start Aktual terhadap Jam Pelaksanaan (selaras dengan aplikasi utama)
+    // Bandingkan langsung Jam Start Aktual terhadap Jam Pelaksanaan; delay < 60 menit digabung ke NO DELAY
     let diff = actTimeMin - planMin;
     if (diff < -720) diff += 1440;
     if (diff > 720) diff -= 1440;
-    if (diff <= 0) return { bucket: 'nodelay', delayMin: 0 };
-    if (diff < 60) return { bucket: 'under1h', delayMin: diff };
+    if (diff < 60) return { bucket: 'nodelay', delayMin: 0 };
     return { bucket: 'delayct', delayMin: diff };
 }
 
@@ -570,7 +571,7 @@ function isLiftingScheduled(row) {
     const { reqMs, planMs } = getLiftingRequestAndPlanMs(row);
     if (reqMs !== null && planMs !== null) {
         const diffHrs = (planMs - reqMs) / (1000 * 60 * 60);
-        return diffHrs > LIFTING_SCHEDULE_RULE_HOURS;
+        return diffHrs >= LIFTING_SCHEDULE_RULE_HOURS;
     }
     const kat = String(row.kategori || '').toLowerCase();
     if (kat.includes('unsched') || kat.includes('urgent') || kat.includes('dadak')) return false;
@@ -693,7 +694,6 @@ function renderKpiSeLiftingDashboard() {
         const active = rows.filter(r => classifyLiftingStatus(r.status) !== 'canceled');
         const out = {
             nodelay: { count: 0, mins: 0 },
-            under1h: { count: 0, mins: 0 },
             delayct: { count: 0, mins: 0 }
         };
         let counted = 0;
@@ -708,13 +708,12 @@ function renderKpiSeLiftingDashboard() {
         });
         const total = counted;
         const pct = (n) => total > 0 ? Number(((n / total) * 100).toFixed(1)) : 0;
-        const totalDelayMins = out.under1h.mins + out.delayct.mins;
+        const totalDelayMins = out.delayct.mins;
         const avgDelayMin = total > 0 ? Math.round(totalDelayMins / total) : 0;
         return {
             ...out,
             total,
             pctNoDelay: pct(out.nodelay.count),
-            pctUnder1h: pct(out.under1h.count),
             pctDelayCt: pct(out.delayct.count),
             avgDelayLabel: avgDelayMin > 0 ? `+${kpiFormatMinutesToHHMM(avgDelayMin)}` : '0:00'
         };
@@ -903,13 +902,6 @@ function renderKpiSeLiftingDashboard() {
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${mtdDelay.pctNoDelay.toFixed(1)}%</td>
                                         </tr>
                                         <tr>
-                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#EA580C] shrink-0"></span><span>DELAY &lt;1 HOUR</span></span></td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.under1h.count}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.under1h.count}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-orange-600">${wkDelay.pctUnder1h.toFixed(1)}%</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-orange-600">${mtdDelay.pctUnder1h.toFixed(1)}%</td>
-                                        </tr>
-                                        <tr>
                                             <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#EF4444] shrink-0"></span><span>DELAY BY CT</span></span></td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.delayct.count}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.delayct.count}</td>
@@ -949,12 +941,6 @@ function renderKpiSeLiftingDashboard() {
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.nodelay.mins)}</td>
                                             <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.nodelay.mins)}</td>
                                             <td class="py-1.5 px-1.5 text-center font-extrabold text-emerald-700">(-)</td>
-                                        </tr>
-                                        <tr>
-                                            <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">DELAY UNDER 1 JAM</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.under1h.mins)}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.under1h.mins)}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-extrabold text-red-600">(+)</td>
                                         </tr>
                                         <tr>
                                             <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">DELAY BY CT</td>
@@ -1152,7 +1138,6 @@ function renderKpiSeLiftingDashboard() {
                 labels: ['%WEEKLY', '%MTD'],
                 datasets: [
                     { label: 'NO DELAY', data: [wkDelay.pctNoDelay, mtdDelay.pctNoDelay], backgroundColor: '#16A34A', barThickness: 40 },
-                    { label: 'DELAY <1 HOUR', data: [wkDelay.pctUnder1h, mtdDelay.pctUnder1h], backgroundColor: '#EA580C', barThickness: 40 },
                     { label: 'DELAY BY CT', data: [wkDelay.pctDelayCt, mtdDelay.pctDelayCt], backgroundColor: '#EF4444', barThickness: 40 }
                 ]
             },
@@ -1417,6 +1402,7 @@ function renderKpiSeLtWtDashboard() {
     let schMins = 0; let unschMins = 0;
     const unschBreak = { greasing: 0, addOil: 0, airCleaner: 0, washingReq: 0 };
     const oppRows = [];
+    const oppSeenKeys = new Set();
 
     weekRows.forEach(r => {
         const mins = kpiParseDurationToMinutes(r.durasi, r.start, r.end);
@@ -1468,11 +1454,19 @@ function renderKpiSeLtWtDashboard() {
         }
 
         // Aturan 5: Pie Chart Opportunity — khusus WSC (bukan ROM, bukan Non-Coal, bukan Request)
-        // berstatus ACH/ACHIEVED/DONE yang jamStart-jamEnd beririsan jendela Opportunity
-        if (isPureWashingCoalWscRow(r) && doesExecutionOverlapOpportunityWindow(r.start, r.end)) {
+        // berstatus ACH/ACHIEVED/DONE yang jamStart-jamEnd beririsan jendela Opportunity (ketat per week terpilih & bebas duplikat)
+        const oppDateIso = kpiGetLtWtRowDateIso(r);
+        if (oppDateIso && kpiIsInWeek(oppDateIso, selectedWeek) && isPureWashingCoalWscRow(r) && doesExecutionOverlapOpportunityWindow(r.start, r.end)) {
+            const noIdNorm = String(r.noId || '').trim().toUpperCase();
+            const oppDedupKey = (noIdNorm && noIdNorm !== '-')
+                ? `id::${noIdNorm}`
+                : `${oppDateIso}|${String(r.cluster || r.lokasi || '').trim().toUpperCase()}|${String(r.armada || '').trim().toUpperCase()}|${String(r.noUnit || '').trim().toUpperCase()}|${String(r.start || '').trim()}|${String(r.end || '').trim()}`;
+            if (oppSeenKeys.has(oppDedupKey)) return;
+            oppSeenKeys.add(oppDedupKey);
+
             const sop = evaluateLtWtOpportunitySop(r);
             oppRows.push({
-                tanggal: kpiGetLtWtRowDateIso(r),
+                tanggal: oppDateIso,
                 cluster: r.cluster || r.lokasi || '-',
                 unitWt: r.armada || '-',
                 unitCoal: r.noUnit || '-',
@@ -1871,6 +1865,7 @@ function renderKpiSeLtWtDashboard() {
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[9px] font-bold">
+                        <span class="px-2.5 py-1 rounded-full bg-gray-100 border border-gray-200 text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
                         <span class="px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[#991B1B]">Shift 1: 11:55 - 13:10</span>
                         <span class="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-[#991B1B]">Shift 2: 23:55 - 01:10</span>
                     </div>
@@ -3306,13 +3301,41 @@ function moveKpiGlCardByStep(mpKey, delta) {
     if (fromIdx < 0) return;
     const toIdx = Math.max(0, Math.min(keys.length - 1, fromIdx + Number(delta || 0)));
     if (toIdx === fromIdx) return;
-    const [moved] = keys.splice(fromIdx, 1);
-    keys.splice(toIdx, 0, moved);
 
-    const synced = syncKpiGlBoardDomOrder(keys, true);
-    commitKpiGlOrderFast(keys);
-    if (!synced && typeof renderDashboardKpiPengawas === 'function') {
-        renderDashboardKpiPengawas();
+    const member = getKpiGlBoardMembers().find(m => normalizeKpiGlBoardKey(m.nrp || m.id) === key);
+    const glName = String(member?.nama || key || 'Pengawas');
+    const dirLabel = Number(delta || 0) < 0 ? 'maju' : 'mundur';
+
+    const performMove = () => {
+        const liveDomKeys = getKpiGlCurrentDomOrderKeys();
+        const latestKeys = liveDomKeys.length
+            ? liveDomKeys.slice()
+            : getKpiGlBoardMembers().map(m => normalizeKpiGlBoardKey(m.nrp || m.id)).filter(Boolean);
+        const curIdx = latestKeys.indexOf(key);
+        if (curIdx < 0) return;
+        const targetIdx = Math.max(0, Math.min(latestKeys.length - 1, curIdx + Number(delta || 0)));
+        if (targetIdx === curIdx) return;
+        const [moved] = latestKeys.splice(curIdx, 1);
+        latestKeys.splice(targetIdx, 0, moved);
+
+        const synced = syncKpiGlBoardDomOrder(latestKeys, true);
+        commitKpiGlOrderFast(latestKeys);
+        if (!synced && typeof renderDashboardKpiPengawas === 'function') {
+            renderDashboardKpiPengawas();
+        }
+    };
+
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Pindahkan Urutan Kartu GL?',
+            message: `Pindahkan posisi kartu <strong>${escapeHtml(glName)}</strong> ${dirLabel} ke urutan #${toIdx + 1}?`,
+            confirmText: 'Ya, Pindahkan',
+            confirmIcon: 'fa-arrows-up-down',
+            danger: false,
+            onConfirm: performMove
+        });
+    } else if (window.confirm(`Pindahkan posisi kartu ${glName} ${dirLabel} ke urutan #${toIdx + 1}?`)) {
+        performMove();
     }
 }
 

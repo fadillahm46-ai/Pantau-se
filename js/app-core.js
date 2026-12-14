@@ -2632,7 +2632,7 @@ function applyDashboardFilters(silent = false) {
     }
 
     if (typeof renderAllKpiSeSubDashboards === 'function') {
-        renderAllKpiSeSubDashboards();
+        renderAllKpiSeSubDashboards(true);
     }
 
     if (!silent) {

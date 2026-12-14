@@ -92,9 +92,10 @@ function initOperasionalSeState() {
         try {
             const rawLt = localStorage.getItem(OPS_LTWT_STORAGE_KEY);
             const parsedLt = rawLt ? JSON.parse(rawLt) : null;
-            opsLtWtState = Array.isArray(parsedLt)
+            const rawArr = Array.isArray(parsedLt)
                 ? parsedLt.filter(r => !String(r?.id || '').startsWith('seed-'))
                 : [];
+            opsLtWtState = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(rawArr) : rawArr;
             if (Array.isArray(parsedLt) && opsLtWtState.length !== parsedLt.length) {
                 localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState));
             }
@@ -122,11 +123,13 @@ function initOperasionalSeState() {
 
 function persistOpsLtWtState() {
     window.opsLtWtState = opsLtWtState;
+    if (typeof window !== 'undefined') window._pantauDataRev = (Number(window._pantauDataRev) || 1) + 1;
     try { localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState)); } catch (_) { }
 }
 
 function persistOpsLiftingState() {
     window.opsLiftingState = opsLiftingState;
+    if (typeof window !== 'undefined') window._pantauDataRev = (Number(window._pantauDataRev) || 1) + 1;
     try { localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState)); } catch (_) { }
     if (typeof renderRentalBibTable === 'function') renderRentalBibTable();
 }
@@ -386,6 +389,8 @@ function renderOpsTableHeader(theadId, columns, sortFnName, sortAttr, sortState)
 
 function renderOpsLtWtTable() {
     initOperasionalSeState();
+    opsLtWtState = dedupOpsLtWtRows(opsLtWtState);
+    window.opsLtWtState = opsLtWtState;
     renderOpsTableHeader('ops-ltwt-thead', OPS_LTWT_COLUMNS, 'toggleOpsLtWtSort', 'data-ops-ltwt-sort', opsLtWtSortState);
     const tbody = document.getElementById('ops-ltwt-tbody');
     const countEl = document.getElementById('ops-ltwt-count');
@@ -643,7 +648,8 @@ function parseOpsLtWtWorkbook(workbook) {
         }
     });
 
-    return { merged, sheetSummary, skippedRows };
+    const dedupedMerged = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(merged) : merged;
+    return { merged: dedupedMerged, sheetSummary, skippedRows };
 }
 
 function updateOpsLtWtUploadModalSummary(sheetSummary, mergedCount, skippedRows) {
@@ -707,10 +713,36 @@ function handleOpsLtWtFileUpload(event) {
 }
 
 function getOpsLtWtDedupKey(r) {
+    if (!r || typeof r !== 'object') return '';
     const idClean = String(r.noId || '').trim().toLowerCase();
     if (idClean && idClean !== '-') return `id::${idClean}`;
-    return `row::${String(r.timestamp || '').trim().toLowerCase()}|${String(r.jenisJob || '').trim().toLowerCase()}|${String(r.noUnit || '').trim().toLowerCase()}|${String(r.tglAction || '').trim()}|${String(r.start || '').trim()}`;
+    const dateIso = typeof getOpsLtWtRowDateIso === 'function' ? getOpsLtWtRowDateIso(r) : String(r.tglAction || r.plan || '').trim();
+    return `row::${dateIso}|${String(r.jenisJob || '').trim().toLowerCase()}|${String(r.noUnit || '').trim().toLowerCase()}|${String(r.armada || '').trim().toLowerCase()}|${String(r.start || '').trim()}|${String(r.end || '').trim()}|${String(r.shift || '').trim().toLowerCase()}`;
 }
+
+function dedupOpsLtWtRows(rows) {
+    if (!Array.isArray(rows) || !rows.length) return Array.isArray(rows) ? rows : [];
+    const scoreRow = (r) => {
+        let s = 0;
+        if (String(r?.id || '').startsWith('sb-lt-')) s += 4;
+        if (String(r?.temuanKendala || '').trim()) s += 2;
+        if (String(r?.adaOperator || r?.unitTurun || r?.unitSwing || '').trim()) s += 2;
+        if (String(r?.plan || '').trim()) s += 1;
+        return s;
+    };
+    const map = new Map();
+    rows.forEach((r) => {
+        if (!r || typeof r !== 'object') return;
+        const key = getOpsLtWtDedupKey(r) || String(r.dedupKey || r.id || '');
+        if (!key) return;
+        const prev = map.get(key);
+        if (!prev || scoreRow(r) > scoreRow(prev)) {
+            map.set(key, r);
+        }
+    });
+    return Array.from(map.values());
+}
+if (typeof window !== 'undefined') window.dedupOpsLtWtRows = dedupOpsLtWtRows;
 
 async function applyPendingOpsLtWtUpload() {
     initOperasionalSeState();
@@ -724,11 +756,12 @@ async function applyPendingOpsLtWtUpload() {
         const affectedRows = [];
 
         if (saveMode === 'replace_all') {
-            opsLtWtState = pendingOpsLtWtUpload.map((r, i) => ({
+            const rawMapped = pendingOpsLtWtUpload.map((r, i) => ({
                 ...r,
                 id: `ltwt-${Date.now()}-${i}`,
                 dedupKey: getOpsLtWtDedupKey(r)
             }));
+            opsLtWtState = dedupOpsLtWtRows(rawMapped);
             added = opsLtWtState.length;
             affectedRows.push(...opsLtWtState);
         } else {
@@ -755,6 +788,7 @@ async function applyPendingOpsLtWtUpload() {
                     added++;
                 }
             });
+            opsLtWtState = dedupOpsLtWtRows(opsLtWtState);
         }
 
         const sheetCount = pendingOpsLtWtSheets.length || 1;
@@ -775,7 +809,7 @@ async function applyPendingOpsLtWtUpload() {
         closeOpsLtWtUploadModal();
         renderOpsLtWtTable();
         if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
-        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
 
         if (saveMode === 'replace_all') {
             showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');

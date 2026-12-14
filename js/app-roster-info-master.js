@@ -3037,16 +3037,44 @@ function setRosterAlertToday() {
 }
 
 function dismissRosterAlert(alertKey) {
-    dismissedRosterAlertKeys.add(alertKey);
-    renderRosterInfoPanel();
+    if (!alertKey) return;
+    const performDismiss = () => {
+        dismissedRosterAlertKeys.add(alertKey);
+        renderRosterInfoPanel();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hilangkan Keterangan Settingan?',
+            message: 'Keterangan settingan ini akan dihilangkan dari daftar informasi roster. Lanjutkan?',
+            confirmText: 'Ya, Hilangkan',
+            confirmIcon: 'fa-eye-slash',
+            onConfirm: performDismiss
+        });
+    } else if (window.confirm('Hilangkan keterangan settingan ini dari daftar informasi roster?')) {
+        performDismiss();
+    }
 }
 
 function dismissVisibleRosterAlerts() {
     if (!lastVisibleRosterAlertKeys.length) return;
-    const count = lastVisibleRosterAlertKeys.length;
-    lastVisibleRosterAlertKeys.forEach(k => dismissedRosterAlertKeys.add(k));
-    renderRosterInfoPanel();
-    showToast(`${count} keterangan settingan dihapus dari layar informasi.`, 'info');
+    const keysToDismiss = lastVisibleRosterAlertKeys.slice();
+    const count = keysToDismiss.length;
+    const performDismissAll = () => {
+        keysToDismiss.forEach(k => dismissedRosterAlertKeys.add(k));
+        renderRosterInfoPanel();
+        showToast(`${count} keterangan settingan dihapus dari layar informasi.`, 'info');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hilangkan Semua Keterangan?',
+            message: `Apakah Anda yakin ingin menghilangkan <strong>${count} keterangan settingan</strong> dari layar informasi roster?`,
+            confirmText: 'Ya, Hilangkan',
+            confirmIcon: 'fa-eye-slash',
+            onConfirm: performDismissAll
+        });
+    } else if (window.confirm(`Hilangkan ${count} keterangan settingan dari layar informasi roster?`)) {
+        performDismissAll();
+    }
 }
 
 function restoreDismissedRosterAlerts() {
@@ -5577,8 +5605,21 @@ function clearSelectedRosterCellsBtn() {
             newVal: ''
         }));
     if (!specs.length) return;
-    applyRosterBatchChanges(specs, true);
-    showToast(`${specs.length} sel terblok dikosongkan. Tekan Undo / Ctrl+Z untuk membatalkan.`, 'info');
+    const performClear = () => {
+        applyRosterBatchChanges(specs, true);
+        showToast(`${specs.length} sel terblok dikosongkan. Tekan Undo / Ctrl+Z untuk membatalkan.`, 'info');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Kosongkan Sel Roster?',
+            message: `Apakah Anda yakin ingin mengosongkan <strong>${specs.length} sel</strong> roster yang sedang dipilih?`,
+            confirmText: 'Ya, Kosongkan',
+            confirmIcon: 'fa-eraser',
+            onConfirm: performClear
+        });
+    } else if (window.confirm(`Kosongkan ${specs.length} sel roster yang sedang dipilih?`)) {
+        performClear();
+    }
 }
 
 function pasteToSelectedRosterCellsBtn() {
@@ -6811,11 +6852,15 @@ function toggleGenericTableSort(tableId, colIndex, type = 'text') {
 /* =====================================================================
  * 8. MODAL KONFIRMASI HAPUS DATA (REUSABLE)
  * ===================================================================== */
-function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, onConfirm }) {
+function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, danger = true, onConfirm }) {
     pendingConfirmDeleteAction = typeof onConfirm === 'function' ? onConfirm : null;
+    const isDanger = danger !== false;
     const rowEl = document.getElementById('confirm-delete-row');
+    const iconWrapEl = document.getElementById('confirm-delete-icon-wrap');
+    const leadIconEl = document.getElementById('confirm-delete-lead-icon');
     const titleEl = document.getElementById('confirm-delete-title');
     const msgEl = document.getElementById('confirm-delete-message');
+    const btnOkEl = document.getElementById('btn-confirm-delete-ok');
     const btnIconEl = document.getElementById('btn-confirm-delete-icon');
     const btnTextEl = document.getElementById('btn-confirm-delete-text');
 
@@ -6833,6 +6878,21 @@ function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, onCo
     if (rowEl) {
         rowEl.classList.toggle('items-center', !hasMessage);
         rowEl.classList.toggle('items-start', hasMessage);
+    }
+    if (iconWrapEl) {
+        iconWrapEl.className = isDanger
+            ? 'w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0'
+            : 'w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0';
+    }
+    if (leadIconEl) {
+        leadIconEl.className = isDanger
+            ? 'fa-solid fa-triangle-exclamation text-base'
+            : 'fa-solid fa-circle-question text-base';
+    }
+    if (btnOkEl) {
+        btnOkEl.className = isDanger
+            ? 'px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm shadow-red-600/25 transition-colors inline-flex items-center gap-1.5'
+            : 'px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm shadow-teal-600/25 transition-colors inline-flex items-center gap-1.5';
     }
     if (btnIconEl) {
         btnIconEl.className = `fa-solid ${confirmIcon || 'fa-trash-can'}`;
@@ -7641,14 +7701,28 @@ async function handleInfoPhotoFilesSelected(event) {
 }
 
 function removeInfoModalPhoto(idx) {
-    const removed = infoModalPhotos[idx];
-    if (!removed) return;
-    if (!removed.isNew && (removed.fileId || removed.mediaCode)) {
-        infoModalRemovedPhotos.push({ fileId: removed.fileId, mediaCode: removed.mediaCode });
+    if (!infoModalPhotos[idx]) return;
+    const performRemove = () => {
+        const removed = infoModalPhotos[idx];
+        if (!removed) return;
+        if (!removed.isNew && (removed.fileId || removed.mediaCode)) {
+            infoModalRemovedPhotos.push({ fileId: removed.fileId, mediaCode: removed.mediaCode });
+        }
+        infoModalPhotos.splice(idx, 1);
+        syncInfoModalPhotoNamesWithTitle();
+        renderInfoModalPhotosPreview();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Foto Postingan?',
+            message: 'Apakah Anda yakin ingin menghapus foto ini dari postingan?',
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performRemove
+        });
+    } else if (window.confirm('Apakah Anda yakin ingin menghapus foto ini dari postingan?')) {
+        performRemove();
     }
-    infoModalPhotos.splice(idx, 1);
-    syncInfoModalPhotoNamesWithTitle();
-    renderInfoModalPhotosPreview();
 }
 
 function getInfoAuthorInitials(name) {
@@ -9015,13 +9089,30 @@ function deleteInfoComment(infoId, commentId) {
     }
     const item = informasiState.find(i => Number(i.id) === Number(infoId));
     if (!item || !Array.isArray(item.comments)) return;
-    item.comments = item.comments.filter(c => Number(c.id) !== Number(commentId));
-    if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
-    renderInformasiSection();
-    if (typeof deleteInformasiCommentFromSupabase === 'function') {
-        deleteInformasiCommentFromSupabase(infoId, commentId);
+    const targetComment = item.comments.find(c => Number(c.id) === Number(commentId));
+    if (!targetComment) return;
+    const performDelete = () => {
+        const targetItem = informasiState.find(i => Number(i.id) === Number(infoId));
+        if (!targetItem || !Array.isArray(targetItem.comments)) return;
+        targetItem.comments = targetItem.comments.filter(c => Number(c.id) !== Number(commentId));
+        if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
+        renderInformasiSection();
+        if (typeof deleteInformasiCommentFromSupabase === 'function') {
+            deleteInformasiCommentFromSupabase(infoId, commentId);
+        }
+        showToast('Komentar dihapus oleh Admin.', 'success');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Komentar?',
+            message: `Apakah Anda yakin ingin menghapus komentar dari <strong>${escapeHtml(targetComment.author || 'pengguna')}</strong>?`,
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performDelete
+        });
+    } else if (window.confirm(`Hapus komentar dari ${targetComment.author || 'pengguna'}?`)) {
+        performDelete();
     }
-    showToast('Komentar dihapus oleh Admin.', 'success');
 }
 
 function toggleAllInfoAudience(checked) {
@@ -9053,8 +9144,22 @@ function addInfoLinkRow(url = '', label = '') {
 }
 
 function removeInfoLinkRow(btn) {
-    const row = btn.closest('.info-link-row');
-    if (row) row.remove();
+    const row = btn?.closest?.('.info-link-row');
+    if (!row) return;
+    const performRemove = () => {
+        if (row && row.isConnected) row.remove();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Baris Tautan?',
+            message: 'Apakah Anda yakin ingin menghapus baris tautan ini?',
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performRemove
+        });
+    } else if (window.confirm('Apakah Anda yakin ingin menghapus baris tautan ini?')) {
+        performRemove();
+    }
 }
 
 function toggleInfoChatCooldownFields() {
@@ -10664,20 +10769,40 @@ function autoClearUpdatedPermitSubmissions(targetMps = null, opts = {}) {
 
 async function resetPermitSubmissionByAdmin(subKey) {
     ensureDocLinksAndPermitLoaded();
-    if (!subKey || !permitSubmissionsState[subKey]) return;
-    delete permitSubmissionsState[subKey];
-    savePermitSubmissionsLocal();
-    if (typeof deletePermitSubmissionFromSupabase === 'function') {
-        await deletePermitSubmissionFromSupabase(subKey);
-    }
-    updateSidebarPermitBadge();
-    renderManpowerPengajuanPermitTab();
-    renderMasterDocLinksTab();
-    if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
-        renderProfilSection();
-    }
-    if (typeof showToast === 'function') {
-        showToast('Status pengajuan permit telah ditandai selesai / direset.', 'success');
+    const sub = subKey ? permitSubmissionsState[subKey] : null;
+    if (!sub) return;
+    const docLabel = sub.docKey === 'PERMIT_BIB'
+        ? 'Permit BIB'
+        : (sub.docKey === 'PERMIT_TIA' ? 'Permit TIA' : (sub.docKey || 'Permit'));
+    const nama = sub.nama || sub.nrp || 'Manpower';
+    const nrp = sub.nrp || '-';
+    const runReset = async () => {
+        delete permitSubmissionsState[subKey];
+        savePermitSubmissionsLocal();
+        if (typeof deletePermitSubmissionFromSupabase === 'function') {
+            await deletePermitSubmissionFromSupabase(subKey);
+        }
+        updateSidebarPermitBadge();
+        renderManpowerPengajuanPermitTab();
+        renderMasterDocLinksTab();
+        if (typeof renderProfilSection === 'function' && typeof currentSection !== 'undefined' && currentSection === 'profil') {
+            renderProfilSection();
+        }
+        if (typeof showToast === 'function') {
+            showToast('Status pengajuan permit telah ditandai selesai / direset.', 'success');
+        }
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Konfirmasi Selesai / Reset Permit',
+            message: `Tandai pengajuan <strong>${escapeHtml(docLabel)}</strong> milik <strong>${escapeHtml(nama)}</strong> (${escapeHtml(nrp)}) sebagai selesai dan reset status pengajuannya?`,
+            confirmText: 'Ya, Selesai / Reset',
+            confirmIcon: 'fa-rotate-left',
+            danger: true,
+            onConfirm: runReset
+        });
+    } else if (window.confirm(`Tandai pengajuan ${docLabel} milik ${nama} (${nrp}) sebagai selesai dan reset statusnya?`)) {
+        await runReset();
     }
 }
 

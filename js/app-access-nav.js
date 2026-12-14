@@ -1639,13 +1639,26 @@ async function handleProfilPhotoSelected(event) {
 }
 
 async function handleRemoveProfilPhoto() {
-    const ctx = getActiveProfileDataContext();
-    await saveLocalProfilePhoto(ctx.storageKey, '');
-    updateProfilModalPhotoPreview('');
-    syncSidebarUserAvatarPhoto();
-    if (currentSection === 'profil') renderProfilSection();
-    if (typeof showToast === 'function') {
-        showToast('Foto profil lokal dihapus.', 'info');
+    const performRemove = async () => {
+        const ctx = getActiveProfileDataContext();
+        await saveLocalProfilePhoto(ctx.storageKey, '');
+        updateProfilModalPhotoPreview('');
+        syncSidebarUserAvatarPhoto();
+        if (currentSection === 'profil') renderProfilSection();
+        if (typeof showToast === 'function') {
+            showToast('Foto profil lokal dihapus.', 'info');
+        }
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Foto Profil?',
+            message: 'Apakah Anda yakin ingin menghapus foto profil lokal Anda?',
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performRemove
+        });
+    } else if (window.confirm('Apakah Anda yakin ingin menghapus foto profil lokal Anda?')) {
+        await performRemove();
     }
 }
 
@@ -5072,28 +5085,55 @@ function clickPantauNotifItem(notifId, targetSection, infoId = 0) {
 function deletePantauNotifItem(notifId, ev) {
     if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
     if (!notifId) return;
-    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
-    const userKey = getNotifUserStorageSuffix();
-    const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
-    const set = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
-    set.add(notifId);
-    dismissedMap[userKey] = Array.from(set).slice(-200);
-    writeJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, dismissedMap);
-    refreshPantauNotificationBell();
-    renderPantauNotifDrawerContent();
+    const performDismiss = () => {
+        if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
+        const userKey = getNotifUserStorageSuffix();
+        const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
+        const set = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
+        set.add(notifId);
+        dismissedMap[userKey] = Array.from(set).slice(-200);
+        writeJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, dismissedMap);
+        refreshPantauNotificationBell();
+        renderPantauNotifDrawerContent();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hilangkan Notifikasi?',
+            message: 'Notifikasi ini akan dihilangkan dari daftar notifikasi Anda. Lanjutkan?',
+            confirmText: 'Ya, Hilangkan',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performDismiss
+        });
+    } else if (window.confirm('Hilangkan notifikasi ini dari daftar notifikasi Anda?')) {
+        performDismiss();
+    }
 }
 
 function clearAllPantauNotifications() {
-    if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
     const items = buildActiveNotificationsListForUser();
-    const userKey = getNotifUserStorageSuffix();
-    const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
-    const set = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
-    items.forEach(it => set.add(it.id));
-    dismissedMap[userKey] = Array.from(set).slice(-200);
-    writeJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, dismissedMap);
-    refreshPantauNotificationBell();
-    renderPantauNotifDrawerContent();
+    if (!items.length) return;
+    const performClearAll = () => {
+        if (typeof triggerMobileMenuHaptic === 'function') triggerMobileMenuHaptic(10);
+        const userKey = getNotifUserStorageSuffix();
+        const dismissedMap = readJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, {});
+        const set = new Set(Array.isArray(dismissedMap[userKey]) ? dismissedMap[userKey] : []);
+        items.forEach(it => set.add(it.id));
+        dismissedMap[userKey] = Array.from(set).slice(-200);
+        writeJsonStorageSafe(PANTAU_NOTIF_DISMISSED_KEY, dismissedMap);
+        refreshPantauNotificationBell();
+        renderPantauNotifDrawerContent();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hilangkan Semua Notifikasi?',
+            message: `Apakah Anda yakin ingin menghilangkan semua <strong>${items.length} notifikasi</strong> dari daftar?`,
+            confirmText: 'Ya, Hilangkan Semua',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performClearAll
+        });
+    } else if (window.confirm(`Hilangkan semua ${items.length} notifikasi dari daftar?`)) {
+        performClearAll();
+    }
 }
 
 function ensurePantauNotifDrawerDom() {

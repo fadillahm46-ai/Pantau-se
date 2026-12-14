@@ -436,9 +436,24 @@ window.handleFormSeDynBuilderPhotoChange = handleFormSeDynBuilderPhotoChange;
 function removeFormSeDynBuilderPhoto() {
     if (!formSeDynBuilderDraft) return;
     syncFormSeDynBuilderFromDom();
-    formSeDynBuilderDraft.pendingPhoto = null;
-    formSeDynBuilderDraft.removeExistingPhoto = true;
-    renderFormSeDynamicBuilderModal();
+    const performRemove = () => {
+        if (!formSeDynBuilderDraft) return;
+        formSeDynBuilderDraft.pendingPhoto = null;
+        formSeDynBuilderDraft.removeExistingPhoto = true;
+        renderFormSeDynamicBuilderModal();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Hapus Foto Header Form?',
+            message: 'Foto yang terpasang pada form ini akan dihapus. Lanjutkan?',
+            confirmLabel: 'Ya, Hapus',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performRemove
+        });
+    } else if (window.confirm('Hapus foto yang terpasang pada form ini?')) {
+        performRemove();
+    }
 }
 window.removeFormSeDynBuilderPhoto = removeFormSeDynBuilderPhoto;
 
@@ -495,19 +510,53 @@ function moveFormSeDynBuilderField(idx, delta) {
     syncFormSeDynBuilderFromDom();
     const nextIdx = idx + delta;
     if (nextIdx < 0 || nextIdx >= formSeDynBuilderDraft.fields.length) return;
-    const arr = formSeDynBuilderDraft.fields;
-    const tmp = arr[idx];
-    arr[idx] = arr[nextIdx];
-    arr[nextIdx] = tmp;
-    renderFormSeDynamicBuilderModal();
+    const fieldLabel = String(formSeDynBuilderDraft.fields[idx]?.label || '').trim() || `Item #${idx + 1}`;
+    const dirLabel = delta < 0 ? 'ke atas' : 'ke bawah';
+    const performMove = () => {
+        if (!formSeDynBuilderDraft) return;
+        const arr = formSeDynBuilderDraft.fields;
+        if (idx < 0 || idx >= arr.length || nextIdx < 0 || nextIdx >= arr.length) return;
+        const tmp = arr[idx];
+        arr[idx] = arr[nextIdx];
+        arr[nextIdx] = tmp;
+        renderFormSeDynamicBuilderModal();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Pindahkan Urutan Pertanyaan?',
+            message: `Pindahkan "${fieldLabel}" ${dirLabel} ke posisi #${nextIdx + 1}?`,
+            confirmLabel: 'Ya, Pindahkan',
+            cancelLabel: 'Batal',
+            danger: false,
+            onConfirm: performMove
+        });
+    } else if (window.confirm(`Pindahkan "${fieldLabel}" ${dirLabel} ke posisi #${nextIdx + 1}?`)) {
+        performMove();
+    }
 }
 window.moveFormSeDynBuilderField = moveFormSeDynBuilderField;
 
 function removeFormSeDynBuilderField(idx) {
-    if (!formSeDynBuilderDraft) return;
+    if (!formSeDynBuilderDraft || !formSeDynBuilderDraft.fields[idx]) return;
     syncFormSeDynBuilderFromDom();
-    formSeDynBuilderDraft.fields.splice(idx, 1);
-    renderFormSeDynamicBuilderModal();
+    const fieldLabel = String(formSeDynBuilderDraft.fields[idx]?.label || '').trim() || `Item #${idx + 1}`;
+    const performRemove = () => {
+        if (!formSeDynBuilderDraft || !formSeDynBuilderDraft.fields[idx]) return;
+        formSeDynBuilderDraft.fields.splice(idx, 1);
+        renderFormSeDynamicBuilderModal();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Hapus Pertanyaan?',
+            message: `Hapus "${fieldLabel}" dari daftar pertanyaan form ini?`,
+            confirmLabel: 'Ya, Hapus',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performRemove
+        });
+    } else if (window.confirm(`Hapus "${fieldLabel}" dari daftar pertanyaan form ini?`)) {
+        performRemove();
+    }
 }
 window.removeFormSeDynBuilderField = removeFormSeDynBuilderField;
 
@@ -543,12 +592,30 @@ function removeFormSeDynFieldOption(idx, optIdx) {
         if (typeof showToast === 'function') showToast('Minimal harus ada 2 pilihan jawaban.', 'info');
         return;
     }
-    f.options.splice(optIdx, 1);
-    if (formSeDynBuilderDraft.form_type === 'soal') {
-        if (f.correct_index === optIdx) f.correct_index = 0;
-        else if (f.correct_index > optIdx) f.correct_index--;
+    const optLabel = String(f.options[optIdx] || `Pilihan ${optIdx + 1}`);
+    const performRemoveOpt = () => {
+        if (!formSeDynBuilderDraft || !formSeDynBuilderDraft.fields[idx]) return;
+        const fld = formSeDynBuilderDraft.fields[idx];
+        if (!Array.isArray(fld.options) || fld.options.length <= 2) return;
+        fld.options.splice(optIdx, 1);
+        if (formSeDynBuilderDraft.form_type === 'soal') {
+            if (fld.correct_index === optIdx) fld.correct_index = 0;
+            else if (fld.correct_index > optIdx) fld.correct_index--;
+        }
+        renderFormSeDynamicBuilderModal();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Hapus Pilihan Jawaban?',
+            message: `Hapus pilihan "${optLabel}" dari pertanyaan ini?`,
+            confirmLabel: 'Ya, Hapus',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performRemoveOpt
+        });
+    } else if (window.confirm(`Hapus pilihan "${optLabel}" dari pertanyaan ini?`)) {
+        performRemoveOpt();
     }
-    renderFormSeDynamicBuilderModal();
 }
 window.removeFormSeDynFieldOption = removeFormSeDynFieldOption;
 

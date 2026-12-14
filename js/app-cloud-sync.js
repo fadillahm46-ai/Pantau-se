@@ -2319,8 +2319,9 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
             if (!r) return;
             const row = buildOpsLtWtSupabaseRow(r, idx);
             if (!row.dedup_key) return;
-            // Jika mode replace_all memiliki 2 baris tanpa No ID dengan timestamp+unit identik, beri akhiran unik agar tidak hilang/error 21000
-            if (replaceAll && usedKeys.has(row.dedup_key)) {
+            // Hanya tambahkan akhiran unik bila baris tidak memiliki No ID agar event dengan No ID sama tidak terduplikasi
+            const hasNoId = Boolean(String(r.noId || '').trim() && String(r.noId || '').trim() !== '-');
+            if (replaceAll && !hasNoId && usedKeys.has(row.dedup_key)) {
                 let seq = 2;
                 let candidate = `${row.dedup_key}#${seq}`;
                 while (usedKeys.has(candidate)) {
@@ -3609,7 +3610,8 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     opt: r.opt || '', mp1: r.mp_1 || '', mp2: r.mp_2 || '',
                     sourceSheet: r.source_sheet || ''
                 }));
-                opsLtWtState = isDelta ? mergeArrayByKey(opsLtWtState, mapped, x => x.id, true) : mapped;
+                const mergedLtWt = isDelta ? mergeArrayByKey(opsLtWtState, mapped, x => x.id, true) : mapped;
+                opsLtWtState = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(mergedLtWt) : mergedLtWt;
                 window.opsLtWtState = opsLtWtState;
                 if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
                 if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
@@ -5695,17 +5697,13 @@ async function pushCurrentStateToSupabase(showFeedback = true) {
         await pushRosterPicToSupabase();
 
         if (typeof opsLtWtState !== 'undefined' && opsLtWtState.length) {
-            await supabaseUpsert('operasional_lt_wt', opsLtWtState.map((r, i) => ({
-                dedup_key: `${r.noId || i}|${r.tglAction || ''}|${r.noUnit || ''}|${r.jenisJob || ''}`,
-                no_id: r.noId || '', timestamp_raw: r.timestamp || '', jenis_job: r.jenisJob || '',
-                plan: r.plan || '', waktu: r.waktu || '', shift: r.shift || '',
-                type_unit: r.typeUnit || '', no_unit: r.noUnit || '', cluster: r.cluster || '',
-                lokasi: r.lokasi || '', hm_start: r.hmStart || '', hm_end: r.hmEnd || '',
-                tgl_action: r.tglAction || '', start_time: r.start || '', end_time: r.end || '',
-                durasi: r.durasi || '', status: r.status || '', temuan_kendala: r.temuanKendala || '',
-                armada: r.armada || '', opt: r.opt || '', mp_1: r.mp1 || '', mp_2: r.mp2 || '',
-                source_sheet: r.sourceSheet || ''
-            })), 'dedup_key');
+            const ltWtPayload = dedupSupabaseRowsByKey(
+                opsLtWtState.map((r, i) => buildOpsLtWtSupabaseRow(r, i)),
+                'dedup_key'
+            );
+            if (ltWtPayload.length) {
+                await supabaseUpsert('operasional_lt_wt', ltWtPayload, 'dedup_key');
+            }
         }
 
         if (typeof opsLiftingState !== 'undefined' && opsLiftingState.length) {

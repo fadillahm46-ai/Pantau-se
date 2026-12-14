@@ -897,6 +897,13 @@ function openP2hConfirmDialog(opts = {}) {
         const confirmLabel = String(opts.confirmLabel || 'Hapus');
         const cancelLabel = String(opts.cancelLabel || 'Batal');
         const iconClass = String(opts.iconClass || 'fa-trash');
+        const isDanger = opts.danger !== false;
+        const iconBadgeStyle = isDanger
+            ? 'background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.28);color:#EF4444;'
+            : 'background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.28);color:#10B981;';
+        const okBtnStyle = isDanger
+            ? 'background:linear-gradient(135deg,#DC2626 0%,#B91C1C 100%);border:1px solid rgba(248,113,113,0.45);box-shadow:0 6px 16px rgba(220,38,38,0.28);'
+            : 'background:linear-gradient(135deg,#0D9488 0%,#0F766E 100%);border:1px solid rgba(45,212,191,0.45);box-shadow:0 6px 16px rgba(13,148,136,0.28);';
         const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
 
         const overlay = document.createElement('div');
@@ -920,7 +927,7 @@ function openP2hConfirmDialog(opts = {}) {
         overlay.innerHTML = `
             <div role="dialog" aria-modal="true" class="w-full max-w-[340px] rounded-2xl p-5 shadow-2xl" style="background:${cardBg};border:1px solid ${cardBorder};">
                 <div class="flex flex-col items-center text-center">
-                    <div class="w-11 h-11 rounded-full flex items-center justify-center mb-3" style="background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.28);color:#EF4444;">
+                    <div class="w-11 h-11 rounded-full flex items-center justify-center mb-3" style="${iconBadgeStyle}">
                         <i class="fa-solid ${escapeHtml(iconClass)} text-base"></i>
                     </div>
                     <h3 class="text-[15px] font-bold leading-snug" style="color:${titleColor};">${escapeHtml(title)}</h3>
@@ -929,7 +936,7 @@ function openP2hConfirmDialog(opts = {}) {
                 </div>
                 <div class="grid grid-cols-2 gap-2.5 mt-5">
                     <button type="button" data-p2h-confirm="cancel" class="py-2.5 px-3 rounded-xl text-[12.5px] font-semibold transition active:scale-[0.98]" style="background:${cancelBg};border:1px solid ${cancelBorder};color:${cancelColor};">${escapeHtml(cancelLabel)}</button>
-                    <button type="button" data-p2h-confirm="ok" class="py-2.5 px-3 rounded-xl text-[12.5px] font-bold text-white transition active:scale-[0.98]" style="background:linear-gradient(135deg,#DC2626 0%,#B91C1C 100%);border:1px solid rgba(248,113,113,0.45);box-shadow:0 6px 16px rgba(220,38,38,0.28);">${escapeHtml(confirmLabel)}</button>
+                    <button type="button" data-p2h-confirm="ok" class="py-2.5 px-3 rounded-xl text-[12.5px] font-bold text-white transition active:scale-[0.98]" style="${okBtnStyle}">${escapeHtml(confirmLabel)}</button>
                 </div>
             </div>
         `;
@@ -1938,6 +1945,15 @@ async function approveP2hRecordByGl(recordId) {
         if (typeof showToast === 'function') showToast('P2H ini ditujukan ke Group Leader lain.', 'warning');
         return;
     }
+    const confirmed = await openP2hConfirmDialog({
+        title: 'Approve P2H?',
+        message: `Setujui dan pindahkan P2H unit ${rec.unitCode} (${rec.operatorNama}) ke daftar Approved?`,
+        confirmLabel: 'Ya, Approve',
+        cancelLabel: 'Batal',
+        iconClass: 'fa-check',
+        danger: false
+    });
+    if (!confirmed) return;
 
     const actor = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
     const approverName = String(actor?.nama || rec.glNama || 'Group Leader').trim();
@@ -2155,36 +2171,40 @@ function renderUtilitasP2hRowsOnly() {
             const isRejected = rec.approvalStatus === 'REJECTED';
             const idSafe = escapeJsString(rec.id);
             const readyBadge = rec.readinessStatus === 'TIDAK SIAP OPERASI'
-                ? '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-red-50 text-red-700 border border-red-200">Tidak Siap</span>'
+                ? '<span class="text-[11px] font-bold text-red-600">Tidak Siap</span>'
                 : (rec.readinessStatus === 'SIAP OPERASI BERSYARAT'
-                    ? '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Bersyarat</span>'
-                    : '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Siap Operasi</span>');
+                    ? '<span class="text-[11px] font-bold text-amber-600">Bersyarat</span>'
+                    : '<span class="text-[11px] font-bold text-emerald-600">Siap Operasi</span>');
             const approvalBadge = isApproved
-                ? '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">Full Approved</span>'
+                ? '<span class="text-[11px] font-bold text-emerald-600">Full Approved</span>'
                 : (isRejected
-                    ? '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-red-100 text-red-700 border border-red-200">Ditolak</span>'
-                    : '<span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Menunggu</span>');
+                    ? '<span class="text-[11px] font-bold text-red-600">Ditolak</span>'
+                    : '<span class="text-[11px] font-bold text-amber-600">Menunggu</span>');
             const glInfoLabel = isApproved
                 ? (rec.approvedBy || rec.glNama || '-')
                 : (rec.glNama || '-');
-            const glMetaText = isApproved
-                ? `Approved: ${escapeHtml(glInfoLabel)}`
-                : `GL: ${escapeHtml(glInfoLabel)}`;
 
             return `
                 <tr class="hover:bg-gray-50/70 transition-colors">
                     <td class="hidden sm:table-cell px-3 py-2.5 font-mono text-[11px] font-semibold text-gray-700 whitespace-nowrap">${escapeHtml(rec.operatorNrp || '-')}</td>
                     <td class="px-3 py-2.5 text-xs font-bold text-gray-800">
                         <div class="leading-snug">${escapeHtml(rec.operatorNama || '-')}</div>
-                        <div class="text-[10px] font-normal text-gray-400 mt-0.5">${escapeHtml(formatP2hDateDisplay(rec.tanggal))} • Shift ${rec.shift === 2 ? 'II' : 'I'}</div>
+                        <div class="sm:hidden text-[10px] font-normal text-gray-400 mt-0.5">${escapeHtml(formatP2hDateDisplay(rec.tanggal))} · Shift ${rec.shift === 2 ? 'II' : 'I'}</div>
+                    </td>
+                    <td class="hidden sm:table-cell px-3 py-2.5 text-xs text-gray-600 whitespace-nowrap">
+                        ${escapeHtml(formatP2hDateDisplay(rec.tanggal))} · Shift ${rec.shift === 2 ? 'II' : 'I'}
                     </td>
                     <td class="px-3 py-2.5 whitespace-nowrap">
-                        <div class="font-mono text-xs font-extrabold text-gray-900">${escapeHtml(rec.unitCode)}</div>
-                        <div class="mt-0.5">${readyBadge}</div>
+                        <div class="inline-flex flex-wrap items-center gap-2">
+                            <span class="font-mono text-xs font-bold text-gray-800">${escapeHtml(rec.unitCode)}</span>
+                            ${readyBadge}
+                        </div>
                     </td>
                     <td class="hidden sm:table-cell px-3 py-2.5 whitespace-nowrap">
-                        <div>${approvalBadge}</div>
-                        <div class="text-[10px] text-gray-400 mt-0.5">${glMetaText}</div>
+                        <div class="inline-flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-semibold text-gray-700">${escapeHtml(glInfoLabel)}</span>
+                            ${approvalBadge}
+                        </div>
                     </td>
                     <td class="px-3 py-2.5 whitespace-nowrap text-right">
                         <div class="inline-flex items-center justify-end gap-1.5">
@@ -2213,7 +2233,7 @@ function renderUtilitasP2hRowsOnly() {
                 </tr>
             `;
         }).join('')
-        : `<tr><td colspan="5" class="py-10 text-center text-xs text-gray-400">${emptyMsg}</td></tr>`;
+        : `<tr><td colspan="6" class="py-10 text-center text-xs text-gray-400">${emptyMsg}</td></tr>`;
 }
 window.renderUtilitasP2hRowsOnly = renderUtilitasP2hRowsOnly;
 
@@ -2259,8 +2279,9 @@ function renderUtilitasP2hTab() {
                         <tr class="bg-gray-50 border-b border-gray-200 text-[10.5px] font-bold uppercase tracking-wider text-gray-500">
                             <th class="hidden sm:table-cell px-3 py-2.5">NRP</th>
                             <th class="px-3 py-2.5">Nama</th>
+                            <th class="hidden sm:table-cell px-3 py-2.5">Tanggal</th>
                             <th class="px-3 py-2.5">Unit</th>
-                            <th class="hidden sm:table-cell px-3 py-2.5">Status / GL</th>
+                            <th class="hidden sm:table-cell px-3 py-2.5">GL / Status</th>
                             <th class="px-3 py-2.5 text-right">Aksi</th>
                         </tr>
                     </thead>

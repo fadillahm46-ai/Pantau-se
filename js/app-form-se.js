@@ -4212,14 +4212,29 @@ async function handleFormSeEvidenceFileChange(inputEl) {
 window.handleFormSeEvidenceFileChange = handleFormSeEvidenceFileChange;
 
 function clearFormSePendingEvidence() {
-    if (_formSeTakeSubmitting) return;
-    _formSePendingEvidence = null;
-    const picker = document.getElementById('form-se-eviden-picker');
-    const prevWrap = document.getElementById('form-se-eviden-preview-wrap');
-    const prevImg = document.getElementById('form-se-eviden-preview-img');
-    if (prevImg) prevImg.src = '';
-    if (prevWrap) prevWrap.classList.add('hidden');
-    if (picker) picker.classList.remove('hidden');
+    if (_formSeTakeSubmitting || !_formSePendingEvidence) return;
+    const performClear = () => {
+        if (_formSeTakeSubmitting) return;
+        _formSePendingEvidence = null;
+        const picker = document.getElementById('form-se-eviden-picker');
+        const prevWrap = document.getElementById('form-se-eviden-preview-wrap');
+        const prevImg = document.getElementById('form-se-eviden-preview-img');
+        if (prevImg) prevImg.src = '';
+        if (prevWrap) prevWrap.classList.add('hidden');
+        if (picker) picker.classList.remove('hidden');
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Hapus Foto Eviden?',
+            message: 'Foto eviden yang dipilih akan dihapus agar Anda bisa memilih foto baru. Lanjutkan?',
+            confirmLabel: 'Ya, Hapus',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performClear
+        });
+    } else if (window.confirm('Hapus foto eviden yang dipilih untuk memilih foto baru?')) {
+        performClear();
+    }
 }
 window.clearFormSePendingEvidence = clearFormSePendingEvidence;
 
@@ -4731,11 +4746,26 @@ window.handleFormSeBuilderPhotoChange = handleFormSeBuilderPhotoChange;
 function removeFormSeBuilderPhoto() {
     if (!formSeBuilderDraft) return;
     syncFormSeBuilderHeaderFromDom();
-    formSeBuilderDraft.pendingPhoto = null;
-    formSeBuilderDraft.removeExistingPhoto = true;
-    renderFormSeBuilderModal();
-    renderFormSeBuilderPickerBody();
-    renderFormSeBuilderItemsList();
+    const performRemove = () => {
+        if (!formSeBuilderDraft) return;
+        formSeBuilderDraft.pendingPhoto = null;
+        formSeBuilderDraft.removeExistingPhoto = true;
+        renderFormSeBuilderModal();
+        renderFormSeBuilderPickerBody();
+        renderFormSeBuilderItemsList();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Hapus Foto Header Form?',
+            message: 'Foto yang terpasang pada form ini akan dihapus. Lanjutkan?',
+            confirmLabel: 'Ya, Hapus',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performRemove
+        });
+    } else if (window.confirm('Hapus foto yang terpasang pada form ini?')) {
+        performRemove();
+    }
 }
 window.removeFormSeBuilderPhoto = removeFormSeBuilderPhoto;
 
@@ -5365,17 +5395,51 @@ window.updateFormSeDraftItemNote = updateFormSeDraftItemNote;
 
 function removeFormSeDraftItem(idx) {
     if (!formSeBuilderDraft || !formSeBuilderDraft.items[idx]) return;
-    formSeBuilderDraft.items.splice(idx, 1);
-    renderFormSeBuilderItemsList();
-    if (formSeBuilderTab === 'manpower') renderFormSeBuilderPickerBody();
+    const target = formSeBuilderDraft.items[idx];
+    const label = target.recipient_nama || target.recipient_nrp || 'penerima ini';
+    const performRemove = () => {
+        if (!formSeBuilderDraft || !formSeBuilderDraft.items[idx]) return;
+        formSeBuilderDraft.items.splice(idx, 1);
+        renderFormSeBuilderItemsList();
+        if (formSeBuilderTab === 'manpower') renderFormSeBuilderPickerBody();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Hapus Penerima dari Daftar?',
+            message: `Hapus "${label}" dari daftar penerima form ini?`,
+            confirmLabel: 'Ya, Hapus',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performRemove
+        });
+    } else if (window.confirm(`Hapus "${label}" dari daftar penerima form ini?`)) {
+        performRemove();
+    }
 }
 window.removeFormSeDraftItem = removeFormSeDraftItem;
 
 function clearUnclaimedFormSeDraftItems() {
     if (!formSeBuilderDraft) return;
-    formSeBuilderDraft.items = formSeBuilderDraft.items.filter(it => it.status === 'sudah');
-    renderFormSeBuilderItemsList();
-    if (formSeBuilderTab === 'manpower') renderFormSeBuilderPickerBody();
+    const unclaimedCount = formSeBuilderDraft.items.filter(it => it.status !== 'sudah').length;
+    if (!unclaimedCount) return;
+    const performClear = () => {
+        if (!formSeBuilderDraft) return;
+        formSeBuilderDraft.items = formSeBuilderDraft.items.filter(it => it.status === 'sudah');
+        renderFormSeBuilderItemsList();
+        if (formSeBuilderTab === 'manpower') renderFormSeBuilderPickerBody();
+    };
+    if (typeof openFormSeConfirmDialog === 'function') {
+        openFormSeConfirmDialog({
+            title: 'Bersihkan Daftar Belum Diambil?',
+            message: `Hapus ${unclaimedCount} penerima yang belum mengambil dari daftar form ini?`,
+            confirmLabel: 'Ya, Bersihkan',
+            cancelLabel: 'Batal',
+            danger: true,
+            onConfirm: performClear
+        });
+    } else if (window.confirm(`Hapus ${unclaimedCount} penerima yang belum mengambil dari daftar form ini?`)) {
+        performClear();
+    }
 }
 window.clearUnclaimedFormSeDraftItems = clearUnclaimedFormSeDraftItems;
 

@@ -566,7 +566,20 @@ function setPunishmentPhotoPreview(target, dataUrl, fileName = '') {
 }
 
 function clearPunishmentPhoto(target) {
-    setPunishmentPhotoPreview(target, '', '');
+    const performClear = () => {
+        setPunishmentPhotoPreview(target, '', '');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Foto Eviden?',
+            message: 'Apakah Anda yakin ingin menghapus foto eviden ini?',
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: performClear
+        });
+    } else if (window.confirm('Apakah Anda yakin ingin menghapus foto eviden ini?')) {
+        performClear();
+    }
 }
 
 function handlePunishmentPhotoFileChange(event, target) {

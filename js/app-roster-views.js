@@ -1872,16 +1872,30 @@ function toggleRosterSalaryCalcAccordion() {
 }
 
 function resetRosterSalaryCalcInputs() {
-    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-    setVal('sal-calc-gapok', '');
-    setVal('sal-calc-other-income', '');
-    setVal('sal-calc-jkn-pct', '1');
-    setVal('sal-calc-jht-pct', '3');
-    setVal('sal-calc-tax-pct', '0');
-    setVal('sal-calc-halo', '');
-    setVal('sal-calc-other', '');
-    try { localStorage.removeItem(getSalaryCalcStorageKey(_activeSalaryCalcCtx.nrp)); } catch (_) { /* abaikan */ }
-    recalcRosterSalaryModal(false);
+    const performReset = () => {
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        setVal('sal-calc-gapok', '');
+        setVal('sal-calc-other-income', '');
+        setVal('sal-calc-jkn-pct', '1');
+        setVal('sal-calc-jht-pct', '3');
+        setVal('sal-calc-tax-pct', '0');
+        setVal('sal-calc-halo', '');
+        setVal('sal-calc-other', '');
+        try { localStorage.removeItem(getSalaryCalcStorageKey(_activeSalaryCalcCtx.nrp)); } catch (_) { /* abaikan */ }
+        recalcRosterSalaryModal(false);
+        if (typeof showToast === 'function') showToast('Input kalkulator gaji telah direset.', 'info');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Reset Kalkulator Gaji?',
+            message: 'Semua isian kalkulator estimasi gaji yang tersimpan akan dikosongkan dan dikembalikan ke nilai default. Lanjutkan?',
+            confirmText: 'Ya, Reset',
+            confirmIcon: 'fa-rotate-left',
+            onConfirm: performReset
+        });
+    } else if (window.confirm('Reset semua isian kalkulator estimasi gaji ke nilai default?')) {
+        performReset();
+    }
 }
 
 function recalcRosterSalaryModal(persist = true) {
@@ -3910,7 +3924,18 @@ function resetRosterDailyTemplate() {
 
     // Jika sedang di editan/simpanan khusus tanggal ini dan punya Format Default kustom -> kembalikan dulu ke Default kustom
     if (hasDailySpecific && hasCustomDefault) {
-        clearDailySpecificAndRender(`${label} dikembalikan ke Format Default tersimpan.`);
+        const performDailyReset = () => clearDailySpecificAndRender(`${label} dikembalikan ke Format Default tersimpan.`);
+        if (typeof openConfirmDeleteModal === 'function') {
+            openConfirmDeleteModal({
+                title: `Reset ${label}?`,
+                message: `Perubahan khusus untuk <strong>${escapeHtml(label)}</strong> pada tanggal dan shift ini akan dihapus dan dikembalikan ke Format Default tersimpan. Lanjutkan?`,
+                confirmText: 'Ya, Reset',
+                confirmIcon: 'fa-rotate-left',
+                onConfirm: performDailyReset
+            });
+        } else if (window.confirm(`Hapus perubahan khusus ${label} pada tanggal/shift ini dan kembalikan ke Format Default tersimpan?`)) {
+            performDailyReset();
+        }
         return;
     }
 
@@ -3944,6 +3969,7 @@ function resetRosterDailyTemplate() {
                 title: `Reset Default ${label}?`,
                 message: `Format Default kustom yang sebelumnya disimpan untuk <strong>${escapeHtml(label)}</strong> akan dihapus dan dikembalikan ke susunan bawaan sistem.`,
                 confirmText: 'Ya, Reset ke Bawaan',
+                confirmIcon: 'fa-rotate-left',
                 onConfirm: performFactoryReset
             });
         } else if (window.confirm(`Hapus Format Default kustom ${label} dan kembalikan ke susunan bawaan sistem?`)) {
@@ -3952,7 +3978,18 @@ function resetRosterDailyTemplate() {
         return;
     }
 
-    clearDailySpecificAndRender(`Template ${label} dikembalikan ke susunan default dari Master Unit & Roster ALL.`);
+    const performTemplateReset = () => clearDailySpecificAndRender(`Template ${label} dikembalikan ke susunan default dari Master Unit & Roster ALL.`);
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: `Reset Template ${label}?`,
+            message: `Template <strong>${escapeHtml(label)}</strong> pada tanggal dan shift ini akan direset dan dikembalikan ke susunan default dari Master Unit & Roster ALL. Lanjutkan?`,
+            confirmText: 'Ya, Reset',
+            confirmIcon: 'fa-rotate-left',
+            onConfirm: performTemplateReset
+        });
+    } else if (window.confirm(`Reset template ${label} ke susunan default dari Master Unit & Roster ALL?`)) {
+        performTemplateReset();
+    }
 }
 
 /* =====================================================================
