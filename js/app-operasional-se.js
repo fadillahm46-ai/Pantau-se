@@ -807,6 +807,7 @@ async function applyPendingOpsLtWtUpload() {
         resetOpsLtWtUploadState();
         if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data LT/WT tersimpan!');
         closeOpsLtWtUploadModal();
+        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         renderOpsLtWtTable();
         if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
         if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
@@ -818,11 +819,25 @@ async function applyPendingOpsLtWtUpload() {
         }
     };
 
-    if (typeof runWithUploadButtonLoading === 'function') {
-        await runWithUploadButtonLoading('btn-apply-ops-ltwt-upload', task, 'Menyimpan ke Supabase...');
-    } else {
-        await task();
+    const runTask = () => {
+        if (typeof runWithUploadButtonLoading === 'function') {
+            return runWithUploadButtonLoading('btn-apply-ops-ltwt-upload', task, 'Menyimpan ke Supabase...');
+        }
+        return task();
+    };
+
+    if (saveMode === 'replace_all' && typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Ganti Seluruh Data LT/WT?',
+            message: `Mode <strong>Ganti Semua</strong> akan menghapus seluruh data Lubetruck / Watertruck lama di aplikasi &amp; Supabase dan menggantinya dengan ${pendingOpsLtWtUpload.length} baris baru. Lanjutkan?`,
+            confirmText: 'Ya, Ganti Semua',
+            confirmIcon: 'fa-triangle-exclamation',
+            danger: true,
+            onConfirm: runTask
+        });
+        return;
     }
+    await runTask();
 }
 
 function downloadSampleOpsLtWtExcel() {
@@ -1167,19 +1182,26 @@ async function applyPendingOpsLiftingUpload() {
         const affectedRows = [];
 
         if (saveMode === 'replace_all') {
-            opsLiftingState = pendingOpsLiftingUpload.map((r, i) => ({
-                ...r,
-                id: `lift-${Date.now()}-${i}`,
-                dedupKey: getOpsLiftingDedupKey(r)
-            }));
+            const liftDedupMap = new Map();
+            pendingOpsLiftingUpload.forEach((r, i) => {
+                const key = getOpsLiftingDedupKey(r);
+                liftDedupMap.set(key, {
+                    ...r,
+                    id: `lift-${Date.now()}-${i}`,
+                    dedupKey: key
+                });
+            });
+            opsLiftingState = Array.from(liftDedupMap.values());
             added = opsLiftingState.length;
             affectedRows.push(...opsLiftingState);
         } else {
             const indexMap = new Map();
             opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
+            const batchDedupMap = new Map();
+            pendingOpsLiftingUpload.forEach(item => batchDedupMap.set(getOpsLiftingDedupKey(item), item));
 
-            pendingOpsLiftingUpload.forEach((item, i) => {
-                const key = getOpsLiftingDedupKey(item);
+            let seq = 0;
+            batchDedupMap.forEach((item, key) => {
                 if (indexMap.has(key)) {
                     if (saveMode === 'append') {
                         skipped++;
@@ -1191,7 +1213,7 @@ async function applyPendingOpsLiftingUpload() {
                         updated++;
                     }
                 } else {
-                    const created = { ...item, id: `lift-${Date.now()}-${i}`, dedupKey: key };
+                    const created = { ...item, id: `lift-${Date.now()}-${seq++}`, dedupKey: key };
                     opsLiftingState.push(created);
                     indexMap.set(key, opsLiftingState.length - 1);
                     affectedRows.push(created);
@@ -1208,16 +1230,17 @@ async function applyPendingOpsLiftingUpload() {
                 { replaceAll: saveMode === 'replace_all' }
             );
             if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                alert('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                showToast('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
             }
         }
 
         resetOpsLiftingUploadState();
         if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Lifting tersimpan!');
         closeOpsLiftingUploadModal();
+        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         renderOpsLiftingTable();
         if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
-        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
 
         if (saveMode === 'replace_all') {
             showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
@@ -1226,11 +1249,25 @@ async function applyPendingOpsLiftingUpload() {
         }
     };
 
-    if (typeof runWithUploadButtonLoading === 'function') {
-        await runWithUploadButtonLoading('btn-apply-ops-lifting-upload', task, 'Menyimpan ke Supabase...');
-    } else {
-        await task();
+    const runTask = () => {
+        if (typeof runWithUploadButtonLoading === 'function') {
+            return runWithUploadButtonLoading('btn-apply-ops-lifting-upload', task, 'Menyimpan ke Supabase...');
+        }
+        return task();
+    };
+
+    if (saveMode === 'replace_all' && typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Ganti Seluruh Data Lifting?',
+            message: `Mode <strong>Ganti Semua</strong> akan menghapus seluruh data Work Order Lifting lama di aplikasi &amp; Supabase dan menggantinya dengan ${pendingOpsLiftingUpload.length} baris baru. Lanjutkan?`,
+            confirmText: 'Ya, Ganti Semua',
+            confirmIcon: 'fa-triangle-exclamation',
+            danger: true,
+            onConfirm: runTask
+        });
+        return;
     }
+    await runTask();
 }
 
 function downloadSampleOpsLiftingExcel() {

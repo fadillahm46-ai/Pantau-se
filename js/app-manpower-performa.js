@@ -3048,8 +3048,9 @@ async function applyPendingAtrUpload() {
         if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data ATR tersimpan!');
         resetAtrUploadState();
         closeAtrUploadModal();
+        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         renderPerformaManpower();
-        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
         switchAtrSubView(mode === 'weekly' ? 'weekly' : 'monthly');
         showToast(formatUploadResultToast(mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
     };
@@ -3425,7 +3426,7 @@ function downloadAbsensiMonthlyExcel() {
         ws[ref].s = styleObj;
     };
 
-    // Styling Header (baris 0) — seragam bersih seperti tabel web
+    // Styling Header (baris 0) · seragam bersih seperti tabel web
     for (let c = 0; c < totalCols; c++) {
         const isLeft = c === 2 || c === 3;
         setStyledCell(0, c, {
@@ -3436,7 +3437,7 @@ function downloadAbsensiMonthlyExcel() {
         });
     }
 
-    // Styling Baris Data (baris 1..N) — absensi benar HITAM, hanya Telat & NC saja yang MERAH
+    // Styling Baris Data (baris 1..N) · absensi benar HITAM, hanya Telat & NC saja yang MERAH
     for (let i = 0; i < dataRows.length; i++) {
         const rIdx = i + 1;
         const rowFillHex = i % 2 === 1 ? 'F9FAFB' : 'FFFFFF';
@@ -3605,7 +3606,7 @@ function evaluateAbsensiByShiftAndTime(shiftCode, cekinStr) {
     const totalSeconds = (parts[0] * 3600) + (parts[1] * 60) + parts[2];
 
     if (shift === 'S1') {
-        // Shift 1: toleransi maksimal 06:15:00 — di atas 06:15:00 (06:15:01+) dihitung Telat Absensi
+        // Shift 1: toleransi maksimal 06:15:00 · di atas 06:15:00 (06:15:01+) dihitung Telat Absensi
         const limitS1 = (6 * 3600) + (15 * 60);
         return {
             shift,
@@ -3614,7 +3615,7 @@ function evaluateAbsensiByShiftAndTime(shiftCode, cekinStr) {
         };
     }
 
-    // Shift 2: toleransi maksimal 18:15:00 — di atas 18:15:00 (atau lewat tengah malam < 06:00) dihitung Telat Absensi
+    // Shift 2: toleransi maksimal 18:15:00 · di atas 18:15:00 (atau lewat tengah malam < 06:00) dihitung Telat Absensi
     const limitS2 = (18 * 3600) + (15 * 60);
     const isLateS2 = totalSeconds > limitS2 || totalSeconds < (6 * 3600);
     return {
@@ -5187,7 +5188,16 @@ function editManpowerDocExpiry(docKey) {
     });
 }
 
+function isManpowerModalAdmin() {
+    return typeof getActiveUserProfile === 'function' && getActiveUserProfile().type === 'admin';
+}
+
 function switchManpowerDetailTab(tab) {
+    const isAdmin = isManpowerModalAdmin();
+    if (tab === 'edit' && !isAdmin) {
+        if (typeof showToast === 'function') showToast('Hanya Admin yang dapat mengubah data manpower.', 'warning');
+        tab = 'detail';
+    }
     const detailPanel = document.getElementById('manpower-detail-panel');
     const formEl = document.getElementById('form-manpower');
     const excelEl = document.getElementById('manpower-excel-panel');
@@ -5198,6 +5208,7 @@ function switchManpowerDetailTab(tab) {
     const inactiveCls = 'py-1.5 px-3 rounded-lg text-xs font-semibold text-gray-600 hover:text-gray-900 transition-all flex items-center justify-center gap-1.5 focus:outline-none';
 
     if (excelEl) { excelEl.classList.add('hidden'); excelEl.classList.remove('flex'); }
+    if (btnEdit) btnEdit.classList.toggle('hidden', !isAdmin);
 
     if (tab === 'edit') {
         if (detailPanel) { detailPanel.classList.add('hidden'); detailPanel.classList.remove('flex'); }
@@ -5218,6 +5229,7 @@ function switchManpowerDetailTab(tab) {
 function openManpowerDetailModal(id, initialTab = 'detail') {
     const mp = manpowerState.find(m => Number(m.id) === Number(id));
     if (!mp) return;
+    const isAdmin = isManpowerModalAdmin();
 
     activeManpowerDetailId = Number(mp.id);
     activeManpowerDetailDocKey = null;
@@ -5234,7 +5246,8 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     setManpowerSelectValueSmart('mp-domisili', mp.domisili || 'Mess');
     setVal('mp-kontak', mp.kontak);
     setVal('mp-email', mp.email);
-    setVal('mp-password', (mp.password || '').trim() || mp.nrp || '');
+    // Hanya Admin yang boleh melihat/mengisi field password manpower lain
+    setVal('mp-password', isAdmin ? ((mp.password || '').trim() || mp.nrp || '') : '');
     const pwdInput = document.getElementById('mp-password');
     const pwdIcon = document.getElementById('mp-password-toggle-icon');
     if (pwdInput) pwdInput.type = 'password';
@@ -5275,14 +5288,20 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
 
     if (headerDefault) { headerDefault.classList.add('hidden'); headerDefault.classList.remove('flex'); }
     if (headerProfile) { headerProfile.classList.remove('hidden'); headerProfile.classList.add('flex'); }
-    if (detailTabSwitcher) { detailTabSwitcher.classList.remove('hidden'); detailTabSwitcher.classList.add('flex'); }
+    if (detailTabSwitcher) {
+        detailTabSwitcher.classList.toggle('hidden', !isAdmin);
+        detailTabSwitcher.classList.toggle('flex', isAdmin);
+    }
     if (switcher) switcher.classList.add('hidden');
-    if (delBtn) { delBtn.classList.remove('hidden'); delBtn.classList.add('inline-flex'); }
+    if (delBtn) {
+        delBtn.classList.toggle('hidden', !isAdmin);
+        delBtn.classList.toggle('inline-flex', isAdmin);
+    }
     if (submitTxt) submitTxt.textContent = 'Simpan Perubahan';
 
     updateDocumentFieldsByRole();
     renderManpowerDetailPanel(mp);
-    switchManpowerDetailTab(initialTab === 'edit' ? 'edit' : 'detail');
+    switchManpowerDetailTab((isAdmin && initialTab === 'edit') ? 'edit' : 'detail');
 
     const modal = document.getElementById('modal-manpower');
     if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
@@ -5327,6 +5346,10 @@ function autoFillMcuUlangFromAwal() {
 
 function handleManpowerSubmit(event) {
     event.preventDefault();
+    if (!isManpowerModalAdmin()) {
+        showToast('Hanya Admin yang dapat mengubah atau menambahkan data manpower.', 'error');
+        return;
+    }
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('mp-edit-id');
     const nrp = getVal('mp-nrp');
@@ -5375,12 +5398,21 @@ function handleManpowerSubmit(event) {
     if (editId) {
         const idx = manpowerState.findIndex(m => Number(m.id) === Number(editId));
         if (idx !== -1) {
+            const oldNrp = String(manpowerState[idx].nrp || '').trim();
+            const duplicateOther = manpowerState.find((m, i) => i !== idx && String(m.nrp || '').trim().toLowerCase() === nrp.toLowerCase());
+            if (duplicateOther) {
+                showToast(`NRP ${nrp} sudah digunakan oleh ${duplicateOther.nama || 'personil lain'}.`, 'error');
+                return;
+            }
             manpowerState[idx] = {
                 ...manpowerState[idx],
                 ...payload,
                 docs: { ...(manpowerState[idx].docs || {}), ...payload.docs }
             };
             if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([manpowerState[idx]]);
+            if (oldNrp && oldNrp.toLowerCase() !== nrp.toLowerCase() && typeof deleteManpowerRowsFromSupabase === 'function') {
+                deleteManpowerRowsFromSupabase([oldNrp]);
+            }
             if (typeof autoClearUpdatedPermitSubmissions === 'function') {
                 autoClearUpdatedPermitSubmissions([manpowerState[idx]]);
             }
@@ -5390,6 +5422,11 @@ function handleManpowerSubmit(event) {
         else renderManpowerTable();
         showToast(`Data & exp dokumen ${nama} (${nrp}) berhasil diperbarui.`, 'success');
     } else {
+        const dupNew = manpowerState.find(m => String(m.nrp || '').trim().toLowerCase() === nrp.toLowerCase());
+        if (dupNew) {
+            showToast(`NRP ${nrp} sudah terdaftar atas nama ${dupNew.nama || '-'}.`, 'error');
+            return;
+        }
         const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
         const created = { id: nextId, atr: 100.0, ...payload };
         manpowerState.push(created);
@@ -5402,6 +5439,10 @@ function handleManpowerSubmit(event) {
 }
 
 function deleteManpowerFromModal() {
+    if (!isManpowerModalAdmin()) {
+        showToast('Hanya Admin yang dapat menghapus data manpower.', 'error');
+        return;
+    }
     const editId = document.getElementById('mp-edit-id')?.value;
     const mp = manpowerState.find(m => Number(m.id) === Number(editId));
     if (!mp) return;
@@ -5604,9 +5645,13 @@ function handleManpowerExcelFileChange(event) {
 
 async function handleManpowerExcelImport() {
     if (!pendingExcelManpower.length) return;
+    if (!isManpowerModalAdmin()) {
+        showToast('Hanya Admin yang dapat mengimpor Data Manpower.', 'error');
+        return;
+    }
     const saveMode = document.getElementById('mp-excel-save-mode')?.value || 'overwrite';
 
-    const task = async () => {
+    const executeImport = async () => {
         let added = 0;
         let updated = 0;
         let skipped = 0;
@@ -5682,29 +5727,32 @@ async function handleManpowerExcelImport() {
                 }
             }
         } else {
+            const mutatedNrps = new Set();
             rowsToImport.forEach(item => {
-                const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === item.nrp.toLowerCase());
+                const normNrp = String(item.nrp || '').trim().toLowerCase();
+                const existingIdx = manpowerState.findIndex(m => String(m.nrp).trim().toLowerCase() === normNrp);
                 if (existingIdx !== -1) {
                     if (saveMode === 'append') {
                         skipped++;
                         return;
                     }
                     manpowerState[existingIdx] = mergeManpowerOverwrite(manpowerState[existingIdx], item);
+                    mutatedNrps.add(normNrp);
                     updated++;
                 } else {
                     const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
                     manpowerState.push({ id: nextId, atr: 100.0, ...item });
+                    if (normNrp) mutatedNrps.add(normNrp);
                     added++;
                 }
             });
 
-            const importedNrps = new Set(rowsToImport.map(i => String(i.nrp || '').trim().toLowerCase()));
-            if (typeof pushManpowerRowsToSupabase === 'function') {
-                const affected = manpowerState.filter(m => importedNrps.has(String(m.nrp || '').trim().toLowerCase()));
+            if (typeof pushManpowerRowsToSupabase === 'function' && mutatedNrps.size > 0) {
+                const affected = manpowerState.filter(m => mutatedNrps.has(String(m.nrp || '').trim().toLowerCase()));
                 if (affected.length) {
                     const ok = await pushManpowerRowsToSupabase(affected);
                     if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                        alert('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                        showToast('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
                     }
                 }
             }
@@ -5717,14 +5765,32 @@ async function handleManpowerExcelImport() {
         closeManpowerModal();
         if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
         else renderManpowerTable();
-        showToast(formatUploadResultToast('Data Manpower', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        if (saveMode === 'replace_all') {
+            showToast(`Data Manpower diganti penuh (${added} baru, ${updated} diperbarui, ${removedNrps.length} NRP lama dihapus).`, 'success');
+        } else {
+            showToast(formatUploadResultToast('Data Manpower', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+        }
     };
 
-    if (typeof runWithUploadButtonLoading === 'function') {
-        await runWithUploadButtonLoading('btn-import-excel', task, 'Menyimpan ke Supabase...');
-    } else {
-        await task();
+    const runImport = () => {
+        if (typeof runWithUploadButtonLoading === 'function') {
+            return runWithUploadButtonLoading('btn-import-excel', executeImport, 'Menyimpan ke Supabase...');
+        }
+        return executeImport();
+    };
+
+    if (saveMode === 'replace_all' && typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Ganti Seluruh Data Manpower?',
+            message: `Mode <strong>Ganti Semua</strong> akan menghapus NRP lama yang tidak ada di file Excel (${pendingExcelManpower.length} baris impor) dari aplikasi &amp; Supabase. Lanjutkan?`,
+            confirmText: 'Ya, Ganti Semua',
+            confirmIcon: 'fa-triangle-exclamation',
+            danger: true,
+            onConfirm: runImport
+        });
+        return;
     }
+    await runImport();
 }
 
 // Pasang tombol Download Absensi sejak awal agar ikut terbungkus rapi di toolbar desktop & mobile

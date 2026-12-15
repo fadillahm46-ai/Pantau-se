@@ -330,9 +330,12 @@ CREATE TABLE IF NOT EXISTS public.hm_ua_daily (
     hm_stop     NUMERIC(12,2),
     hm_diff     NUMERIC(10,2),
     hm_aktual   NUMERIC(12,2),
+    status_note TEXT DEFAULT '',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.hm_ua_daily ADD COLUMN IF NOT EXISTS status_note TEXT DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_hmua_daily_tgl  ON public.hm_ua_daily (tanggal);
 CREATE INDEX IF NOT EXISTS idx_hmua_daily_unit ON public.hm_ua_daily (unit_key);
@@ -990,3 +993,5 @@ SELECT cron.schedule(
     $$
 );
 */
+
+NOTIFY pgrst, 'reload schema';

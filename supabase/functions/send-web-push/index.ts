@@ -120,34 +120,41 @@ async function sendToSubscriptions(
   let failed = 0;
   const expiredEndpoints: string[] = [];
   const bodyStr = JSON.stringify(payload);
+  const CONCURRENCY = 10;
 
-  await Promise.all(
-    subs.map(async (sub) => {
-      try {
-        await webpush.sendNotification(
-          {
-            endpoint: sub.endpoint,
-            keys: { p256dh: sub.p256dh, auth: sub.auth }
-          },
-          bodyStr,
-          { TTL: 86400, urgency: 'high' }
-        );
-        sent++;
-      } catch (err: unknown) {
-        failed++;
-        const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);
-        if (statusCode === 404 || statusCode === 410) {
-          expiredEndpoints.push(sub.endpoint);
+  for (let i = 0; i < subs.length; i += CONCURRENCY) {
+    const chunk = subs.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh, auth: sub.auth }
+            },
+            bodyStr,
+            { TTL: 86400, urgency: 'high' }
+          );
+          sent++;
+        } catch (err: unknown) {
+          failed++;
+          const statusCode = Number((err as { statusCode?: number })?.statusCode || 0);
+          if (statusCode === 404 || statusCode === 410) {
+            expiredEndpoints.push(sub.endpoint);
+          }
         }
-      }
-    })
-  );
+      })
+    );
+  }
 
   if (expiredEndpoints.length > 0) {
-    await supabase
+    const { error: deactErr } = await supabase
       .from('push_subscriptions')
       .update({ is_active: false })
       .in('endpoint', expiredEndpoints);
+    if (deactErr) {
+      console.warn('Gagal menonaktifkan push_subscriptions kadaluarsa:', deactErr.message);
+    }
   }
   return { sent, failed, deactivated: expiredEndpoints.length };
 }
@@ -159,14 +166,18 @@ Deno.serve(async (req) => {
 
   try {
     const webhookSecret = Deno.env.get('PUSH_WEBHOOK_SECRET') || '';
-    if (webhookSecret) {
-      const provided = req.headers.get('x-push-secret') || '';
-      if (provided !== webhookSecret) {
-        return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
-          status: 401,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
-        });
-      }
+    if (!webhookSecret) {
+      return new Response(JSON.stringify({ ok: false, error: 'PUSH_WEBHOOK_SECRET belum dikonfigurasi' }), {
+        status: 500,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
+      });
+    }
+    const provided = req.headers.get('x-push-secret') || '';
+    if (provided !== webhookSecret) {
+      return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' }
+      });
     }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
@@ -259,18 +270,45 @@ Deno.serve(async (req) => {
     // =========================================================================
     const todayWita = getTodayWitaIso();
 
-    const [subsRes, mpRes, permitRes, logRes] = await Promise.all([
-      supabase.from('push_subscriptions').select('id, endpoint, nrp, p256dh, auth').eq('is_active', true),
-      supabase.from('manpower').select('id, nrp, nama, jabatan, mcu_ulang, docs'),
-      supabase.from('pengajuan_permit').select('sub_key, nrp, doc_key, doc_date_at_submit, step'),
-      supabase.from('doc_notif_log').select('notif_key, nrp, doc_key, doc_date, first_sent_at, last_sent_at, sent_10d_at, sent_count')
-    ]);
+    const subsRes = await supabase
+      .from('push_subscriptions')
+      .select('id, endpoint, nrp, p256dh, auth')
+      .eq('is_active', true);
 
     if (subsRes.error) throw subsRes.error;
-    if (mpRes.error) throw mpRes.error;
+    const activeSubs = subsRes.data || [];
+    if (activeSubs.length === 0) {
+      return new Response(
+        JSON.stringify({ ok: true, mode, todayWita, totalSent: 0, totalFailed: 0, note: 'Belum ada perangkat aktif.' }),
+        { headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const activeNrps = Array.from(
+      new Set(activeSubs.map((s) => String(s.nrp || '').trim()).filter(Boolean))
+    );
+
+    const mpRowsAll: Array<Record<string, unknown>> = [];
+    const permitRowsAll: Array<Record<string, unknown>> = [];
+    const logRowsAll: Array<Record<string, unknown>> = [];
+
+    for (let i = 0; i < activeNrps.length; i += 100) {
+      const chunk = activeNrps.slice(i, i + 100);
+      const [mpRes, permitRes, logRes] = await Promise.all([
+        supabase.from('manpower').select('id, nrp, nama, jabatan, mcu_ulang, docs').in('nrp', chunk),
+        supabase.from('pengajuan_permit').select('sub_key, nrp, doc_key, doc_date_at_submit, step').in('nrp', chunk),
+        supabase.from('doc_notif_log').select('notif_key, nrp, doc_key, doc_date, first_sent_at, last_sent_at, sent_10d_at, sent_count').in('nrp', chunk)
+      ]);
+      if (mpRes.error) throw mpRes.error;
+      if (permitRes.error) throw permitRes.error;
+      if (logRes.error) throw logRes.error;
+      if (Array.isArray(mpRes.data)) mpRowsAll.push(...mpRes.data);
+      if (Array.isArray(permitRes.data)) permitRowsAll.push(...permitRes.data);
+      if (Array.isArray(logRes.data)) logRowsAll.push(...logRes.data);
+    }
 
     const subsByNrp = new Map<string, Array<{ id: number; endpoint: string; p256dh: string; auth: string }>>();
-    (subsRes.data || []).forEach((s) => {
+    activeSubs.forEach((s) => {
       const k = String(s.nrp || '').trim().toUpperCase();
       if (!k) return;
       if (!subsByNrp.has(k)) subsByNrp.set(k, []);
@@ -278,7 +316,7 @@ Deno.serve(async (req) => {
     });
 
     const permitByKey = new Map<string, { step: number; doc_date_at_submit: string }>();
-    (permitRes.data || []).forEach((p) => {
+    permitRowsAll.forEach((p) => {
       permitByKey.set(String(p.sub_key || '').trim().toUpperCase(), {
         step: Number(p.step || 1),
         doc_date_at_submit: String(p.doc_date_at_submit || '')
@@ -291,11 +329,11 @@ Deno.serve(async (req) => {
       sent_10d_at: string | null;
       sent_count: number;
     }>();
-    (logRes.data || []).forEach((l) => {
+    logRowsAll.forEach((l) => {
       logByKey.set(String(l.notif_key || '').trim().toUpperCase(), {
-        first_sent_at: l.first_sent_at || null,
-        last_sent_at: l.last_sent_at || null,
-        sent_10d_at: l.sent_10d_at || null,
+        first_sent_at: (l.first_sent_at as string | null) || null,
+        last_sent_at: (l.last_sent_at as string | null) || null,
+        sent_10d_at: (l.sent_10d_at as string | null) || null,
         sent_count: Number(l.sent_count || 0)
       });
     });
@@ -305,7 +343,7 @@ Deno.serve(async (req) => {
     const logUpserts: Array<Record<string, unknown>> = [];
     const nowIso = new Date().toISOString();
 
-    for (const mp of mpRes.data || []) {
+    for (const mp of mpRowsAll) {
       const nrpKey = String(mp.nrp || '').trim().toUpperCase();
       const userSubs = subsByNrp.get(nrpKey);
       if (!userSubs || userSubs.length === 0) continue;

@@ -2294,7 +2294,9 @@ function ensureRosterDailyCloudHydrated(forceRefresh = false) {
 
     let lastWm = '';
     try { lastWm = String(localStorage.getItem(ROSTER_DAILY_WM_KEY) || '').trim(); } catch (_) { lastWm = ''; }
-    const hasLocalSaved = Object.keys(rosterDailyState.savedLogs || {}).length > 0 || Object.keys(rosterDailyState.customDefaults || {}).length > 0;
+    const hasLocalSaved = Object.keys(rosterDailyState.savedLogs || {}).length > 0
+        || Object.keys(rosterDailyState.customDefaults || {}).length > 0
+        || Object.keys(rosterDailyState.savedDailyFormats || {}).length > 0;
     const useDelta = Boolean(lastWm && hasLocalSaved);
     const qs = useDelta
         ? `select=tanggal,shift,format_type,content_text,updated_at&updated_at=gt.${encodeURIComponent(lastWm)}&order=updated_at.asc&limit=150`
@@ -2516,15 +2518,16 @@ function resolveRosterDailyTargetsForRow(row, ymKey, dayNum, roleSlot, formatKey
     }
 
     // 1. Oilman di area Oil Storage / kombinasi unit+bay
+    const isLineUnit = /^(LT|WT|MC|CT|FL|TH|CR)\s*\d+/i.test(rawUnit);
     if (formatKey === 'ltwt' && roleSlot === 'oilman') {
         if (uCompact === 'WSSUPPORT&LT52605' || (uCompact.includes('WSSUPPORT') && uCompact.includes('LT52605'))) {
             return { targets: ['LT52605', 'SP'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         }
         if (uCompact.includes('WORKSHOPWHEEL') || uCompact === 'WSWHEEL') {
-            if (/\bLS0?1\b|BAY\s*1|WHEEL\s*0?1|\bW1\b/.test(lUpper)) {
+            if (!isLineUnit && /\bLS0?1\b|BAY\s*1|WHEEL\s*0?1|\bW1\b/.test(lUpper)) {
                 return { targets: ['W1'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
             }
-            if (/\bLS11\b|BAY\s*5|WHEEL\s*0?2|\bW2\b/.test(lUpper)) {
+            if (!isLineUnit && /\bLS11\b|BAY\s*5|WHEEL\s*0?2|\bW2\b/.test(lUpper)) {
                 return { targets: ['W2'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
             }
             return { targets: ['W1'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
@@ -4133,9 +4136,10 @@ function refreshRosterDailySearch(autoScroll = true) {
         rosterDailyState.activeMatchIndex = 0;
     }
 
-    // Cek kecocokan di 2 tab format lainnya
+    // Cek kecocokan di tab format lain yang diizinkan untuk user aktif
+    const allowedDailyFormats = getAllowedRosterDailyFormats();
     const otherFormatHits = Object.keys(ROSTER_DAILY_FORMAT_META)
-        .filter(k => k !== activeFmt)
+        .filter(k => k !== activeFmt && allowedDailyFormats.includes(k))
         .map(k => {
             const hitList = findRosterDailyMatchesInText(getRosterDailyTextForFormat(k), query);
             return { key: k, label: ROSTER_DAILY_FORMAT_META[k].label, count: hitList.length };

@@ -1019,13 +1019,26 @@ async function saveFormSeDynamicBuilderDraft() {
     if (isSoal) {
         for (let i = 0; i < validFields.length; i++) {
             const q = validFields[i];
-            const cleanOpts = (q.options || []).map(o => String(o || '').trim()).filter(Boolean);
+            const rawOpts = Array.isArray(q.options) ? q.options : [];
+            const prevCorrectRaw = rawOpts[Number(q.correct_index)];
+            const cleanOpts = [];
+            let remappedCorrect = -1;
+            rawOpts.forEach((o, rawIdx) => {
+                const trimmed = String(o || '').trim();
+                if (!trimmed) return;
+                if (rawIdx === Number(q.correct_index)) remappedCorrect = cleanOpts.length;
+                cleanOpts.push(trimmed);
+            });
             if (cleanOpts.length < 2) {
                 if (typeof showToast === 'function') showToast(`Soal ${i + 1} minimal harus memiliki 2 pilihan jawaban yang terisi.`, 'error');
                 return;
             }
+            if (remappedCorrect < 0 && prevCorrectRaw !== undefined) {
+                const matchIdx = cleanOpts.findIndex(opt => opt === String(prevCorrectRaw).trim());
+                remappedCorrect = matchIdx >= 0 ? matchIdx : 0;
+            }
             q.options = cleanOpts;
-            if (q.correct_index < 0 || q.correct_index >= cleanOpts.length) q.correct_index = 0;
+            q.correct_index = (remappedCorrect >= 0 && remappedCorrect < cleanOpts.length) ? remappedCorrect : 0;
         }
     } else {
         for (let i = 0; i < validFields.length; i++) {
@@ -1525,7 +1538,7 @@ async function submitFormSeDynamicResponse(event, formId) {
         respondent_nrp: actor.nrp || '',
         respondent_nama: actor.nama || 'Manpower',
         respondent_jabatan: actor.jabatan || mpMatch?.jabatan || '',
-        respondent_perusahaan: '',
+        respondent_perusahaan: String(mpMatch?.perusahaan || '').trim(),
         answers_json: answers,
         score,
         max_score: maxScore,
@@ -1691,7 +1704,7 @@ function buildFormSeDynAdminDetailParts(formObj) {
                 <div class="w-10 h-10 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center mx-auto">
                     <i class="fa-solid ${q ? 'fa-magnifying-glass' : 'fa-inbox'}"></i>
                 </div>
-                <p class="text-xs font-bold text-gray-700">${q ? `Tidak ada data yang cocok untuk "${formSeDynDetailSearch}"` : (isSoal ? 'Belum ada peserta yang mengerjakan soal ini' : 'Belum ada jawaban yang masuk')}</p>
+                <p class="text-xs font-bold text-gray-700">${q ? `Tidak ada data yang cocok untuk "${escapeHtml(formSeDynDetailSearch)}"` : (isSoal ? 'Belum ada peserta yang mengerjakan soal ini' : 'Belum ada jawaban yang masuk')}</p>
             </div>
         `;
     } else {
@@ -1955,10 +1968,6 @@ function renderFormSeDynamicDetailView(host, formObj, isAdmin, actor) {
             ${mainBodySectionHtml}
         </div>
     `;
-    const nextScrollEl = document.getElementById('fse-dyn-builder-scroll');
-    if (nextScrollEl && prevScrollTop > 0) {
-        nextScrollEl.scrollTop = prevScrollTop;
-    }
 }
 window.renderFormSeDynamicDetailView = renderFormSeDynamicDetailView;
 
@@ -2065,7 +2074,9 @@ function openFormSeDynResponseDetailModal(respId) {
                 <div class="space-y-2">
                     ${fields.map((f, idx) => {
                         const ansText = formatFormSeDynAnswerDisplay(f, ans[f.id], formType);
-                        const isRight = isSoal && Number(ans[f.id]) === Number(f.correct_index);
+                        const rawAns = ans[f.id];
+                        const hasAns = rawAns !== undefined && rawAns !== null && String(rawAns).trim() !== '';
+                        const isRight = isSoal && hasAns && Number(rawAns) === Number(f.correct_index);
                         const keyText = isSoal && f.options[f.correct_index] !== undefined
                             ? `${String.fromCharCode(65 + Number(f.correct_index))}. ${f.options[f.correct_index]}`
                             : '';

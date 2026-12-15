@@ -61,7 +61,9 @@ function applyPasswordOverridesToList(list) {
     if (!Object.keys(overrides).length) return;
     list.forEach((mp) => {
         const key = String(mp?.nrp || '').trim().toLowerCase();
-        if (key && overrides[key]) {
+        const currentPwd = String(mp?.password || '').trim();
+        // Hanya terapkan override lokal bila data belum memiliki password cloud
+        if (key && overrides[key] && !currentPwd) {
             mp.password = overrides[key];
         }
     });
@@ -305,38 +307,26 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
                 domisili: String(r.domisili || 'Mess').trim(),
                 kontak: String(r.kontak || '').trim(),
                 email: String(r.email || '').trim(),
-                password: overridePwd || remotePwd || nrpStr
+                password: remotePwd || overridePwd || nrpStr
             };
         };
 
         try {
-            // 2a. Pencarian langsung berdasarkan NRP (paling cepat & akurat)
-            let remoteRows = await supabaseSelect(
-                'manpower',
-                `${selectCols}&nrp=ilike.${encodeURIComponent(identity)}&limit=1`
-            );
+            // 2a. Pencarian exact berdasarkan NRP tanpa wildcard (* / %)
+            const hasWildcard = /[*%]/.test(identity);
+            let remoteRows = !hasWildcard
+                ? await supabaseSelect('manpower', `${selectCols}&nrp=eq.${encodeURIComponent(identity)}&limit=1`)
+                : [];
 
-            // 2b. Jika tidak cocok exact NRP (mis. input Nama atau Email), cari via filter OR
-            if (!Array.isArray(remoteRows) || remoteRows.length === 0) {
-                const safeVal = identity.replace(/["\\,()]/g, '').trim();
+            // 2b. Jika belum cocok exact case NRP (atau input Nama/Email), cari via filter OR yang disanitasi
+            if (!hasWildcard && (!Array.isArray(remoteRows) || remoteRows.length === 0)) {
+                const safeVal = identity.replace(/["\\,()*%]/g, '').trim();
                 if (safeVal) {
                     const enc = encodeURIComponent(safeVal);
                     remoteRows = await supabaseSelect(
                         'manpower',
-                        `${selectCols}&or=(nrp.ilike.%22${enc}%22,nama.ilike.%22${enc}%22,email.ilike.%22${enc}%22)&limit=1`
+                        `${selectCols}&or=(nrp.eq.${enc},nama.ilike.%22${enc}%22,email.ilike.%22${enc}%22)&limit=1`
                     );
-                }
-            }
-
-            // 2c. Antisipasi spasi ekstra pada data NRP di database (mis. "24001234 ")
-            if (!Array.isArray(remoteRows) || remoteRows.length === 0) {
-                const fuzzyRows = await supabaseSelect(
-                    'manpower',
-                    `${selectCols}&nrp=ilike.${encodeURIComponent(`*${identity}*`)}&limit=5`
-                );
-                if (Array.isArray(fuzzyRows) && fuzzyRows.length > 0) {
-                    const exactTrim = fuzzyRows.find(r => String(r.nrp || '').trim().toLowerCase() === identityLower);
-                    if (exactTrim) remoteRows = [exactTrim];
                 }
             }
 
@@ -598,6 +588,28 @@ function ensurePantauLoginScreenElement() {
 
                         <div class="relative">
                             <input
+                                id="auth-reset-old-pwd"
+                                type="password"
+                                autocomplete="current-password"
+                                enterkeyhint="next"
+                                onkeydown="handlePantauEnterFocusNext(event, 'auth-reset-new-pwd')"
+                                required
+                                placeholder="Password Saat Ini (default = NRP)"
+                                class="w-full pl-4 pr-12 py-3.5 rounded-2xl border border-gray-200 bg-white text-[14px] text-gray-800 placeholder:text-gray-400 focus:outline-none focus:border-[#1B7361] focus:ring-2 focus:ring-[#1B7361]/20 transition-all"
+                            >
+                            <button
+                                type="button"
+                                onclick="togglePantauPwdField('auth-reset-old-pwd', 'auth-reset-old-eye')"
+                                title="Tampilkan / sembunyikan password saat ini"
+                                aria-label="Tampilkan atau sembunyikan password saat ini"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-[#1B7361] hover:bg-teal-50/70 transition-colors"
+                            >
+                                <i id="auth-reset-old-eye" class="fa-regular fa-eye text-[15px]"></i>
+                            </button>
+                        </div>
+
+                        <div class="relative">
+                            <input
                                 id="auth-reset-new-pwd"
                                 type="password"
                                 autocomplete="new-password"
@@ -646,6 +658,7 @@ function ensurePantauLoginScreenElement() {
                         >
                             <span id="auth-reset-save-label">Simpan Password Baru</span>
                         </button>
+                        <p class="text-[11px] text-gray-500 text-center leading-relaxed">Lupa password saat ini? Hubungi Admin SE untuk bantuan reset password.</p>
                     </form>
                 </div>
             </div>
@@ -808,6 +821,10 @@ async function handlePantauVerifyResetNrp(event) {
         setPantauResetError('Harap masukkan NRP Anda terlebih dahulu.');
         return;
     }
+    if (/[*%\s]/.test(rawNrp)) {
+        setPantauResetError('Format NRP tidak valid. Masukkan NRP exact tanpa spasi atau simbol wildcard.');
+        return;
+    }
 
     const btn = document.getElementById('auth-reset-verify-btn');
     const lbl = document.getElementById('auth-reset-verify-label');
@@ -815,13 +832,13 @@ async function handlePantauVerifyResetNrp(event) {
     if (lbl) lbl.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1.5"></i>Mencari NRP...';
 
     try {
-        // Cari HANYA 1 baris manpower yang cocok dengan NRP (Mode Hemat Egress & Log Query)
+        // Cari HANYA 1 baris manpower exact NRP (Mode Hemat Egress & Anti Wildcard Enumeration)
         let matched = null;
         if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseSelect === 'function') {
             try {
                 const remoteRows = await supabaseSelect(
                     'manpower',
-                    `select=id,nrp,nama,jabatan,perusahaan,email&nrp=ilike.${encodeURIComponent(rawNrp)}&limit=1`
+                    `select=id,nrp,nama,jabatan,perusahaan,email,password&nrp=eq.${encodeURIComponent(rawNrp)}&limit=1`
                 );
                 if (Array.isArray(remoteRows) && remoteRows.length > 0) {
                     matched = remoteRows[0];
@@ -841,6 +858,10 @@ async function handlePantauVerifyResetNrp(event) {
             setPantauResetError(`NRP "${rawNrp}" tidak ditemukan di Data Manpower.`);
             return;
         }
+        if (deriveRoleTypeFromJabatan(matched.jabatan) === 'admin') {
+            setPantauResetError('Akun Admin tidak dapat direset dari menu Lupa Password. Hubungi pengelola Admin SE.');
+            return;
+        }
 
         pantauPendingResetMp = matched;
         const nameEl = document.getElementById('auth-reset-mp-name');
@@ -855,16 +876,16 @@ async function handlePantauVerifyResetNrp(event) {
             pwdForm.reset();
         }
         // Reset ikon mata ke default tertutup
-        ['auth-reset-new-pwd', 'auth-reset-confirm-pwd'].forEach((id) => {
+        ['auth-reset-old-pwd', 'auth-reset-new-pwd', 'auth-reset-confirm-pwd'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.type = 'password';
         });
-        ['auth-reset-new-eye', 'auth-reset-confirm-eye'].forEach((id) => {
+        ['auth-reset-old-eye', 'auth-reset-new-eye', 'auth-reset-confirm-eye'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.className = 'fa-regular fa-eye text-[15px]';
         });
 
-        setTimeout(() => document.getElementById('auth-reset-new-pwd')?.focus(), 40);
+        setTimeout(() => document.getElementById('auth-reset-old-pwd')?.focus(), 40);
     } finally {
         if (btn) btn.disabled = false;
         if (lbl) lbl.textContent = 'Lanjutkan';
@@ -880,9 +901,16 @@ async function handlePantauSaveResetPassword(event) {
         return;
     }
 
+    const oldPwd = String(document.getElementById('auth-reset-old-pwd')?.value || '').trim();
     const newPwd = String(document.getElementById('auth-reset-new-pwd')?.value || '').trim();
     const confirmPwd = String(document.getElementById('auth-reset-confirm-pwd')?.value || '').trim();
 
+    const targetNrpCheck = String(pantauPendingResetMp.nrp || '').trim();
+    const expectedOldPwd = String(pantauPendingResetMp.password || targetNrpCheck).trim();
+    if (!oldPwd || oldPwd !== expectedOldPwd) {
+        setPantauResetError('Password saat ini tidak cocok. Jika lupa, hubungi Admin SE.');
+        return;
+    }
     if (!newPwd) {
         setPantauResetError('Password baru tidak boleh kosong.');
         return;
@@ -902,35 +930,35 @@ async function handlePantauSaveResetPassword(event) {
     if (lbl) lbl.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin mr-1.5"></i>Menyimpan...';
 
     try {
-        const targetNrp = String(pantauPendingResetMp.nrp || '').trim();
+        const targetNrp = targetNrpCheck;
         const targetName = String(pantauPendingResetMp.nama || targetNrp).trim();
         const targetLower = targetNrp.toLowerCase();
 
-        // 1. Update di state manpowerState & localStorage override agar permanen
+        // 1. Jika Supabase aktif, perbarui kolom password di public.manpower & pastikan respons ok
+        if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof getPantauSeConfig === 'function') {
+            const cfg = getPantauSeConfig();
+            const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/manpower?nrp=eq.${encodeURIComponent(targetNrp)}`, {
+                method: 'PATCH',
+                headers: {
+                    apikey: cfg.SUPABASE_ANON_KEY,
+                    Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}`,
+                    'Content-Type': 'application/json',
+                    Prefer: 'return=minimal'
+                },
+                body: JSON.stringify({ password: newPwd })
+            });
+            if (!res.ok) {
+                setPantauResetError(`Gagal menyimpan password ke server (HTTP ${res.status}). Silakan coba lagi.`);
+                return;
+            }
+        }
+
+        // 2. Update state lokal & override setelah berhasil
         if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
             const stateMp = manpowerState.find((m) => String(m.nrp || '').trim().toLowerCase() === targetLower);
             if (stateMp) stateMp.password = newPwd;
         }
         savePasswordOverride(targetNrp, newPwd);
-
-        // 2. Jika Supabase aktif, langsung update kolom password di public.manpower
-        if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof getPantauSeConfig === 'function') {
-            try {
-                const cfg = getPantauSeConfig();
-                await fetch(`${cfg.SUPABASE_URL}/rest/v1/manpower?nrp=eq.${encodeURIComponent(targetNrp)}`, {
-                    method: 'PATCH',
-                    headers: {
-                        apikey: cfg.SUPABASE_ANON_KEY,
-                        Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}`,
-                        'Content-Type': 'application/json',
-                        Prefer: 'return=minimal'
-                    },
-                    body: JSON.stringify({ password: newPwd })
-                });
-            } catch (err) {
-                console.warn('Update password ke Supabase gagal (tersimpan lokal):', err);
-            }
-        }
 
         // 3. Refresh tabel Master Data Manpower bila sudah dimuat
         try {

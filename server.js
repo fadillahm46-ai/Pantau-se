@@ -50,12 +50,17 @@ const BLOCKED_BASENAMES = new Set([
   'server.js',
   'code.gs',
   'supabase_schema.sql',
+  'agents.md',
+  'readme.md',
+  '_perf_bench2.html',
+  'pantau se.code-workspace',
   '.env',
   '.env.local',
   '.gitignore'
 ]);
 
-const BLOCKED_EXTENSIONS = new Set(['.sql', '.gs', '.env', '.bak']);
+const BLOCKED_EXTENSIONS = new Set(['.sql', '.gs', '.env', '.bak', '.ts', '.md']);
+const BLOCKED_PREFIXES = ['supabase/', 'docs/', '.vscode/'];
 
 function getContentType(filePath) {
   const base = path.basename(filePath).toLowerCase();
@@ -80,6 +85,8 @@ function getCacheHeader(filePath) {
 
 function isBlockedPath(relPath) {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const normLower = normalized.toLowerCase();
+  if (BLOCKED_PREFIXES.some(pref => normLower.startsWith(pref))) return true;
   const segments = normalized.split('/');
   for (const seg of segments) {
     if (seg.startsWith('.')) return true;
@@ -119,7 +126,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const pathname = decodeURIComponent(parsedUrl.pathname);
+  let pathname = '/';
+  try {
+    pathname = decodeURIComponent(parsedUrl.pathname);
+  } catch (_) {
+    sendError(res, 400, 'Bad Request');
+    return;
+  }
 
   // Health check endpoint
   if (pathname === '/api/health') {

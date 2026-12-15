@@ -2705,7 +2705,14 @@ function switchHmUaSubView(view) {
     const openLabel = document.getElementById('btn-hmua-open-upload-label');
     if (openLabel) openLabel.textContent = `Upload ${getHmUaModeLabel(activeHmUaSubView)}`;
 
+    ensureHmDailyReportSidePanel();
     ensureUaReportSidePanel();
+    const hmReportToggleBtn = document.getElementById('btn-toggle-hm-report');
+    if (hmReportToggleBtn) {
+        const showHmReport = activeHmUaSubView === 'hm';
+        hmReportToggleBtn.classList.toggle('hidden', !showHmReport);
+        hmReportToggleBtn.classList.toggle('inline-flex', showHmReport);
+    }
     const uaReportToggleBtn = document.getElementById('btn-toggle-ua-report');
     if (uaReportToggleBtn) {
         const showUaReport = activeHmUaSubView === 'ua';
@@ -2820,41 +2827,228 @@ function resolveHmOperatorName(nrp, explicitOperator = '') {
     return mp ? mp.nama : cleanNrp;
 }
 
-function computeHmDeviationInfo(hmSs6, hmAktual) {
+function buildHmRosterOperatorMap(dateIso) {
+    const map = new Map();
+    if (typeof rosterState === 'undefined' || !Array.isArray(rosterState) || !rosterState.length) return map;
+
+    const m = String(dateIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return map;
+    const year = parseInt(m[1], 10);
+    const monthIdx = parseInt(m[2], 10) - 1;
+    const dayNum = parseInt(m[3], 10);
+    const ymKey = `${year}-${monthIdx}`;
+
+    const isOpRole = (jab) => {
+        if (typeof isOperatorOrDriverRole === 'function') return isOperatorOrDriverRole(jab);
+        const j = String(jab || '').trim().toLowerCase();
+        if (!j) return false;
+        if (/\b(helper|rigger|oil\s*man|wash)/i.test(j)) return false;
+        return /\b(operator|opt|driver)\b/i.test(j);
+    };
+
+    const grouped = new Map();
+    for (let i = 0; i < rosterState.length; i++) {
+        const row = rosterState[i];
+        if (!row || !isOpRole(row.jabatan)) continue;
+
+        const rawCode = String(row.scheduleByMonth?.[ymKey]?.[dayNum] || '').trim().toUpperCase();
+        if (!rawCode) continue;
+
+        let bucket = '';
+        if (typeof getPersonalRosterDayShiftBucket === 'function') {
+            bucket = getPersonalRosterDayShiftBucket(rawCode);
+        } else if (rawCode.startsWith('D') && !rawCode.startsWith('DISP')) {
+            bucket = 'SHIFT_1';
+        } else if (rawCode.startsWith('N')) {
+            bucket = 'SHIFT_2';
+        }
+        const sh = bucket === 'SHIFT_1' ? 'D' : (bucket === 'SHIFT_2' ? 'N' : '');
+        if (!sh) continue;
+
+        const assign = (typeof getRosterUnitAssignmentForDate === 'function')
+            ? getRosterUnitAssignmentForDate(row, ymKey, dayNum)
+            : {
+                unit: String(row.unit || '').trim() || '-',
+                isSpare: !row.unit || /^(-|spare|standby|cadangan)$/i.test(String(row.unit || '').trim()),
+                priority: 3
+            };
+        if (assign.isSpare || !assign.unit || assign.unit === '-') continue;
+
+        const cleanNameRaw = (typeof stripLegacyTiaSuffix === 'function')
+            ? stripLegacyTiaSuffix(row.nama)
+            : String(row.nama || '').trim();
+        const cleanNama = String(cleanNameRaw || '').trim();
+        const cleanNrp = String(row.nrp || '').trim();
+        if (!cleanNama && (!cleanNrp || cleanNrp === '-')) continue;
+
+        const parts = String(assign.unit).split(/[\/,&]+/).map(s => s.trim()).filter(Boolean);
+        for (let p = 0; p < parts.length; p++) {
+            const normHull = (typeof normalizeHullKey === 'function') ? normalizeHullKey(parts[p]) : normalizeUnitKey(parts[p]);
+            const normPlain = normalizeUnitKey(parts[p]);
+            const unitKeys = normHull && normPlain && normHull !== normPlain ? [normHull, normPlain] : [normHull || normPlain];
+
+            for (let kIdx = 0; kIdx < unitKeys.length; kIdx++) {
+                const uk = unitKeys[kIdx];
+                if (!uk) continue;
+                const mapKey = `${uk}::${sh}`;
+                let arr = grouped.get(mapKey);
+                if (!arr) {
+                    arr = [];
+                    grouped.set(mapKey, arr);
+                }
+                const dupIdx = arr.findIndex(x =>
+                    (cleanNrp && cleanNrp !== '-' && x.nrp === cleanNrp) ||
+                    (cleanNama && x.nama.toUpperCase() === cleanNama.toUpperCase())
+                );
+                if (dupIdx < 0) {
+                    arr.push({
+                        nama: cleanNama || cleanNrp,
+                        nrp: cleanNrp || '-',
+                        priority: Number(assign.priority || 3)
+                    });
+                }
+            }
+        }
+    }
+
+    grouped.forEach((candidates, mapKey) => {
+        candidates.sort((a, b) => a.priority - b.priority);
+        const names = [];
+        const nrps = [];
+        candidates.forEach(c => {
+            if (c.nama && !names.includes(c.nama)) names.push(c.nama);
+            if (c.nrp && c.nrp !== '-' && !nrps.includes(c.nrp)) nrps.push(c.nrp);
+        });
+        if (names.length > 0) {
+            map.set(mapKey, {
+                operator: names.join(' / '),
+                nrp: nrps.length > 0 ? nrps.join(' / ') : '-'
+            });
+        }
+    });
+
+    return map;
+}
+
+function resolveHmRosterOperatorForUnitShift(rosterOpMap, unitCode, shiftCode) {
+    if (!rosterOpMap || !rosterOpMap.size) return null;
+    const sh = String(shiftCode || '').trim().toUpperCase();
+    if (sh !== 'D' && sh !== 'N') return null;
+    const hull = (typeof normalizeHullKey === 'function') ? normalizeHullKey(unitCode) : normalizeUnitKey(unitCode);
+    const plain = normalizeUnitKey(unitCode);
+    return rosterOpMap.get(`${hull}::${sh}`) || (plain !== hull ? rosterOpMap.get(`${plain}::${sh}`) : null) || null;
+}
+
+const PANTAU_HM_STATUS_NOTE_LS_KEY = 'pantau_se_hm_status_note_v1';
+
+function normalizeHmStatusNote(val) {
+    const s = String(val || '').trim().toUpperCase();
+    if (!s) return '';
+    if (s === 'BREAKDOWN' || s === 'BD') return 'BREAKDOWN';
+    if (s === 'SERVICE' || s === 'SVC') return 'SERVICE';
+    return '';
+}
+
+function readLocalHmStatusNoteMap() {
+    try {
+        const raw = localStorage.getItem(PANTAU_HM_STATUS_NOTE_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function getLocalHmStatusNote(recordKey) {
+    const k = String(recordKey || '').trim();
+    if (!k) return '';
+    const map = readLocalHmStatusNoteMap();
+    return normalizeHmStatusNote(map[k] || '');
+}
+
+function writeLocalHmStatusNoteEntry(recordKey, note) {
+    const k = String(recordKey || '').trim();
+    if (!k) return;
+    try {
+        const map = readLocalHmStatusNoteMap();
+        const norm = normalizeHmStatusNote(note);
+        if (norm) map[k] = norm;
+        else delete map[k];
+        localStorage.setItem(PANTAU_HM_STATUS_NOTE_LS_KEY, JSON.stringify(map));
+    } catch (_) { /* ignore */ }
+}
+
+function computeHmDeviationInfo(hmSs6, hmAktual, statusNote = '') {
     const hasSs6 = hmSs6 !== null && hmSs6 !== undefined && hmSs6 !== '' && !isNaN(Number(hmSs6));
     const hasAktual = hmAktual !== null && hmAktual !== undefined && hmAktual !== '' && !isNaN(Number(hmAktual));
+    const normNote = normalizeHmStatusNote(statusNote);
+
+    let deviasi = null;
+    let deviasiHtml = '<span class="font-mono text-gray-400">-</span>';
+    if (hasSs6 && hasAktual) {
+        deviasi = Number((Number(hmAktual) - Number(hmSs6)).toFixed(2));
+        if (Math.abs(deviasi) < 0.005) {
+            deviasi = 0;
+            deviasiHtml = '<span class="font-mono text-emerald-700 font-semibold">0.00</span>';
+        } else {
+            const sign = deviasi > 0 ? '+' : '';
+            deviasiHtml = `<span class="font-mono text-red-600 font-semibold">${sign}${deviasi.toFixed(2)}</span>`;
+        }
+    }
+
+    if (normNote === 'BREAKDOWN') {
+        return {
+            deviasi,
+            statusNote: 'BREAKDOWN',
+            statusKey: 'Breakdown',
+            deviasiHtml,
+            statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-semibold">Breakdown</span>'
+        };
+    }
+    if (normNote === 'SERVICE') {
+        return {
+            deviasi,
+            statusNote: 'SERVICE',
+            statusKey: 'Service',
+            deviasiHtml,
+            statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-700 font-semibold">Service</span>'
+        };
+    }
 
     if (!hasSs6 && !hasAktual) {
         return {
             deviasi: null,
+            statusNote: '',
             statusKey: 'Opt tidak cekin unit dan kirim foto',
-            deviasiHtml: '<span class="font-mono text-gray-400">-</span>',
+            deviasiHtml,
             statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 font-medium">Opt tidak cekin unit dan kirim foto</span>'
         };
     }
     if (!hasSs6) {
         return {
             deviasi: null,
+            statusNote: '',
             statusKey: 'Opt belum Cekin unit',
-            deviasiHtml: '<span class="font-mono text-gray-400">-</span>',
+            deviasiHtml,
             statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Opt belum Cekin unit</span>'
         };
     }
     if (!hasAktual) {
         return {
             deviasi: null,
+            statusNote: '',
             statusKey: 'Opt belum mengirim Foto HM',
-            deviasiHtml: '<span class="font-mono text-gray-400">-</span>',
+            deviasiHtml,
             statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Opt belum mengirim Foto HM</span>'
         };
     }
 
-    const deviasi = Number((Number(hmAktual) - Number(hmSs6)).toFixed(2));
-    if (Math.abs(deviasi) < 0.005) {
+    if (deviasi === 0) {
         return {
             deviasi: 0,
+            statusNote: '',
             statusKey: 'Sesuai',
-            deviasiHtml: '<span class="font-mono text-emerald-700 font-semibold">0.00</span>',
+            deviasiHtml,
             statusHtml: '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-semibold">Sesuai</span>'
         };
     }
@@ -2863,8 +3057,9 @@ function computeHmDeviationInfo(hmSs6, hmAktual) {
     const label = `Selisih (${sign}${deviasi.toFixed(2)} Jam)`;
     return {
         deviasi,
+        statusNote: '',
         statusKey: label,
-        deviasiHtml: `<span class="font-mono text-red-600 font-semibold">${sign}${deviasi.toFixed(2)}</span>`,
+        deviasiHtml,
         statusHtml: `<span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-700 font-semibold">${label}</span>`
     };
 }
@@ -3168,11 +3363,118 @@ function updateHmAktualManual(recordKey, unit, dateIso, shift, rawValue, rowUid)
     }
 
     const rec = hmUaRecordsState[recordKey];
-    const info = computeHmDeviationInfo(rec.hm_start, rec.hm_aktual);
+    const statusNote = normalizeHmStatusNote(rec.status_note || getLocalHmStatusNote(recordKey));
+    const info = computeHmDeviationInfo(rec.hm_start, rec.hm_aktual, statusNote);
     const devEl = document.getElementById(`hm-dev-${rowUid}`);
     const stEl = document.getElementById(`hm-stat-${rowUid}`);
     if (devEl) devEl.innerHTML = info.deviasiHtml;
-    if (stEl) stEl.innerHTML = info.statusHtml;
+    if (stEl) stEl.innerHTML = renderHmStatusDisplayHtml(recordKey, unit, dateIso, shift, rowUid, info);
+    if (typeof refreshHmDailyReportPanelLive === 'function') {
+        refreshHmDailyReportPanelLive(dateIso);
+    }
+}
+
+function renderHmStatusDisplayHtml(recordKey, unit, dateIso, shift, rowUid, devInfo) {
+    const info = devInfo || computeHmDeviationInfo(null, null, '');
+    return `
+        <button
+            type="button"
+            onclick="startEditHmStatusCell('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}')"
+            title="Klik untuk edit status (Breakdown / Service / Otomatis)"
+            class="group inline-flex items-center gap-1.5 rounded-full cursor-pointer hover:opacity-85 transition-opacity focus:outline-none focus:ring-2 focus:ring-teal-500/50"
+        >
+            ${info.statusHtml}
+            <i class="fa-solid fa-pen text-[8.5px] text-gray-400 opacity-0 group-hover:opacity-100 transition-opacity"></i>
+        </button>
+    `;
+}
+
+function startEditHmStatusCell(recordKey, unit, dateIso, shift, rowUid) {
+    const stEl = document.getElementById(`hm-stat-${rowUid}`);
+    if (!stEl) return;
+
+    const rec = hmUaRecordsState[recordKey];
+    const curNote = normalizeHmStatusNote(rec?.status_note || getLocalHmStatusNote(recordKey));
+
+    stEl.innerHTML = `
+        <select
+            id="hm-stat-select-${rowUid}"
+            onchange="commitHmStatusEdit('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}', this.value)"
+            onblur="cancelHmStatusEdit('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}')"
+            onkeydown="if (event.key === 'Escape') { event.preventDefault(); cancelHmStatusEdit('${escapeJsString(recordKey)}', '${escapeJsString(unit)}', '${escapeJsString(dateIso)}', '${escapeJsString(shift)}', '${rowUid}'); }"
+            class="px-2 py-1 rounded-lg border border-teal-400 bg-white text-[10px] font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+        >
+            <option value="" ${curNote === '' ? 'selected' : ''}>Otomatis (Ikuti HM)</option>
+            <option value="BREAKDOWN" ${curNote === 'BREAKDOWN' ? 'selected' : ''}>Breakdown</option>
+            <option value="SERVICE" ${curNote === 'SERVICE' ? 'selected' : ''}>Service</option>
+        </select>
+    `;
+    const selEl = document.getElementById(`hm-stat-select-${rowUid}`);
+    if (selEl) selEl.focus();
+}
+
+function cancelHmStatusEdit(recordKey, unit, dateIso, shift, rowUid) {
+    const stEl = document.getElementById(`hm-stat-${rowUid}`);
+    if (!stEl) return;
+    const selEl = document.getElementById(`hm-stat-select-${rowUid}`);
+    if (selEl && selEl.dataset.committed === '1') return;
+
+    const rec = hmUaRecordsState[recordKey];
+    const statusNote = normalizeHmStatusNote(rec?.status_note || getLocalHmStatusNote(recordKey));
+    const devInfo = computeHmDeviationInfo(rec?.hm_start ?? null, rec?.hm_aktual ?? null, statusNote);
+    stEl.innerHTML = renderHmStatusDisplayHtml(recordKey, unit, dateIso, shift, rowUid, devInfo);
+}
+
+function commitHmStatusEdit(recordKey, unit, dateIso, shift, rowUid, nextNoteRaw) {
+    const selEl = document.getElementById(`hm-stat-select-${rowUid}`);
+    if (selEl) selEl.dataset.committed = '1';
+
+    const nextNote = normalizeHmStatusNote(nextNoteRaw);
+    const existing = hmUaRecordsState[recordKey];
+    if (existing) {
+        existing.status_note = nextNote;
+    } else if (nextNote) {
+        hmUaRecordsState[recordKey] = {
+            unit,
+            date: dateIso,
+            shift: shift || '-',
+            nrp: '-',
+            operator: '',
+            hm_start: null,
+            hm_stop: null,
+            hm_diff: null,
+            hm_aktual: null,
+            status_note: nextNote
+        };
+    }
+
+    writeLocalHmStatusNoteEntry(recordKey, nextNote);
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+
+    const rec = hmUaRecordsState[recordKey];
+    const devInfo = computeHmDeviationInfo(rec?.hm_start ?? null, rec?.hm_aktual ?? null, nextNote);
+    const devEl = document.getElementById(`hm-dev-${rowUid}`);
+    const stEl = document.getElementById(`hm-stat-${rowUid}`);
+    if (devEl) devEl.innerHTML = devInfo.deviasiHtml;
+    if (stEl) stEl.innerHTML = renderHmStatusDisplayHtml(recordKey, unit, dateIso, shift, rowUid, devInfo);
+
+    if (typeof refreshHmDailyReportPanelLive === 'function') {
+        refreshHmDailyReportPanelLive(dateIso);
+    }
+
+    if (rec && typeof pushHmUaDailyToSupabase === 'function') {
+        pushHmUaDailyToSupabase([{ recordKey, ...rec }]).then((ok) => {
+            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof showToast === 'function') {
+                showToast('Peringatan: Status gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
+            }
+        });
+    }
+
+    if (typeof showToast === 'function') {
+        const shiftLbl = shift === 'D' ? 'Shift 1' : (shift === 'N' ? 'Shift 2' : (shift || '-'));
+        const statusLbl = nextNote === 'BREAKDOWN' ? 'Breakdown' : (nextNote === 'SERVICE' ? 'Service' : 'Otomatis');
+        showToast(`Status ${unit} (${shiftLbl}) diubah ke ${statusLbl}.`, 'success');
+    }
 }
 
 function normalizeMasterUnitKategori(rawCat) {
@@ -3258,6 +3560,7 @@ function renderHmUaTables(targetScope = 'all') {
             arr.push([recKey, r]);
         }
     }
+    const hmRosterOpMap = shouldRenderHm ? buildHmRosterOperatorMap(activeDateIso) : new Map();
 
     // Bangun daftar baris untuk tanggal aktif berbasis patokan unit dari komisioningState
     const buildRowsForView = (searchId, shiftId, categoryId, isHmDailyMode = false) => {
@@ -3289,46 +3592,61 @@ function renderHmUaTables(targetScope = 'all') {
 
                 ['D', 'N'].forEach(sh => {
                     const found = byShift.get(sh);
+                    const rosterFallback = resolveHmRosterOperatorForUnitShift(hmRosterOpMap, unit.no_unit, sh);
                     if (found) {
                         const [recKey, rec] = found;
-                        const operator = resolveHmOperatorName(rec.nrp, rec.operator);
+                        const excelOp = resolveHmOperatorName(rec.nrp, rec.operator);
+                        const hasExcelOp = Boolean(excelOp && excelOp !== '-');
+                        const operator = hasExcelOp
+                            ? excelOp
+                            : (rosterFallback ? rosterFallback.operator : '-');
+                        const nrp = hasExcelOp
+                            ? (rec.nrp || '-')
+                            : (rosterFallback ? rosterFallback.nrp : '-');
+                        const operatorSource = hasExcelOp ? 'excel' : (rosterFallback ? 'roster' : 'none');
                         const hmAktual = rec.hm_aktual ?? null;
-                        const devInfo = computeHmDeviationInfo(rec.hm_start, hmAktual);
+                        const statusNote = normalizeHmStatusNote(rec.status_note || getLocalHmStatusNote(recKey));
+                        const devInfo = computeHmDeviationInfo(rec.hm_start, hmAktual, statusNote);
                         result.push({
                             recordKey: recKey,
                             unit: unit.no_unit,
                             model_tipe: unit.model_tipe,
                             operator,
+                            operatorSource,
                             tanggal: rec.date,
                             tanggalText: formatDateID(rec.date),
                             shift: sh,
-                            nrp: rec.nrp || '-',
+                            nrp,
                             hm_start: rec.hm_start,
                             hm_stop: rec.hm_stop,
                             hm_diff: rec.hm_diff,
                             hm_aktual: hmAktual,
+                            status_note: statusNote,
                             deviasi: devInfo.deviasi,
                             status: devInfo.statusKey,
                             devInfo
                         });
                     } else {
                         const shiftKey = `${uKey}::${activeDateIso}::${sh}`;
-                        const devInfo = computeHmDeviationInfo(null, null);
+                        const statusNote = getLocalHmStatusNote(shiftKey);
+                        const devInfo = computeHmDeviationInfo(null, null, statusNote);
                         result.push({
                             recordKey: shiftKey,
                             unit: unit.no_unit,
                             model_tipe: unit.model_tipe,
-                            operator: '-',
+                            operator: rosterFallback ? rosterFallback.operator : '-',
+                            operatorSource: rosterFallback ? 'roster' : 'none',
                             tanggal: activeDateIso,
                             tanggalText: activeDateLabel,
                             shift: sh,
-                            nrp: '-',
+                            nrp: rosterFallback ? rosterFallback.nrp : '-',
                             hm_start: null,
                             hm_stop: null,
                             hm_diff: null,
                             hm_aktual: null,
+                            status_note: statusNote,
                             deviasi: null,
-                            status: '',
+                            status: devInfo.statusKey,
                             devInfo
                         });
                     }
@@ -3402,6 +3720,7 @@ function renderHmUaTables(targetScope = 'all') {
     // 1. Render HM Unit (Unit, Operator, Tgl, Shift, HM Awal SS6, HM Awal Aktual, Deviasi, Status)
     const hmTbody = shouldRenderHm ? document.getElementById('hm-unit-tbody') : null;
     if (hmTbody) {
+        ensureHmDailyReportSidePanel();
         let hmRows = buildRowsForView('hm-unit-search', 'hm-unit-shift-filter', 'hm-unit-category-filter', true);
         if (hmUnitSortState.column && hmUnitSortState.direction !== 'none') {
             const col = hmUnitSortState.column;
@@ -3419,8 +3738,10 @@ function renderHmUaTables(targetScope = 'all') {
         } else {
             hmTbody.innerHTML = hmRows.map((r, idx) => {
                 const rowUid = `hmr-${idx}`;
-                const opSubNrp = (r.nrp && r.nrp !== '-' && r.operator !== r.nrp)
-                    ? `<p class="font-mono text-[9px] text-gray-400 mt-0.5">${escapeHtml(r.nrp)}</p>`
+                const nrpPart = (r.nrp && r.nrp !== '-' && r.operator !== r.nrp) ? escapeHtml(r.nrp) : '';
+                const sourcePart = r.operatorSource === 'roster' ? '<span class="text-teal-600 font-medium">Roster</span>' : '';
+                const opSubMeta = (nrpPart || sourcePart)
+                    ? `<p class="font-mono text-[9px] text-gray-400 mt-0.5 flex items-center gap-1.5">${nrpPart}${nrpPart && sourcePart ? '<span>·</span>' : ''}${sourcePart}</p>`
                     : '';
                 const ss6Display = r.hm_start !== null
                     ? Number(r.hm_start).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -3431,18 +3752,19 @@ function renderHmUaTables(targetScope = 'all') {
                                 <td class="py-3 px-4 font-mono text-gray-800 whitespace-nowrap">${escapeHtml(r.unit)}</td>
                                 <td class="py-3 px-4 whitespace-nowrap">
                                     <p class="text-gray-800">${escapeHtml(r.operator)}</p>
-                                    ${opSubNrp}
+                                    ${opSubMeta}
                                 </td>
                                 <td class="py-3 px-4 text-gray-600 whitespace-nowrap">${escapeHtml(r.tanggalText)}</td>
                                 <td class="py-3 px-4 whitespace-nowrap">${renderShiftBadge(r.shift)}</td>
                                 <td class="py-3 px-4 font-mono ${r.hm_start !== null ? 'text-gray-800' : 'text-gray-400'} whitespace-nowrap">${ss6Display}</td>
                                 <td id="hm-act-cell-${rowUid}" class="py-3 px-4 whitespace-nowrap">${renderHmAktualDisplayHtml(r.recordKey, r.unit, r.tanggal, r.shift, rowUid, r.hm_aktual)}</td>
                                 <td id="hm-dev-${rowUid}" class="py-3 px-4 whitespace-nowrap">${r.devInfo.deviasiHtml}</td>
-                                <td id="hm-stat-${rowUid}" class="py-3 px-4 whitespace-nowrap">${r.devInfo.statusHtml}</td>
+                                <td id="hm-stat-${rowUid}" class="py-3 px-4 whitespace-nowrap">${renderHmStatusDisplayHtml(r.recordKey, r.unit, r.tanggal, r.shift, rowUid, r.devInfo)}</td>
                             </tr>
                         `;
             }).join('');
         }
+        renderHmDailyReportPanel(hmRows, activeDateIso);
     }
 
     // 2. Render UA Unit Daily (Unit, Model/Tipe, Tanggal, Shift 1, Shift 2, Target HM dari Master Data, Deviasi)
@@ -3551,6 +3873,486 @@ function renderHmUaTables(targetScope = 'all') {
         renderUaWeeklyTable();
         renderUaMtdTable();
     }
+}
+
+/* =====================================================================
+ * LAYAR KIRI REPORT HM DAILY (CEKIN UNIT & FOTO HM BELUM LENGKAP)
+ * - Menampilkan unit & nama operator (Excel override / fallback Roster)
+ *   yang belum cekin unit dan/atau belum mengirim foto HM
+ * - Bisa digeser / toggle seperti panel Report UA Unit
+ * ===================================================================== */
+let hmReportPanelOpen = true;
+let hmReportStatusFilter = 'all';
+const hmReportSwipeState = { active: false, startX: 0, moved: false, suppressClick: false };
+
+function ensureHmDailyReportSidePanel() {
+    if (typeof document === 'undefined') return null;
+
+    // 1. Pastikan tombol toggle Report HM tersedia di header bar HM & UA saat tab HM Daily aktif
+    let toggleBtn = document.getElementById('btn-toggle-hm-report');
+    if (!toggleBtn) {
+        const countEl = document.getElementById('hmua-unit-count');
+        const uploadBtn = document.getElementById('btn-hmua-open-upload');
+        const host = countEl?.parentNode || uploadBtn?.parentNode;
+        if (host) {
+            const isHmActive = typeof activeHmUaSubView === 'undefined' || activeHmUaSubView === 'hm';
+            toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.id = 'btn-toggle-hm-report';
+            toggleBtn.setAttribute('onclick', 'toggleHmReportPanel()');
+            toggleBtn.title = 'Tampilkan / Sembunyikan Layar Kanan Cekin & Foto HM';
+            toggleBtn.className = `${isHmActive ? 'inline-flex' : 'hidden'} items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition-colors`;
+            toggleBtn.innerHTML = `
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>Belum Cekin/HM</span>
+                <span id="hm-report-toggle-badge" class="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[9.5px] font-bold">0</span>
+            `;
+            const uaBtn = document.getElementById('btn-toggle-ua-report');
+            if (uaBtn && uaBtn.parentNode === host) host.insertBefore(toggleBtn, uaBtn);
+            else host.appendChild(toggleBtn);
+        }
+    }
+
+    // 2. Ubah #hmua-view-hm menjadi split container KIRI (Tabel HM Daily) + KANAN (Layar Report HM) seperti UA Unit
+    const hmWrap = document.getElementById('hmua-view-hm');
+    if (!hmWrap) return null;
+
+    let drawerWrap = document.getElementById('hm-report-drawer-wrap');
+    if (!drawerWrap) {
+        const isHiddenNow = hmWrap.classList.contains('hidden');
+        hmWrap.className = `${isHiddenNow ? 'hidden' : 'flex'} flex-1 flex-col xl:flex-row gap-3 min-h-0`;
+
+        const leftCard = document.createElement('div');
+        leftCard.id = 'hm-unit-table-card';
+        leftCard.className = 'flex-1 min-w-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden';
+        while (hmWrap.firstChild) {
+            leftCard.appendChild(hmWrap.firstChild);
+        }
+        hmWrap.appendChild(leftCard);
+
+        drawerWrap = document.createElement('div');
+        drawerWrap.id = 'hm-report-drawer-wrap';
+        drawerWrap.className = 'pantau-side-report-wrap pantau-hm-report-wrap relative xl:sticky xl:top-[58px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[84vh] xl:max-h-[calc(100vh-110px)]';
+        drawerWrap.innerHTML = `
+            <button type="button" id="hm-report-slide-handle"
+                onmousedown="handleHmReportSlideStart(event)"
+                ontouchstart="handleHmReportSlideStart(event)"
+                onclick="handleHmReportSlideClick(event)"
+                title="Klik atau geser ke kanan untuk menutup / ke kiri untuk membuka Layar Report HM"
+                class="pantau-side-report-handle hidden xl:flex flex-col items-center justify-center gap-1.5 self-center -mr-px z-10 w-6 py-4 rounded-l-xl bg-white hover:bg-amber-50 border border-r-0 border-gray-200 hover:border-amber-300 shadow-sm text-gray-500 hover:text-amber-700 cursor-ew-resize transition-colors shrink-0">
+                <i id="hm-report-slide-icon" class="fa-solid fa-chevron-right text-[10px] transition-transform duration-300"></i>
+                <span id="hm-report-handle-badge" class="hidden px-1 py-0.5 rounded-full bg-amber-600 text-white text-[8px] font-bold leading-none">0</span>
+            </button>
+
+            <div id="hm-report-panel-clip"
+                class="pantau-side-report-clip w-full xl:w-[445px] 2xl:w-[480px] max-h-[84vh] xl:max-h-[calc(100vh-110px)] opacity-100 overflow-hidden flex">
+                <aside id="hm-report-panel"
+                    class="pantau-side-report-panel w-full xl:w-[445px] xl:min-w-[445px] 2xl:w-[480px] 2xl:min-w-[480px] shrink-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden max-h-[84vh] xl:max-h-[calc(100vh-110px)] translate-x-0">
+                    <div onmousedown="handleHmReportSlideStart(event)"
+                        ontouchstart="handleHmReportSlideStart(event)"
+                        class="pantau-side-report-chrome px-3.5 py-2 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-2 shrink-0 select-none cursor-grab active:cursor-grabbing">
+                        <div class="min-w-0">
+                            <h3 class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-clipboard-list text-amber-600"></i>
+                                <span class="truncate">Monitor Belum Cekin &amp; Foto HM</span>
+                            </h3>
+                            <p id="hm-report-meta-label" class="text-[9.5px] text-gray-500 truncate mt-0.5">
+                                Daftar unit &amp; operator belum lengkap hari ini
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span id="hm-report-total-badge"
+                                class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">0</span>
+                            <button type="button" onclick="setHmReportPanelOpen(false)"
+                                title="Geser tutup ke kanan"
+                                class="w-6 h-6 rounded-lg bg-white hover:bg-gray-200 border border-gray-200 text-gray-500 hover:text-gray-800 flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-angles-right text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="hm-report-filter-bar" class="px-3 py-2 border-b border-gray-100 flex flex-wrap items-center gap-1 shrink-0">
+                        <button type="button" data-hm-rep-filter="all" onclick="setHmReportStatusFilter('all')"
+                            class="hm-rep-filter-chip active">Semua (<span id="hm-rep-cnt-all">0</span>)</button>
+                        <button type="button" data-hm-rep-filter="no_checkin_photo" onclick="setHmReportStatusFilter('no_checkin_photo')"
+                            class="hm-rep-filter-chip">Tidak Cekin &amp; Foto (<span id="hm-rep-cnt-both">0</span>)</button>
+                        <button type="button" data-hm-rep-filter="no_checkin" onclick="setHmReportStatusFilter('no_checkin')"
+                            class="hm-rep-filter-chip">Belum Cekin (<span id="hm-rep-cnt-checkin">0</span>)</button>
+                        <button type="button" data-hm-rep-filter="no_photo" onclick="setHmReportStatusFilter('no_photo')"
+                            class="hm-rep-filter-chip">Belum Foto HM (<span id="hm-rep-cnt-photo">0</span>)</button>
+                        <button type="button" data-hm-rep-filter="bd_service" onclick="setHmReportStatusFilter('bd_service')"
+                            class="hm-rep-filter-chip">BD / Service (<span id="hm-rep-cnt-bdsvc">0</span>)</button>
+                    </div>
+
+                    <div class="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-3">
+                        <div id="hm-report-capture-card" class="hm-report-capture-card">
+                            <div id="hm-report-title" class="hm-report-title">
+                                MONITORING BELUM CEKIN &amp; FOTO HM
+                            </div>
+                            <div class="hm-report-table-wrap">
+                                <table id="table-hm-report" data-manual-pagination="true" class="hm-report-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="hm-th-no">NO</th>
+                                            <th class="hm-th-unit">UNIT</th>
+                                            <th class="hm-th-op">OPERATOR</th>
+                                            <th class="hm-th-sh">SHIFT</th>
+                                            <th class="hm-th-st">STATUS</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="hm-report-tbody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+        `;
+
+        hmWrap.appendChild(drawerWrap);
+        setHmReportPanelOpen(hmReportPanelOpen);
+    }
+
+    return drawerWrap;
+}
+
+function setHmReportPanelOpen(isOpen) {
+    hmReportPanelOpen = Boolean(isOpen);
+    const wrap = document.getElementById('hm-report-drawer-wrap');
+    const icon = document.getElementById('hm-report-slide-icon');
+    const handle = document.getElementById('hm-report-slide-handle');
+    const handleBadge = document.getElementById('hm-report-handle-badge');
+    const toggleBtn = document.getElementById('btn-toggle-hm-report');
+
+    if (wrap) wrap.classList.toggle('is-collapsed', !hmReportPanelOpen);
+    if (icon) icon.classList.toggle('rotate-180', !hmReportPanelOpen);
+    if (handle) {
+        handle.title = hmReportPanelOpen
+            ? 'Klik atau geser ke kanan untuk menutup Layar Report HM'
+            : 'Klik atau geser ke kiri untuk membuka Layar Report HM';
+    }
+    if (handleBadge) {
+        const count = Number(handleBadge.textContent || '0') || 0;
+        handleBadge.classList.toggle('hidden', hmReportPanelOpen || count <= 0);
+    }
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('ring-2', hmReportPanelOpen);
+        toggleBtn.classList.toggle('ring-amber-300', hmReportPanelOpen);
+    }
+}
+
+function toggleHmReportPanel() {
+    ensureHmDailyReportSidePanel();
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 1280;
+    const scrollToHmWrap = (el) => {
+        if (!el) return;
+        const scroller = el.closest('main') || document.querySelector('#app-main-shell > main') || document.querySelector('main');
+        if (scroller) {
+            const sRect = scroller.getBoundingClientRect();
+            const eRect = el.getBoundingClientRect();
+            const targetTop = Math.max(0, scroller.scrollTop + (eRect.top - sRect.top) - 10);
+            scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+        }
+    };
+    if (isNarrow && hmReportPanelOpen) {
+        const wrap = document.getElementById('hm-report-drawer-wrap');
+        if (wrap) {
+            const rect = wrap.getBoundingClientRect();
+            if (rect.top > window.innerHeight * 0.72 || rect.bottom < 0) {
+                scrollToHmWrap(wrap);
+                return;
+            }
+        }
+    }
+    setHmReportPanelOpen(!hmReportPanelOpen);
+    if (isNarrow && hmReportPanelOpen) {
+        setTimeout(() => {
+            scrollToHmWrap(document.getElementById('hm-report-drawer-wrap'));
+        }, 80);
+    }
+}
+
+function setHmReportStatusFilter(filterKey) {
+    const allowed = ['all', 'no_checkin_photo', 'no_checkin', 'no_photo', 'bd_service'];
+    hmReportStatusFilter = allowed.includes(filterKey) ? filterKey : 'all';
+    refreshHmDailyReportPanelLive();
+}
+
+function handleHmReportSlideStart(event) {
+    if (event.target?.closest('button[onclick*="setHmReportPanelOpen"]')) return;
+    const pt = event.touches ? event.touches[0] : event;
+    if (!pt) return;
+    hmReportSwipeState.active = true;
+    hmReportSwipeState.startX = pt.clientX;
+    hmReportSwipeState.moved = false;
+}
+
+function handleHmReportSlideClick(event) {
+    if (hmReportSwipeState.suppressClick) {
+        hmReportSwipeState.suppressClick = false;
+        event.preventDefault();
+        return;
+    }
+    toggleHmReportPanel();
+}
+
+function processHmReportSwipeMove(clientX) {
+    if (!hmReportSwipeState.active) return;
+    const dx = clientX - hmReportSwipeState.startX;
+    if (Math.abs(dx) < 30) return;
+    hmReportSwipeState.moved = true;
+    hmReportSwipeState.active = false;
+    hmReportSwipeState.suppressClick = true;
+    setTimeout(() => { hmReportSwipeState.suppressClick = false; }, 120);
+    // Panel di sisi kanan: geser kanan tutup, geser kiri buka
+    if (dx > 0 && hmReportPanelOpen) setHmReportPanelOpen(false);
+    else if (dx < 0 && !hmReportPanelOpen) setHmReportPanelOpen(true);
+}
+
+document.addEventListener('mousemove', (event) => {
+    if (!hmReportSwipeState.active) return;
+    if ((event.buttons & 1) === 0) { hmReportSwipeState.active = false; return; }
+    processHmReportSwipeMove(event.clientX);
+});
+document.addEventListener('mouseup', () => { hmReportSwipeState.active = false; });
+document.addEventListener('touchmove', (event) => {
+    if (!hmReportSwipeState.active) return;
+    const touch = event.touches && event.touches[0];
+    if (touch) processHmReportSwipeMove(touch.clientX);
+}, { passive: true });
+document.addEventListener('touchend', () => { hmReportSwipeState.active = false; });
+
+function refreshHmDailyReportPanelLive(dateIsoOverride = '') {
+    if (typeof document === 'undefined' || !document.getElementById('hm-report-tbody')) return;
+    const activeDateIso = dateIsoOverride
+        || document.getElementById('hmua-filter-date')?.value
+        || document.getElementById('ua-unit-filter-date')?.value
+        || getTodayISO();
+    const query = (document.getElementById('hm-unit-search')?.value || '').trim().toLowerCase();
+    const shiftFilter = document.getElementById('hm-unit-shift-filter')?.value || 'all';
+    const categoryFilter = document.getElementById('hm-unit-category-filter')?.value || 'all';
+    const activeDateLabel = formatDateID(activeDateIso);
+
+    const dayRecordsByUnit = new Map();
+    const entries = Object.entries(hmUaRecordsState || {});
+    for (let i = 0; i < entries.length; i++) {
+        const [recKey, r] = entries[i];
+        if (!r || r.date !== activeDateIso) continue;
+        const uKey = normalizeUnitKey(r.unit);
+        if (!uKey) continue;
+        let arr = dayRecordsByUnit.get(uKey);
+        if (!arr) { arr = []; dayRecordsByUnit.set(uKey, arr); }
+        arr.push([recKey, r]);
+    }
+    const hmRosterOpMap = buildHmRosterOperatorMap(activeDateIso);
+    const rows = [];
+
+    komisioningState.forEach(unit => {
+        const unitCat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe);
+        if (unitCat !== 'lifting' && unitCat !== 'lt_wt') return;
+        if (categoryFilter !== 'all' && unitCat !== categoryFilter) return;
+
+        const uKey = normalizeUnitKey(unit.no_unit);
+        const matchingRecords = dayRecordsByUnit.get(uKey) || [];
+        const byShift = new Map();
+        matchingRecords.forEach(([recKey, rec]) => {
+            const sh = String(rec.shift || '').trim().toUpperCase();
+            if (sh === 'D' || sh === 'N') byShift.set(sh, [recKey, rec]);
+        });
+
+        ['D', 'N'].forEach(sh => {
+            if (shiftFilter !== 'all' && sh !== shiftFilter) return;
+            const found = byShift.get(sh);
+            const rosterFallback = resolveHmRosterOperatorForUnitShift(hmRosterOpMap, unit.no_unit, sh);
+            let rowObj;
+            if (found) {
+                const [recKey, rec] = found;
+                const excelOp = resolveHmOperatorName(rec.nrp, rec.operator);
+                const hasExcelOp = Boolean(excelOp && excelOp !== '-');
+                const hmAktual = rec.hm_aktual ?? null;
+                const statusNote = normalizeHmStatusNote(rec.status_note || getLocalHmStatusNote(recKey));
+                const devInfo = computeHmDeviationInfo(rec.hm_start, hmAktual, statusNote);
+                rowObj = {
+                    recordKey: recKey,
+                    unit: unit.no_unit,
+                    model_tipe: unit.model_tipe,
+                    operator: hasExcelOp ? excelOp : (rosterFallback ? rosterFallback.operator : '-'),
+                    operatorSource: hasExcelOp ? 'excel' : (rosterFallback ? 'roster' : 'none'),
+                    tanggalText: formatDateID(rec.date),
+                    shift: sh,
+                    nrp: hasExcelOp ? (rec.nrp || '-') : (rosterFallback ? rosterFallback.nrp : '-'),
+                    hm_start: rec.hm_start,
+                    hm_aktual: hmAktual,
+                    status_note: statusNote,
+                    status: devInfo.statusKey,
+                    devInfo
+                };
+            } else {
+                const shiftKey = `${uKey}::${activeDateIso}::${sh}`;
+                const statusNote = getLocalHmStatusNote(shiftKey);
+                const devInfo = computeHmDeviationInfo(null, null, statusNote);
+                rowObj = {
+                    recordKey: shiftKey,
+                    unit: unit.no_unit,
+                    model_tipe: unit.model_tipe,
+                    operator: rosterFallback ? rosterFallback.operator : '-',
+                    operatorSource: rosterFallback ? 'roster' : 'none',
+                    tanggalText: activeDateLabel,
+                    shift: sh,
+                    nrp: rosterFallback ? rosterFallback.nrp : '-',
+                    hm_start: null,
+                    hm_aktual: null,
+                    status_note: statusNote,
+                    status: devInfo.statusKey,
+                    devInfo
+                };
+            }
+            if (query) {
+                const shiftText = sh === 'D' ? 'shift 1' : 'shift 2';
+                const hay = `${rowObj.unit} ${rowObj.model_tipe} ${rowObj.operator} ${rowObj.tanggalText} ${sh} ${shiftText} ${rowObj.nrp} ${rowObj.status}`.toLowerCase();
+                if (!hay.includes(query)) return;
+            }
+            rows.push(rowObj);
+        });
+    });
+
+    renderHmDailyReportPanel(rows, activeDateIso);
+}
+
+function renderHmDailyReportPanel(hmRows, activeDateIso) {
+    ensureHmDailyReportSidePanel();
+    const titleEl = document.getElementById('hm-report-title');
+    const tbodyEl = document.getElementById('hm-report-tbody');
+    const metaEl = document.getElementById('hm-report-meta-label');
+    const totalBadge = document.getElementById('hm-report-total-badge');
+    const toggleBadge = document.getElementById('hm-report-toggle-badge');
+    const handleBadge = document.getElementById('hm-report-handle-badge');
+    if (!tbodyEl) return;
+
+    const dateUpper = formatUaReportDateID(activeDateIso, true);
+    const dateTitle = formatUaReportDateID(activeDateIso, false);
+    if (titleEl) {
+        const headingText = hmReportStatusFilter === 'bd_service'
+            ? 'UNIT BREAKDOWN &amp; SERVICE'
+            : 'BELUM CEKIN &amp; FOTO HM UNIT';
+        titleEl.innerHTML = `<span class="block leading-tight">${headingText}</span><span class="block leading-tight mt-0.5">${escapeHtml(dateUpper)}</span>`;
+    }
+
+    const catFilter = document.getElementById('hm-unit-category-filter')?.value || 'all';
+    const shiftFilter = document.getElementById('hm-unit-shift-filter')?.value || 'all';
+    const scopeParts = [dateTitle];
+    if (catFilter === 'lt_wt') scopeParts.push('LT & WT');
+    else if (catFilter === 'lifting') scopeParts.push('Lifting');
+    if (shiftFilter === 'D') scopeParts.push('Shift 1');
+    else if (shiftFilter === 'N') scopeParts.push('Shift 2');
+
+    const classifyIssue = (r) => {
+        const note = normalizeHmStatusNote(r.status_note || r.devInfo?.statusNote || getLocalHmStatusNote(r.recordKey));
+        if (note === 'BREAKDOWN') return { kind: 'bd_service', rank: 4, label: 'Breakdown', cls: 'hm-rep-st-bd', isBdSvc: true };
+        if (note === 'SERVICE') return { kind: 'bd_service', rank: 5, label: 'Service', cls: 'hm-rep-st-svc', isBdSvc: true };
+
+        const hasSs6 = r.hm_start !== null && r.hm_start !== undefined && r.hm_start !== '' && !isNaN(Number(r.hm_start));
+        const hasAktual = r.hm_aktual !== null && r.hm_aktual !== undefined && r.hm_aktual !== '' && !isNaN(Number(r.hm_aktual));
+        if (!hasSs6 && !hasAktual) return { kind: 'no_checkin_photo', rank: 1, label: 'Tidak Cekin & Foto', cls: 'hm-rep-st-both', isBdSvc: false };
+        if (!hasSs6 && hasAktual) return { kind: 'no_checkin', rank: 2, label: 'Belum Cekin', cls: 'hm-rep-st-checkin', isBdSvc: false };
+        if (hasSs6 && !hasAktual) return { kind: 'no_photo', rank: 3, label: 'Belum Foto HM', cls: 'hm-rep-st-photo', isBdSvc: false };
+        return null;
+    };
+
+    const allIssues = [];
+    const allBdSvc = [];
+    let cntBoth = 0;
+    let cntCheckin = 0;
+    let cntPhoto = 0;
+    (Array.isArray(hmRows) ? hmRows : []).forEach(r => {
+        const meta = classifyIssue(r);
+        if (!meta) return;
+        if (meta.isBdSvc) {
+            allBdSvc.push({ ...r, issueMeta: meta });
+            return;
+        }
+        if (meta.kind === 'no_checkin_photo') cntBoth++;
+        else if (meta.kind === 'no_checkin') cntCheckin++;
+        else if (meta.kind === 'no_photo') cntPhoto++;
+        allIssues.push({ ...r, issueMeta: meta });
+    });
+
+    const sortByUnitShift = (a, b) => {
+        if (a.issueMeta.rank !== b.issueMeta.rank) return a.issueMeta.rank - b.issueMeta.rank;
+        const unitCmp = String(a.unit || '').localeCompare(String(b.unit || ''), 'en', { numeric: true, sensitivity: 'base' });
+        if (unitCmp !== 0) return unitCmp;
+        return String(a.shift || '').localeCompare(String(b.shift || ''));
+    };
+    allIssues.sort(sortByUnitShift);
+    allBdSvc.sort(sortByUnitShift);
+
+    const totalCount = allIssues.length;
+    [totalBadge, toggleBadge, handleBadge].forEach(el => {
+        if (el) el.textContent = String(totalCount);
+    });
+    if (handleBadge) {
+        handleBadge.classList.toggle('hidden', hmReportPanelOpen || totalCount <= 0);
+    }
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    setTxt('hm-rep-cnt-all', totalCount);
+    setTxt('hm-rep-cnt-both', cntBoth);
+    setTxt('hm-rep-cnt-checkin', cntCheckin);
+    setTxt('hm-rep-cnt-photo', cntPhoto);
+    setTxt('hm-rep-cnt-bdsvc', allBdSvc.length);
+
+    const filterBar = document.getElementById('hm-report-filter-bar');
+    if (filterBar) {
+        filterBar.querySelectorAll('button[data-hm-rep-filter]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.hmRepFilter === hmReportStatusFilter);
+        });
+    }
+
+    const filteredIssues = hmReportStatusFilter === 'bd_service'
+        ? allBdSvc
+        : (hmReportStatusFilter === 'all'
+            ? allIssues
+            : allIssues.filter(x => x.issueMeta.kind === hmReportStatusFilter));
+
+    if (metaEl) {
+        const unitSuffix = hmReportStatusFilter === 'bd_service' ? 'unit' : 'temuan';
+        metaEl.textContent = `${scopeParts.join(' · ')} · ${filteredIssues.length} ${unitSuffix}`;
+    }
+
+    if (filteredIssues.length === 0) {
+        const emptyMsg = hmReportStatusFilter === 'bd_service'
+            ? 'Tidak ada unit berstatus Breakdown atau Service.'
+            : (totalCount === 0 ? 'Semua unit sudah cekin dan mengirim foto HM.' : 'Tidak ada unit pada kategori filter ini.');
+        tbodyEl.innerHTML = `
+            <tr>
+                <td colspan="5" class="hm-report-empty-cell">${emptyMsg}</td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbodyEl.innerHTML = filteredIssues.map((r, idx) => {
+        const shiftLabel = r.shift === 'D' ? 'S1' : (r.shift === 'N' ? 'S2' : '-');
+        const shiftCls = r.shift === 'D' ? 'hm-rep-sh-1' : (r.shift === 'N' ? 'hm-rep-sh-2' : '');
+        const opText = String(r.operator || '-').trim() || '-';
+        const nrpText = (r.nrp && r.nrp !== '-' && opText !== r.nrp) ? escapeHtml(r.nrp) : '';
+        const srcBadge = r.operatorSource === 'roster' ? '<span class="hm-rep-op-src">Roster</span>' : '';
+        const subMeta = (nrpText || srcBadge)
+            ? `<div class="hm-rep-op-sub">${nrpText}${nrpText && srcBadge ? ' · ' : ''}${srcBadge}</div>`
+            : '';
+
+        return `
+            <tr>
+                <td class="hm-td-no">${idx + 1}</td>
+                <td class="hm-td-unit">${escapeHtml(r.unit)}</td>
+                <td class="hm-td-op">
+                    <div class="hm-rep-op-name">${escapeHtml(opText)}</div>
+                    ${subMeta}
+                </td>
+                <td class="hm-td-sh"><span class="hm-rep-sh-pill ${shiftCls}">${shiftLabel}</span></td>
+                <td class="hm-td-st"><span class="hm-rep-st-pill ${r.issueMeta.cls}">${r.issueMeta.label}</span></td>
+            </tr>
+        `;
+    }).join('');
 }
 
 /* =====================================================================
@@ -4877,8 +5679,9 @@ async function applyPendingHmUaUpload() {
             if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data UA Weekly tersimpan!');
             resetHmUaUploadState();
             closeHmUaUploadModal();
+            window._pantauDataRev = (window._pantauDataRev || 0) + 1;
             renderUaWeeklyTable();
-            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
             switchHmUaSubView('ua-weekly');
             showToast(formatUploadResultToast('UA Weekly', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
             return;
@@ -4927,8 +5730,9 @@ async function applyPendingHmUaUpload() {
             if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data UA MTD tersimpan!');
             resetHmUaUploadState();
             closeHmUaUploadModal();
+            window._pantauDataRev = (window._pantauDataRev || 0) + 1;
             renderUaMtdTable();
-            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
             switchHmUaSubView('ua-mtd');
             showToast(formatUploadResultToast('UA MTD', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
             return;
@@ -4960,8 +5764,9 @@ async function applyPendingHmUaUpload() {
             else added++;
 
             let rec;
+            const preservedStatusNote = normalizeHmStatusNote(existing?.status_note || fallbackExisting?.status_note || getLocalHmStatusNote(key) || '');
             if (mode === 'hm') {
-                // HM Daily: fokus update unit, nama karyawan (+ NRP), shift, dan hm_start (SS6); JANGAN timpa hm_aktual manual!
+                // HM Daily: fokus update unit, nama karyawan (+ NRP), shift, dan hm_start (SS6); JANGAN timpa hm_aktual / status_note manual!
                 const effectiveNrp = (item.nrp && item.nrp !== '-')
                     ? item.nrp
                     : (existing?.nrp && existing.nrp !== '-' ? existing.nrp : (item.operator || '-'));
@@ -4974,10 +5779,11 @@ async function applyPendingHmUaUpload() {
                     hm_start: item.hm_start,
                     hm_stop: existing?.hm_stop ?? null,
                     hm_diff: existing?.hm_diff ?? null,
-                    hm_aktual: preservedHmAktual
+                    hm_aktual: preservedHmAktual,
+                    status_note: preservedStatusNote
                 };
             } else {
-                // UA Unit: fokus update shift, unit, dan hm_diff (pertahankan nama, hm_start, dan hm_aktual manual)
+                // UA Unit: fokus update shift, unit, dan hm_diff (pertahankan nama, hm_start, hm_aktual, dan status_note manual)
                 rec = {
                     unit: item.unit,
                     date: item.dateIso,
@@ -4987,7 +5793,8 @@ async function applyPendingHmUaUpload() {
                     hm_start: existing?.hm_start ?? null,
                     hm_stop: existing?.hm_stop ?? item.hm_stop ?? null,
                     hm_diff: item.hm_diff,
-                    hm_aktual: preservedHmAktual
+                    hm_aktual: preservedHmAktual,
+                    status_note: preservedStatusNote
                 };
             }
             hmUaRecordsState[key] = rec;
@@ -5019,8 +5826,9 @@ async function applyPendingHmUaUpload() {
         if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data HM/UA tersimpan!');
         resetHmUaUploadState();
         closeHmUaUploadModal();
+        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         renderHmUaTables();
-        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards();
+        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
         switchHmUaSubView(mode === 'ua' ? 'ua' : 'hm');
         showToast(formatUploadResultToast(mode === 'ua' ? 'UA Unit' : 'HM Daily', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
     };
@@ -5336,46 +6144,57 @@ function getMergedRentalBibRecords() {
     });
 }
 
-async function pushRentalBibRowToSupabase(rec, options = {}) {
-    if (!rec || typeof supabaseUpsert !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
-    try {
-        const payload = {
-            tanggal: rec.tanggal,
-            no_unit: rec.no_unit,
-            shift: rec.shift || 'Shift 1',
-            hm_awal: Number(rec.hm_awal || 0),
-            hm_akhir: Number(rec.hm_akhir || 0),
-            total_hm: Number(rec.total_hm || 0),
-            hm_charge: Number(rec.hm_charge || 0),
-            rental_rate: Math.max(0, Number(rec.rental_rate || 0)),
-            total: Math.round(Number(rec.total || 0)),
-            job: rec.job || '',
-            operator: rec.operator || '',
-            pic_dept: rec.pic_dept || '',
-            updated_at: new Date().toISOString()
-        };
-        if (rec._persistedToCloud && Number(rec.id) > 0) {
-            payload.id = Number(rec.id);
-            await supabaseUpsert('rental_bib', [payload], 'id');
-        } else {
-            const saved = await supabaseUpsert('rental_bib', [payload], '', { returnData: true, returnCols: 'id' });
-            if (Array.isArray(saved) && saved[0] && Number(saved[0].id) > 0) {
-                const oldId = String(rec.id);
-                rec.id = Number(saved[0].id);
-                rec._persistedToCloud = true;
-                if (rec._linkedLiftingKey) {
-                    setRentalLiftingLink(rec._linkedLiftingKey, rec.id);
-                }
-                if (options.rowEl) {
-                    updateRentalRowDomIdReferences(options.rowEl, oldId, String(rec.id));
-                } else if (oldId !== String(rec.id) && !options.skipRerender) {
-                    renderRentalBibTable();
+const _rentalBibSyncChain = new Map();
+
+function pushRentalBibRowToSupabase(rec, options = {}) {
+    if (!rec || typeof supabaseUpsert !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return Promise.resolve();
+    const lockKey = String(rec._linkedLiftingKey || rec._clientKey || `${rec.tanggal || ''}|${rec.no_unit || ''}|${rec.shift || ''}|${rec.id || ''}`);
+    const prevChain = _rentalBibSyncChain.get(lockKey) || Promise.resolve();
+    const nextChain = prevChain.catch(() => { }).then(async () => {
+        try {
+            const payload = {
+                tanggal: rec.tanggal,
+                no_unit: rec.no_unit,
+                shift: rec.shift || 'Shift 1',
+                hm_awal: Number(rec.hm_awal || 0),
+                hm_akhir: Number(rec.hm_akhir || 0),
+                total_hm: Number(rec.total_hm || 0),
+                hm_charge: Number(rec.hm_charge || 0),
+                rental_rate: Math.max(0, Number(rec.rental_rate || 0)),
+                total: Math.round(Number(rec.total || 0)),
+                job: rec.job || '',
+                operator: rec.operator || '',
+                pic_dept: rec.pic_dept || '',
+                updated_at: new Date().toISOString()
+            };
+            if (rec._persistedToCloud && Number(rec.id) > 0) {
+                payload.id = Number(rec.id);
+                await supabaseUpsert('rental_bib', [payload], 'id');
+            } else {
+                const saved = await supabaseUpsert('rental_bib', [payload], '', { returnData: true, returnCols: 'id' });
+                if (Array.isArray(saved) && saved[0] && Number(saved[0].id) > 0) {
+                    const oldId = String(rec.id);
+                    rec.id = Number(saved[0].id);
+                    rec._persistedToCloud = true;
+                    if (rec._linkedLiftingKey) {
+                        setRentalLiftingLink(rec._linkedLiftingKey, rec.id);
+                    }
+                    if (options.rowEl) {
+                        updateRentalRowDomIdReferences(options.rowEl, oldId, String(rec.id));
+                    } else if (oldId !== String(rec.id) && !options.skipRerender) {
+                        renderRentalBibTable();
+                    }
                 }
             }
+        } catch (err) {
+            console.warn('Sinkronisasi rental_bib ke Supabase gagal:', err?.message || err);
         }
-    } catch (err) {
-        console.warn('Sinkronisasi rental_bib ke Supabase gagal:', err?.message || err);
-    }
+    });
+    _rentalBibSyncChain.set(lockKey, nextChain);
+    nextChain.finally(() => {
+        if (_rentalBibSyncChain.get(lockKey) === nextChain) _rentalBibSyncChain.delete(lockKey);
+    });
+    return nextChain;
 }
 
 function updateRentalRowDomIdReferences(trEl, oldIdStr, newIdStr) {
@@ -5983,6 +6802,62 @@ const CRANE_ROW_STATUS_STYLE = {
     Done: 'bg-emerald-100 text-emerald-700 border border-emerald-200'
 };
 
+async function pushBigCraneRowToSupabase(sched) {
+    if (!sched) return;
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+    if (typeof supabaseUpsert !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+    try {
+        const payload = {
+            no_unit: String(sched.no_unit || '').trim(),
+            user_dept: String(sched.user || sched.user_dept || '').trim(),
+            pekerjaan: String(sched.pekerjaan || '').trim(),
+            lokasi: String(sched.lokasi || '').trim(),
+            status: String(sched.status || 'Schedule').trim(),
+            month_idx: Number(sched.month ?? sched.month_idx ?? 0),
+            year: Number(sched.year || 2026),
+            planning: sched.planning && typeof sched.planning === 'object' ? sched.planning : {},
+            aktual: sched.aktual && typeof sched.aktual === 'object' ? sched.aktual : {},
+            updated_at: new Date().toISOString()
+        };
+        if (sched._persistedToCloud && Number(sched.id) > 0) {
+            payload.id = Number(sched.id);
+            await supabaseUpsert('big_crane_timeframe', [payload], 'id', { returnData: false });
+        } else {
+            const saved = await supabaseUpsert('big_crane_timeframe', [payload], '', { returnData: true, returnCols: 'id' });
+            if (Array.isArray(saved) && saved[0] && Number(saved[0].id) > 0) {
+                sched.id = Number(saved[0].id);
+                sched._persistedToCloud = true;
+            }
+        }
+        if (typeof emitPantauRealtimeBroadcast === 'function') {
+            emitPantauRealtimeBroadcast('big_crane_timeframe', 'UPSERT', { id: sched.id, no_unit: payload.no_unit });
+        }
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+    } catch (err) {
+        console.warn('Sinkronisasi big_crane_timeframe ke Supabase gagal:', err?.message || err);
+    }
+}
+
+async function deleteBigCraneRowsFromSupabase(ids = []) {
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+    if (typeof supabaseDelete !== 'function' || typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured()) return;
+    const numIds = Array.from(new Set((Array.isArray(ids) ? ids : [ids]).map(x => Number(x)).filter(n => Number.isFinite(n) && n > 0)));
+    if (!numIds.length) return;
+    try {
+        for (let i = 0; i < numIds.length; i += 50) {
+            const chunk = numIds.slice(i, i + 50);
+            await supabaseDelete('big_crane_timeframe', `id=in.(${chunk.join(',')})`);
+        }
+        if (typeof emitPantauRealtimeBroadcast === 'function') {
+            emitPantauRealtimeBroadcast('big_crane_timeframe', 'REFRESH', { count: numIds.length });
+        }
+    } catch (err) {
+        console.warn('Hapus big_crane_timeframe di Supabase gagal:', err?.message || err);
+    }
+}
+window.pushBigCraneRowToSupabase = pushBigCraneRowToSupabase;
+window.deleteBigCraneRowsFromSupabase = deleteBigCraneRowsFromSupabase;
+
 function cycleCraneRowStatus(scheduleId) {
     const sched = bigCraneTimeframeState.find(item => Number(item.id) === Number(scheduleId));
     if (!sched) return;
@@ -5991,6 +6866,7 @@ function cycleCraneRowStatus(scheduleId) {
     const nextIdx = (CRANE_ROW_STATUS_ORDER.indexOf(current) + 1) % CRANE_ROW_STATUS_ORDER.length;
     sched.status = CRANE_ROW_STATUS_ORDER[nextIdx];
     renderBigCraneTimeframeTable();
+    pushBigCraneRowToSupabase(sched);
 }
 
 function toggleCraneSort(column) {
@@ -6024,6 +6900,7 @@ function cycleCraneCellCode(scheduleId, rowType, dayNum) {
         delete bucket[dayNum];
     }
     renderBigCraneTimeframeTable();
+    pushBigCraneRowToSupabase(sched);
 }
 
 function renderBigCraneTimeframeTable() {
@@ -6268,6 +7145,7 @@ function handleCraneScheduleSubmit(event) {
                 month,
                 year
             };
+            pushBigCraneRowToSupabase(bigCraneTimeframeState[idx]);
         }
         closeCraneScheduleModal();
         const mFilter = document.getElementById('crane-filter-month');
@@ -6290,7 +7168,7 @@ function handleCraneScheduleSubmit(event) {
         }
 
         const nextId = bigCraneTimeframeState.reduce((m, item) => Math.max(m, Number(item.id) || 0), 0) + 1;
-        bigCraneTimeframeState.push({
+        const createdCrane = {
             id: nextId,
             no_unit: noUnit,
             user: userReq,
@@ -6301,7 +7179,9 @@ function handleCraneScheduleSubmit(event) {
             year,
             planning,
             aktual: {}
-        });
+        };
+        bigCraneTimeframeState.push(createdCrane);
+        pushBigCraneRowToSupabase(createdCrane);
 
         closeCraneScheduleModal();
         const mFilter = document.getElementById('crane-filter-month');
@@ -6324,6 +7204,11 @@ function deleteCraneScheduleFromModal() {
         confirmText: 'Ya, Hapus Schedule',
         onConfirm: () => {
             bigCraneTimeframeState = bigCraneTimeframeState.filter(item => Number(item.id) !== Number(editId));
+            if (sched._persistedToCloud && Number(sched.id) > 0) {
+                deleteBigCraneRowsFromSupabase([sched.id]);
+            } else if (typeof schedulePersistLocalCache === 'function') {
+                schedulePersistLocalCache();
+            }
             closeCraneScheduleModal();
             renderBigCraneTimeframeTable();
             showToast(`Schedule unit ${sched.no_unit} telah dihapus.`, 'info');

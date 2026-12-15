@@ -522,6 +522,7 @@ function mapSupabaseToManpower(r) {
 }
 
 let _pantauKomisioningHmTambahanSupported = true;
+let _pantauHmUaDailyStatusNoteSupported = true;
 
 function mapSupabaseToKomisioning(r) {
     const hasHmTambahanCol = r.hm_tambahan !== undefined && r.hm_tambahan !== null && !isNaN(Number(r.hm_tambahan));
@@ -1627,7 +1628,7 @@ async function pushManpowerRowsToSupabase(rows = null) {
         const idByNrp = new Map();
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
-            const saved = await supabaseUpsert('manpower', batch, 'nrp', { returnData: true });
+            const saved = await supabaseUpsert('manpower', batch, 'nrp', { returnData: true, returnCols: 'id,nrp' });
             if (Array.isArray(saved)) {
                 saved.forEach((r) => {
                     if (r && r.nrp && r.id) idByNrp.set(String(r.nrp).trim().toLowerCase(), Number(r.id));
@@ -2065,7 +2066,7 @@ async function pushHmUaDailyToSupabase(entries = null) {
         return entry;
     }).filter(Boolean);
     const toNumOrNull = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-    const payload = dedupSupabaseRowsByKey(
+    const buildPayload = (includeStatusNote) => dedupSupabaseRowsByKey(
         sourceList.map((rec) => {
             const rKey = String(rec.recordKey || rec.record_key || '').trim();
             const parts = rKey.split('::');
@@ -2074,7 +2075,7 @@ async function pushHmUaDailyToSupabase(entries = null) {
             const shift = String(rec.shift || parts[2] || 'D').trim() || 'D';
             const unit = String(rec.unit || unitKey).trim();
             if (!rKey || !unitKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-            return {
+            const row = {
                 record_key: rKey,
                 unit_key: unitKey,
                 unit,
@@ -2086,9 +2087,14 @@ async function pushHmUaDailyToSupabase(entries = null) {
                 hm_diff: toNumOrNull(rec.hm_diff),
                 hm_aktual: toNumOrNull(rec.hm_aktual)
             };
+            if (includeStatusNote) {
+                row.status_note = String(rec.status_note || '').trim().toUpperCase();
+            }
+            return row;
         }).filter(Boolean),
         'record_key'
     );
+    let payload = buildPayload(_pantauHmUaDailyStatusNoteSupported);
     if (!payload.length) return [];
     let bulkMarked = false;
     try {
@@ -2096,11 +2102,25 @@ async function pushHmUaDailyToSupabase(entries = null) {
             markLocalBulkWriteActive('hm_ua_daily', true);
             bulkMarked = true;
         }
-        for (let i = 0; i < payload.length; i += 100) {
-            const batch = payload.slice(i, i + 100);
-            await supabaseUpsert('hm_ua_daily', batch, 'record_key', { returnData: false });
-            const doneCount = Math.min(payload.length, i + batch.length);
-            reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan HM/UA (${doneCount}/${payload.length} data)...`);
+        const pushBatches = async (rowsPayload) => {
+            for (let i = 0; i < rowsPayload.length; i += 100) {
+                const batch = rowsPayload.slice(i, i + 100);
+                await supabaseUpsert('hm_ua_daily', batch, 'record_key', { returnData: false });
+                const doneCount = Math.min(rowsPayload.length, i + batch.length);
+                reportUploadProgress(Math.round(5 + (doneCount / rowsPayload.length) * 90), `Menyimpan HM/UA (${doneCount}/${rowsPayload.length} data)...`);
+            }
+        };
+        try {
+            await pushBatches(payload);
+        } catch (err) {
+            const msg = String(err?.message || '');
+            if (_pantauHmUaDailyStatusNoteSupported && (msg.includes('status_note') || msg.includes('42703') || msg.includes('PGRST204') || msg.includes('(400)'))) {
+                _pantauHmUaDailyStatusNoteSupported = false;
+                payload = buildPayload(false);
+                await pushBatches(payload);
+            } else {
+                throw err;
+            }
         }
         emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: payload.length });
         schedulePersistLocalCache();
@@ -3134,6 +3154,187 @@ function readBerandaCacheFromStorage() {
     return null;
 }
 
+const PANTAU_IDB_CACHE_NAME = 'pantau_se_cache_db';
+const PANTAU_IDB_CACHE_STORE = 'snapshots';
+const PANTAU_IDB_CACHE_KEY = 'main_snapshot_v1';
+let _pantauIdbHydratedOnce = false;
+
+function openPantauCacheIdb() {
+    return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') {
+            resolve(null);
+            return;
+        }
+        try {
+            const req = indexedDB.open(PANTAU_IDB_CACHE_NAME, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(PANTAU_IDB_CACHE_STORE)) {
+                    db.createObjectStore(PANTAU_IDB_CACHE_STORE);
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+        } catch (_) {
+            resolve(null);
+        }
+    });
+}
+
+async function writePantauCacheIdb(key, value) {
+    try {
+        const db = await openPantauCacheIdb();
+        if (!db) return false;
+        return await new Promise((resolve) => {
+            const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readwrite');
+            tx.objectStore(PANTAU_IDB_CACHE_STORE).put(value, key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+        });
+    } catch (_) {
+        return false;
+    }
+}
+
+async function readPantauCacheIdb(key) {
+    try {
+        const db = await openPantauCacheIdb();
+        if (!db) return null;
+        return await new Promise((resolve) => {
+            const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readonly');
+            const req = tx.objectStore(PANTAU_IDB_CACHE_STORE).get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+        });
+    } catch (_) {
+        return null;
+    }
+}
+
+function applySnapshotToClientState(snap, { allowOverwriteCore = true } = {}) {
+    if (!snap || typeof snap !== 'object') return false;
+    let hydratedAny = false;
+
+    if ((allowOverwriteCore || !masterJabatanState?.length) && Array.isArray(snap.masterJabatanState) && snap.masterJabatanState.length) {
+        masterJabatanState = typeof normalizeMasterJabatanList === 'function'
+            ? normalizeMasterJabatanList(snap.masterJabatanState)
+            : snap.masterJabatanState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !masterPerusahaanState?.length) && Array.isArray(snap.masterPerusahaanState) && snap.masterPerusahaanState.length) {
+        masterPerusahaanState = snap.masterPerusahaanState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !masterKodeRosterState?.length) && Array.isArray(snap.masterKodeRosterState) && snap.masterKodeRosterState.length) {
+        masterKodeRosterState = snap.masterKodeRosterState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !masterKodeSpiState?.length) && Array.isArray(snap.masterKodeSpiState) && snap.masterKodeSpiState.length) {
+        masterKodeSpiState = typeof unpackSupabaseMasterKodeSpiRows === 'function'
+            ? unpackSupabaseMasterKodeSpiRows(snap.masterKodeSpiState)
+            : snap.masterKodeSpiState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !masterTglMerahState?.length) && Array.isArray(snap.masterTglMerahState) && snap.masterTglMerahState.length) {
+        masterTglMerahState = typeof normalizeMasterTglMerahList === 'function'
+            ? normalizeMasterTglMerahList(snap.masterTglMerahState)
+            : snap.masterTglMerahState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !manpowerState?.length) && Array.isArray(snap.manpowerState) && snap.manpowerState.length) {
+        manpowerState = snap.manpowerState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !rosterState?.length) && Array.isArray(snap.rosterState) && snap.rosterState.length) {
+        rosterState = typeof applySavedRosterCustomOrder === 'function'
+            ? applySavedRosterCustomOrder(snap.rosterState)
+            : snap.rosterState;
+        hydratedAny = true;
+    }
+    if ((allowOverwriteCore || !komisioningState?.length) && Array.isArray(snap.komisioningState) && snap.komisioningState.length && typeof komisioningState !== 'undefined') {
+        komisioningState = snap.komisioningState;
+        hydratedAny = true;
+    }
+    if (snap.kpiPengawasStore && typeof snap.kpiPengawasStore === 'object' && Object.keys(snap.kpiPengawasStore).length && typeof kpiPengawasStore !== 'undefined') {
+        if (allowOverwriteCore || !Object.keys(kpiPengawasStore).length) {
+            Object.assign(kpiPengawasStore, snap.kpiPengawasStore);
+            hydratedAny = true;
+        }
+    }
+    if (snap.kpiPengawasBoardState && typeof snap.kpiPengawasBoardState === 'object' && Object.keys(snap.kpiPengawasBoardState).length && typeof hydrateKpiPengawasBoardFromSupabase === 'function') {
+        if (allowOverwriteCore || (typeof getKpiPengawasBoardMap === 'function' && !Object.keys(getKpiPengawasBoardMap()).length)) {
+            hydrateKpiPengawasBoardFromSupabase(Object.values(snap.kpiPengawasBoardState), false);
+            hydratedAny = true;
+        }
+    }
+    if ((!Array.isArray(informasiState) || !informasiState.length) && Array.isArray(snap.informasiState) && snap.informasiState.length) {
+        informasiState = snap.informasiState;
+        hydratedAny = true;
+    }
+
+    // Hydrate grup lazy dari IndexedDB bila masih kosong di memori
+    let lazyHydrated = false;
+    if (typeof absensiRecordsState !== 'undefined' && Array.isArray(snap.absensiRecordsState) && snap.absensiRecordsState.length && !Object.keys(absensiRecordsState || {}).length) {
+        absensiRecordsState = snap.absensiRecordsState;
+        lazyHydrated = true;
+    } else if (typeof absensiRecordsState !== 'undefined' && snap.absensiRecordsState && typeof snap.absensiRecordsState === 'object' && !Array.isArray(snap.absensiRecordsState) && Object.keys(snap.absensiRecordsState).length && !Object.keys(absensiRecordsState || {}).length) {
+        Object.assign(absensiRecordsState, snap.absensiRecordsState);
+        lazyHydrated = true;
+    }
+    if (typeof atrWeeklyState !== 'undefined' && snap.atrWeeklyState && typeof snap.atrWeeklyState === 'object' && Object.keys(snap.atrWeeklyState).length && !Object.keys(atrWeeklyState || {}).length) {
+        Object.assign(atrWeeklyState, snap.atrWeeklyState);
+        lazyHydrated = true;
+    }
+    if (typeof atrMonthlyState !== 'undefined' && snap.atrMonthlyState && typeof snap.atrMonthlyState === 'object' && Object.keys(snap.atrMonthlyState).length && !Object.keys(atrMonthlyState || {}).length) {
+        Object.assign(atrMonthlyState, snap.atrMonthlyState);
+        lazyHydrated = true;
+    }
+    if (typeof punishmentHistoryState !== 'undefined' && Array.isArray(snap.punishmentHistoryState) && snap.punishmentHistoryState.length && !punishmentHistoryState.length) {
+        punishmentHistoryState = snap.punishmentHistoryState;
+        lazyHydrated = true;
+    }
+    if (typeof hmUaRecordsState !== 'undefined' && Array.isArray(snap.hmUaRecordsState) && snap.hmUaRecordsState.length && !hmUaRecordsState.length) {
+        hmUaRecordsState = snap.hmUaRecordsState;
+        lazyHydrated = true;
+    }
+    if (typeof uaWeeklyUploadState !== 'undefined' && snap.uaWeeklyUploadState && typeof snap.uaWeeklyUploadState === 'object' && Object.keys(snap.uaWeeklyUploadState).length && !Object.keys(uaWeeklyUploadState || {}).length) {
+        Object.assign(uaWeeklyUploadState, snap.uaWeeklyUploadState);
+        lazyHydrated = true;
+    }
+    if (typeof uaMtdUploadState !== 'undefined' && snap.uaMtdUploadState && typeof snap.uaMtdUploadState === 'object' && Object.keys(snap.uaMtdUploadState).length && !Object.keys(uaMtdUploadState || {}).length) {
+        Object.assign(uaMtdUploadState, snap.uaMtdUploadState);
+        lazyHydrated = true;
+    }
+    if (typeof rentalBibState !== 'undefined' && Array.isArray(snap.rentalBibState) && snap.rentalBibState.length && !rentalBibState.length) {
+        rentalBibState = snap.rentalBibState;
+        lazyHydrated = true;
+    }
+    if (typeof bigCraneTimeframeState !== 'undefined' && Array.isArray(snap.bigCraneTimeframeState) && snap.bigCraneTimeframeState.length && !bigCraneTimeframeState.length) {
+        bigCraneTimeframeState = snap.bigCraneTimeframeState;
+        lazyHydrated = true;
+    }
+
+    if (lazyHydrated) {
+        refreshViewsForGroup('performa');
+        refreshViewsForGroup('utilitas');
+    }
+    return hydratedAny || lazyHydrated;
+}
+
+async function hydrateLazyCacheFromIdb() {
+    if (_pantauIdbHydratedOnce) return false;
+    _pantauIdbHydratedOnce = true;
+    const snap = await readPantauCacheIdb(PANTAU_IDB_CACHE_KEY);
+    if (!snap) return false;
+    const applied = applySnapshotToClientState(snap, { allowOverwriteCore: false });
+    if (applied) {
+        if (typeof syncMasterDropdownOptions === 'function') syncMasterDropdownOptions();
+        refreshViewsForGroup('beranda');
+        refreshViewsForGroup('core');
+    }
+    return applied;
+}
+
 function persistLocalCacheNow() {
     persistBerandaCacheNow();
     try {
@@ -3153,12 +3354,25 @@ function persistLocalCacheNow() {
             informasiState: typeof informasiState !== 'undefined' ? informasiState.slice(0, 120) : []
         };
         const serialized = JSON.stringify(snapshot);
-        // Batasi cache snapshot <= 2.5 MB agar aman dari quota localStorage
+        // Batasi cache snapshot localStorage <= 2.5 MB, namun selalu simpan versi lengkap (+ grup lazy) ke IndexedDB
         if (serialized.length < 2600000) {
             localStorage.setItem(PANTAU_CLOUD_CACHE_KEY, serialized);
         }
+        const fullSnapshot = {
+            ...snapshot,
+            absensiRecordsState: typeof absensiRecordsState !== 'undefined' ? absensiRecordsState : {},
+            atrWeeklyState: typeof atrWeeklyState !== 'undefined' ? atrWeeklyState : {},
+            atrMonthlyState: typeof atrMonthlyState !== 'undefined' ? atrMonthlyState : {},
+            punishmentHistoryState: typeof punishmentHistoryState !== 'undefined' ? punishmentHistoryState : [],
+            hmUaRecordsState: typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : [],
+            uaWeeklyUploadState: typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {},
+            uaMtdUploadState: typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {},
+            rentalBibState: typeof rentalBibState !== 'undefined' ? rentalBibState : [],
+            bigCraneTimeframeState: typeof bigCraneTimeframeState !== 'undefined' ? bigCraneTimeframeState : []
+        };
+        writePantauCacheIdb(PANTAU_IDB_CACHE_KEY, fullSnapshot);
     } catch (_) {
-        /* abaikan bila quota penuh */
+        /* abaikan bila storage penuh/privat */
     }
 }
 
@@ -3189,64 +3403,16 @@ function hydrateStateFromLocalCache() {
         const raw = localStorage.getItem(PANTAU_CLOUD_CACHE_KEY);
         if (raw) {
             const snap = JSON.parse(raw);
-            if (snap && typeof snap === 'object') {
-                if (Array.isArray(snap.masterJabatanState) && snap.masterJabatanState.length) {
-                    masterJabatanState = typeof normalizeMasterJabatanList === 'function'
-                        ? normalizeMasterJabatanList(snap.masterJabatanState)
-                        : snap.masterJabatanState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.masterPerusahaanState) && snap.masterPerusahaanState.length) {
-                    masterPerusahaanState = snap.masterPerusahaanState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.masterKodeRosterState) && snap.masterKodeRosterState.length) {
-                    masterKodeRosterState = snap.masterKodeRosterState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.masterKodeSpiState) && snap.masterKodeSpiState.length) {
-                    masterKodeSpiState = typeof unpackSupabaseMasterKodeSpiRows === 'function'
-                        ? unpackSupabaseMasterKodeSpiRows(snap.masterKodeSpiState)
-                        : snap.masterKodeSpiState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.masterTglMerahState) && snap.masterTglMerahState.length) {
-                    masterTglMerahState = typeof normalizeMasterTglMerahList === 'function'
-                        ? normalizeMasterTglMerahList(snap.masterTglMerahState)
-                        : snap.masterTglMerahState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.manpowerState) && snap.manpowerState.length) {
-                    manpowerState = snap.manpowerState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.rosterState) && snap.rosterState.length) {
-                    rosterState = typeof applySavedRosterCustomOrder === 'function'
-                        ? applySavedRosterCustomOrder(snap.rosterState)
-                        : snap.rosterState;
-                    hydratedAny = true;
-                }
-                if (Array.isArray(snap.komisioningState) && snap.komisioningState.length && typeof komisioningState !== 'undefined') {
-                    komisioningState = snap.komisioningState;
-                    hydratedAny = true;
-                }
-                if (snap.kpiPengawasStore && typeof snap.kpiPengawasStore === 'object' && Object.keys(snap.kpiPengawasStore).length && typeof kpiPengawasStore !== 'undefined') {
-                    Object.assign(kpiPengawasStore, snap.kpiPengawasStore);
-                    hydratedAny = true;
-                }
-                if (snap.kpiPengawasBoardState && typeof snap.kpiPengawasBoardState === 'object' && Object.keys(snap.kpiPengawasBoardState).length && typeof hydrateKpiPengawasBoardFromSupabase === 'function') {
-                    hydrateKpiPengawasBoardFromSupabase(Object.values(snap.kpiPengawasBoardState), false);
-                    hydratedAny = true;
-                }
-                if ((!Array.isArray(informasiState) || !informasiState.length) && Array.isArray(snap.informasiState) && snap.informasiState.length) {
-                    informasiState = snap.informasiState;
-                    hydratedAny = true;
-                }
+            if (applySnapshotToClientState(snap, { allowOverwriteCore: true })) {
+                hydratedAny = true;
             }
         }
     } catch (_) {
         /* abaikan bila cache snapshot corrupt */
     }
+
+    // 2. Selalu coba isi state besar/lazy dari IndexedDB (mengatasi batas 2,6 MB localStorage)
+    hydrateLazyCacheFromIdb();
 
     if (hydratedAny) {
         if (typeof syncMasterDropdownOptions === 'function') syncMasterDropdownOptions();
@@ -3275,6 +3441,7 @@ const TABLE_SELECT_QUERIES = {
     pusat_informasi_komentar: 'select=id,informasi_id,author_key,author_name,author_role,author_type,text,time_label,media_code,media_url&order=id.asc&limit=500',
     // Core (Semua role)
     manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc&limit=2000',
+    manpower_public: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc&limit=2000',
     roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_pic: 'select=id,submenu_key,pic_nrp,pic_nama,updated_by,updated_at&order=id.asc',
@@ -3290,7 +3457,8 @@ const TABLE_SELECT_QUERIES = {
     // Lazy Group: Utilitas
     komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,hm_tambahan,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
     komisioning_unit_fallback: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
-    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
+    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,status_note,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
+    hm_ua_daily_fallback: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
     ua_weekly_upload: 'select=record_key,total,shift_count,day_hm,night_hm,updated_at&order=record_key.asc&limit=3000',
     ua_weekly_upload_fallback: 'select=record_key,total,shift_count,updated_at&order=record_key.asc&limit=3000',
     ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&order=record_key.asc&limit=3000',
@@ -3531,6 +3699,12 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             rows.forEach((r) => {
                 if (!r.record_key) return;
                 const prev = hmUaRecordsState[r.record_key];
+                const rawNote = r.status_note !== undefined
+                    ? String(r.status_note || '').trim().toUpperCase()
+                    : String(prev?.status_note || (typeof getLocalHmStatusNote === 'function' ? getLocalHmStatusNote(r.record_key) : '') || '').trim().toUpperCase();
+                if (r.status_note !== undefined && typeof writeLocalHmStatusNoteEntry === 'function') {
+                    writeLocalHmStatusNoteEntry(r.record_key, rawNote);
+                }
                 hmUaRecordsState[r.record_key] = {
                     unit: r.unit,
                     date: r.tanggal,
@@ -3540,7 +3714,8 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     hm_start: r.hm_start !== null ? Number(r.hm_start) : null,
                     hm_stop: r.hm_stop !== null ? Number(r.hm_stop) : null,
                     hm_diff: r.hm_diff !== null ? Number(r.hm_diff) : null,
-                    hm_aktual: r.hm_aktual !== null ? Number(r.hm_aktual) : null
+                    hm_aktual: r.hm_aktual !== null ? Number(r.hm_aktual) : null,
+                    status_note: rawNote
                 };
             });
             return rows.length > 0;
@@ -3898,7 +4073,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             }
             tables.push('master_link_dokumen', 'manpower', 'roster_bulanan', 'roster_pic', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
         } else if (group === 'performa') {
-            tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history', 'kpi_pengawas', 'kpi_pengawas_board'];
+            tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history'];
         } else if (group === 'utilitas') {
             tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe', 'operasional_lifting'];
         } else if (group === 'operasional') {
@@ -3946,15 +4121,20 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             // hanya tarik baris yang berubah (updated_at > watermark) -> hemat Egress & Log Ingestion 80%+.
             const forceFullTable = !deltaOnly || (isMaster ? forceMaster : needPeriodicFullCore);
             const useDelta = Boolean(!forceFullTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
-            const baseQuery = (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
-                ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
-                : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
-                    ? TABLE_SELECT_QUERIES.master_kode_roster_fallback
-                    : (tbl === 'komisioning_unit' && !_pantauKomisioningHmTambahanSupported)
-                        ? TABLE_SELECT_QUERIES.komisioning_unit_fallback
-                        : (tbl === 'ua_weekly_upload' && !_pantauUaWeeklyShiftColsSupported)
-                            ? TABLE_SELECT_QUERIES.ua_weekly_upload_fallback
-                            : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
+            const isManpowerNonAdmin = tbl === 'manpower' && getActiveRoleTypeForSync() !== 'admin';
+            const baseQuery = isManpowerNonAdmin
+                ? TABLE_SELECT_QUERIES.manpower_public
+                : (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
+                    ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
+                    : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
+                        ? TABLE_SELECT_QUERIES.master_kode_roster_fallback
+                        : (tbl === 'komisioning_unit' && !_pantauKomisioningHmTambahanSupported)
+                            ? TABLE_SELECT_QUERIES.komisioning_unit_fallback
+                            : (tbl === 'ua_weekly_upload' && !_pantauUaWeeklyShiftColsSupported)
+                                ? TABLE_SELECT_QUERIES.ua_weekly_upload_fallback
+                                : (tbl === 'hm_ua_daily' && !_pantauHmUaDailyStatusNoteSupported)
+                                    ? TABLE_SELECT_QUERIES.hm_ua_daily_fallback
+                                    : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
             const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
             return supabaseSelect(tbl, qs)
                 .catch(async (err) => {
@@ -3977,6 +4157,11 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                     if (tbl === 'ua_weekly_upload' && _pantauUaWeeklyShiftColsSupported && (msg.includes('day_hm') || msg.includes('night_hm') || msg.includes('42703') || msg.includes('(400)'))) {
                         _pantauUaWeeklyShiftColsSupported = false;
                         const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.ua_weekly_upload_fallback, useDelta);
+                        return supabaseSelect(tbl, fbQs);
+                    }
+                    if (tbl === 'hm_ua_daily' && _pantauHmUaDailyStatusNoteSupported && (msg.includes('status_note') || msg.includes('42703') || msg.includes('(400)'))) {
+                        _pantauHmUaDailyStatusNoteSupported = false;
+                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.hm_ua_daily_fallback, useDelta);
                         return supabaseSelect(tbl, fbQs);
                     }
                     throw err;
@@ -4034,7 +4219,7 @@ function getGroupsNeededForSection(section, subSection = '') {
         if (sub === 'big-crane') return ['utilitas'];
         return ['operasional', 'utilitas', 'performa'];
     }
-    if (sec === 'searching') return ['performa', 'utilitas', 'operasional'];
+    if (sec === 'searching') return [];
     return [];
 }
 
@@ -4504,7 +4689,12 @@ function emitPantauRealtimeBroadcast(table, op, data) {
     if (cleanTable) markLocalRecentWrite(cleanTable, recKey);
 
     if (!_pantauRtBroadcastJoined || !_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
-    const safeData = sanitizeSupabasePayloadNoPhotos(data, `rt:${cleanTable}`);
+    let payloadData = data;
+    if (cleanTable === 'manpower' && payloadData && typeof payloadData === 'object' && !Array.isArray(payloadData) && Object.prototype.hasOwnProperty.call(payloadData, 'password')) {
+        payloadData = { ...payloadData };
+        delete payloadData.password;
+    }
+    const safeData = sanitizeSupabasePayloadNoPhotos(payloadData, `rt:${cleanTable}`);
     return sendRtFrame({
         topic: PANTAU_RT_BROADCAST_TOPIC,
         event: 'broadcast',
@@ -5618,11 +5808,10 @@ function initPantauSupabaseRealtime(forceRejoin = false) {
                     return;
                 }
                 sendRtFrame({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: nextRtRef() });
-                // Perbarui timestamp peer aktif di saluran Broadcast untuk Pure Admin
+                // Perbarui timestamp peer lokal (mengandalkan Supabase Native Presence, tanpa broadcast pong O(N^2))
                 const mePayload = getPantauPresenceTrackPayload();
                 if (mePayload?.nama) {
                     _pantauBroadcastPeers.set(_pantauRtClientId, { nama: mePayload.nama, ts: Date.now() });
-                    emitPresenceBroadcast('pantau_presence_pong', { nama: mePayload.nama });
                 }
             }, PANTAU_RT_HEARTBEAT_MS);
         };
@@ -5735,3 +5924,64 @@ async function pushCurrentStateToSupabase(showFeedback = true) {
         return { ok: false, error: err.message };
     }
 }
+
+/* =====================================================================
+ * RIWAYAT PERUBAHAN ROSTER (roster_change_logs)
+ * ===================================================================== */
+let _pantauRosterChangeLogsSupported = true;
+let _pantauRosterChangeLogsLastPullAt = 0;
+const ROSTER_CHANGE_LOG_SELECT_COLS = 'id,created_at,scope_key,ym_key,action_type,target_nrp,target_nama,summary,details,changed_by_nrp,changed_by_nama,changed_by_role';
+
+async function pushRosterChangeLogToSupabase(entry) {
+    if (!isSupabaseConfigured() || !_pantauRosterChangeLogsSupported || !entry || !entry.id) return false;
+    try {
+        const payload = {
+            id: String(entry.id),
+            created_at: entry.created_at || new Date().toISOString(),
+            scope_key: String(entry.scope_key || 'all'),
+            ym_key: String(entry.ym_key || ''),
+            action_type: String(entry.action_type || 'cells'),
+            target_nrp: String(entry.target_nrp || ''),
+            target_nama: String(entry.target_nama || ''),
+            summary: String(entry.summary || ''),
+            details: entry.details && typeof entry.details === 'object' ? entry.details : {},
+            changed_by_nrp: String(entry.changed_by_nrp || ''),
+            changed_by_nama: String(entry.changed_by_nama || 'Admin'),
+            changed_by_role: String(entry.changed_by_role || '')
+        };
+        await supabaseUpsert('roster_change_logs', [payload], 'id', { returnData: false });
+        return true;
+    } catch (err) {
+        const msg = String(err?.message || '');
+        if (msg.includes('PGRST205') || msg.includes('42P01') || msg.includes('(404)') || msg.includes('does not exist')) {
+            _pantauRosterChangeLogsSupported = false;
+        }
+        return false;
+    }
+}
+
+async function pullRosterChangeLogsFromSupabase(limit = 150, forceRefresh = false) {
+    if (!isSupabaseConfigured()) return { ok: false, missingTable: false, rows: [] };
+    if (forceRefresh) _pantauRosterChangeLogsSupported = true;
+    if (!_pantauRosterChangeLogsSupported) return { ok: false, missingTable: true, rows: [] };
+    const now = Date.now();
+    if (!forceRefresh && _pantauRosterChangeLogsLastPullAt > 0 && (now - _pantauRosterChangeLogsLastPullAt) < 15000) {
+        return { ok: true, cached: true, missingTable: false, rows: [] };
+    }
+    try {
+        const safeLimit = Math.max(20, Math.min(300, Number(limit) || 150));
+        const rows = await supabaseSelect('roster_change_logs', `select=${ROSTER_CHANGE_LOG_SELECT_COLS}&order=created_at.desc&limit=${safeLimit}`);
+        _pantauRosterChangeLogsSupported = true;
+        _pantauRosterChangeLogsLastPullAt = Date.now();
+        return { ok: true, missingTable: false, rows: Array.isArray(rows) ? rows : [] };
+    } catch (err) {
+        const msg = String(err?.message || '');
+        const isMissing = msg.includes('PGRST205') || msg.includes('42P01') || msg.includes('(404)') || msg.includes('does not exist');
+        if (isMissing) _pantauRosterChangeLogsSupported = false;
+        return { ok: false, missingTable: isMissing, rows: [] };
+    }
+}
+
+window.pushRosterChangeLogToSupabase = pushRosterChangeLogToSupabase;
+window.pullRosterChangeLogsFromSupabase = pullRosterChangeLogsFromSupabase;
+window.isRosterChangeLogsCloudSupported = () => _pantauRosterChangeLogsSupported;

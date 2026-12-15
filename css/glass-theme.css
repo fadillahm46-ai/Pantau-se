@@ -5841,6 +5841,10 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-
     transform: translateX(100%);
 }
 
+.pantau-side-report-wrap.pantau-side-report-left.is-collapsed .pantau-side-report-panel {
+    transform: translateX(-100%);
+}
+
 .pantau-side-report-handle {
     touch-action: none;
     user-select: none;
@@ -6406,6 +6410,254 @@ body.theme-glass #table-ua-report tbody td.ua-dev-neutral {
 body.theme-glass #table-ua-report td.ua-report-empty-cell {
     padding: 18px 10px !important;
     font-size: 11px;
+    font-weight: 600;
+    opacity: 0.72;
+}
+
+/* ----- C. KARTU & TABEL REPORT KIRI HM DAILY (BELUM CEKIN & FOTO HM) ----- */
+body.theme-glass #hm-report-filter-bar .hm-rep-filter-chip {
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(248, 250, 252, 0.85);
+    color: #475569;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+body.theme-glass #hm-report-filter-bar .hm-rep-filter-chip:hover {
+    background: #FEF3C7;
+    border-color: #F59E0B;
+    color: #92400E;
+}
+
+body.theme-glass #hm-report-filter-bar .hm-rep-filter-chip.active {
+    background: #D97706;
+    border-color: #B45309;
+    color: #FFFFFF;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #hm-report-filter-bar .hm-rep-filter-chip {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #CBD5E1;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #hm-report-filter-bar .hm-rep-filter-chip.active {
+    background: #D97706;
+    border-color: #F59E0B;
+    color: #FFFFFF;
+}
+
+body.theme-glass #hm-report-capture-card {
+    background: var(--ua-rep-card-bg) !important;
+    border: 1px solid var(--ua-rep-card-border) !important;
+    border-radius: 12px;
+    padding: 12px 10px 10px;
+    box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.08);
+}
+
+body.theme-glass #hm-report-capture-card .hm-report-title {
+    text-align: center;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    line-height: 1.35;
+    color: var(--ua-rep-title-color) !important;
+    padding: 0 4px 9px;
+    text-transform: uppercase;
+}
+
+body.theme-glass #hm-report-capture-card .hm-report-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid var(--ua-rep-border);
+}
+
+body.theme-glass #table-hm-report {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10px;
+    line-height: 1.25;
+}
+
+body.theme-glass #table-hm-report thead th {
+    background: var(--ua-rep-head-bg) !important;
+    color: var(--ua-rep-head-text) !important;
+    font-weight: 800 !important;
+    font-size: 9.5px !important;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 6px 5px !important;
+    border: 1px solid var(--ua-rep-head-border) !important;
+    white-space: nowrap;
+}
+
+body.theme-glass #table-hm-report thead th.hm-th-no,
+body.theme-glass #table-hm-report thead th.hm-th-sh,
+body.theme-glass #table-hm-report thead th.hm-th-st {
+    text-align: center !important;
+}
+
+body.theme-glass #table-hm-report thead th.hm-th-unit,
+body.theme-glass #table-hm-report thead th.hm-th-op {
+    text-align: left !important;
+}
+
+body.theme-glass #table-hm-report tbody td {
+    padding: 5px 5px !important;
+    border: 1px solid var(--ua-rep-border) !important;
+    color: var(--ua-rep-text) !important;
+    background: var(--ua-rep-cell-bg) !important;
+    vertical-align: middle;
+}
+
+body.theme-glass #table-hm-report tbody tr:nth-child(even) td {
+    background: var(--abs-rep-row-alt) !important;
+}
+
+body.theme-glass #table-hm-report tbody td.hm-td-no {
+    width: 26px;
+    text-align: center;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+body.theme-glass #table-hm-report tbody td.hm-td-unit {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+body.theme-glass #table-hm-report tbody td.hm-td-op {
+    text-align: left;
+    min-width: 112px;
+}
+
+body.theme-glass #table-hm-report .hm-rep-op-name {
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+body.theme-glass #table-hm-report .hm-rep-op-sub {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 8.5px;
+    opacity: 0.72;
+    margin-top: 1px;
+}
+
+body.theme-glass #table-hm-report .hm-rep-op-src {
+    color: #0D9488;
+    font-weight: 700;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-op-src {
+    color: #5EEAD4;
+}
+
+body.theme-glass #table-hm-report tbody td.hm-td-sh {
+    text-align: center;
+    white-space: nowrap;
+}
+
+body.theme-glass #table-hm-report .hm-rep-sh-pill {
+    display: inline-block;
+    padding: 1.5px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+}
+
+body.theme-glass #table-hm-report .hm-rep-sh-1 {
+    background: #CCFBF1;
+    color: #0F766E;
+}
+
+body.theme-glass #table-hm-report .hm-rep-sh-2 {
+    background: #E0E7FF;
+    color: #4338CA;
+}
+
+body.theme-glass #table-hm-report tbody td.hm-td-st {
+    text-align: center;
+    white-space: nowrap;
+}
+
+body.theme-glass #table-hm-report .hm-rep-st-pill {
+    display: inline-block;
+    padding: 2px 6.5px;
+    border-radius: 999px;
+    font-size: 8.8px;
+    font-weight: 700;
+}
+
+body.theme-glass #table-hm-report .hm-rep-st-both {
+    background: #F1F5F9;
+    color: #475569;
+}
+
+body.theme-glass #table-hm-report .hm-rep-st-checkin {
+    background: #FFEDD5;
+    color: #C2410C;
+}
+
+body.theme-glass #table-hm-report .hm-rep-st-photo {
+    background: #FEF3C7;
+    color: #B45309;
+}
+
+body.theme-glass #table-hm-report .hm-rep-st-bd {
+    background: #FEE2E2;
+    color: #B91C1C;
+}
+
+body.theme-glass #table-hm-report .hm-rep-st-svc {
+    background: #E0F2FE;
+    color: #0369A1;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-sh-1 {
+    background: rgba(20, 184, 166, 0.25);
+    color: #5EEAD4;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-sh-2 {
+    background: rgba(99, 102, 241, 0.26);
+    color: #A5B4FC;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-st-both {
+    background: rgba(148, 163, 184, 0.22);
+    color: #CBD5E1;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-st-checkin {
+    background: rgba(249, 115, 22, 0.26);
+    color: #FDBA74;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-st-photo {
+    background: rgba(245, 158, 11, 0.25);
+    color: #FCD34D;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-st-bd {
+    background: rgba(239, 68, 68, 0.28);
+    color: #FCA5A5;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-hm-report .hm-rep-st-svc {
+    background: rgba(56, 189, 248, 0.26);
+    color: #7DD3FC;
+}
+
+body.theme-glass #table-hm-report td.hm-report-empty-cell {
+    padding: 18px 10px !important;
+    text-align: center;
+    font-size: 10.5px;
     font-weight: 600;
     opacity: 0.72;
 }

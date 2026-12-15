@@ -90,6 +90,20 @@ CREATE TABLE IF NOT EXISTS public.form_se_responses (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS respondent_nrp TEXT DEFAULT '';
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS respondent_nama TEXT DEFAULT '';
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS respondent_jabatan TEXT DEFAULT '';
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS respondent_perusahaan TEXT DEFAULT '';
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS answers_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS score NUMERIC(8,2) NULL;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS max_score NUMERIC(8,2) NULL;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS score_pct NUMERIC(6,2) NULL;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS correct_count INT NOT NULL DEFAULT 0;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS total_questions INT NOT NULL DEFAULT 0;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS passed BOOLEAN NULL;
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.form_se_responses ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
 CREATE INDEX IF NOT EXISTS idx_form_se_responses_form_id ON public.form_se_responses (form_id, submitted_at DESC);
 CREATE INDEX IF NOT EXISTS idx_form_se_responses_nrp ON public.form_se_responses (form_id, respondent_nrp);
 CREATE INDEX IF NOT EXISTS idx_form_se_responses_updated_at ON public.form_se_responses (updated_at DESC);

@@ -776,6 +776,7 @@ async function pullFormSeFromSupabase(force = false, silent = true) {
     }
 
     const prevMissing = _formSeCloudTableMissing;
+    if (force) _formSeResponsesTableMissing = false;
     _formSeLastPullAt = now;
 
     _formSePullInFlight = (async () => {
@@ -923,12 +924,12 @@ async function pullFormSeDeltaFromSupabase(options = {}) {
         return pullFormSeFromSupabase(true, true);
     }
 
-    // Safety margin 30 detik ke belakang untuk mengantisipasi perbedaan jam (clock skew) antar perangkat
+    // Safety margin 5 detik ke belakang untuk mengantisipasi perbedaan jam antar perangkat
     const maxMs = Date.parse(_formSeMaxUpdatedAt);
     if (!Number.isFinite(maxMs)) {
         return pullFormSeFromSupabase(true, true);
     }
-    const sinceIso = new Date(Math.max(0, maxMs - 30 * 1000)).toISOString();
+    const sinceIso = new Date(Math.max(0, maxMs - 5 * 1000)).toISOString();
     const encodedSince = encodeURIComponent(sinceIso);
 
     _formSeDeltaPullInFlight = (async () => {
@@ -938,11 +939,17 @@ async function pullFormSeDeltaFromSupabase(options = {}) {
             const openPickupIds = formSeState
                 .filter(f => normalizeFormSeType(f.form_type) === 'pengambilan' && f.status === 'open')
                 .map(f => f.id);
+            const openPickupIdSet = new Set(openPickupIds);
+            const existingDynIdSet = new Set(
+                formSeState
+                    .filter(f => {
+                        const t = normalizeFormSeType(f.form_type);
+                        return t === 'pengisian' || t === 'soal';
+                    })
+                    .map(f => f.id)
+            );
             const hasPickupForms = formSeState.some(f => normalizeFormSeType(f.form_type) === 'pengambilan');
-            const hasDynForms = formSeState.some(f => {
-                const t = normalizeFormSeType(f.form_type);
-                return t === 'pengisian' || t === 'soal';
-            });
+            const hasDynForms = existingDynIdSet.size > 0;
 
             let itemsDeltaPromise = Promise.resolve(null);
             if (isAdmin && hasPickupForms) {
@@ -1008,9 +1015,9 @@ async function pullFormSeDeltaFromSupabase(options = {}) {
                         formSeState.unshift(norm);
                         formsChanged = true;
                         const t = normalizeFormSeType(norm.form_type);
-                        if (t === 'pengambilan' && !hasPickupForms && (isAdmin || norm.status === 'open')) {
+                        if (t === 'pengambilan' && (isAdmin || norm.status === 'open') && !openPickupIdSet.has(norm.id)) {
                             newOpenPickupIds.push(norm.id);
-                        } else if ((t === 'pengisian' || t === 'soal') && !hasDynForms) {
+                        } else if ((t === 'pengisian' || t === 'soal') && !existingDynIdSet.has(norm.id)) {
                             newDynFormIds.push(norm.id);
                         }
                     }
@@ -1020,15 +1027,21 @@ async function pullFormSeDeltaFromSupabase(options = {}) {
                 }
             }
 
-            // Jika barusan muncul form tipe baru yang belum tercakup dalam batch paralel sebelumnya, tarik delta anak-nya saja
-            if (newOpenPickupIds.length > 0 && !itemsRows) {
+            // Jika muncul form baru yang ID-nya belum masuk filter batch paralel di atas, tarik item/respons form baru tersebut dan gabungkan
+            if (newOpenPickupIds.length > 0) {
                 const inNew = newOpenPickupIds.map(id => encodeURIComponent(id)).join(',');
-                itemsRows = await supabaseSelect('form_se_items', `select=${FORM_SE_ITEMS_SELECT_COLS}&form_id=in.(${inNew})&order=sort_order.asc&limit=5000`).catch(() => null);
+                const extraItems = await supabaseSelect('form_se_items', `select=${FORM_SE_ITEMS_SELECT_COLS}&form_id=in.(${inNew})&order=sort_order.asc&limit=5000`).catch(() => null);
+                if (Array.isArray(extraItems) && extraItems.length > 0) {
+                    itemsRows = Array.isArray(itemsRows) ? [...itemsRows, ...extraItems] : extraItems;
+                }
             }
-            if (newDynFormIds.length > 0 && !responsesRows && !_formSeResponsesTableMissing) {
+            if (newDynFormIds.length > 0 && !_formSeResponsesTableMissing) {
                 const inNewDyn = newDynFormIds.map(id => encodeURIComponent(id)).join(',');
                 const nrpFilter = (!isAdmin && actor.nrp) ? `&respondent_nrp=eq.${encodeURIComponent(actor.nrp)}` : '';
-                responsesRows = await supabaseSelect('form_se_responses', `select=${FORM_SE_RESPONSES_SELECT_COLS}&form_id=in.(${inNewDyn})${nrpFilter}&limit=5000`).catch(() => null);
+                const extraResponses = await supabaseSelect('form_se_responses', `select=${FORM_SE_RESPONSES_SELECT_COLS}&form_id=in.(${inNewDyn})${nrpFilter}&limit=5000`).catch(() => null);
+                if (Array.isArray(extraResponses) && extraResponses.length > 0) {
+                    responsesRows = Array.isArray(responsesRows) ? [...responsesRows, ...extraResponses] : extraResponses;
+                }
             }
 
             if (Array.isArray(itemsRows) && itemsRows.length > 0) {

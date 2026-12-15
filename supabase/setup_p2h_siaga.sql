@@ -1,5 +1,5 @@
 -- ============================================================================
--- PANTAU SE — Setup Tabel P2H Siaga (Pemeriksaan Perawatan Harian)
+-- PANTAU SE - Setup Tabel P2H Siaga (Pemeriksaan Perawatan Harian)
 -- Jalankan script ini di Supabase SQL Editor (Project -> SQL Editor -> Run)
 -- ============================================================================
 
@@ -28,33 +28,34 @@ CREATE TABLE IF NOT EXISTS public.p2h_siaga (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Migrasi idempoten untuk instalasi yang sudah ada sebelum membuat indeks
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS jam TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS operator_jabatan TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS doc_no TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS gl_nrp TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS gl_nama TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS hazard_code TEXT DEFAULT 'L. OK';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS readiness_status TEXT NOT NULL DEFAULT 'SIAP OPERASI';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS items JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS note TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'PENDING';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS approved_by TEXT DEFAULT '';
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ NULL;
+ALTER TABLE public.p2h_siaga ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
 CREATE INDEX IF NOT EXISTS idx_p2h_siaga_tanggal ON public.p2h_siaga (tanggal DESC);
 CREATE INDEX IF NOT EXISTS idx_p2h_siaga_operator_nrp ON public.p2h_siaga (operator_nrp);
 CREATE INDEX IF NOT EXISTS idx_p2h_siaga_approval_status ON public.p2h_siaga (approval_status);
 
--- Aktifkan RLS dengan policy akses aplikasi (sama seperti tabel operasional lain)
-ALTER TABLE public.p2h_siaga ENABLE ROW LEVEL SECURITY;
-
+-- Nonaktifkan RLS agar status tabel UNRESTRICTED (konsisten dengan AGENTS.md & tabel PANTAU SE lainnya)
 DROP POLICY IF EXISTS "p2h_siaga_select_all" ON public.p2h_siaga;
-CREATE POLICY "p2h_siaga_select_all"
-    ON public.p2h_siaga FOR SELECT
-    USING (true);
-
 DROP POLICY IF EXISTS "p2h_siaga_insert_all" ON public.p2h_siaga;
-CREATE POLICY "p2h_siaga_insert_all"
-    ON public.p2h_siaga FOR INSERT
-    WITH CHECK (true);
-
 DROP POLICY IF EXISTS "p2h_siaga_update_all" ON public.p2h_siaga;
-CREATE POLICY "p2h_siaga_update_all"
-    ON public.p2h_siaga FOR UPDATE
-    USING (true)
-    WITH CHECK (true);
-
 DROP POLICY IF EXISTS "p2h_siaga_delete_all" ON public.p2h_siaga;
-CREATE POLICY "p2h_siaga_delete_all"
-    ON public.p2h_siaga FOR DELETE
-    USING (true);
+
+ALTER TABLE public.p2h_siaga DISABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL PRIVILEGES ON TABLE public.p2h_siaga TO anon, authenticated, service_role;
 
 -- Tambahkan ke publikasi Realtime agar approval GL langsung tampil di HP Operator
 DO $$
@@ -69,3 +70,5 @@ BEGIN
         ALTER PUBLICATION supabase_realtime ADD TABLE public.p2h_siaga;
     END IF;
 END $$;
+
+NOTIFY pgrst, 'reload schema';

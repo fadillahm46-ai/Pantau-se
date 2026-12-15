@@ -336,9 +336,17 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'crane-timeframe-tbody': {
+            const removedCloudIds = bigCraneTimeframeState
+                .filter(c => numSet.has(Number(c.id)) && c._persistedToCloud && Number(c.id) > 0)
+                .map(c => Number(c.id));
             const before = bigCraneTimeframeState.length;
             bigCraneTimeframeState = bigCraneTimeframeState.filter(c => !numSet.has(Number(c.id)));
             deletedCount = before - bigCraneTimeframeState.length;
+            if (removedCloudIds.length && typeof deleteBigCraneRowsFromSupabase === 'function') {
+                deleteBigCraneRowsFromSupabase(removedCloudIds);
+            } else if (typeof schedulePersistLocalCache === 'function') {
+                schedulePersistLocalCache();
+            }
             renderBigCraneTimeframeTable();
             break;
         }
@@ -357,7 +365,7 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'roster-table-body': {
             if (typeof verifyRosterBulkDeleteAccess === 'function') {
-                const canDel = verifyRosterBulkDeleteAccess(numSet, () => executeBulkDeleteForTable(tableEl, keys));
+                const canDel = verifyRosterBulkDeleteAccess(numSet, () => executeBulkDeleteForTable(tableEl, selectedKeys));
                 if (!canDel) return;
             }
             const activeInfo = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear() : null;
@@ -380,16 +388,30 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'master-jabatan-tbody': {
+            const deletedNames = masterJabatanState
+                .filter(j => numSet.has(Number(j.id)))
+                .map(j => j.nama)
+                .filter(Boolean);
             const before = masterJabatanState.length;
             masterJabatanState = masterJabatanState.filter(j => !numSet.has(Number(j.id)));
             deletedCount = before - masterJabatanState.length;
+            if (deletedNames.length && typeof deleteMasterJabatanFromSupabase === 'function') {
+                deleteMasterJabatanFromSupabase(deletedNames);
+            }
             syncAllMasterConnections(false);
             break;
         }
         case 'master-perusahaan-tbody': {
+            const deletedCodes = masterPerusahaanState
+                .filter(p => numSet.has(Number(p.id)))
+                .map(p => p.kode)
+                .filter(Boolean);
             const before = masterPerusahaanState.length;
             masterPerusahaanState = masterPerusahaanState.filter(p => !numSet.has(Number(p.id)));
             deletedCount = before - masterPerusahaanState.length;
+            if (deletedCodes.length && typeof deleteMasterPerusahaanFromSupabase === 'function') {
+                deleteMasterPerusahaanFromSupabase(deletedCodes);
+            }
             syncAllMasterConnections(false);
             break;
         }
@@ -742,7 +764,7 @@ function updateBulkActionBarUi(tableEl) {
                     confirmText: `Ya, Delete (${keysToDelete.length.toLocaleString('id-ID')})`,
                     onConfirm: () => executeBulkDeleteForTable(tableEl, keysToDelete)
                 });
-            } else {
+            } else if (window.confirm(`Hapus ${keysToDelete.length.toLocaleString('id-ID')} ${targetLabel} terpilih?`)) {
                 executeBulkDeleteForTable(tableEl, keysToDelete);
             }
         });

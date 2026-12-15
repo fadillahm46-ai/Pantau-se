@@ -2635,12 +2635,27 @@ function restoreAllHiddenKpiPengawas() {
         }
     });
     if (!restored.length) return;
-    saveKpiPengawasBoardLocal();
-    if (typeof pushKpiPengawasBoardToSupabase === 'function') {
-        pushKpiPengawasBoardToSupabase(restored);
+    const applyRestore = () => {
+        saveKpiPengawasBoardLocal();
+        if (typeof pushKpiPengawasBoardToSupabase === 'function') {
+            pushKpiPengawasBoardToSupabase(restored);
+        }
+        if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
+        if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+        if (typeof showToast === 'function') showToast(`${restored.length} pengawas dipulihkan ke papan KPI.`, 'success');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Pulihkan Semua Pengawas Tersembunyi?',
+            message: `Tampilkan kembali <strong>${restored.length} kartu pengawas</strong> yang sebelumnya disembunyikan?`,
+            confirmText: 'Ya, Pulihkan',
+            confirmIcon: 'fa-eye',
+            danger: false,
+            onConfirm: applyRestore
+        });
+        return;
     }
-    if (typeof renderInputKpiPengawasTable === 'function') renderInputKpiPengawasTable();
-    if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
+    if (window.confirm(`Pulihkan ${restored.length} pengawas yang disembunyikan ke papan KPI?`)) applyRestore();
 }
 
 function readKpiGlPhotosMap() {
@@ -3126,6 +3141,9 @@ function handleKpiGlCardPointerDown(event, mpKey) {
 
     const cardEl = event.currentTarget;
     if (!cardEl) return;
+    if (_kpiGlCardPointerDrag && typeof _kpiGlCardPointerDrag.cleanup === 'function') {
+        _kpiGlCardPointerDrag.cleanup();
+    }
     const sourceKey = normalizeKpiGlBoardKey(mpKey || cardEl.dataset.glKey);
     if (!sourceKey) return;
 
@@ -3257,9 +3275,44 @@ function handleKpiGlCardPointerDown(event, mpKey) {
         if (state.dragging) {
             const finalKeys = getKpiGlCurrentDomOrderKeys();
             if (finalKeys.length && (state.orderChanged || finalKeys.join('|') !== state.initialOrderStr)) {
-                commitKpiGlOrderFast(finalKeys);
+                const prevOrderKeys = state.initialOrderStr ? state.initialOrderStr.split('|').filter(Boolean) : [];
+                const applyMove = () => commitKpiGlOrderFast(finalKeys);
+                const cancelMove = () => {
+                    if (prevOrderKeys.length) syncKpiGlBoardDomOrder(prevOrderKeys, true);
+                };
+                if (typeof openConfirmDeleteModal === 'function') {
+                    openConfirmDeleteModal({
+                        title: 'Simpan Perubahan Urutan Kartu GL?',
+                        message: 'Terapkan posisi urutan baru kartu Group Leader pada papan KPI Pengawas?',
+                        confirmText: 'Ya, Pindahkan',
+                        confirmIcon: 'fa-arrows-up-down',
+                        danger: false,
+                        onConfirm: applyMove
+                    });
+                    const cancelBtn = document.querySelector('#modal-confirm-delete button[onclick="closeConfirmDeleteModal()"]');
+                    if (cancelBtn) {
+                        cancelBtn.addEventListener('click', cancelMove, { once: true });
+                    }
+                } else if (window.confirm('Simpan perubahan urutan kartu Group Leader ini?')) {
+                    applyMove();
+                } else {
+                    cancelMove();
+                }
             }
         }
+    };
+
+    state.cleanup = () => {
+        window.removeEventListener('pointermove', onMove, { capture: true });
+        window.removeEventListener('pointerup', finishDrag, { capture: true });
+        window.removeEventListener('pointercancel', finishDrag, { capture: true });
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        if (state.ghostEl) state.ghostEl.remove();
+        state.cardEl.classList.remove('is-drag-placeholder', 'is-dragging');
+        document.body.classList.remove('kpi-gl-card-dragging');
+        _kpiGlDraggingKey = '';
+        window._kpiGlCardDragActive = false;
+        if (_kpiGlCardPointerDrag === state) _kpiGlCardPointerDrag = null;
     };
 
     _kpiGlCardPointerDrag = state;
@@ -3370,7 +3423,9 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
         }
         const num = Number(raw);
         if (!Number.isFinite(num)) return { label: '-', pct: 0, isCuti: false, isZero: true };
-        const pct = Math.min(100, Math.max(0, num));
+        const pct = isSqi
+            ? Math.min(100, Math.max(0, num <= 5 ? (num / 5) * 100 : num))
+            : Math.min(100, Math.max(0, num));
         const numFmt = Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
         return { label: isPct ? `${numFmt}%` : numFmt, pct, isCuti: false, isZero: num <= 0 };
     };
@@ -3378,7 +3433,7 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
     const metricRows = [
         { name: 'SAP', ...parseMetric(rec?.sap, false, false) },
         { name: 'CLOSING RATE', ...parseMetric(rec?.closing_rate, false, false) },
-        { name: 'SQI', ...parseMetric(rec?.sqi, false, false) },
+        { name: 'SQI', ...parseMetric(rec?.sqi, true, false) },
         { name: 'ATR INDIVIDU', ...parseMetric(rec?.atr_individu, false, true) },
         { name: 'ATR ANAK', ...parseMetric(rec?.atr_anak_asuh, false, true) }
     ];
@@ -3499,19 +3554,19 @@ function renderKpiGlVisualBoard(rows, weekObj) {
         return vals.reduce((a, b) => a + b, 0) / vals.length;
     };
     const avgSap = meanOf(r => (r.rec?.sap !== null && r.rec?.sap !== undefined && r.rec?.sap !== '' && !isNaN(Number(r.rec.sap))) ? Number(r.rec.sap) : null);
-    const avgSqi = meanOf(r => {
+    const avgSqiRaw = meanOf(r => {
         const v = r.rec?.sqi;
         if (v === null || v === undefined || v === '' || isNaN(Number(v))) return null;
-        const n = Number(v);
-        return n <= 5 ? (n / 5) * 100 : n;
+        return Number(v);
     });
+    const avgSqi = avgSqiRaw <= 5 ? (avgSqiRaw / 5) * 100 : avgSqiRaw;
     const avgCr = meanOf(r => (r.rec?.closing_rate !== null && r.rec?.closing_rate !== undefined && r.rec?.closing_rate !== '' && !isNaN(Number(r.rec.closing_rate))) ? Number(r.rec.closing_rate) : null);
     const avgAtrInd = meanOf(r => (r.rec?.atr_individu !== null && r.rec?.atr_individu !== undefined && r.rec?.atr_individu !== '' && !isNaN(Number(r.rec.atr_individu))) ? Number(r.rec.atr_individu) : null);
     const avgAtrAnak = meanOf(r => (r.rec?.atr_anak_asuh !== null && r.rec?.atr_anak_asuh !== undefined && r.rec?.atr_anak_asuh !== '' && !isNaN(Number(r.rec.atr_anak_asuh))) ? Number(r.rec.atr_anak_asuh) : null);
 
     const summaryCols = [
         { key: 'SAP', val: avgSap, text: `${avgSap.toFixed(avgSap % 1 === 0 ? 0 : 1)}%` },
-        { key: 'SQI', val: avgSqi, text: `${avgSqi.toFixed(1)}` },
+        { key: 'SQI', val: avgSqi, text: `${avgSqiRaw.toFixed(avgSqiRaw % 1 === 0 ? 0 : 2).replace(/\.?0+$/, '')}` },
         { key: 'CR', val: avgCr, text: `${avgCr.toFixed(1)}%` },
         { key: 'ATR INDIVIDU', val: avgAtrInd, text: `${avgAtrInd.toFixed(avgAtrInd % 1 === 0 ? 0 : 1)}%` },
         { key: 'ATR ANAK', val: avgAtrAnak, text: `${avgAtrAnak.toFixed(1)}%` }

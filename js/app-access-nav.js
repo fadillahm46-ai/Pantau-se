@@ -371,7 +371,6 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     if (dashChev) dashChev.classList.toggle('hidden', isManpower);
     if (dashSub && isManpower) dashSub.classList.add('hidden');
     if (typeof updateP2hApprovalBadges === 'function') updateP2hApprovalBadges();
-    if (role === 'gl' && typeof pullP2hRecordsFromSupabase === 'function') pullP2hRecordsFromSupabase(true);
     if (typeof trackPantauRealtimePresence === 'function') trackPantauRealtimePresence();
     if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
 }
@@ -4311,7 +4310,7 @@ async function handlePermitProofFileSelected(event, mpId, docKey) {
             timestampText: tsText
         });
 
-        let finalProofUrl = localFallbackDataUrl;
+        let finalProofUrl = '';
         let driveFileId = '';
         let mediaCode = '';
 
@@ -4348,6 +4347,7 @@ async function handlePermitProofFileSelected(event, mpId, docKey) {
                 proofUploadedAt: now.toISOString(),
                 proofTimestampText: timestampText,
                 proofUrl: finalProofUrl,
+                _localProofPreview: !finalProofUrl ? localFallbackDataUrl : '',
                 proofDriveFileId: driveFileId,
                 proofMediaCode: mediaCode
             });
@@ -5360,7 +5360,7 @@ if (typeof window !== 'undefined') {
             const overlays = [
                 'mobile-submenu-drawer-overlay',
                 'mob-filter-sheet-overlay',
-                'pantau-notif-drawer-overlay'
+                'pantau-notif-drawer'
             ];
             for (let i = 0; i < overlays.length; i++) {
                 const el = document.getElementById(overlays[i]);

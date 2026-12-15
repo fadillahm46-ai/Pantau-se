@@ -300,7 +300,8 @@ function getP2hUnitOptionsForCategory(category) {
     if (category === 'exca_dozer') return [];
     if (category !== 'ltwt' && category !== 'driver' && category !== 'lifting') return [];
 
-    const pool = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState : [];
+    const hasFullKom = typeof komisioningState !== 'undefined' && Array.isArray(komisioningState) && komisioningState.length > 0;
+    const pool = hasFullKom ? komisioningState : _p2hFallbackMasterUnits;
     const out = [];
     const seen = new Set();
     pool.forEach(u => {
@@ -316,15 +317,17 @@ function getP2hUnitOptionsForCategory(category) {
 }
 
 let _p2hKomisioningPulling = false;
+let _p2hFallbackMasterUnits = [];
 async function ensureP2hMasterUnitsLoaded() {
-    if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState) && komisioningState.length > 0) return;
+    if ((typeof komisioningState !== 'undefined' && Array.isArray(komisioningState) && komisioningState.length > 0) || _p2hFallbackMasterUnits.length > 0) return;
     if (_p2hKomisioningPulling) return;
     if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured() || typeof supabaseSelect !== 'function') return;
     _p2hKomisioningPulling = true;
     try {
+        // Simpan ke cache fallback lokal P2H agar komisioningState global (rate, komisioning, dll.) tidak tertimpa data parsial 4 kolom
         const rows = await supabaseSelect('komisioning_unit', 'select=id,no_unit,model_tipe,kategori_unit&order=no_unit.asc');
-        if (Array.isArray(rows) && rows.length && typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) {
-            komisioningState.splice(0, komisioningState.length, ...rows);
+        if (Array.isArray(rows) && rows.length) {
+            _p2hFallbackMasterUnits = rows;
             refreshP2hActiveViews();
         }
     } catch (_) { /* abaikan */ }
@@ -496,66 +499,84 @@ function buildP2hSyncScope() {
     };
 }
 
+let _p2hPullInFlightPromise = null;
+
 async function pullP2hRecordsFromSupabase(silent = true, forceFull = false) {
     ensureP2hRecordsLoaded();
     if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured() || typeof supabaseSelect !== 'function') return;
     const scope = buildP2hSyncScope();
     if (!scope) return;
 
-    const now = Date.now();
-    if (silent && !forceFull && _p2hLastScopeKey === scope.scopeKey && (now - _p2hLastPullAt) < P2H_PULL_COOLDOWN_MS) {
-        return;
+    if (_p2hPullInFlightPromise && !forceFull) {
+        return _p2hPullInFlightPromise;
     }
 
+    const now = Date.now();
     const meta = readP2hSyncMeta();
+    const hasLocal = meta.scopeKey === scope.scopeKey && Boolean(meta.watermark) && Array.isArray(p2hRecordsState);
+    if (silent && !forceFull && _p2hLastScopeKey === scope.scopeKey) {
+        if ((now - _p2hLastPullAt) < P2H_PULL_COOLDOWN_MS) return;
+        const wsHealthy = typeof isPantauFormSeRealtimeHealthy === 'function' && isPantauFormSeRealtimeHealthy();
+        if (wsHealthy && hasLocal && _p2hLastPullAt > 0 && (now - _p2hLastPullAt) < 5 * 60 * 1000) {
+            return;
+        }
+    }
+
     const useDelta = Boolean(
         !forceFull
-        && meta.scopeKey === scope.scopeKey
-        && meta.watermark
-        && Array.isArray(p2hRecordsState)
+        && hasLocal
         && p2hRecordsState.length > 0
     );
 
-    try {
-        const qs = useDelta
-            ? `select=*${scope.filterQs}&updated_at=gt.${encodeURIComponent(meta.watermark)}&order=updated_at.asc&limit=${scope.limit}`
-            : `select=*${scope.filterQs}&order=created_at.desc&limit=${scope.limit}`;
-        const rows = await supabaseSelect('p2h_siaga', qs);
-        _p2hLastPullAt = Date.now();
-        _p2hLastScopeKey = scope.scopeKey;
+    const runPull = (async () => {
+        try {
+            const qs = useDelta
+                ? `select=*${scope.filterQs}&updated_at=gt.${encodeURIComponent(meta.watermark)}&order=updated_at.asc&limit=${scope.limit}`
+                : `select=*${scope.filterQs}&order=created_at.desc&limit=${scope.limit}`;
+            const rows = await supabaseSelect('p2h_siaga', qs);
+            _p2hLastPullAt = Date.now();
+            _p2hLastScopeKey = scope.scopeKey;
 
-        if (Array.isArray(rows)) {
-            const normalized = rows.map(normalizeP2hDbRow).filter(Boolean);
-            if (!useDelta) {
-                p2hRecordsState = normalized;
-                if (normalized.length > 0) {
-                    advanceP2hSyncWatermark(scope.scopeKey, normalized);
-                } else {
-                    writeP2hSyncMeta(scope.scopeKey, new Date().toISOString());
-                }
-                saveP2hRecordsLocal();
-                refreshP2hActiveViews();
-            } else if (normalized.length > 0) {
-                const mapById = new Map();
-                p2hRecordsState.forEach((it, idx) => mapById.set(String(it.id), idx));
-                normalized.forEach((it) => {
-                    const key = String(it.id);
-                    if (mapById.has(key)) {
-                        p2hRecordsState[mapById.get(key)] = it;
+            if (Array.isArray(rows)) {
+                const normalized = rows.map(normalizeP2hDbRow).filter(Boolean);
+                if (!useDelta) {
+                    p2hRecordsState = normalized;
+                    if (normalized.length > 0) {
+                        advanceP2hSyncWatermark(scope.scopeKey, normalized);
                     } else {
-                        p2hRecordsState.unshift(it);
-                        mapById.clear();
-                        p2hRecordsState.forEach((x, idx) => mapById.set(String(x.id), idx));
+                        writeP2hSyncMeta(scope.scopeKey, new Date().toISOString());
                     }
-                });
-                advanceP2hSyncWatermark(scope.scopeKey, normalized);
-                saveP2hRecordsLocal();
-                refreshP2hActiveViews();
+                    saveP2hRecordsLocal();
+                    refreshP2hActiveViews();
+                } else if (normalized.length > 0) {
+                    const mapById = new Map();
+                    p2hRecordsState.forEach((it, idx) => mapById.set(String(it.id), idx));
+                    normalized.forEach((it) => {
+                        const key = String(it.id);
+                        if (mapById.has(key)) {
+                            p2hRecordsState[mapById.get(key)] = it;
+                        } else {
+                            p2hRecordsState.unshift(it);
+                            mapById.clear();
+                            p2hRecordsState.forEach((x, idx) => mapById.set(String(x.id), idx));
+                        }
+                    });
+                    advanceP2hSyncWatermark(scope.scopeKey, normalized);
+                    saveP2hRecordsLocal();
+                    refreshP2hActiveViews();
+                }
+                getPendingP2hRecordsForCurrentGl().forEach(r => notifyGlNewP2hRequest(r, { showInAppToast: false }));
             }
-            getPendingP2hRecordsForCurrentGl().forEach(r => notifyGlNewP2hRequest(r, { showInAppToast: false }));
+        } catch (err) {
+            if (!silent) console.warn('Gagal mengambil data p2h_siaga dari Supabase:', err);
         }
-    } catch (err) {
-        if (!silent) console.warn('Gagal mengambil data p2h_siaga dari Supabase:', err);
+    })();
+
+    _p2hPullInFlightPromise = runPull;
+    try {
+        return await runPull;
+    } finally {
+        if (_p2hPullInFlightPromise === runPull) _p2hPullInFlightPromise = null;
     }
 }
 window.pullP2hRecordsFromSupabase = pullP2hRecordsFromSupabase;
@@ -748,6 +769,15 @@ function hydrateP2hRealtimeEvent(op, record, oldRecord) {
     }
     const norm = normalizeP2hDbRow(record);
     if (!norm || !norm.id) return;
+    const role = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : '';
+    const activeProfile = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
+    const myNrp = String(activeProfile?.nrp || '').trim().toUpperCase();
+    if (role === 'karyawan' && myNrp && String(norm.operatorNrp || '').trim().toUpperCase() !== myNrp) {
+        return;
+    }
+    if (role === 'gl' && !isP2hRecordAssignedToGl(norm)) {
+        return;
+    }
     const idx = p2hRecordsState.findIndex(x => String(x.id) === String(norm.id));
     const isNewRecord = idx < 0;
     if (idx >= 0) p2hRecordsState[idx] = norm;
@@ -2300,7 +2330,10 @@ if (typeof document !== 'undefined') {
     const bootP2h = () => {
         ensureUtilitasP2hDom();
         ensureP2hRecordsLoaded();
-        setTimeout(() => pullP2hRecordsFromSupabase(true), 1200);
+        const role = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : '';
+        if (role === 'gl') {
+            setTimeout(() => pullP2hRecordsFromSupabase(true), 1200);
+        }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootP2h);
     else bootP2h();

@@ -839,7 +839,8 @@ function openPunishmentEvidenPreview(recordId) {
     }
     const dl = document.getElementById('eviden-preview-download');
     if (dl) {
-        dl.href = previewSrc;
+        const safeDl = typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(previewSrc) : '';
+        dl.href = safeDl || (/^data:image\//i.test(String(previewSrc || '').trim()) ? previewSrc : '#');
         dl.download = rec.evidenPhotoName || `Eviden_${rec.tingkat}_${rec.nrp || 'MP'}.jpg`;
     }
     if (!modal.dataset.tapAnywhereCloseBound) {
@@ -881,9 +882,12 @@ function openPunishmentModal(recordId = null, prefill = null) {
     const rec = recordId ? punishmentHistoryState.find(p => Number(p.id) === Number(recordId)) : null;
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v ?? ''); };
-    document.getElementById('modal-punish-title').innerHTML = rec
-        ? '<i class="fa-solid fa-gavel text-teal-600"></i><span>Edit Punishment &amp; Eviden Foto</span>'
-        : '<i class="fa-solid fa-camera text-teal-600"></i><span>Upload Eviden &amp; Catat Punishment</span>';
+    const titleEl = document.getElementById('modal-punish-title');
+    if (titleEl) {
+        titleEl.innerHTML = rec
+            ? '<i class="fa-solid fa-gavel text-teal-600"></i><span>Edit Punishment &amp; Eviden Foto</span>'
+            : '<i class="fa-solid fa-camera text-teal-600"></i><span>Upload Eviden &amp; Catat Punishment</span>';
+    }
     setVal('punish-edit-id', rec ? rec.id : '');
 
     if (rec) {
@@ -895,7 +899,7 @@ function openPunishmentModal(recordId = null, prefill = null) {
         setVal('punish-tingkat', normalizePunishmentLevel(rec.tingkat) || 'CC');
         setVal('punish-no-surat', rec.noSurat || '');
         setVal('punish-keterangan', rec.keterangan || '');
-        setPunishmentPhotoPreview('modal', rec.evidenPhoto || '', rec.evidenPhotoName || '');
+        setPunishmentPhotoPreview('modal', rec.evidenPhoto || rec._localEvidenPreview || '', rec.evidenPhotoName || '');
     } else {
         const y = prefill?.year ?? Number(document.getElementById('atr-monthly-year')?.value || new Date().getFullYear());
         const m = prefill?.monthIdx ?? new Date().getMonth();
@@ -925,6 +929,14 @@ function closePunishmentModal() {
 
 async function handlePunishmentFormSubmit(event) {
     event.preventDefault();
+    const formEl = document.getElementById('form-punishment-manual');
+    const submitBtn = formEl?.querySelector('button[type="submit"]') || null;
+    if (submitBtn?.disabled) return;
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.classList.add('opacity-60', 'cursor-not-allowed');
+    }
+    try {
     seedInitialPunishmentHistory();
 
     const editId = Number(document.getElementById('punish-edit-id')?.value) || 0;
@@ -1008,15 +1020,21 @@ async function handlePunishmentFormSubmit(event) {
     });
 
     if (typeof pushPunishmentRecordToSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-        const savedRec = punishmentHistoryState.find(p =>
-            Number(p.mpId) === Number(mp.id) &&
-            Number(p.year) === Number(year) &&
-            Number(p.monthIdx) === Number(monthIdx) &&
-            normalizePunishmentCategory(p.kategori) === kategori
-        );
+        const savedRec = (editId ? punishmentHistoryState.find(p => Number(p.id) === Number(editId)) : null)
+            || punishmentHistoryState.find(p =>
+                Number(p.mpId) === Number(mp.id) &&
+                Number(p.year) === Number(year) &&
+                Number(p.monthIdx) === Number(monthIdx) &&
+                normalizePunishmentCategory(p.kategori) === kategori
+            );
         if (savedRec) {
-            const pushed = await pushPunishmentRecordToSupabase(savedRec);
-            if (pushed && pushed.id) savedRec.id = pushed.id;
+            try {
+                const pushed = await pushPunishmentRecordToSupabase(savedRec);
+                if (pushed && pushed.id) savedRec.id = pushed.id;
+            } catch (syncErr) {
+                console.warn('Sinkronisasi punishment ke Supabase gagal:', syncErr);
+                showToast('Data tersimpan lokal, namun sinkronisasi Supabase tertunda.', 'warning');
+            }
         }
     }
 
@@ -1031,6 +1049,12 @@ async function handlePunishmentFormSubmit(event) {
                 : `Punishment ${tingkat} (${kategori === 'NON_ATR' ? 'Non-ATR' : 'ATR'}) untuk ${mp.nama} berhasil disimpan${finalMediaCode ? ` • Kode Media: ${finalMediaCode}` : ''}.`,
             'success'
         );
+    }
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+        }
     }
 }
 
