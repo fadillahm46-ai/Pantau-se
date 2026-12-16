@@ -7700,3 +7700,9 @@ html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-svg-title {
 html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-svg-sub {
     fill: #94A3B8;
 }
+
+/* Masking field sandi internal admin/PIC tanpa memicu Password Manager browser ("Simpan sandi?") */
+.pantau-masked-input {
+    -webkit-text-security: disc;
+    text-security: disc;
+}

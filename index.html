@@ -4639,7 +4639,7 @@
             </div>
 
             <!-- Form Isi Manual & Edit -->
-            <form id="form-manpower" onsubmit="handleManpowerSubmit(event)" class="flex-1 flex flex-col min-h-0">
+            <form id="form-manpower" onsubmit="handleManpowerSubmit(event)" autocomplete="off" class="flex-1 flex flex-col min-h-0">
                 <input type="hidden" id="mp-edit-id" value="">
 
                 <div id="mp-form-scroll-body" class="flex-1 overflow-y-auto px-5 py-3 space-y-2.5">
@@ -4647,13 +4647,13 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                             <label for="mp-nrp" class="block text-xs font-semibold text-gray-700 mb-1">NRP *</label>
-                            <input id="mp-nrp" type="text" required placeholder="Contoh: 21045108"
+                            <input id="mp-nrp" type="text" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Contoh: 21045108"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                         <div>
                             <label for="mp-nama" class="block text-xs font-semibold text-gray-700 mb-1">Nama Lengkap
                                 *</label>
-                            <input id="mp-nama" type="text" required placeholder="Contoh: Ahmad Fauzi"
+                            <input id="mp-nama" type="text" required autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Contoh: Ahmad Fauzi"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                     </div>
@@ -4708,12 +4708,12 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                             <label for="mp-kontak" class="block text-xs font-semibold text-gray-700 mb-1">Kontak</label>
-                            <input id="mp-kontak" type="text" placeholder="Contoh: 0812-5541-8890"
+                            <input id="mp-kontak" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Contoh: 0812-5541-8890"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                         <div>
                             <label for="mp-email" class="block text-xs font-semibold text-gray-700 mb-1">Email</label>
-                            <input id="mp-email" type="email" placeholder="Contoh: nama@pantause.id"
+                            <input id="mp-email" type="email" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="Contoh: nama@pantause.id"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                     </div>
@@ -4723,9 +4723,10 @@
                         <label for="mp-password" class="block text-xs font-semibold text-gray-700 mb-1">Password Login
                             Akun</label>
                         <div class="relative">
-                            <input id="mp-password" type="password" autocomplete="new-password"
+                            <input id="mp-password" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"
+                                data-lpignore="true" data-1p-ignore="true" data-form-type="other"
                                 placeholder="Kosongkan untuk default menggunakan NRP"
-                                class="w-full pl-3 pr-9 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                class="pantau-masked-input w-full pl-3 pr-9 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
                             <button type="button" onclick="toggleMpPasswordInputVisibility()"
                                 title="Tampilkan / sembunyikan password"
                                 class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-teal-600 focus:outline-none">
@@ -6494,7 +6495,7 @@
                     <i class="fa-solid fa-xmark text-xs"></i>
                 </button>
             </div>
-            <form id="form-roster-pic-password" onsubmit="handleRosterPicPasswordSubmit(event)" class="p-5 space-y-3.5">
+            <form id="form-roster-pic-password" onsubmit="handleRosterPicPasswordSubmit(event)" autocomplete="off" class="p-5 space-y-3.5">
                 <div id="roster-pic-pwd-error"
                     class="hidden px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[10.5px] font-semibold text-red-700 flex items-start gap-2">
                     <i class="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i>
@@ -6504,9 +6505,10 @@
                     <label for="roster-pic-pwd-input" class="block text-xs font-semibold text-gray-700 mb-1.5">Password
                         PIC</label>
                     <div class="relative">
-                        <input id="roster-pic-pwd-input" type="password" autocomplete="off" required
+                        <input id="roster-pic-pwd-input" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"
+                            data-lpignore="true" data-1p-ignore="true" data-form-type="other" required
                             placeholder="Masukkan password..."
-                            class="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                            class="pantau-masked-input w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                         <button type="button" onclick="toggleRosterPicPwdVisibility()"
                             class="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-gray-400 hover:text-teal-600 flex items-center justify-center">
                             <i id="roster-pic-pwd-eye" class="fa-regular fa-eye text-xs"></i>

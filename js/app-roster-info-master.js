@@ -393,7 +393,11 @@ function openRosterPicPasswordModal(scopeKey = activeRosterSubMenu, picOverride 
     if (nameEl) nameEl.textContent = `PIC : ${pic.nama} (NRP ${pic.nrp})`;
     if (errBox) errBox.classList.add('hidden');
     if (errTxt) errTxt.textContent = '';
-    if (inp) { inp.value = ''; inp.type = 'password'; }
+    if (inp) {
+        inp.value = '';
+        inp.type = 'text';
+        inp.classList.add('pantau-masked-input');
+    }
     if (eye) eye.className = 'fa-regular fa-eye text-xs';
 
     const modal = document.getElementById('modal-roster-pic-password');
@@ -406,6 +410,12 @@ function openRosterPicPasswordModal(scopeKey = activeRosterSubMenu, picOverride 
 
 function closeRosterPicPasswordModal() {
     pendingRosterPicUnlock = null;
+    const inp = document.getElementById('roster-pic-pwd-input');
+    if (inp) {
+        inp.value = '';
+        inp.type = 'text';
+        inp.classList.add('pantau-masked-input');
+    }
     const modal = document.getElementById('modal-roster-pic-password');
     if (modal) {
         modal.classList.add('hidden');
@@ -417,8 +427,9 @@ function toggleRosterPicPwdVisibility() {
     const inp = document.getElementById('roster-pic-pwd-input');
     const eye = document.getElementById('roster-pic-pwd-eye');
     if (!inp) return;
-    const isHidden = inp.type === 'password';
-    inp.type = isHidden ? 'text' : 'password';
+    inp.type = 'text';
+    const isHidden = inp.classList.contains('pantau-masked-input');
+    inp.classList.toggle('pantau-masked-input', !isHidden);
     if (eye) eye.className = isHidden ? 'fa-regular fa-eye-slash text-xs text-teal-600' : 'fa-regular fa-eye text-xs';
 }
 
@@ -2588,7 +2599,12 @@ function renderRosterTable() {
                         data-prev="${escapeHtml(r.nrp || '')}"
                         value="${escapeHtml(r.nrp || '')}"
                         autocomplete="off"
+                        autocorrect="off"
+                        autocapitalize="off"
                         spellcheck="false"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-form-type="other"
                         ${readonlyAttr}
                         title="${escapeHtml(canEditRow ? 'Klik & ketik NRP sesuai Data Manpower (Enter/Tab untuk simpan)' : lockedHint)}"
                         ${canEditRow ? 'onmousedown="event.stopPropagation()" onfocus="handleRosterNrpDirectFocus(this)"' : lockedClickAttr}
@@ -2616,7 +2632,12 @@ function renderRosterTable() {
                         data-prev-nrp="${escapeHtml(r.nrp || '')}"
                         value="${escapeHtml(cleanNama)}"
                         autocomplete="off"
+                        autocorrect="off"
+                        autocapitalize="off"
                         spellcheck="false"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-form-type="other"
                         ${readonlyAttr}
                         title="${escapeHtml(canEditRow ? 'Klik & ketik nama dari Data Manpower · otomatis tukar (swap) jika nama sudah ada di roster tanpa mengubah jadwal' : lockedHint)}"
                         ${canEditRow ? 'onmousedown="event.stopPropagation()" onfocus="handleRosterNamaDirectFocus(this)"' : lockedClickAttr}

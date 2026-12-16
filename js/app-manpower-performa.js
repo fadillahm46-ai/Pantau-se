@@ -4534,7 +4534,10 @@ function openManpowerModal() {
     }
     const pwdInput = document.getElementById('mp-password');
     const pwdIcon = document.getElementById('mp-password-toggle-icon');
-    if (pwdInput) pwdInput.type = 'password';
+    if (pwdInput) {
+        pwdInput.type = 'text';
+        pwdInput.classList.add('pantau-masked-input');
+    }
     if (pwdIcon) pwdIcon.className = 'fa-regular fa-eye text-xs';
     pendingExcelManpower = [];
 
@@ -4578,8 +4581,9 @@ function toggleMpPasswordInputVisibility() {
     const inp = document.getElementById('mp-password');
     const icon = document.getElementById('mp-password-toggle-icon');
     if (!inp) return;
-    const isHidden = inp.type === 'password';
-    inp.type = isHidden ? 'text' : 'password';
+    inp.type = 'text';
+    const isHidden = inp.classList.contains('pantau-masked-input');
+    inp.classList.toggle('pantau-masked-input', !isHidden);
     if (icon) icon.className = isHidden ? 'fa-regular fa-eye-slash text-xs text-teal-600' : 'fa-regular fa-eye text-xs';
 }
 
@@ -5250,7 +5254,10 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     setVal('mp-password', isAdmin ? ((mp.password || '').trim() || mp.nrp || '') : '');
     const pwdInput = document.getElementById('mp-password');
     const pwdIcon = document.getElementById('mp-password-toggle-icon');
-    if (pwdInput) pwdInput.type = 'password';
+    if (pwdInput) {
+        pwdInput.type = 'text';
+        pwdInput.classList.add('pantau-masked-input');
+    }
     if (pwdIcon) pwdIcon.className = 'fa-regular fa-eye text-xs';
     setVal('mp-exp-permit-bib', mp.docs?.PERMIT_BIB);
     setVal('mp-exp-permit-tia', mp.docs?.PERMIT_TIA);
@@ -5309,6 +5316,12 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
 
 function closeManpowerModal() {
     closeManpowerDocSourceSheet();
+    const pwdInput = document.getElementById('mp-password');
+    if (pwdInput) {
+        pwdInput.value = '';
+        pwdInput.type = 'text';
+        pwdInput.classList.add('pantau-masked-input');
+    }
     const modal = document.getElementById('modal-manpower');
     if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
 }
