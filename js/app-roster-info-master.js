@@ -2328,6 +2328,30 @@ function renderRosterTable() {
 
     renderRosterLegend();
 
+    const nrpDatalist = document.getElementById('roster-nrp-datalist');
+    if (nrpDatalist) {
+        const seenNrps = new Set();
+        const nrpEntries = [];
+        (Array.isArray(manpowerState) ? manpowerState : []).forEach(mp => {
+            const nrp = String(mp?.nrp || '').trim();
+            if (!nrp || nrp === '-') return;
+            const key = nrp.toLowerCase();
+            if (seenNrps.has(key)) return;
+            seenNrps.add(key);
+            const clean = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp?.nama) : String(mp?.nama || '').trim();
+            nrpEntries.push({
+                nrp,
+                nama: clean || '-',
+                jabatan: String(mp?.jabatan || '').trim()
+            });
+        });
+        nrpEntries.sort((a, b) => a.nrp.localeCompare(b.nrp, 'id', { numeric: true }));
+        nrpDatalist.innerHTML = nrpEntries.map(p => {
+            const meta = [p.nama, p.jabatan].filter(Boolean).join(' · ');
+            return `<option value="${escapeHtml(p.nrp)}">${escapeHtml(meta)}</option>`;
+        }).join('');
+    }
+
     const namaDatalist = document.getElementById('roster-nama-datalist');
     if (namaDatalist) {
         const seenNames = new Set();
@@ -2548,17 +2572,37 @@ function renderRosterTable() {
             ? `<span class="domisili-badge-gray inline-flex items-center px-1.5 py-0.5 rounded bg-gray-500 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none" title="Domisili: ${escapeHtml(domisiliVal)}">${escapeHtml(domisiliVal)}</span>`
             : '';
 
-        // Kolom NRP terkunci: otomatis mengikuti kolom NAMA
-        const nrpCellHtml = `<div class="flex items-center gap-1.5 max-w-full min-w-0 select-none" title="NRP terkunci · otomatis mengikuti kolom NAMA"><span class="font-mono text-teal-700 text-left truncate min-w-0">${escapeHtml(r.nrp || '-')}</span>${domisiliBadgeHtml}</div>`;
+        const readonlyAttr = canEditRow ? '' : (isViewOnlyUser ? 'readonly tabindex="-1"' : 'readonly');
+        const lockedClickAttr = (!canEditRow && !isViewOnlyUser) ? `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"` : '';
+        const lockedCursorCls = isViewOnlyUser ? 'cursor-default' : 'cursor-not-allowed select-none';
+
+        // Kolom NRP dapat diedit untuk menyesuaikan dengan Data Manpower (+ autocomplete datalist)
+        const nrpCellHtml = isViewOnlyUser
+            ? `<div class="flex items-center gap-1.5 max-w-full min-w-0 select-none"><span class="font-mono text-teal-700 text-left truncate min-w-0">${escapeHtml(r.nrp || '-')}</span>${domisiliBadgeHtml}</div>`
+            : `<div class="flex items-center gap-1 max-w-full min-w-0 h-full ${domisiliBadgeHtml ? 'pr-1.5' : ''}">
+                    <input
+                        type="text"
+                        id="roster-nrp-input-${r.id}"
+                        list="roster-nrp-datalist"
+                        data-row-id="${Number(r.id)}"
+                        data-prev="${escapeHtml(r.nrp || '')}"
+                        value="${escapeHtml(r.nrp || '')}"
+                        autocomplete="off"
+                        spellcheck="false"
+                        ${readonlyAttr}
+                        title="${escapeHtml(canEditRow ? 'Klik & ketik NRP sesuai Data Manpower (Enter/Tab untuk simpan)' : lockedHint)}"
+                        ${canEditRow ? 'onmousedown="event.stopPropagation()" onfocus="handleRosterNrpDirectFocus(this)"' : lockedClickAttr}
+                        oninput="handleRosterNrpDirectInput(this)"
+                        onkeydown="handleRosterNrpDirectKeydown(event, this)"
+                        onblur="commitRosterNrpDirectInput(this)"
+                        class="roster-grid-input flex-1 min-w-0 h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] bg-transparent text-teal-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text select-text' : lockedCursorCls}"
+                    >${domisiliBadgeHtml}
+               </div>`;
 
         const tiaType = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(linkedMp, resolvedJabatan) : '';
         const tiaBadgeHtml = tiaType
             ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none">${escapeHtml(tiaType)}</span>`
             : '';
-
-        const readonlyAttr = canEditRow ? '' : (isViewOnlyUser ? 'readonly tabindex="-1"' : 'readonly');
-        const lockedClickAttr = (!canEditRow && !isViewOnlyUser) ? `onclick="handleLockedRosterCellClick(event, ${Number(r.id)})"` : '';
-        const lockedCursorCls = isViewOnlyUser ? 'cursor-default' : 'cursor-not-allowed select-none';
 
         const namaCellHtml = isViewOnlyUser
             ? `<div class="flex items-center gap-1.5 max-w-full min-w-0 px-2.5 py-2"><p class="text-gray-800 font-medium truncate min-w-0">${escapeHtml(cleanNama)}</p>${tiaBadgeHtml}</div>`
@@ -2595,7 +2639,7 @@ function renderRosterTable() {
                         <td data-roster-col="no" class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
                             ${noCellHtml}
                         </td>
-                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="py-2 px-2.5 sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="${isViewOnlyUser ? 'py-2 px-2.5' : 'p-0'} sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                             ${nrpCellHtml}
                         </td>
                         <td data-roster-col="nama" id="roster-nama-cell-${r.id}" class="p-0 sm:sticky sm:left-[188px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
@@ -5087,6 +5131,53 @@ function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
         return true;
     }
 
+    if (entry.kind === 'edit_nrp') {
+        const row = rosterState.find(r => Number(r.id) === Number(entry.rowId));
+        if (!row) return false;
+        if (!hasRosterRowEditAccess(row).allowed) {
+            showToast(`Tidak memiliki izin ${prefix} NRP untuk ${row.nama || '-'}.`, 'warning');
+            return false;
+        }
+        const applyTarget = isUndo ? entry.before : entry.after;
+        const removedNrp = isUndo ? entry.after?.nrp : entry.before?.nrp;
+        const targetNrpLower = String(applyTarget?.nrp || '').trim().toLowerCase();
+        const conflictRow = targetNrpLower
+            ? rosterState.find(r => Number(r.id) !== Number(row.id) && String(r?.nrp || '').trim().toLowerCase() === targetNrpLower)
+            : null;
+        if (conflictRow) {
+            showToast(`Tidak bisa ${prefix}: NRP ${applyTarget.nrp} sedang dipakai oleh ${conflictRow.nama}.`, 'error');
+            return false;
+        }
+
+        row.nrp = applyTarget.nrp;
+        if (applyTarget.jabatan !== undefined) row.jabatan = applyTarget.jabatan;
+        if (applyTarget.domisili !== undefined) row.domisili = applyTarget.domisili;
+
+        saveRosterCustomOrderLocal(rosterState);
+        if (typeof pushRosterRowsToSupabase === 'function') {
+            pushRosterRowsToSupabase([row]).then((ok) => {
+                if (ok !== null && removedNrp && removedNrp !== '-' && removedNrp.toLowerCase() !== targetNrpLower && typeof deleteRosterRowsFromSupabase === 'function') {
+                    deleteRosterRowsFromSupabase([removedNrp]);
+                }
+            });
+        }
+        renderRosterTable();
+        if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+        if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+        if (typeof renderManpowerTable === 'function') renderManpowerTable();
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: isUndo ? 'undo' : 'redo',
+                targetNrp: row.nrp,
+                targetNama: row.nama,
+                summary: `${prefix} Ubah NRP · ${row.nama || '-'}: ${removedNrp || '-'} -> ${row.nrp}`,
+                details: { kind: 'edit_nrp', before: entry.before, after: entry.after }
+            });
+        }
+        showToast(`${prefix} ubah NRP ${row.nama || '-'}: kembali ke ${row.nrp}.`, 'info');
+        return true;
+    }
+
     return false;
 }
 
@@ -5246,6 +5337,206 @@ function findRosterTargetPersonByInput(rawText) {
     };
 }
 
+function handleRosterNrpDirectFocus(inputEl) {
+    if (!inputEl || inputEl.readOnly) return;
+    if (!inputEl.dataset.prev) inputEl.dataset.prev = String(inputEl.value || '').trim();
+    try { inputEl.select(); } catch (_) { }
+}
+
+function handleRosterNrpDirectInput(inputEl) {
+    if (!inputEl) return;
+    const raw = String(inputEl.value || '').trim().toLowerCase();
+    if (!raw || raw === '-') {
+        inputEl.classList.remove('!bg-amber-50', '!text-amber-800', '!ring-amber-400');
+        return;
+    }
+    const list = Array.isArray(manpowerState) ? manpowerState : [];
+    const hasMatch = list.some(m => String(m?.nrp || '').trim().toLowerCase().startsWith(raw));
+    inputEl.classList.toggle('!bg-amber-50', !hasMatch);
+    inputEl.classList.toggle('!text-amber-800', !hasMatch);
+}
+
+function handleRosterNrpDirectKeydown(event, inputEl) {
+    event.stopPropagation();
+    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
+    const lowerKey = String(event.key || '').toLowerCase();
+    const prevClean = String(inputEl.dataset.prev || '').trim();
+    const curClean = String(inputEl.value || '').trim();
+
+    if (isCtrl && (lowerKey === 'y' || (lowerKey === 'z' && event.shiftKey)) && curClean === prevClean) {
+        event.preventDefault();
+        redoRosterGridChange();
+        return;
+    }
+    if (isCtrl && lowerKey === 'z' && curClean === prevClean) {
+        event.preventDefault();
+        undoRosterGridChange();
+        return;
+    }
+
+    const moveVertical = (delta) => {
+        const curRowId = String(inputEl.dataset.rowId || '');
+        const allInputs = Array.from(document.querySelectorAll('#roster-table-body input[id^="roster-nrp-input-"]'));
+        const curIdx = allInputs.findIndex(el => el === inputEl || (curRowId && String(el.dataset.rowId || '') === curRowId));
+        if (curIdx >= 0 && allInputs[curIdx + delta]) {
+            const nextEl = allInputs[curIdx + delta];
+            nextEl.focus();
+            nextEl.select();
+            return true;
+        }
+        return false;
+    };
+
+    if (event.key === 'Enter' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (commitRosterNrpDirectInput(inputEl)) {
+            if (!moveVertical(1)) inputEl.blur();
+        }
+    } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (commitRosterNrpDirectInput(inputEl)) {
+            moveVertical(-1);
+        }
+    } else if (event.key === 'Tab') {
+        if (!commitRosterNrpDirectInput(inputEl)) {
+            event.preventDefault();
+            return;
+        }
+        if (!event.shiftKey) {
+            const rowId = Number(inputEl.dataset.rowId);
+            const namaEl = document.getElementById(`roster-nama-input-${rowId}`);
+            if (namaEl && !namaEl.readOnly) {
+                event.preventDefault();
+                namaEl.focus();
+                namaEl.select();
+            }
+        }
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        inputEl.value = inputEl.dataset.prev || '';
+        inputEl.classList.remove('!bg-amber-50', '!text-amber-800', '!ring-amber-400');
+        inputEl.blur();
+    }
+}
+
+function commitRosterNrpDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly) return false;
+    if (inputEl.dataset.committing === '1') return false;
+    inputEl.classList.remove('!bg-amber-50', '!text-amber-800', '!ring-amber-400');
+
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = rosterState.find(r => Number(r.id) === rowId);
+    if (!row) return false;
+
+    const prevNrp = String(row.nrp || inputEl.dataset.prev || '').trim();
+    const nextNrp = String(inputEl.value || '').trim();
+
+    if (!hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevNrp;
+        return false;
+    }
+
+    if (!nextNrp || nextNrp === '-') {
+        inputEl.value = prevNrp;
+        flashRosterCellRejected(inputEl.closest('td'));
+        showToast('NRP tidak boleh kosong.', 'warning');
+        return false;
+    }
+
+    if (nextNrp === prevNrp) {
+        inputEl.value = prevNrp;
+        return true;
+    }
+
+    const nextLower = nextNrp.toLowerCase();
+    const dupRow = rosterState.find(r => Number(r.id) !== Number(row.id) && String(r?.nrp || '').trim().toLowerCase() === nextLower);
+    if (dupRow) {
+        inputEl.value = prevNrp;
+        flashRosterCellRejected(inputEl.closest('td'));
+        showToast(`NRP "${nextNrp}" sudah digunakan oleh ${dupRow.nama || '-'} di Roster.`, 'error');
+        return false;
+    }
+
+    inputEl.dataset.committing = '1';
+    try {
+        const matchedMp = (Array.isArray(manpowerState) ? manpowerState : [])
+            .find(m => String(m?.nrp || '').trim().toLowerCase() === nextLower) || null;
+        const finalNrp = matchedMp ? String(matchedMp.nrp || nextNrp).trim() : nextNrp;
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '').trim();
+
+        const before = {
+            nrp: prevNrp,
+            jabatan: String(row.jabatan || '-').trim() || '-',
+            domisili: String(row.domisili || '').trim()
+        };
+
+        row.nrp = finalNrp;
+        if (matchedMp) {
+            if (matchedMp.jabatan) row.jabatan = String(matchedMp.jabatan).trim();
+            if (matchedMp.domisili !== undefined) row.domisili = String(matchedMp.domisili || '').trim();
+            if (!cleanNama || cleanNama === '-') {
+                row.nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(matchedMp.nama) : String(matchedMp.nama || '').trim();
+            }
+        }
+
+        const after = {
+            nrp: row.nrp,
+            jabatan: String(row.jabatan || '-').trim() || '-',
+            domisili: String(row.domisili || '').trim()
+        };
+
+        rosterUndoStack.push({
+            kind: 'edit_nrp',
+            rowId: row.id,
+            nama: cleanNama || row.nama || '-',
+            before,
+            after
+        });
+        if (rosterUndoStack.length > ROSTER_UNDO_MAX) rosterUndoStack.shift();
+        rosterRedoStack.length = 0;
+        updateRosterUndoButton();
+
+        saveRosterCustomOrderLocal(rosterState);
+        if (typeof pushRosterRowsToSupabase === 'function') {
+            pushRosterRowsToSupabase([row]).then((ok) => {
+                if (ok !== null && prevNrp && prevNrp !== '-' && prevNrp.toLowerCase() !== finalNrp.toLowerCase() && typeof deleteRosterRowsFromSupabase === 'function') {
+                    deleteRosterRowsFromSupabase([prevNrp]);
+                }
+            });
+        }
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'nrp',
+                targetNrp: finalNrp,
+                targetNama: cleanNama || row.nama || '-',
+                summary: `Ubah NRP · ${cleanNama || row.nama || '-'}: ${prevNrp || '-'} -> ${finalNrp}`,
+                details: {
+                    kind: 'edit_nrp',
+                    before,
+                    after,
+                    matchedManpower: matchedMp ? (matchedMp.nama || '') : ''
+                }
+            });
+        }
+
+        renderRosterTable();
+        if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+        if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+        if (typeof renderManpowerTable === 'function') renderManpowerTable();
+
+        if (matchedMp) {
+            showToast(`NRP ${cleanNama || row.nama} diubah ke ${finalNrp} (tersinkron dengan Data Manpower: ${matchedMp.nama}). Tekan Ctrl+Z untuk mengembalikan.`, 'success');
+        } else {
+            showToast(`NRP ${cleanNama || row.nama} diubah ke ${finalNrp} (belum terdaftar di Data Manpower).`, 'warning');
+        }
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) {
+            delete inputEl.dataset.committing;
+        }
+    }
+}
+
 function handleRosterNamaDirectFocus(inputEl) {
     if (!inputEl || inputEl.readOnly) return;
     if (!inputEl.dataset.prev) inputEl.dataset.prev = String(inputEl.value || '').trim();
@@ -5315,8 +5606,15 @@ function handleRosterNamaDirectKeydown(event, inputEl) {
             event.preventDefault();
             return;
         }
-        if (!event.shiftKey) {
-            const rowId = Number(inputEl.dataset.rowId);
+        const rowId = Number(inputEl.dataset.rowId);
+        if (event.shiftKey) {
+            const nrpEl = document.getElementById(`roster-nrp-input-${rowId}`);
+            if (nrpEl && !nrpEl.readOnly) {
+                event.preventDefault();
+                nrpEl.focus();
+                nrpEl.select();
+            }
+        } else {
             const unitEl = document.getElementById(`roster-unit-input-${rowId}`);
             if (unitEl && !unitEl.readOnly) {
                 event.preventDefault();
@@ -13869,6 +14167,7 @@ function getRosterChangeLogMeta(actionType) {
     const t = String(actionType || '').toLowerCase();
     if (t === 'swap_person') return { label: 'Tukar Nama', badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: 'fa-right-left' };
     if (t === 'replace_person') return { label: 'Ganti Nama', badgeCls: 'bg-sky-50 text-sky-700 border-sky-200', icon: 'fa-user-pen' };
+    if (t === 'nrp') return { label: 'Ubah NRP', badgeCls: 'bg-cyan-50 text-cyan-700 border-cyan-200', icon: 'fa-id-card' };
     if (t === 'unit') return { label: 'Unit', badgeCls: 'bg-teal-50 text-teal-700 border-teal-200', icon: 'fa-truck-pickup' };
     if (t === 'lokasi') return { label: 'Lokasi', badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: 'fa-location-dot' };
     if (t === 'off') return { label: 'Hari OFF', badgeCls: 'bg-red-50 text-red-700 border-red-200', icon: 'fa-calendar-xmark' };
@@ -13897,7 +14196,7 @@ function ensureRosterChangeLogModalDom() {
                     </div>
                     <div class="min-w-0">
                         <h3 class="text-sm font-bold text-gray-800 truncate">Riwayat Perubahan Roster</h3>
-                        <p class="text-[11px] text-gray-500 truncate">Perubahan terakhir pada Nama, Unit, Lokasi, OFF &amp; Jadwal beserta pengubahnya</p>
+                        <p class="text-[11px] text-gray-500 truncate">Perubahan terakhir pada NRP, Nama, Unit, Lokasi, OFF &amp; Jadwal beserta pengubahnya</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -13915,7 +14214,7 @@ function ensureRosterChangeLogModalDom() {
             <div class="px-4 py-2.5 border-b border-gray-100 bg-gray-50/70 space-y-2 shrink-0">
                 <div class="flex flex-wrap items-center gap-1.5" id="roster-log-filter-bar">
                     <button type="button" data-log-filter="all" onclick="setRosterChangeLogFilter('all')" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-indigo-600 text-white cursor-pointer">Semua</button>
-                    <button type="button" data-log-filter="person" onclick="setRosterChangeLogFilter('person')" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">Tukar / Ganti Nama</button>
+                    <button type="button" data-log-filter="person" onclick="setRosterChangeLogFilter('person')" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">Nama / NRP</button>
                     <button type="button" data-log-filter="unit" onclick="setRosterChangeLogFilter('unit')" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">Unit</button>
                     <button type="button" data-log-filter="lokasi" onclick="setRosterChangeLogFilter('lokasi')" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">Lokasi</button>
                     <button type="button" data-log-filter="cells" onclick="setRosterChangeLogFilter('cells')" class="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white border border-gray-200 text-gray-600 cursor-pointer">Jadwal</button>
@@ -13972,7 +14271,7 @@ function renderRosterChangeLogModalList() {
     const filtered = list.filter(it => {
         const type = String(it.action_type || '').toLowerCase();
         if (_rosterChangeLogFilterType !== 'all') {
-            if (_rosterChangeLogFilterType === 'person' && type !== 'swap_person' && type !== 'replace_person') return false;
+            if (_rosterChangeLogFilterType === 'person' && type !== 'swap_person' && type !== 'replace_person' && type !== 'nrp') return false;
             else if (_rosterChangeLogFilterType === 'undo' && type !== 'undo' && type !== 'redo') return false;
             else if (_rosterChangeLogFilterType !== 'person' && _rosterChangeLogFilterType !== 'undo' && type !== _rosterChangeLogFilterType) return false;
         }
