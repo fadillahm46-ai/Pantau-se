@@ -1923,7 +1923,7 @@ function renderFormSeDynamicDetailView(host, formObj, isAdmin, actor) {
                                     ${isAdmin && formObj.show_on_beranda ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap bg-gray-100 text-gray-600">Terdaftar di Beranda</span>` : ''}
                                 </div>
                                 <h2 class="text-[16px] sm:text-[18px] font-extrabold text-gray-900 leading-snug break-words">${escapeHtml(formObj.judul)}</h2>
-                                ${formObj.deskripsi ? `<p class="text-xs text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
+                                ${formObj.deskripsi ? `<p class="text-[13.8px] text-gray-600 mt-1.5 whitespace-pre-line leading-relaxed break-words">${escapeHtml(formObj.deskripsi)}</p>` : ''}
                             </div>
                             ${buildFormSeBannerPhotoHtml(formObj, true)}
                         </div>
