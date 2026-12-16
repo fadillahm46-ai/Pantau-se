@@ -2110,7 +2110,7 @@ function renderProfilSection() {
             ${overflowMenuHtml}
             ${personalCardHtml}
             <div class="lg:hidden text-center text-[12px] leading-relaxed font-normal text-[#B8B0A4] pt-4 pb-2 select-none tracking-wide">
-                <p>&copy;2026 PANTAU SE</p>
+                <p>&copy; 2026 PANTAU SE</p>
                 <p>Developed by Fadillahm.</p>
             </div>
         </div>
