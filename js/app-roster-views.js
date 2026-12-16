@@ -3259,6 +3259,39 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
     return out.join('\n');
 }
 
+const rosterDailyBaselineTextByKey = {};
+const rosterDailyBaselineSourceByKey = {};
+
+function syncRosterDailySaveButtonsVisibility() {
+    const isViewOnly = typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser();
+    const { logKey } = getRosterDailyActiveContext();
+    const textarea = document.getElementById('roster-daily-preview');
+    const baseline = rosterDailyBaselineTextByKey[logKey];
+    const hasUnsaved = Boolean(
+        !isViewOnly &&
+        textarea &&
+        (
+            rosterDailyState.viewSource === 'unsaved' ||
+            Object.prototype.hasOwnProperty.call(rosterDailyState.unsavedDrafts, logKey) ||
+            (baseline !== undefined && textarea.value !== baseline)
+        )
+    );
+
+    const saveBtns = [
+        document.getElementById('btn-roster-daily-save-default'),
+        document.getElementById('btn-roster-daily-save-daily')
+    ];
+    saveBtns.forEach(btn => {
+        if (!btn) return;
+        btn.classList.toggle('hidden', !hasUnsaved);
+        btn.classList.toggle('inline-flex', hasUnsaved);
+    });
+
+    if (typeof syncMobileActionGroupVisibility === 'function') {
+        syncMobileActionGroupVisibility();
+    }
+}
+
 function updateRosterDailyUiMeta(sourceMode = null) {
     const { fmt, dt, shiftCode } = getRosterDailyActiveContext();
     const meta = ROSTER_DAILY_FORMAT_META[fmt] || ROSTER_DAILY_FORMAT_META.ltwt;
@@ -3309,6 +3342,8 @@ function updateRosterDailyUiMeta(sourceMode = null) {
             badgeEl.textContent = 'Sinkron Roster ALL';
         }
     }
+
+    syncRosterDailySaveButtonsVisibility();
 }
 
 let rosterDailyBackdropObserver = null;
@@ -3618,26 +3653,18 @@ function syncRosterDailyFormatsForUser(applyDefaultFormat = false) {
         btn.classList.toggle('inline-flex', visible);
     });
 
-    const editBtns = [
-        document.getElementById('btn-roster-daily-save-default'),
-        document.getElementById('btn-roster-daily-save-daily'),
-        document.querySelector('#roster-view-daily button[onclick="syncRosterDailyFromRoster(true)"]'),
-        document.querySelector('#roster-view-daily button[onclick="resetRosterDailyTemplate()"]')
-    ];
-    editBtns.forEach(btn => {
-        if (!btn) return;
-        btn.classList.toggle('hidden', isViewOnly);
-        btn.classList.toggle('inline-flex', !isViewOnly);
-    });
+    const resetBtn = document.querySelector('#roster-view-daily button[onclick="resetRosterDailyTemplate()"]');
+    if (resetBtn) {
+        resetBtn.classList.toggle('hidden', isViewOnly);
+        resetBtn.classList.toggle('inline-flex', !isViewOnly);
+    }
 
     const textarea = document.getElementById('roster-daily-preview');
     if (textarea) {
         textarea.readOnly = isViewOnly;
     }
 
-    if (typeof syncMobileActionGroupVisibility === 'function') {
-        syncMobileActionGroupVisibility();
-    }
+    syncRosterDailySaveButtonsVisibility();
 }
 
 function renderRosterDailyView() {
@@ -3648,7 +3675,28 @@ function renderRosterDailyView() {
     syncRosterDailyFormatsForUser(false);
 
     const fmt = rosterDailyState.activeFormat || 'ltwt';
+    const { logKey } = getRosterDailyActiveContext(fmt);
     const resolved = resolveRosterDailyDisplayForContext(fmt);
+    if (resolved.source !== 'unsaved') {
+        rosterDailyBaselineTextByKey[logKey] = resolved.text;
+        rosterDailyBaselineSourceByKey[logKey] = resolved.source;
+    } else if (rosterDailyBaselineTextByKey[logKey] === undefined) {
+        const savedDaily = rosterDailyState.savedLogs?.[logKey];
+        if (savedDaily && typeof savedDaily.text === 'string' && savedDaily.text.trim()) {
+            rosterDailyBaselineTextByKey[logKey] = savedDaily.text;
+            rosterDailyBaselineSourceByKey[logKey] = 'saved_daily';
+        } else {
+            const customDefault = rosterDailyState.customDefaults?.[fmt];
+            if (typeof customDefault === 'string' && customDefault.trim()) {
+                rosterDailyBaselineTextByKey[logKey] = syncTemplateTextWithRoster(customDefault, fmt);
+                rosterDailyBaselineSourceByKey[logKey] = 'custom_default';
+            } else {
+                rosterDailyBaselineTextByKey[logKey] = buildDefaultRosterDailyTemplate(fmt);
+                rosterDailyBaselineSourceByKey[logKey] = 'system_default';
+            }
+        }
+    }
+
     rosterDailyState.templates[fmt] = resolved.text;
     rosterDailyState.customized[fmt] = resolved.source !== 'system_default';
 
@@ -3685,9 +3733,18 @@ function onRosterDailyPreviewManualEdit() {
     const currText = textarea.value;
     const currHeaders = extractRosterDailyUnitHeaders(currText);
 
+    const baseline = rosterDailyBaselineTextByKey[logKey];
+    const isRevertedToBaseline = baseline !== undefined && currText === baseline;
+
     rosterDailyState.templates[fmt] = currText;
-    rosterDailyState.customized[fmt] = true;
-    rosterDailyState.unsavedDrafts[logKey] = currText;
+    if (isRevertedToBaseline) {
+        delete rosterDailyState.unsavedDrafts[logKey];
+        const baseSrc = rosterDailyBaselineSourceByKey[logKey] || 'system_default';
+        rosterDailyState.customized[fmt] = baseSrc !== 'system_default';
+    } else {
+        rosterDailyState.customized[fmt] = true;
+        rosterDailyState.unsavedDrafts[logKey] = currText;
+    }
 
     const changedLines = new Set();
     const cursorLineIdx = getTextareaLineColFromOffset(currText, textarea.selectionStart).lineIdx;
@@ -3718,7 +3775,7 @@ function onRosterDailyPreviewManualEdit() {
         }, 260);
     }
 
-    updateRosterDailyUiMeta('unsaved');
+    updateRosterDailyUiMeta(isRevertedToBaseline ? (rosterDailyBaselineSourceByKey[logKey] || 'system_default') : 'unsaved');
     renderRosterDailyHighlightBackdrop();
     refreshRosterDailySearch(false);
 }
@@ -3749,6 +3806,8 @@ function saveRosterDailyAsDefault() {
 
     rosterDailyState.templates[fmt] = text;
     rosterDailyState.customized[fmt] = true;
+    rosterDailyBaselineTextByKey[logKey] = text;
+    rosterDailyBaselineSourceByKey[logKey] = 'custom_default';
     updateRosterDailyUiMeta('custom_default');
 
     if (typeof supabaseUpsert === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
@@ -3785,12 +3844,6 @@ function saveRosterDailyAsDefault() {
         }
     }
 
-    const btn = document.getElementById('btn-roster-daily-save-default');
-    if (btn) {
-        const prevHtml = btn.innerHTML;
-        btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Default Disimpan</span>';
-        setTimeout(() => { btn.innerHTML = prevHtml; }, 1700);
-    }
     showToast(`Format ${label} disimpan sebagai Default permanen (berlaku untuk semua tanggal & shift).`, 'success');
 }
 
@@ -3816,6 +3869,8 @@ function saveRosterDailyNonDefault() {
 
     rosterDailyState.templates[fmt] = text;
     rosterDailyState.customized[fmt] = true;
+    rosterDailyBaselineTextByKey[logKey] = text;
+    rosterDailyBaselineSourceByKey[logKey] = 'saved_daily';
     updateRosterDailyUiMeta('saved_daily');
 
     if (typeof supabaseUpsert === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
@@ -3841,12 +3896,6 @@ function saveRosterDailyNonDefault() {
         });
     }
 
-    const btn = document.getElementById('btn-roster-daily-save-daily');
-    if (btn) {
-        const prevHtml = btn.innerHTML;
-        btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Tersimpan</span>';
-        setTimeout(() => { btn.innerHTML = prevHtml; }, 1700);
-    }
     showToast(`Perubahan ${label} disimpan khusus untuk ${dt.formatted} (${shiftCode}). Format Default tetap aman.`, 'success');
 }
 
@@ -3900,10 +3949,8 @@ function resetRosterDailyTemplate() {
     const { fmt, dt, shiftCode, logKey } = getRosterDailyActiveContext();
     const label = ROSTER_DAILY_FORMAT_META[fmt]?.label || 'Roster Daily';
     const hasCustomDefault = Boolean(rosterDailyState.customDefaults?.[fmt] && rosterDailyState.customDefaults[fmt].trim());
-    const hasDailySpecific = Object.prototype.hasOwnProperty.call(rosterDailyState.unsavedDrafts, logKey)
-        || Boolean(rosterDailyState.savedLogs?.[logKey]);
 
-    const clearDailySpecificAndRender = (toastMsg) => {
+    const clearDailyOverrideAndRestoreDefault = (toastMsg) => {
         delete rosterDailyState.unsavedDrafts[logKey];
         const hadSaved = Boolean(rosterDailyState.savedLogs?.[logKey]);
         if (hadSaved) {
@@ -3925,63 +3972,23 @@ function resetRosterDailyTemplate() {
         showToast(toastMsg, 'info');
     };
 
-    // Jika sedang di editan/simpanan khusus tanggal ini dan punya Format Default kustom -> kembalikan dulu ke Default kustom
-    if (hasDailySpecific && hasCustomDefault) {
-        const performDailyReset = () => clearDailySpecificAndRender(`${label} dikembalikan ke Format Default tersimpan.`);
-        if (typeof openConfirmDeleteModal === 'function') {
-            openConfirmDeleteModal({
-                title: `Reset ${label}?`,
-                message: `Perubahan khusus untuk <strong>${escapeHtml(label)}</strong> pada tanggal dan shift ini akan dihapus dan dikembalikan ke Format Default tersimpan. Lanjutkan?`,
-                confirmText: 'Ya, Reset',
-                confirmIcon: 'fa-rotate-left',
-                onConfirm: performDailyReset
-            });
-        } else if (window.confirm(`Hapus perubahan khusus ${label} pada tanggal/shift ini dan kembalikan ke Format Default tersimpan?`)) {
-            performDailyReset();
-        }
-        return;
-    }
-
-    // Jika sudah di Format Default kustom dan user klik Reset Default -> minta konfirmasi sebelum menghapus Default kustom
     if (hasCustomDefault) {
-        const performFactoryReset = () => {
-            rosterDailyState.customDefaults[fmt] = '';
-            persistRosterDailyDefaultsLocal();
-            if (typeof supabaseDelete === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                if (typeof markLocalRecentWrite === 'function') {
-                    markLocalRecentWrite('roster_daily_log', `${fmt}::${ROSTER_DAILY_CLOUD_DEFAULT_DATE}::${ROSTER_DAILY_CLOUD_DEFAULT_SHIFT}`);
-                }
-                supabaseDelete(
-                    'roster_daily_log',
-                    `tanggal=eq.${encodeURIComponent(ROSTER_DAILY_CLOUD_DEFAULT_DATE)}&shift=eq.${encodeURIComponent(ROSTER_DAILY_CLOUD_DEFAULT_SHIFT)}&format_type=eq.${encodeURIComponent(fmt)}`
-                ).then(() => {
-                    if (typeof emitPantauRealtimeBroadcast === 'function') {
-                        emitPantauRealtimeBroadcast('roster_daily_log', 'DELETE', {
-                            tanggal: ROSTER_DAILY_CLOUD_DEFAULT_DATE,
-                            shift: ROSTER_DAILY_CLOUD_DEFAULT_SHIFT,
-                            format_type: fmt
-                        });
-                    }
-                }).catch(() => { /* ignore */ });
-            }
-            clearDailySpecificAndRender(`Format Default kustom ${label} dihapus dan dikembalikan ke susunan bawaan sistem.`);
-        };
-
+        const performResetToSavedDefault = () => clearDailyOverrideAndRestoreDefault(`${label} dikembalikan ke template terakhir yang disimpan Default (sinkron Roster ALL).`);
         if (typeof openConfirmDeleteModal === 'function') {
             openConfirmDeleteModal({
-                title: `Reset Default ${label}?`,
-                message: `Format Default kustom yang sebelumnya disimpan untuk <strong>${escapeHtml(label)}</strong> akan dihapus dan dikembalikan ke susunan bawaan sistem.`,
-                confirmText: 'Ya, Reset ke Bawaan',
+                title: 'Reset ke Default Tersimpan?',
+                message: `Perubahan khusus untuk <strong>${escapeHtml(label)}</strong> pada tanggal dan shift ini akan direset dan dikembalikan ke <strong>template terakhir yang disimpan Default</strong> (dengan nama crew sinkron dari Roster ALL).`,
+                confirmText: 'Ya, Reset ke Default',
                 confirmIcon: 'fa-rotate-left',
-                onConfirm: performFactoryReset
+                onConfirm: performResetToSavedDefault
             });
-        } else if (window.confirm(`Hapus Format Default kustom ${label} dan kembalikan ke susunan bawaan sistem?`)) {
-            performFactoryReset();
+        } else if (window.confirm(`Kembalikan ${label} pada tanggal/shift ini ke template terakhir yang disimpan Default?`)) {
+            performResetToSavedDefault();
         }
         return;
     }
 
-    const performTemplateReset = () => clearDailySpecificAndRender(`Template ${label} dikembalikan ke susunan default dari Master Unit & Roster ALL.`);
+    const performTemplateReset = () => clearDailyOverrideAndRestoreDefault(`Template ${label} dikembalikan ke susunan default dari Master Unit & Roster ALL.`);
     if (typeof openConfirmDeleteModal === 'function') {
         openConfirmDeleteModal({
             title: `Reset Template ${label}?`,
