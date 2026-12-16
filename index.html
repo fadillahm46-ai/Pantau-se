@@ -3957,25 +3957,19 @@
                                 <button type="button" id="btn-roster-daily-save-default"
                                     onclick="saveRosterDailyAsDefault()"
                                     title="Simpan format di layar sebagai Format Default permanen (berlaku untuk semua tanggal &amp; shift)"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition-colors">
+                                    class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-semibold transition-colors">
                                     <i class="fa-solid fa-bookmark"></i>
                                     <span>Simpan Default</span>
                                 </button>
                                 <button type="button" id="btn-roster-daily-save-daily"
                                     onclick="saveRosterDailyNonDefault()"
                                     title="Simpan perubahan khusus untuk tanggal &amp; shift ini saja tanpa mengubah Format Default"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold transition-colors">
+                                    class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold transition-colors">
                                     <i class="fa-solid fa-floppy-disk"></i>
                                     <span>Simpan</span>
                                 </button>
-                                <button type="button" onclick="syncRosterDailyFromRoster(true)"
-                                    title="Baca no lambung unit pada format lalu isi otomatis crew & No WA dari Roster ALL"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold transition-colors">
-                                    <i class="fa-solid fa-arrows-rotate"></i>
-                                    <span>Sinkronkan Roster ALL</span>
-                                </button>
                                 <button type="button" onclick="resetRosterDailyTemplate()"
-                                    title="Bangun ulang template default format ini dari Master Unit & Roster ALL"
+                                    title="Kembalikan template tanggal &amp; shift ini ke template terakhir yang disimpan Default"
                                     class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-xs font-semibold transition-colors">
                                     <i class="fa-solid fa-rotate-left"></i>
                                     <span>Reset Default</span>
