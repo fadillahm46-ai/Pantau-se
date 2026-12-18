@@ -2999,6 +2999,8 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
     let lastDriverEntry = null;
     let emittedMcu = false;
     let emittedInduksi = false;
+    let mcuHeading = 'C.\t*MCU*';
+    let induksiHeading = 'D.\tINDUKSI';
     let hasDriverElfHeader = false;
     let flushedDriverElf = false;
     const seenDriverUnitKeys = new Set();
@@ -3020,12 +3022,21 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
     };
 
     const flushPendingKetSections = () => {
-        if (!emittedMcu && mcuAuto.length > 0) {
-            appendKeteranganSectionBlock(out, 'C.\t*MCU*', mcuAuto);
+        const hasPendingMcu = !emittedMcu && mcuAuto.length > 0;
+        const hasPendingInduksi = !emittedInduksi && induksiAuto.length > 0;
+        if (!hasPendingMcu && !hasPendingInduksi) return;
+        while (out.length > 0 && !out[out.length - 1].trim()) {
+            out.pop();
+        }
+        if (out.length > 0) {
+            out.push('');
+        }
+        if (hasPendingMcu) {
+            appendKeteranganSectionBlock(out, mcuHeading, mcuAuto);
             emittedMcu = true;
         }
-        if (!emittedInduksi && induksiAuto.length > 0) {
-            appendKeteranganSectionBlock(out, 'D.\tINDUKSI', induksiAuto);
+        if (hasPendingInduksi) {
+            appendKeteranganSectionBlock(out, induksiHeading, induksiAuto);
             emittedInduksi = true;
         }
     };
@@ -3106,25 +3117,23 @@ function syncTemplateTextWithRoster(templateText, formatKey) {
                 continue;
             }
             if (/^\s*(?:[CD]\.)?\s*\*?_?MCU\*?_?/i.test(line)) {
+                mcuHeading = line.replace(/^\s*D\./i, 'C.');
                 while (i + 1 < rawLines.length && /^\s*\d+\s*(?:\t.*|\s+.*)?$/.test(rawLines[i + 1])) {
                     i++;
                 }
                 if (i + 1 < rawLines.length && !rawLines[i + 1].trim()) {
                     i++;
                 }
-                appendKeteranganSectionBlock(out, line, mcuAuto);
-                emittedMcu = true;
                 continue;
             }
             if (/^\s*(?:[CD]\.)?\s*\*?_?INDUKSI\*?_?/i.test(line)) {
+                induksiHeading = line.replace(/^\s*C\./i, 'D.');
                 while (i + 1 < rawLines.length && /^\s*\d+\s*(?:\t.*|\s+.*)?$/.test(rawLines[i + 1])) {
                     i++;
                 }
                 if (i + 1 < rawLines.length && !rawLines[i + 1].trim()) {
                     i++;
                 }
-                appendKeteranganSectionBlock(out, line, induksiAuto);
-                emittedInduksi = true;
                 continue;
             }
 
