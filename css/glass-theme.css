@@ -11,9 +11,9 @@
     --glass-text-secondary: #52525B;
     --glass-text-muted: #71717A;
 
-    /* Sidebar Dimensions (Desktop Auto-Collapse Icon Rail -> Hover Expand, 30% Lebih Ramping) */
+    /* Sidebar Dimensions (Desktop Auto-Collapse Icon Rail -> Hover Expand, 183px / +5%) */
     --sidebar-collapsed-w: 58px;
-    --sidebar-expanded-w: 174px;
+    --sidebar-expanded-w: 183px;
 
     /* Elevation Tiers — Pure Porcelain Glossy Surfaces */
     --glass-shell-bg: rgba(246, 247, 249, 0.84);
@@ -1457,6 +1457,45 @@ body.theme-glass .info-emoji-popover {
     -webkit-backdrop-filter: var(--glass-blur-md);
     border-color: rgba(24, 24, 27, 0.08);
     box-shadow: var(--glass-shadow-card-hover);
+}
+
+/* Global Modal & Drawer Background Scroll Lock */
+html:has(> body > div[id^="modal-"].fixed.inset-0:not(.hidden)),
+html:has(> body > #pantau-notif-drawer.fixed.inset-0:not(.hidden)),
+html:has(> body > #mobile-submenu-drawer.fixed.inset-0:not(.hidden)),
+html:has(> body > #mob-filter-sheet-portal.fixed.inset-0:not(.hidden)) {
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+}
+
+body.theme-glass:has(> div[id^="modal-"].fixed.inset-0:not(.hidden)),
+body.theme-glass:has(> #pantau-notif-drawer.fixed.inset-0:not(.hidden)),
+body.theme-glass:has(> #mobile-submenu-drawer.fixed.inset-0:not(.hidden)),
+body.theme-glass:has(> #mob-filter-sheet-portal.fixed.inset-0:not(.hidden)) {
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+}
+
+body.theme-glass > div[id^="modal-"].fixed.inset-0,
+body.theme-glass > #pantau-notif-drawer.fixed.inset-0,
+body.theme-glass > #mobile-submenu-drawer.fixed.inset-0,
+body.theme-glass > #mob-filter-sheet-portal.fixed.inset-0 {
+    overscroll-behavior: contain;
+}
+
+body.theme-glass > div[id^="modal-"].fixed.inset-0 .overflow-y-auto:not(#info-photos-preview-grid),
+body.theme-glass > div[id^="modal-"].fixed.inset-0 .overflow-auto:not(#info-photos-preview-grid),
+body.theme-glass > #pantau-notif-drawer.fixed.inset-0 .overflow-y-auto,
+body.theme-glass > #mobile-submenu-drawer.fixed.inset-0 .overflow-y-auto,
+body.theme-glass > #mob-filter-sheet-portal.fixed.inset-0 .overflow-y-auto {
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Nested grid preview foto di #modal-informasi: boleh meneruskan scroll ke body modal saat mentok, tapi tetap berhenti di batas modal */
+body.theme-glass #info-photos-preview-grid {
+    overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 /* Mobile Floating Bottom Pill Dock (Porcelain Glossy + Liquid-Glass Scroll) */
@@ -7262,7 +7301,7 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .info-chat-role-badge.
     display: none !important;
 }
 
-/* Sidebar Desktop Ramping 30% (174px) tanpa mengubah ukuran font & logo */
+/* Sidebar Desktop Ramping (183px, +5%) tanpa mengubah ukuran font & logo */
 body.theme-glass #desktop-sidebar.is-sidebar-expanded .sidebar-nav-scroll,
 body.theme-glass.sidebar-pinned-open #desktop-sidebar .sidebar-nav-scroll {
     padding-left: 6px;
@@ -7705,4 +7744,64 @@ html[data-pantau-theme="obsidian-glass"] #section-form-se .fse-dash-svg-sub {
 .pantau-masked-input {
     -webkit-text-security: disc;
     text-security: disc;
+}
+
+/* Carousel Foto Beranda ala Instagram (maks. 20 foto) */
+.ig-carousel-frame {
+    background: #F8FAFC;
+}
+
+html[data-pantau-theme="obsidian-glass"] .ig-carousel-frame {
+    background: rgba(15, 23, 42, 0.55);
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.ig-carousel-track {
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.ig-carousel-track::-webkit-scrollbar {
+    display: none;
+}
+
+.ig-carousel-slide {
+    scroll-snap-align: center;
+    scroll-snap-stop: always;
+}
+
+.ig-carousel-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: #CBD5E1;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    transition: width 0.2s ease, height 0.2s ease, background-color 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
+}
+
+html[data-pantau-theme="obsidian-glass"] .ig-carousel-dot {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.ig-carousel-dot.is-active {
+    background: #0D9488;
+    width: 16px;
+}
+
+html[data-pantau-theme="obsidian-glass"] .ig-carousel-dot.is-active {
+    background: #2DD4BF;
+}
+
+.ig-carousel-dot.is-far {
+    transform: scale(0.7);
+    opacity: 0.72;
+}
+
+.ig-carousel-dot.is-hidden-dot {
+    display: none;
 }

@@ -1517,7 +1517,9 @@ function renderRosterPersonalCalendar() {
         const code = String(sched[d] || '').trim().toUpperCase();
         const rule = code ? resolveRosterCodeRule(code) : null;
         const arti = rule?.artiSistem || '';
-        const isWorkingShift = arti === 'SHIFT_1' || arti === 'SHIFT_2' || (code && (code.startsWith('D') || code.startsWith('N')) && !/^O+FF/.test(code));
+        const isNonWorkingArti = ['LIBUR', 'CUTI', 'INDUKSI', 'MCU', 'TRAINING', 'SAKIT', 'IZIN'].includes(arti)
+            || /^(?:O+FF|CCUTI|CUTI|INDK|INDUKSI|MCU|[DN]MC(?:U)?(?:\d*)?|TR|SAKIT|IZIN)/.test(code);
+        const isWorkingShift = !isNonWorkingArti && (arti === 'SHIFT_1' || arti === 'SHIFT_2' || (code && (code.startsWith('D') || code.startsWith('N'))));
 
         const unitAssign = getRosterUnitAssignmentForDate(row, ymKey, d);
         const unitDisplayInfo = resolvePersonalCalendarDisplayUnit(row, ymKey, d, unitAssign);
@@ -1543,7 +1545,7 @@ function renderRosterPersonalCalendar() {
             dayInkCls = 'text-gray-950';
             subInkCls = 'text-black/55';
             todayRingCls = 'ring-2 ring-offset-1 ring-[#D9A300]';
-        } else if (arti === 'MCU' || code.startsWith('MCU')) {
+        } else if (arti === 'MCU' || code.startsWith('MCU') || /^[DN]MC(?:U)?(?:\d*)?$/.test(code)) {
             cardBg = 'bg-[#7030A0] border-[#532178]';
             dayInkCls = 'text-white';
             subInkCls = 'text-white/75';
@@ -2603,7 +2605,7 @@ function collectRosterDailySnapshotForFormat(formatKey) {
 
         // Rules Keterangan:
         // - B. TIDAK HADIR diisi manual (CUTI, TR, OFF, dll. TIDAK dimasukkan ke B)
-        // - C. MCU diisi otomatis dari kode MCU
+        // - C. MCU diisi otomatis dari kode MCU (D / DMC = Shift 1 Siang, N / NMC = Shift 2 Malam)
         // - D. INDUKSI diisi otomatis dari kode INDK / INDUKSI (khusus Shift 1 / DWS; Shift 2 / NWS tidak tampil)
         if (arti === 'INDUKSI' || rawCode.startsWith('INDK') || rawCode.startsWith('INDUKSI')) {
             if (shiftCode !== 'NWS') {
@@ -2611,8 +2613,12 @@ function collectRosterDailySnapshotForFormat(formatKey) {
             }
             return;
         }
-        if (arti === 'MCU' || rawCode.startsWith('MCU')) {
-            mcuAuto.push(ketLine);
+        if (arti === 'MCU' || rawCode.startsWith('MCU') || /^[DN]MC(?:U)?(?:\d*)?$/.test(rawCode)) {
+            const isNightMcu = rawCode.startsWith('N') || /^MCU[\s_-]*(?:2|N|NWS|MALAM)$/.test(rawCode);
+            const mcuShiftCode = isNightMcu ? 'NWS' : 'DWS';
+            if (shiftCode === mcuShiftCode) {
+                mcuAuto.push(ketLine);
+            }
             return;
         }
         if (['LIBUR', 'CUTI', 'TRAINING', 'SAKIT', 'IZIN'].includes(arti)) {

@@ -701,7 +701,9 @@ let masterKodeRosterState = [
     { id: 7, kode: 'CUTI', artiSistem: 'CUTI', keterangan: 'CUTI' },
     { id: 8, kode: 'INDK', artiSistem: 'INDUKSI', keterangan: 'INDUKSI' },
     { id: 9, kode: 'MCU', artiSistem: 'MCU', keterangan: 'MCU (Medical Check Up)' },
-    { id: 10, kode: 'TR', artiSistem: 'TRAINING', keterangan: 'TRAINING' }
+    { id: 10, kode: 'TR', artiSistem: 'TRAINING', keterangan: 'TRAINING' },
+    { id: 11, kode: 'DMC', artiSistem: 'MCU', keterangan: 'MCU Shift 1 / Siang' },
+    { id: 12, kode: 'NMC', artiSistem: 'MCU', keterangan: 'MCU Shift 2 / Malam' }
 ];
 
 // Master Kode SPI Harian per Tanggal (diisi di Master Data → Kode SPI atau disinkronkan dari Supabase)
@@ -3990,7 +3992,7 @@ function ensureHmDailyReportSidePanel() {
                                 MONITORING BELUM CEKIN &amp; FOTO HM
                             </div>
                             <div class="hm-report-table-wrap">
-                                <table id="table-hm-report" data-manual-pagination="true" class="hm-report-table">
+                                <table id="table-hm-report" data-manual-pagination="true" data-no-bulk-select="1" class="hm-report-table">
                                     <thead>
                                         <tr>
                                             <th class="hm-th-no">NO</th>
@@ -4491,7 +4493,7 @@ function ensureUaReportSidePanel() {
                                 REPORT UA UNIT SE -
                             </div>
                             <div class="ua-report-table-wrap">
-                                <table id="table-ua-report" data-manual-pagination="true" class="ua-report-table">
+                                <table id="table-ua-report" data-manual-pagination="true" data-no-bulk-select="1" class="ua-report-table">
                                     <thead>
                                         <tr>
                                             <th rowspan="2" class="ua-th-unit">UNIT</th>

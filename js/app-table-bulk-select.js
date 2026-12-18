@@ -1038,13 +1038,22 @@ function refreshAllBulkSelectTablesForRole() {
     });
 }
 
-const BULK_EXCLUDED_TABLE_IDS = new Set(['table-ua-report', 'table-absensi-report']);
+const BULK_EXCLUDED_TABLE_IDS = new Set(['table-hm-report', 'table-ua-report', 'table-absensi-report']);
 
 function shouldExcludeTableFromBulkSelect(tableEl) {
     if (!tableEl) return true;
     if (tableEl.dataset.noBulkSelect === '1' || tableEl.dataset.noBulkSelect === 'true') return true;
     if (tableEl.id && BULK_EXCLUDED_TABLE_IDS.has(tableEl.id)) return true;
-    if (tableEl.classList.contains('kpi-red-table')) return true;
+    if (
+        tableEl.classList.contains('kpi-red-table') ||
+        tableEl.classList.contains('pica-pareto-table') ||
+        tableEl.classList.contains('hm-report-table') ||
+        tableEl.classList.contains('ua-report-table') ||
+        tableEl.classList.contains('abs-report-table') ||
+        tableEl.classList.contains('p2h-doc-grid')
+    ) return true;
+    if (tableEl.closest('.pantau-side-report-panel, .p2h-doc-sheet, div[id^="modal-"]')) return true;
+    if (!getBulkTbodyId(tableEl)) return true;
     return false;
 }
 

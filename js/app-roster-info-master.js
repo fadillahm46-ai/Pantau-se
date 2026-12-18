@@ -936,7 +936,7 @@ function getRosterCodePalette(rawCode) {
     if (arti === 'INDUKSI' || code.startsWith('INDK') || code.startsWith('INDUKSI')) {
         return { cellCls: 'bg-[#FFC000] text-gray-950 font-bold', fillHex: 'FFC000', fontHex: '000000', bold: true, tooltip };
     }
-    if (arti === 'MCU' || code.startsWith('MCU')) {
+    if (arti === 'MCU' || code.startsWith('MCU') || /^[DN]MC(?:U)?(?:\d*)?$/.test(code)) {
         return { cellCls: 'bg-[#7030A0] text-white font-bold', fillHex: '7030A0', fontHex: 'FFFFFF', bold: true, tooltip };
     }
     if (arti === 'TRAINING' || code.startsWith('TR')) {
@@ -968,7 +968,7 @@ function getRosterCodeShiftNumber(rawCode) {
         arti === 'LIBUR' || /^O+FF/.test(code) ||
         arti === 'CUTI' || code.startsWith('CCUTI') || code.startsWith('CUTI') ||
         arti === 'INDUKSI' || code.startsWith('INDK') || code.startsWith('INDUKSI') ||
-        arti === 'MCU' || code.startsWith('MCU') ||
+        arti === 'MCU' || code.startsWith('MCU') || /^[DN]MC(?:U)?(?:\d*)?$/.test(code) ||
         arti === 'TRAINING' || code.startsWith('TR') ||
         arti === 'SAKIT' || arti === 'IZIN'
     ) {
@@ -8425,6 +8425,7 @@ let openInfoEmojiPickerId = null;
 let openChatEmojiBarId = null;
 let _infoChatShouldScrollBottom = false;
 let _activeShareInfoContext = null;
+const INFO_MAX_PHOTOS = 20;
 let infoModalPhotos = [];
 let infoModalRemovedPhotos = [];
 let _infoLightboxPhotos = [];
@@ -8536,20 +8537,139 @@ function buildInformasiPhotosGalleryHtml(item, inChatRoom = false) {
         `;
     }
 
-    const gridCols = photos.length === 2 ? 'grid-cols-2' : 'grid-cols-2';
+    const total = photos.length;
+    const carouselUid = `info-car-${Number(item.id)}-${inChatRoom ? 'room' : 'feed'}`;
+    const slideHeightCls = inChatRoom ? 'h-[360px] sm:h-[480px]' : 'h-[320px] sm:h-[400px]';
+
+    const slidesHtml = photos.map((p, idx) => `
+        <div class="ig-carousel-slide shrink-0 w-full">
+            <button type="button" onclick="openInfoPhotoLightbox(${item.id}, ${idx})"
+                class="block w-full ${slideHeightCls} flex items-center justify-center cursor-pointer"
+                title="Klik untuk memperbesar foto (${idx + 1}/${total})">
+                <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.fileName || item.judul || 'Foto Informasi')}" loading="lazy"
+                    ${buildInfoImgFallbackOnError(p.fileId)}
+                    class="w-full h-full object-contain block">
+            </button>
+        </div>
+    `).join('');
+
+    const dotsHtml = photos.map((_, idx) => {
+        let dotStateCls = 'is-near';
+        if (idx === 0) dotStateCls = 'is-active';
+        else if (total > 7) {
+            if (idx >= 7) dotStateCls = 'is-hidden-dot';
+            else if (idx === 6) dotStateCls = 'is-far';
+        }
+        return `<button type="button" aria-label="Slide ${idx + 1}" onclick="event.stopPropagation(); goToInfoCarouselSlide('${carouselUid}', ${idx})" class="ig-carousel-dot ${dotStateCls}"></button>`;
+    }).join('');
+
     return `
-        <div class="mt-2 grid ${gridCols} gap-1.5 max-w-xl">
-            ${photos.map((p, idx) => `
-                <button type="button" onclick="openInfoPhotoLightbox(${item.id}, ${idx})"
-                    class="relative rounded-xl overflow-hidden border border-gray-200/90 bg-gray-50 aspect-[4/3] hover:opacity-95 transition-opacity group"
-                    title="Klik untuk memperbesar foto (${idx + 1}/${photos.length})">
-                    <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.fileName || item.judul || 'Foto Informasi')}" loading="lazy"
-                        ${buildInfoImgFallbackOnError(p.fileId)}
-                        class="w-full h-full object-cover block">
+        <div class="ig-carousel-wrap mt-2 max-w-xl w-full relative select-none" data-carousel-uid="${carouselUid}">
+            <div class="ig-carousel-frame rounded-xl overflow-hidden border border-gray-200/90 relative">
+                <div id="${carouselUid}-counter"
+                    class="ig-carousel-counter absolute top-2.5 right-2.5 z-10 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-xs text-white text-[10.5px] font-bold font-mono pointer-events-none">1/${total}</div>
+                <div id="${carouselUid}-track"
+                    class="ig-carousel-track flex overflow-x-auto"
+                    data-carousel-uid="${carouselUid}"
+                    data-total="${total}"
+                    onscroll="handleInfoCarouselScroll(this)">
+                    ${slidesHtml}
+                </div>
+                <button type="button" id="${carouselUid}-prev"
+                    onclick="event.stopPropagation(); stepInfoCarousel('${carouselUid}', -1)"
+                    aria-label="Foto sebelumnya"
+                    class="ig-carousel-nav-btn hidden absolute left-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-black/55 hover:bg-black/80 text-white items-center justify-center shadow-md cursor-pointer transition-all">
+                    <i class="fa-solid fa-chevron-left text-xs"></i>
                 </button>
-            `).join('')}
+                <button type="button" id="${carouselUid}-next"
+                    onclick="event.stopPropagation(); stepInfoCarousel('${carouselUid}', 1)"
+                    aria-label="Foto berikutnya"
+                    class="ig-carousel-nav-btn flex absolute right-2.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-black/55 hover:bg-black/80 text-white items-center justify-center shadow-md cursor-pointer transition-all">
+                    <i class="fa-solid fa-chevron-right text-xs"></i>
+                </button>
+            </div>
+            <div id="${carouselUid}-dots" class="ig-carousel-dots flex items-center justify-center gap-1.5 mt-2">
+                ${dotsHtml}
+            </div>
         </div>
     `;
+}
+
+const _infoCarouselScrollRaf = {};
+
+function updateInfoCarouselIndicators(carouselUid, activeIdx, total) {
+    const safeIdx = Math.max(0, Math.min(Number(activeIdx) || 0, Math.max(0, total - 1)));
+    const counterEl = document.getElementById(`${carouselUid}-counter`);
+    const prevBtn = document.getElementById(`${carouselUid}-prev`);
+    const nextBtn = document.getElementById(`${carouselUid}-next`);
+    const dotsWrap = document.getElementById(`${carouselUid}-dots`);
+
+    if (counterEl) counterEl.textContent = `${safeIdx + 1}/${total}`;
+    if (prevBtn) {
+        prevBtn.classList.toggle('hidden', safeIdx <= 0);
+        prevBtn.classList.toggle('flex', safeIdx > 0);
+    }
+    if (nextBtn) {
+        nextBtn.classList.toggle('hidden', safeIdx >= total - 1);
+        nextBtn.classList.toggle('flex', safeIdx < total - 1);
+    }
+    if (dotsWrap) {
+        const dots = Array.from(dotsWrap.querySelectorAll('.ig-carousel-dot'));
+        let winStart = 0;
+        let winEnd = total - 1;
+        if (total > 7) {
+            winStart = Math.max(0, Math.min(safeIdx - 3, total - 7));
+            winEnd = winStart + 6;
+        }
+        dots.forEach((dot, i) => {
+            dot.classList.remove('is-active', 'is-near', 'is-far', 'is-hidden-dot');
+            if (i === safeIdx) {
+                dot.classList.add('is-active');
+            } else if (total > 7 && (i < winStart || i > winEnd)) {
+                dot.classList.add('is-hidden-dot');
+            } else if (total > 7 && ((i === winStart && winStart > 0) || (i === winEnd && winEnd < total - 1))) {
+                dot.classList.add('is-far');
+            } else {
+                dot.classList.add('is-near');
+            }
+        });
+    }
+}
+
+function handleInfoCarouselScroll(trackEl) {
+    if (!trackEl) return;
+    const uid = trackEl.dataset.carouselUid;
+    const total = Number(trackEl.dataset.total || '0');
+    if (!uid || total <= 1) return;
+    if (_infoCarouselScrollRaf[uid]) cancelAnimationFrame(_infoCarouselScrollRaf[uid]);
+    _infoCarouselScrollRaf[uid] = requestAnimationFrame(() => {
+        delete _infoCarouselScrollRaf[uid];
+        const w = trackEl.clientWidth || 1;
+        const idx = Math.max(0, Math.min(total - 1, Math.round(trackEl.scrollLeft / w)));
+        updateInfoCarouselIndicators(uid, idx, total);
+    });
+}
+
+function goToInfoCarouselSlide(carouselUid, targetIdx) {
+    const trackEl = document.getElementById(`${carouselUid}-track`);
+    if (!trackEl) return;
+    const total = Number(trackEl.dataset.total || '0');
+    if (!total) return;
+    const safeIdx = Math.max(0, Math.min(total - 1, Number(targetIdx) || 0));
+    const w = trackEl.clientWidth || 1;
+    trackEl.scrollTo({ left: safeIdx * w, behavior: 'smooth' });
+    updateInfoCarouselIndicators(carouselUid, safeIdx, total);
+}
+
+function stepInfoCarousel(carouselUid, delta) {
+    const trackEl = document.getElementById(`${carouselUid}-track`);
+    if (!trackEl) return;
+    const total = Number(trackEl.dataset.total || '0');
+    if (!total) return;
+    const w = trackEl.clientWidth || 1;
+    const curIdx = Math.round(trackEl.scrollLeft / w);
+    const nextIdx = Math.max(0, Math.min(total - 1, curIdx + Number(delta || 0)));
+    goToInfoCarouselSlide(carouselUid, nextIdx);
 }
 
 function isDesktopPhotoZoomMode() {
@@ -8677,6 +8797,50 @@ function openInfoPhotoLightbox(infoId, startIdx = 0) {
                 closeInfoPhotoLightbox();
             });
         }
+        if (!modal.dataset.lightboxSwipeBound) {
+            modal.dataset.lightboxSwipeBound = '1';
+            let swipeStartX = 0;
+            let swipeStartY = 0;
+            modal.addEventListener('touchstart', (ev) => {
+                const t = ev.touches && ev.touches[0];
+                if (!t) return;
+                swipeStartX = t.clientX;
+                swipeStartY = t.clientY;
+            }, { passive: true });
+            modal.addEventListener('touchend', (ev) => {
+                if (_infoLightboxPhotos.length <= 1) return;
+                const zoomScale = imgEl?._pZoomState?.scale || 1;
+                if (zoomScale > 1.05) return;
+                const t = ev.changedTouches && ev.changedTouches[0];
+                if (!t) return;
+                const dx = t.clientX - swipeStartX;
+                const dy = t.clientY - swipeStartY;
+                if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                    stepInfoPhotoLightbox(dx < 0 ? 1 : -1);
+                }
+            }, { passive: true });
+        }
+        if (!window._infoLightboxKeydownBound) {
+            window._infoLightboxKeydownBound = true;
+            document.addEventListener('keydown', (ev) => {
+                const lbModal = document.getElementById('modal-info-photo-lightbox');
+                if (!lbModal || lbModal.classList.contains('hidden')) return;
+                if (ev.key === 'ArrowLeft') {
+                    if (_infoLightboxPhotos.length > 1) {
+                        ev.preventDefault();
+                        stepInfoPhotoLightbox(-1);
+                    }
+                } else if (ev.key === 'ArrowRight') {
+                    if (_infoLightboxPhotos.length > 1) {
+                        ev.preventDefault();
+                        stepInfoPhotoLightbox(1);
+                    }
+                } else if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    closeInfoPhotoLightbox();
+                }
+            });
+        }
         modal.classList.remove('hidden');
         modal.classList.add('flex');
     }
@@ -8741,6 +8905,11 @@ function closeInfoPhotoLightbox() {
 
 function renderInfoModalPhotosPreview() {
     const grid = document.getElementById('info-photos-preview-grid');
+    const countBadge = document.getElementById('info-photo-count-badge');
+    if (countBadge) {
+        countBadge.textContent = `${infoModalPhotos.length}/${INFO_MAX_PHOTOS}`;
+        countBadge.classList.toggle('hidden', !infoModalPhotos.length);
+    }
     if (!grid) return;
     if (!infoModalPhotos.length) {
         grid.innerHTML = '';
@@ -8761,6 +8930,7 @@ function renderInfoModalPhotosPreview() {
                         ${buildInfoImgFallbackOnError(p.fileId)}
                         class="w-full h-full object-cover">
                 </div>
+                <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-black/65 text-white text-[9px] font-bold font-mono leading-none pointer-events-none">${idx + 1}</span>
                 <button type="button" onclick="removeInfoModalPhoto(${idx})" title="Hapus foto"
                     class="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600/90 hover:bg-red-700 text-white flex items-center justify-center text-[10px] shadow-xs">
                     <i class="fa-solid fa-xmark"></i>
@@ -8810,7 +8980,7 @@ async function handleInfoPhotoFilesSelected(event) {
     const files = Array.from(event?.target?.files || []);
     if (!files.length) return;
     const statusEl = document.getElementById('info-photo-upload-status');
-    const maxPhotos = 4;
+    const maxPhotos = INFO_MAX_PHOTOS;
     const remain = maxPhotos - infoModalPhotos.length;
     if (remain <= 0) {
         showToast(`Maksimal ${maxPhotos} foto per informasi.`, 'error');
@@ -8824,14 +8994,17 @@ async function handleInfoPhotoFilesSelected(event) {
     }
 
     if (statusEl) {
-        statusEl.textContent = 'Loading...';
+        statusEl.textContent = `Memproses 0/${picked.length} foto...`;
         statusEl.classList.remove('hidden');
     }
 
     try {
         const currentJudul = String(document.getElementById('info-judul')?.value || '').trim();
+        let processedCount = 0;
         for (const f of picked) {
             if (!f.type || !f.type.startsWith('image/')) continue;
+            processedCount++;
+            if (statusEl) statusEl.textContent = `Memproses foto ${processedCount}/${picked.length}...`;
             const dataUrl = await compressInfoPhotoFile(f, 1440, 0.84);
             const fallbackBase = String(f.name || 'foto_informasi.jpg').replace(/\.[^.]+$/, '');
             infoModalPhotos.push({
@@ -10497,6 +10670,8 @@ async function handleInformasiSubmit(event) {
         // Upload foto baru (jika ada) ke Google Drive via GAS -> simpan hanya kode link & URL Google Drive
         const finalPhotos = [];
         const totalModalPhotos = infoModalPhotos.length;
+        const newPhotoTotal = infoModalPhotos.filter(p => p && p.isNew && p.dataUrl).length;
+        let uploadedNewCount = 0;
 
         for (let idx = 0; idx < totalModalPhotos; idx++) {
             const p = infoModalPhotos[idx];
@@ -10514,7 +10689,12 @@ async function handleInformasiSubmit(event) {
             }
             if (p.isNew && p.dataUrl) {
                 if (typeof isGasConfigured === 'function' && isGasConfigured() && typeof uploadMediaToGas === 'function') {
-                    if (submitLbl) submitLbl.textContent = 'Loading...';
+                    uploadedNewCount++;
+                    if (submitLbl) submitLbl.textContent = newPhotoTotal > 1 ? `Upload ${uploadedNewCount}/${newPhotoTotal}...` : 'Loading...';
+                    if (photoStatusEl && newPhotoTotal > 0) {
+                        photoStatusEl.textContent = `Mengunggah foto ${uploadedNewCount}/${newPhotoTotal} ke Google Drive...`;
+                        photoStatusEl.classList.remove('hidden');
+                    }
                     const gasRes = await uploadMediaToGas({
                         module: 'INFORMASI',
                         refId: String(editId || 'NEW'),
@@ -10549,8 +10729,6 @@ async function handleInformasiSubmit(event) {
         const primaryPhoto = finalPhotos[0] || null;
         const photoMeta = {
             photoMediaCode: String(primaryPhoto?.mediaCode || ''),
-            photoUrl: String(primaryPhoto?.url || ''),
-            photoDriveFileId: String(primaryPhoto?.fileId || ''),
             photoName: String(primaryPhoto?.fileName || ''),
             photos: finalPhotos
         };
@@ -10702,15 +10880,15 @@ function deleteInformasiFromModal() {
  * 9D. MASTER DATA & SINKRONISASI TERPUSAT KE SELURUH TABEL & FILTER
  * ===================================================================== */
 const ROSTER_SYSTEM_ACTION_META = {
-    SHIFT_1: { label: 'SHIFT 1 / Siang (Putih)', badgeCls: 'bg-white text-gray-900 border border-gray-300 font-bold' },
-    SHIFT_2: { label: 'SHIFT 2 / Malam (Hijau Pekat)', badgeCls: 'bg-[#006740] text-white font-bold' },
-    LIBUR: { label: 'LIBUR / OFF (Merah Pekat)', badgeCls: 'bg-[#FF0000] text-white font-bold' },
-    CUTI: { label: 'CUTI / CCUTI (Biru Pekat)', badgeCls: 'bg-[#00B0F0] text-gray-950 font-bold' },
-    INDUKSI: { label: 'INDUKSI / INDK (Kuning-Oranye)', badgeCls: 'bg-[#FFC000] text-gray-950 font-bold' },
-    MCU: { label: 'MCU (Ungu Pekat)', badgeCls: 'bg-[#7030A0] text-white font-bold' },
-    TRAINING: { label: 'TRAINING / TR (Kuning Pekat)', badgeCls: 'bg-[#FFFF00] text-gray-950 font-bold' },
-    SAKIT: { label: 'SAKIT (Oranye Pekat)', badgeCls: 'bg-[#ED7D31] text-white font-bold' },
-    IZIN: { label: 'IZIN (Oranye Pekat)', badgeCls: 'bg-[#ED7D31] text-white font-bold' }
+    SHIFT_1: { label: 'SHIFT 1 / Siang', badgeCls: 'bg-white text-gray-900 border border-gray-300 font-bold' },
+    SHIFT_2: { label: 'SHIFT 2 / Malam', badgeCls: 'bg-[#006740] text-white font-bold' },
+    LIBUR: { label: 'LIBUR / OFF', badgeCls: 'bg-[#FF0000] text-white font-bold' },
+    CUTI: { label: 'CUTI / CCUTI', badgeCls: 'bg-[#00B0F0] text-gray-950 font-bold' },
+    INDUKSI: { label: 'INDUKSI / INDK', badgeCls: 'bg-[#FFC000] text-gray-950 font-bold' },
+    MCU: { label: 'MCU', badgeCls: 'bg-[#7030A0] text-white font-bold' },
+    TRAINING: { label: 'TRAINING / TR', badgeCls: 'bg-[#FFFF00] text-gray-950 font-bold' },
+    SAKIT: { label: 'SAKIT', badgeCls: 'bg-[#ED7D31] text-white font-bold' },
+    IZIN: { label: 'IZIN', badgeCls: 'bg-[#ED7D31] text-white font-bold' }
 };
 
 /**
@@ -10760,7 +10938,7 @@ function inferUnitTargetFromRosterCode(rawCode, jabatan = '') {
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean || clean.length < 3) return '';
     // Abaikan kode reguler & status non-unit
-    if (/^(DWS|NWS|OFF|OOFF|CUTI|CCUTI|INDK|INDUKSI|MCU|TR|S1|S2|HR)$/.test(clean)) return '';
+    if (/^(DWS|NWS|OFF|OOFF|CUTI|CCUTI|INDK|INDUKSI|MCU|DMC|NMC|DMCU|NMCU|TR|S1|S2|HR)$/.test(clean)) return '';
     if (clean[0] !== 'D' && clean[0] !== 'N') return '';
 
     const suffix = clean.slice(1);
@@ -10876,6 +11054,9 @@ function resolveRosterCodeRule(rawCode) {
 
     const exact = resolveRosterCodeExactRule(clean);
     if (exact) return exact;
+
+    if (/^DMC(?:U)?(?:\d*)?$/.test(clean)) return { kode: 'DMC', artiSistem: 'MCU', keterangan: 'MCU Shift 1 / Siang' };
+    if (/^NMC(?:U)?(?:\d*)?$/.test(clean)) return { kode: 'NMC', artiSistem: 'MCU', keterangan: 'MCU Shift 2 / Malam' };
 
     const byPrefix = [...masterKodeRosterState]
         .filter(item => {
@@ -11243,6 +11424,11 @@ function hydratePengajuanPermitFromTable(rows, replaceAll = false) {
         const subKey = String(r?.sub_key || '').trim();
         if (!subKey) return;
         const existing = prevMap[subKey] || {};
+        const driveId = String(r.proof_drive_file_id || existing.proofDriveFileId || '').trim();
+        let hydratedProofUrl = String(r.proof_url || existing.proofUrl || '').trim();
+        if (!hydratedProofUrl && driveId) {
+            hydratedProofUrl = `https://lh3.googleusercontent.com/d/${encodeURIComponent(driveId)}=w1600`;
+        }
         nextMap[subKey] = {
             mpId: r.mp_id ?? existing.mpId ?? null,
             nrp: String(r.nrp || existing.nrp || '').trim(),
@@ -11253,8 +11439,8 @@ function hydratePengajuanPermitFromTable(rows, replaceAll = false) {
             linkClickedAt: r.link_clicked_at || existing.linkClickedAt || '',
             proofUploadedAt: r.proof_uploaded_at || existing.proofUploadedAt || '',
             proofTimestampText: String(r.proof_timestamp_text || existing.proofTimestampText || ''),
-            proofUrl: String(r.proof_url || existing.proofUrl || ''),
-            proofDriveFileId: String(r.proof_drive_file_id || existing.proofDriveFileId || ''),
+            proofUrl: hydratedProofUrl,
+            proofDriveFileId: driveId,
             proofMediaCode: String(r.proof_media_code || existing.proofMediaCode || ''),
             updatedAt: String(r.updated_at || existing.updatedAt || '')
         };
@@ -11985,12 +12171,51 @@ async function resetPermitSubmissionByAdmin(subKey) {
     }
 }
 
+function extractGoogleDriveFileIdFromUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    let m = raw.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/i);
+    if (m && m[1]) return m[1];
+    m = raw.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i);
+    if (m && m[1]) return m[1];
+    m = raw.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
+    if (m && m[1]) return m[1];
+    return '';
+}
+
+function resolvePermitProofDisplayUrl(subRec) {
+    if (!subRec || typeof subRec !== 'object') return '';
+    const rawUrl = String(subRec.proofUrl || subRec.proof_url || '').trim();
+    const rawDriveId = String(subRec.proofDriveFileId || subRec.proof_drive_file_id || '').trim()
+        || extractGoogleDriveFileIdFromUrl(rawUrl);
+
+    if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+        if (/^https?:\/\/drive\.google\.com\/file\/d\//i.test(rawUrl) && rawDriveId) {
+            return `https://lh3.googleusercontent.com/d/${encodeURIComponent(rawDriveId)}=w1600`;
+        }
+        return rawUrl;
+    }
+    if (rawDriveId) {
+        return `https://lh3.googleusercontent.com/d/${encodeURIComponent(rawDriveId)}=w1600`;
+    }
+    const localPrev = String(subRec._localProofPreview || '').trim();
+    if (localPrev && /^data:image\//i.test(localPrev)) {
+        return localPrev;
+    }
+    return '';
+}
+
 function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
     const cleanUrl = String(imgUrl || '').trim();
     if (!cleanUrl) {
         if (typeof showToast === 'function') showToast('Foto bukti pengajuan tidak tersedia.', 'info');
         return;
     }
+    const fileId = extractGoogleDriveFileIdFromUrl(cleanUrl);
+    const displayUrl = (/^https?:\/\/drive\.google\.com\/file\/d\//i.test(cleanUrl) && fileId)
+        ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w1600`
+        : cleanUrl;
+
     let modal = document.getElementById('modal-permit-proof-preview');
     if (!modal) {
         modal = document.createElement('div');
@@ -12023,7 +12248,25 @@ function openPermitProofLightbox(imgUrl, caption = 'Bukti Pengajuan Permit') {
     const imgEl = document.getElementById('permit-proof-preview-img');
     if (titleEl) titleEl.textContent = caption;
     if (imgEl) {
-        imgEl.src = cleanUrl;
+        imgEl.dataset.fbStep = '0';
+        imgEl.onerror = () => {
+            const step = Number(imgEl.dataset.fbStep || '0');
+            if (fileId && step === 0) {
+                imgEl.dataset.fbStep = '1';
+                imgEl.src = `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w1600`;
+                return;
+            }
+            if (fileId && step === 1) {
+                imgEl.dataset.fbStep = '2';
+                imgEl.src = `https://drive.google.com/uc?export=view&id=${encodeURIComponent(fileId)}`;
+                return;
+            }
+            imgEl.onerror = null;
+            if (typeof showToast === 'function') {
+                showToast('Gagal memuat gambar bukti pengajuan dari Google Drive.', 'error');
+            }
+        };
+        imgEl.src = displayUrl;
         resetDesktopPhotoZoom(imgEl);
         attachDesktopPhotoWheelZoom(modal, imgEl);
     }
@@ -12298,15 +12541,20 @@ function renderManpowerPengajuanPermitTableBody() {
     tbody.innerHTML = filtered.map(s => {
         const docLabel = s.docKey === 'PERMIT_BIB' ? 'Permit BIB' : (s.docKey === 'PERMIT_TIA' ? 'Permit TIA' : s.docKey);
         const stepNum = Number(s.step) || 1;
+        const proofSrc = resolvePermitProofDisplayUrl(s);
         const stepBadge = stepNum >= 3
-            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-bold">Berkas Diterima PPD</span>'
+            ? (proofSrc
+                ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9.5px] font-bold">Berkas Diterima PPD</span>'
+                : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[9.5px] font-bold">Terima PPD (Tanpa Foto)</span>')
             : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[9.5px] font-bold">Menunggu Bukti Foto</span>';
-        const proofBtn = s.proofUrl
-            ? `<button type="button" onclick="openPermitProofLightbox('${escapeJsString(s.proofUrl)}', '${escapeJsString(`${docLabel} · ${s.nama || s.nrp} (${s.proofTimestampText || ''})`)}')"
+        const proofBtn = proofSrc
+            ? `<button type="button" onclick="openPermitProofLightbox('${escapeJsString(proofSrc)}', '${escapeJsString(`${docLabel} · ${s.nama || s.nrp} (${s.proofTimestampText || ''})`)}')"
                     class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10px] font-semibold transition-colors">
                     <i class="fa-solid fa-image text-[9px]"></i><span>Lihat Bukti</span>
                </button>`
-            : '<span class="text-[10px] text-gray-400">Belum upload</span>';
+            : (stepNum >= 3
+                ? '<span class="text-[10px] font-semibold text-amber-600">Foto belum masuk</span>'
+                : '<span class="text-[10px] text-gray-400">Belum upload</span>');
         return `
             <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
                 <td class="py-2.5 px-3 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(s.nrp)}</td>
@@ -13530,7 +13778,7 @@ function parseMasterKodeRosterAction(rawAction, kodeFallback = '') {
     if (/^O+FF/.test(k)) return 'LIBUR';
     if (/CUTI/.test(k)) return 'CUTI';
     if (/^INDK|INDUKSI/.test(k)) return 'INDUKSI';
-    if (/^MCU/.test(k)) return 'MCU';
+    if (/^MCU|^[DN]MC(?:U)?(?:\d*)?$/.test(k)) return 'MCU';
     if (/^TR/.test(k)) return 'TRAINING';
     if (/^N/.test(k) || k === 'S2') return 'SHIFT_2';
     return 'SHIFT_1';

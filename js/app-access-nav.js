@@ -3896,7 +3896,16 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
         ? getPermitDocLinkConfig(docKey)
         : { url: '', label: `Pengajuan ${docLabel}`, note: '' };
 
-    const progressStep = (subRec && (Number(subRec.step) >= 3 || subRec.proofUploadedAt || subRec.proofUrl))
+    const proofDisplayUrl = typeof resolvePermitProofDisplayUrl === 'function'
+        ? resolvePermitProofDisplayUrl(subRec)
+        : String(subRec?.proofUrl || subRec?._localProofPreview || '').trim();
+    const proofDriveId = String(subRec?.proofDriveFileId || '').trim()
+        || (typeof extractGoogleDriveFileIdFromUrl === 'function' ? extractGoogleDriveFileIdFromUrl(proofDisplayUrl) : '');
+    const proofThumbFallbackAttr = proofDriveId
+        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${encodeURIComponent(proofDriveId)}&sz=w1200';}"`
+        : '';
+
+    const progressStep = (subRec && (Number(subRec.step) >= 3 || subRec.proofUploadedAt || proofDisplayUrl))
         ? 3
         : ((subRec && (Number(subRec.step) >= 2 || subRec.linkClickedAt)) ? 2 : 1);
 
@@ -3969,7 +3978,7 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
             </div>
         `;
     } else if (expandedStep === 2) {
-        const hasProof = Boolean(subRec?.proofUrl);
+        const hasProof = Boolean(proofDisplayUrl);
         panelBodyHtml = `
             <div class="permit-step-panel-card space-y-2.5">
                 <div>
@@ -3980,14 +3989,14 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
                 </div>
                 ${hasProof ? `
                 <div class="flex items-center gap-2.5 p-2 rounded-xl bg-gray-50 border border-gray-200/80">
-                    <img src="${escapeHtml(subRec.proofUrl)}" alt="Bukti Pengajuan"
-                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                    <img src="${escapeHtml(proofDisplayUrl)}" ${proofThumbFallbackAttr} alt="Bukti Pengajuan"
+                        onclick="openPermitProofLightbox('${escapeJsString(proofDisplayUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec?.proofTimestampText || ''})`)}')"
                         class="w-14 h-14 rounded-lg object-cover border border-gray-200 cursor-pointer shrink-0">
                     <div class="min-w-0 flex-1">
                         <p class="text-[11px] font-bold text-emerald-700 truncate">Bukti Terunggah</p>
-                        <p class="text-[10px] text-gray-500 font-mono truncate">${escapeHtml(subRec.proofTimestampText || '')}</p>
+                        <p class="text-[10px] text-gray-500 font-mono truncate">${escapeHtml(subRec?.proofTimestampText || '')}</p>
                         <button type="button"
-                            onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                            onclick="openPermitProofLightbox('${escapeJsString(proofDisplayUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec?.proofTimestampText || ''})`)}')"
                             class="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-600 hover:underline">
                             <i class="fa-solid fa-magnifying-glass-plus text-[9.5px]"></i><span>Lihat Foto</span>
                         </button>
@@ -4003,28 +4012,41 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
             </div>
         `;
     } else if (expandedStep === 3 && showStep3Node) {
+        const hasProof = Boolean(proofDisplayUrl);
+        const reuploadInputId = `${inputId}-reupload`;
         panelBodyHtml = `
             <div class="permit-step-panel-card space-y-2">
                 <div class="flex items-start gap-2.5">
-                    <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 border border-emerald-400/30 flex items-center justify-center shrink-0 mt-0.5">
-                        <i class="fa-solid fa-file-circle-check text-xs"></i>
+                    <div class="w-8 h-8 rounded-xl ${hasProof ? 'bg-emerald-500/15 text-emerald-600 border-emerald-400/30' : 'bg-amber-500/15 text-amber-600 border-amber-400/30'} border flex items-center justify-center shrink-0 mt-0.5">
+                        <i class="fa-solid ${hasProof ? 'fa-file-circle-check' : 'fa-triangle-exclamation'} text-xs"></i>
                     </div>
                     <div class="min-w-0 flex-1">
-                        <p class="text-[12.5px] lg:text-[10.5px] font-bold text-emerald-700 leading-snug">
-                            Berkas diterima PPD. Admin akan menginfokan jika permit sudah terbit.
+                        <p class="text-[12.5px] lg:text-[10.5px] font-bold ${hasProof ? 'text-emerald-700' : 'text-amber-700'} leading-snug">
+                            ${hasProof
+                                ? 'Berkas diterima PPD. Admin akan menginfokan jika permit sudah terbit.'
+                                : 'Foto bukti pengajuan belum tersimpan di server. Silakan upload ulang foto bukti agar berkas lengkap.'}
                         </p>
                         ${subRec?.proofTimestampText ? `<p class="text-[10.5px] lg:text-[9px] text-gray-500 font-mono mt-1"><i class="fa-regular fa-clock mr-1"></i>Diunggah: ${escapeHtml(subRec.proofTimestampText)}</p>` : ''}
                     </div>
                 </div>
-                ${subRec?.proofUrl ? `
+                ${hasProof ? `
                 <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100/80">
                     <span class="text-[10px] text-gray-400">Ketuk titik 1 atau 2 untuk melihat ulang</span>
                     <button type="button"
-                        onclick="openPermitProofLightbox('${escapeJsString(subRec.proofUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec.proofTimestampText || ''})`)}')"
+                        onclick="openPermitProofLightbox('${escapeJsString(proofDisplayUrl)}', '${escapeJsString(`${docLabel} · ${mp.nama} (${subRec?.proofTimestampText || ''})`)}')"
                         class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-[10.5px] font-semibold transition-colors shrink-0">
                         <i class="fa-solid fa-image text-[9.5px]"></i><span>Lihat Bukti</span>
                     </button>
-                </div>` : ''}
+                </div>` : `
+                <div class="pt-1.5 border-t border-gray-100/80">
+                    <input type="file" id="${reuploadInputId}" accept="image/*" class="hidden"
+                        onchange="handlePermitProofFileSelected(event, ${Number(mp.id)}, '${escapeJsString(docKey)}')">
+                    <label for="${reuploadInputId}"
+                        class="w-full cursor-pointer inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[12px] lg:text-[10.5px] font-bold shadow-xs transition-all ${isUploading ? 'opacity-70 pointer-events-none' : ''}">
+                        <i class="fa-solid ${isUploading ? 'fa-spinner fa-spin' : 'fa-camera'} text-[11px]"></i>
+                        <span>${isUploading ? 'Mengunggah Ulang Foto...' : 'Upload Ulang Foto Bukti'}</span>
+                    </label>
+                </div>`}
             </div>
         `;
     }
@@ -4301,40 +4323,71 @@ async function handlePermitProofFileSelected(event, mpId, docKey) {
     refreshPermitStepperDomByKey(mp.id, docKey);
 
     try {
+        if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
+            if (typeof showToast === 'function') {
+                showToast('Server penyimpanan foto (GAS Drive) belum aktif. Hubungi Admin.', 'error');
+            }
+            return;
+        }
+
         const now = new Date();
         const tsText = formatIndonesianTimestampNow(now);
-        const { stampedDataUrl, localFallbackDataUrl, timestampText } = await stampPermitProofPhotoWithTimestamp(file, {
+        const { stampedDataUrl, timestampText } = await stampPermitProofPhotoWithTimestamp(file, {
             docLabel,
             nrp: mp.nrp,
             nama: mp.nama,
             timestampText: tsText
         });
 
+        const prevRec = typeof getPermitSubmissionRecord === 'function' ? getPermitSubmissionRecord(mp.nrp, docKey) : null;
         let finalProofUrl = '';
         let driveFileId = '';
         let mediaCode = '';
+        let lastUploadErr = '';
 
-        if (typeof uploadMediaToGas === 'function' && typeof isGasConfigured === 'function' && isGasConfigured()) {
+        const attemptUpload = async () => {
+            const safeSlug = `${docKey}_${String(mp.nrp || '').replace(/[^a-zA-Z0-9]/g, '')}_${Date.now()}.jpg`;
+            return await uploadMediaToGas({
+                module: 'PERMIT_PENGAJUAN',
+                refId: subKey,
+                nrp: String(mp.nrp || ''),
+                label: `Bukti Pengajuan ${docLabel} (${timestampText})`,
+                fileName: safeSlug,
+                mimeType: 'image/jpeg',
+                dataUrl: stampedDataUrl,
+                uploadedBy: mp.nama || mp.nrp || 'Karyawan',
+                oldFileId: prevRec?.proofDriveFileId || ''
+            });
+        };
+
+        for (let attempt = 1; attempt <= 2; attempt++) {
             try {
-                const safeSlug = `${docKey}_${String(mp.nrp || '').replace(/[^a-zA-Z0-9]/g, '')}_${Date.now()}.jpg`;
-                const upRes = await uploadMediaToGas({
-                    module: 'PERMIT_PENGAJUAN',
-                    refId: subKey,
-                    nrp: String(mp.nrp || ''),
-                    label: `Bukti Pengajuan ${docLabel} (${timestampText})`,
-                    fileName: safeSlug,
-                    mimeType: 'image/jpeg',
-                    dataUrl: stampedDataUrl,
-                    uploadedBy: mp.nama || mp.nrp || 'Karyawan'
-                });
-                if (upRes && (upRes.viewUrl || upRes.driveUrl)) {
-                    finalProofUrl = upRes.viewUrl || upRes.driveUrl;
-                    driveFileId = String(upRes.fileId || '');
-                    mediaCode = String(upRes.mediaCode || '');
-                }
+                const upRes = await attemptUpload();
+                driveFileId = String(upRes?.fileId || '').trim();
+                mediaCode = String(upRes?.mediaCode || '').trim();
+                const rawLink = String(upRes?.viewUrl || upRes?.driveUrl || '').trim();
+                finalProofUrl = (rawLink && /^https?:\/\//i.test(rawLink))
+                    ? rawLink
+                    : (driveFileId ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(driveFileId)}=w1600` : '');
+                if (finalProofUrl) break;
+                lastUploadErr = 'Server Drive tidak mengembalikan link foto.';
             } catch (uploadErr) {
-                console.warn('Upload Drive bukti pengajuan gagal, menyimpan versi lokal ber-timestamp:', uploadErr);
+                lastUploadErr = String(uploadErr?.message || uploadErr || 'Koneksi gagal');
+                console.warn(`Upload Drive bukti pengajuan (percobaan ${attempt}) gagal:`, uploadErr);
+                if (attempt === 1) {
+                    await new Promise(r => setTimeout(r, 800));
+                }
             }
+        }
+
+        if (!finalProofUrl || !/^https?:\/\//i.test(finalProofUrl)) {
+            if (!prevRec || Number(prevRec.step || 1) < 3) {
+                _permitStepperExpandedStep[subKey] = 2;
+            }
+            if (typeof showToast === 'function') {
+                showToast(`Upload foto bukti ${docLabel} ke Google Drive gagal (${lastUploadErr || 'periksa koneksi'}). Status belum diubah ke Terima PPD, silakan upload ulang.`, 'error');
+            }
+            return;
         }
 
         if (typeof upsertPermitSubmissionRecord === 'function') {
@@ -4343,11 +4396,11 @@ async function handlePermitProofFileSelected(event, mpId, docKey) {
                 nama: mp.nama || '',
                 docDateAtSubmit: mp.docs?.[docKey] || '',
                 step: 3,
-                linkClickedAt: (typeof getPermitSubmissionRecord === 'function' ? getPermitSubmissionRecord(mp.nrp, docKey)?.linkClickedAt : '') || now.toISOString(),
+                linkClickedAt: prevRec?.linkClickedAt || now.toISOString(),
                 proofUploadedAt: now.toISOString(),
                 proofTimestampText: timestampText,
                 proofUrl: finalProofUrl,
-                _localProofPreview: !finalProofUrl ? localFallbackDataUrl : '',
+                _localProofPreview: '',
                 proofDriveFileId: driveFileId,
                 proofMediaCode: mediaCode
             });

@@ -1000,7 +1000,7 @@ function normalizeInformasiPhotosList(rawPhotos, primaryFallback = null) {
     if (primaryFallback && typeof primaryFallback === 'object') {
         pushItem(primaryFallback);
     }
-    return out.slice(0, 6);
+    return out.slice(0, 20);
 }
 
 function formatWitaDateTimeFromIso(isoStr) {

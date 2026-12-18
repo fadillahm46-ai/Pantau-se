@@ -197,7 +197,7 @@ function resolveFormSeRosterShiftInfo(recipientNrp, recipientNama, todayParts, r
             searchText: `induksi ${code} ${ruleKet}`.toLowerCase()
         };
     }
-    if (arti === 'MCU' || code.startsWith('MCU')) {
+    if (arti === 'MCU' || code.startsWith('MCU') || /^[DN]MC(?:U)?(?:\d*)?$/.test(code)) {
         return {
             code,
             label: 'MCU',
