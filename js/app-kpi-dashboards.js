@@ -3674,6 +3674,262 @@ let docAnalisisSort = { col: 'priority', dir: 'asc' };
 let docAnalisisPage = 1;
 const DOC_ANALISIS_PAGE_SIZE = 20;
 
+let docAnalisisCalYear = null;
+let docAnalisisCalMonth = null; // 0..11
+let docAnalisisSelectedDate = ''; // 'YYYY-MM-DD' atau ''
+
+function normalizeDocAnalisisIsoDate(rawDate) {
+    const clean = String(rawDate || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+    const [yStr, mStr, dStr] = clean.split('-');
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    const d = parseInt(dStr, 10);
+    if (isNaN(y) || isNaN(m) || isNaN(d) || m < 1 || m > 12 || d < 1 || d > 31) return '';
+    return clean;
+}
+
+function initDocAnalisisCalendarMonthIfNeeded() {
+    if (docAnalisisCalYear !== null && docAnalisisCalMonth !== null) return;
+    const todayIso = (typeof getTodayISO === 'function' ? getTodayISO() : '') || new Date().toISOString().slice(0, 10);
+    const parts = todayIso.split('-');
+    const y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10) - 1;
+    docAnalisisCalYear = isNaN(y) ? new Date().getFullYear() : y;
+    docAnalisisCalMonth = (isNaN(m) || m < 0 || m > 11) ? new Date().getMonth() : m;
+}
+
+function shiftDocAnalisisCalendarMonth(delta) {
+    initDocAnalisisCalendarMonthIfNeeded();
+    let nextMonth = docAnalisisCalMonth + (Number(delta) || 0);
+    let nextYear = docAnalisisCalYear;
+    while (nextMonth < 0) {
+        nextMonth += 12;
+        nextYear -= 1;
+    }
+    while (nextMonth > 11) {
+        nextMonth -= 12;
+        nextYear += 1;
+    }
+    docAnalisisCalYear = nextYear;
+    docAnalisisCalMonth = nextMonth;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function jumpDocAnalisisCalendarMonth(year, monthIdx) {
+    const y = parseInt(year, 10);
+    const m = parseInt(monthIdx, 10);
+    if (isNaN(y) || isNaN(m) || m < 0 || m > 11) return;
+    docAnalisisCalYear = y;
+    docAnalisisCalMonth = m;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function toggleDocAnalisisCalendarDate(isoDate) {
+    const clean = normalizeDocAnalisisIsoDate(isoDate);
+    if (!clean) return;
+    docAnalisisSelectedDate = (docAnalisisSelectedDate === clean) ? '' : clean;
+    docAnalisisPage = 1;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function clearDocAnalisisCalendarDate() {
+    docAnalisisSelectedDate = '';
+    docAnalisisPage = 1;
+    renderDokumenAnalisisDashboard(false);
+}
+
+function renderDocAnalisisExpCalendarHtml(calendarBaseRecords) {
+    initDocAnalisisCalendarMonthIfNeeded();
+    const monthNames = (typeof MONTH_NAMES_ID !== 'undefined' && Array.isArray(MONTH_NAMES_ID) && MONTH_NAMES_ID.length === 12)
+        ? MONTH_NAMES_ID
+        : ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const weekDays = ['MIN', 'SEN', 'SEL', 'RAB', 'KAM', 'JUM', 'SAB'];
+
+    const todayIso = normalizeDocAnalisisIsoDate(typeof getTodayISO === 'function' ? getTodayISO() : '') || new Date().toISOString().slice(0, 10);
+    const [todayY, todayM] = todayIso.split('-').map(v => parseInt(v, 10));
+    const isCurrentRealMonth = (docAnalisisCalYear === todayY && docAnalisisCalMonth === (todayM - 1));
+
+    const expByDateMap = new Map();
+    const prioRankOrder = { urgent: 0, high: 1, normal: 2, low: 3, none: 4 };
+    (Array.isArray(calendarBaseRecords) ? calendarBaseRecords : []).forEach(r => {
+        const iso = normalizeDocAnalisisIsoDate(r?.dateStr);
+        if (!iso) return;
+        let bucket = expByDateMap.get(iso);
+        if (!bucket) {
+            bucket = {
+                count: 0,
+                topPriority: 'none',
+                topRank: 99,
+                countsByPrio: { urgent: 0, high: 0, normal: 0, low: 0 },
+                sampleTitles: []
+            };
+            expByDateMap.set(iso, bucket);
+        }
+        bucket.count += 1;
+        const pKey = Object.prototype.hasOwnProperty.call(bucket.countsByPrio, r.priority) ? r.priority : 'low';
+        bucket.countsByPrio[pKey] += 1;
+        const pRank = prioRankOrder[pKey] ?? 3;
+        if (pRank < bucket.topRank) {
+            bucket.topRank = pRank;
+            bucket.topPriority = pKey;
+        }
+        if (bucket.sampleTitles.length < 3) {
+            bucket.sampleTitles.push(`${r.docShort}: ${r.title}`);
+        }
+    });
+
+    const year = docAnalisisCalYear;
+    const month = docAnalisisCalMonth;
+    const firstDayJs = new Date(year, month, 1).getDay(); // 0=Min, 1=Sen, ...
+    const leadingBlanks = firstDayJs; // Minggu di kolom 0
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prevMonthDays = new Date(year, month, 0).getDate();
+    const totalCells = Math.ceil((leadingBlanks + daysInMonth) / 7) * 7;
+
+    let monthExpDays = 0;
+    let monthExpDocs = 0;
+    const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+    expByDateMap.forEach((info, iso) => {
+        if (iso.startsWith(monthPrefix)) {
+            monthExpDays += 1;
+            monthExpDocs += info.count;
+        }
+    });
+
+    const cellsHtml = [];
+    for (let idx = 0; idx < totalCells; idx++) {
+        if (idx < leadingBlanks) {
+            const num = prevMonthDays - leadingBlanks + idx + 1;
+            cellsHtml.push(`<span class="doc-cal-day doc-cal-day--outside">${num}</span>`);
+            continue;
+        }
+        const dayNum = idx - leadingBlanks + 1;
+        if (dayNum > daysInMonth) {
+            const nextNum = dayNum - daysInMonth;
+            cellsHtml.push(`<span class="doc-cal-day doc-cal-day--outside">${nextNum}</span>`);
+            continue;
+        }
+
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        const info = expByDateMap.get(iso);
+        const isToday = iso === todayIso;
+        const isSelected = Boolean(docAnalisisSelectedDate && iso === docAnalisisSelectedDate);
+
+        if (info && info.count > 0) {
+            const prioCls = `doc-cal-day--${info.topPriority}`;
+            const selectedCls = isSelected ? ' doc-cal-day--selected' : '';
+            const todayCls = isToday ? ' doc-cal-day--today' : '';
+            const dateLabel = (typeof formatDateID === 'function') ? formatDateID(iso) : iso;
+            const detailParts = [];
+            if (info.countsByPrio.urgent > 0) detailParts.push(`${info.countsByPrio.urgent} Urgent`);
+            if (info.countsByPrio.high > 0) detailParts.push(`${info.countsByPrio.high} Kritis`);
+            if (info.countsByPrio.normal > 0) detailParts.push(`${info.countsByPrio.normal} Warning`);
+            if (info.countsByPrio.low > 0) detailParts.push(`${info.countsByPrio.low} Valid`);
+            const tooltipText = `${dateLabel}: ${info.count} dokumen (${detailParts.join(', ')})${info.sampleTitles.length ? ' · ' + info.sampleTitles.join(' | ') : ''}`;
+            const countBadge = info.count > 1
+                ? `<span class="doc-cal-count">${info.count > 99 ? '99+' : info.count}</span>`
+                : '';
+
+            cellsHtml.push(`
+                <button type="button" onclick="toggleDocAnalisisCalendarDate('${iso}')"
+                    title="${escapeHtml(tooltipText)}"
+                    aria-label="${escapeHtml(tooltipText)}"
+                    aria-pressed="${isSelected ? 'true' : 'false'}"
+                    class="doc-cal-day doc-cal-day--has-exp ${prioCls}${selectedCls}${todayCls}">
+                    <span>${dayNum}</span>${countBadge}
+                </button>
+            `);
+        } else {
+            const todayCls = isToday ? ' doc-cal-day--today' : '';
+            cellsHtml.push(`<span class="doc-cal-day doc-cal-day--empty${todayCls}">${dayNum}</span>`);
+        }
+    }
+
+    let nearestJumpHtml = '';
+    if (monthExpDays === 0 && expByDateMap.size > 0) {
+        const curYmScore = year * 12 + month;
+        let bestYm = null;
+        let bestDist = Infinity;
+        expByDateMap.forEach((_, iso) => {
+            const [yy, mm] = iso.split('-').map(v => parseInt(v, 10));
+            const score = yy * 12 + (mm - 1);
+            const dist = Math.abs(score - curYmScore);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestYm = { y: yy, m: mm - 1 };
+            }
+        });
+        if (bestYm) {
+            const targetLabel = `${monthNames[bestYm.m]} ${bestYm.y}`;
+            nearestJumpHtml = `
+                <button type="button" onclick="jumpDocAnalisisCalendarMonth(${bestYm.y}, ${bestYm.m})"
+                    class="doc-cal-jump-btn mt-2 w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-semibold transition-colors">
+                    <i class="fa-regular fa-calendar-check text-[9.5px]"></i>
+                    <span>Lihat EXP di ${escapeHtml(targetLabel)}</span>
+                </button>
+            `;
+        }
+    }
+
+    const selectedInfo = docAnalisisSelectedDate ? expByDateMap.get(docAnalisisSelectedDate) : null;
+    const selectedBarHtml = docAnalisisSelectedDate ? `
+        <div class="doc-cal-selected-bar mt-2.5 px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-[10px]">
+            <div class="min-w-0">
+                <p class="font-bold truncate">${escapeHtml(typeof formatDateID === 'function' ? formatDateID(docAnalisisSelectedDate) : docAnalisisSelectedDate)}</p>
+                <p class="doc-cal-muted text-[9px]">${selectedInfo ? selectedInfo.count : 0} dokumen exp</p>
+            </div>
+            <button type="button" onclick="clearDocAnalisisCalendarDate()"
+                class="doc-cal-clear-btn shrink-0 px-2 py-1 rounded-lg text-[9.5px] font-bold transition-colors">
+                Semua Tgl
+            </button>
+        </div>
+    ` : '';
+
+    return `
+        <div class="doc-cal-card rounded-2xl p-4 w-full h-full flex flex-col">
+            <div class="flex items-center justify-between gap-2 mb-3.5 shrink-0">
+                <h4 class="doc-cal-title text-[15px] xl:text-[17px] font-extrabold tracking-tight truncate">${monthNames[month]}, ${year}</h4>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="shiftDocAnalisisCalendarMonth(-1)" title="Bulan sebelumnya" aria-label="Bulan sebelumnya"
+                        class="doc-cal-nav-btn w-8 h-8 xl:w-9 xl:h-9 rounded-full inline-flex items-center justify-center transition-colors">
+                        <i class="fa-solid fa-chevron-left text-xs"></i>
+                    </button>
+                    <button type="button" onclick="shiftDocAnalisisCalendarMonth(1)" title="Bulan berikutnya" aria-label="Bulan berikutnya"
+                        class="doc-cal-nav-btn w-8 h-8 xl:w-9 xl:h-9 rounded-full inline-flex items-center justify-center transition-colors">
+                        <i class="fa-solid fa-chevron-right text-xs"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-7 gap-1 mb-2.5 shrink-0">
+                ${weekDays.map(d => `<span class="doc-cal-weekday text-center text-[10.5px] xl:text-[11.5px] font-bold tracking-wide select-none">${d}</span>`).join('')}
+            </div>
+
+            <div class="doc-cal-days-grid flex-1 grid grid-cols-7 auto-rows-fr gap-x-1 gap-y-1.5 place-items-center">
+                ${cellsHtml.join('')}
+            </div>
+
+            <div class="mt-2.5 pt-2.5 doc-cal-foot shrink-0">
+                ${selectedBarHtml}
+                ${nearestJumpHtml}
+
+                <div class="${(selectedBarHtml || nearestJumpHtml) ? 'mt-2 ' : ''}flex items-center justify-between gap-2 text-[11px]">
+                    <span class="doc-cal-muted truncate">${monthExpDays > 0 ? `<strong class="doc-cal-strong font-mono">${monthExpDays}</strong> tgl · <strong class="doc-cal-strong font-mono">${monthExpDocs}</strong> dok` : 'Tidak ada tgl exp bulan ini'}</span>
+                    ${!isCurrentRealMonth ? `<button type="button" onclick="jumpDocAnalisisCalendarMonth(${todayY}, ${todayM - 1})" class="doc-cal-today-btn shrink-0 font-bold hover:underline">Bulan Ini</button>` : ''}
+                </div>
+
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10.5px] doc-cal-muted">
+                    <span class="inline-flex items-center gap-1.5"><span class="doc-cal-legend-dot bg-[#18181B]"></span>Urgent</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="doc-cal-legend-dot bg-[#EF4444]"></span>Kritis</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="doc-cal-legend-dot bg-[#FACC15]"></span>Warning</span>
+                    <span class="inline-flex items-center gap-1.5"><span class="doc-cal-legend-dot bg-[#10B981]"></span>Valid</span>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
 const DOC_TYPE_VISUAL_META = {
     PERMIT_BIB: { short: 'Permit BIB', color: '#2563EB', pillCls: 'bg-blue-500 text-white' },
     PERMIT_TIA: { short: 'Permit TIA', color: '#10B981', pillCls: 'bg-emerald-500 text-white' },
@@ -4153,7 +4409,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
     const typeFilter = document.getElementById('doc-analisis-type-filter')?.value || 'ALL';
     const prioFilter = document.getElementById('doc-analisis-priority-filter')?.value || 'ALL';
 
-    let filtered = records.filter(r => {
+    const calendarBaseRecords = records.filter(r => {
         if (docAnalisisScope === 'manpower' && r.source !== 'manpower') return false;
         if (docAnalisisScope === 'unit' && r.source !== 'unit') return false;
         if (docAnalisisScope === 'attention' && !r.isAttention) return false;
@@ -4165,6 +4421,17 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
         }
         return true;
     });
+
+    if (docAnalisisSelectedDate) {
+        const stillExists = calendarBaseRecords.some(r => normalizeDocAnalisisIsoDate(r.dateStr) === docAnalisisSelectedDate);
+        if (!stillExists) {
+            docAnalisisSelectedDate = '';
+        }
+    }
+
+    let filtered = docAnalisisSelectedDate
+        ? calendarBaseRecords.filter(r => normalizeDocAnalisisIsoDate(r.dateStr) === docAnalisisSelectedDate)
+        : [...calendarBaseRecords];
 
     const dirMul = docAnalisisSort.dir === 'asc' ? 1 : -1;
     filtered.sort((a, b) => {
@@ -4184,9 +4451,12 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
         return a.title.localeCompare(b.title, 'id');
     });
 
+    const calendarPanelHtml = renderDocAnalisisExpCalendarHtml(calendarBaseRecords);
+    let mainContentHtml = '';
+
     if (filtered.length === 0) {
-        listEl.innerHTML = `
-            <div class="p-10 text-center">
+        mainContentHtml = `
+            <div class="rounded-xl border border-gray-200/80 bg-white/70 p-10 text-center flex-1 flex flex-col items-center justify-center">
                 <span class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-500 inline-flex items-center justify-center mb-2.5">
                     <i class="fa-solid fa-circle-check text-xl"></i>
                 </span>
@@ -4194,31 +4464,28 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                 <p class="text-[10.5px] text-gray-400 mt-1">Ubah filter atau pastikan data di menu Data Manpower &amp; Komisioning Unit sudah terisi.</p>
             </div>
         `;
-        return;
-    }
-
-    // MODE BOARD (Kanban 4 Kolom Prioritas — Referensi Tab Board Foto 1)
-    if (docAnalisisViewMode === 'board') {
+    } else if (docAnalisisViewMode === 'board') {
+        // MODE BOARD (Kanban 4 Kolom Prioritas + Kalender EXP di Sisi Kanan)
         const columns = [
             { key: 'urgent', title: 'Urgent (Expired)', dot: 'bg-gray-900', badge: 'bg-gray-900 text-white' },
             { key: 'high', title: 'High (Kritis)', dot: 'bg-red-500', badge: 'bg-red-50 text-red-700' },
             { key: 'normal', title: 'Normal (Warning)', dot: 'bg-amber-400', badge: 'bg-amber-50 text-amber-700' },
             { key: 'low', title: 'Valid / Aman', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
         ];
-        listEl.innerHTML = `
-            <div class="doc-board-grid p-3.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 flex-1">
+        mainContentHtml = `
+            <div class="doc-board-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 flex-1 min-w-0">
                 ${columns.map(col => {
             const colItems = filtered.filter(r => r.priority === col.key);
             return `
-                        <div class="doc-board-col rounded-xl bg-white/80 border border-gray-200/80 p-2.5 flex flex-col max-h-[540px]">
-                            <div class="doc-board-col-head flex items-center justify-between gap-2 pb-2 mb-2 border-b border-gray-100">
-                                <span class="flex items-center gap-1.5 text-[11px] font-extrabold text-gray-800">
-                                    <span class="w-2 h-2 rounded-full ${col.dot}"></span>
-                                    <span>${col.title}</span>
+                        <div class="doc-board-col rounded-xl bg-white/80 border border-gray-200/80 p-2 flex flex-col xl:h-[540px] max-h-[540px] min-w-0">
+                            <div class="doc-board-col-head flex items-center justify-between gap-1.5 pb-1.5 mb-2 border-b border-gray-100">
+                                <span class="flex items-center gap-1.5 text-[10.5px] font-extrabold text-gray-800 min-w-0">
+                                    <span class="w-2 h-2 rounded-full shrink-0 ${col.dot}"></span>
+                                    <span class="truncate">${col.title}</span>
                                 </span>
-                                <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold font-mono ${col.badge}">${colItems.length}</span>
+                                <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold font-mono shrink-0 ${col.badge}">${colItems.length}</span>
                             </div>
-                            <div class="space-y-2 overflow-y-auto pr-0.5 flex-1">
+                            <div class="space-y-1.5 overflow-y-auto pr-0.5 flex-1">
                                 ${colItems.length ? colItems.slice(0, 40).map(r => {
                 const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
                 const actFn = r.source === 'manpower'
@@ -4226,16 +4493,16 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                     : `openKomisioningDetailModal(${Number(r.id)})`;
                 return `
                                         <button type="button" onclick="${actFn}"
-                                            class="doc-board-card w-full text-left p-2.5 rounded-xl bg-white border border-gray-200/85 hover:border-teal-400 shadow-2xs hover:shadow-sm transition-all space-y-1.5">
-                                            <div class="flex items-center justify-between gap-1.5">
-                                                <span class="px-2 py-0.5 rounded-full text-[8.5px] font-bold ${pillCls}">${escapeHtml(r.docShort)}</span>
-                                                <span class="doc-board-card-source text-[9px] font-semibold text-gray-400">${r.source === 'manpower' ? 'Karyawan' : 'Unit'}</span>
+                                            class="doc-board-card w-full text-left p-2 rounded-xl bg-white border border-gray-200/85 hover:border-teal-400 shadow-2xs hover:shadow-sm transition-all space-y-1">
+                                            <div class="flex items-center justify-between gap-1">
+                                                <span class="px-1.5 py-0.5 rounded-full text-[8px] font-bold truncate ${pillCls}">${escapeHtml(r.docShort)}</span>
+                                                <span class="doc-board-card-source text-[8.5px] font-semibold text-gray-400 shrink-0">${r.source === 'manpower' ? 'Karyawan' : 'Unit'}</span>
                                             </div>
-                                            <p class="doc-board-card-title text-[11px] font-bold text-gray-900 truncate">${escapeHtml(r.title)}</p>
-                                            <p class="doc-board-card-meta text-[9.5px] text-gray-500 truncate">${escapeHtml(r.code)} • ${escapeHtml(r.meta)}</p>
-                                            <div class="doc-board-card-foot pt-1 border-t border-gray-100 flex items-center justify-between text-[9.5px]">
-                                                <span class="doc-board-card-date font-mono text-gray-600">${r.dateStr ? formatDateID(r.dateStr) : '-'}</span>
-                                                <span class="font-bold ${r.priority === 'urgent' ? 'text-gray-900' : (r.priority === 'high' ? 'text-red-600' : (r.priority === 'normal' ? 'text-amber-600' : 'text-emerald-600'))}">${escapeHtml(r.subText)}</span>
+                                            <p class="doc-board-card-title text-[10.5px] font-bold text-gray-900 truncate">${escapeHtml(r.title)}</p>
+                                            <p class="doc-board-card-meta text-[9px] text-gray-500 truncate">${escapeHtml(r.code)} • ${escapeHtml(r.meta)}</p>
+                                            <div class="doc-board-card-foot pt-1 border-t border-gray-100 flex items-center justify-between gap-1 text-[9px]">
+                                                <span class="doc-board-card-date font-mono text-gray-600 truncate">${r.dateStr ? formatDateID(r.dateStr) : '-'}</span>
+                                                <span class="font-bold shrink-0 ${r.priority === 'urgent' ? 'text-gray-900' : (r.priority === 'high' ? 'text-red-600' : (r.priority === 'normal' ? 'text-amber-600' : 'text-emerald-600'))}">${escapeHtml(r.subText)}</span>
                                             </div>
                                         </button>
                                     `;
@@ -4246,120 +4513,132 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
         }).join('')}
             </div>
         `;
-        return;
+    } else {
+        // MODE TABLE (Clean Table + Stage Pills + Flag Priority + Pagination + Kalender EXP)
+        const totalPages = Math.max(1, Math.ceil(filtered.length / DOC_ANALISIS_PAGE_SIZE));
+        if (docAnalisisPage > totalPages) docAnalisisPage = totalPages;
+        const startIdx = (docAnalisisPage - 1) * DOC_ANALISIS_PAGE_SIZE;
+        const pageRows = filtered.slice(startIdx, startIdx + DOC_ANALISIS_PAGE_SIZE);
+
+        const sortIcon = (col) => {
+            if (docAnalisisSort.col !== col) return '<i class="fa-solid fa-sort text-[8.5px] text-gray-300 ml-1"></i>';
+            return docAnalisisSort.dir === 'asc'
+                ? '<i class="fa-solid fa-sort-up text-[8.5px] text-teal-600 ml-1"></i>'
+                : '<i class="fa-solid fa-sort-down text-[8.5px] text-teal-600 ml-1"></i>';
+        };
+
+        mainContentHtml = `
+            <div class="flex-1 min-w-0 rounded-xl border border-gray-200/80 overflow-hidden flex flex-col">
+                <div class="flex-1 overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-[11px] min-w-[780px]">
+                        <thead>
+                            <tr class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-200">
+                                <th class="py-2.5 px-4 cursor-pointer select-none" onclick="toggleDocAnalisisSort('title')">Nama / No Unit ${sortIcon('title')}</th>
+                                <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('date')">Berlaku s/d ${sortIcon('date')}</th>
+                                <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('priority')">Sisa Hari ${sortIcon('priority')}</th>
+                                <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('doc')">Dokumen ${sortIcon('doc')}</th>
+                                <th class="py-2.5 px-3 text-center cursor-pointer select-none" onclick="toggleDocAnalisisSort('priority')">Prioritas ${sortIcon('priority')}</th>
+                                <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('source')">Sumber ${sortIcon('source')}</th>
+                                <th class="py-2.5 px-3">Jabatan / Model</th>
+                                <th class="py-2.5 px-4 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            ${pageRows.map(r => {
+            const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
+            const initials = r.source === 'manpower'
+                ? (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(r.title) : r.title.slice(0, 2).toUpperCase())
+                : '';
+            const avatarHtml = r.source === 'manpower'
+                ? `<span class="w-7 h-7 rounded-full bg-teal-50 text-teal-700 border border-teal-200/70 text-[9.5px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initials)}</span>`
+                : `<span class="w-7 h-7 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 text-[10px] flex items-center justify-center shrink-0"><i class="fa-solid fa-truck-front"></i></span>`;
+            const statusTxtCls = r.priority === 'urgent'
+                ? 'text-gray-900 font-extrabold'
+                : (r.priority === 'high' ? 'text-red-600 font-bold'
+                    : (r.priority === 'normal' ? 'text-amber-600 font-semibold'
+                        : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
+            const actFn = r.source === 'manpower'
+                ? `openManpowerDetailModal(${Number(r.id)})`
+                : `openKomisioningDetailModal(${Number(r.id)})`;
+
+            return `
+                                    <tr class="bg-white hover:bg-gray-50/70 transition-colors">
+                                        <td class="py-2.5 px-4 whitespace-nowrap">
+                                            <button type="button" onclick="${actFn}" class="flex items-center gap-2.5 text-left group focus:outline-none">
+                                                ${avatarHtml}
+                                                <div class="min-w-0">
+                                                    <p class="font-bold text-gray-900 group-hover:text-teal-600 truncate max-w-[200px]">${escapeHtml(r.title)}</p>
+                                                    <p class="text-[9.5px] text-gray-400 font-mono truncate">${escapeHtml(r.code)}</p>
+                                                </div>
+                                            </button>
+                                        </td>
+                                        <td class="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">
+                                            ${r.dateStr ? formatDateID(r.dateStr) : '<span class="text-gray-300">-</span>'}
+                                        </td>
+                                        <td class="py-2.5 px-3 font-mono whitespace-nowrap ${statusTxtCls}">
+                                            ${escapeHtml(r.subText)}
+                                        </td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9.5px] font-bold shadow-2xs ${pillCls}">
+                                                ${escapeHtml(r.docShort)}
+                                            </span>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                                            ${renderDocPriorityFlagHtml(r.priority)}
+                                        </td>
+                                        <td class="py-2.5 px-3 whitespace-nowrap">
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9.5px] font-semibold ${r.source === 'manpower' ? 'bg-gray-100 text-gray-700' : 'bg-sky-50 text-sky-700'}">
+                                                <i class="fa-solid ${r.source === 'manpower' ? 'fa-user' : 'fa-truck-front'} text-[8.5px]"></i>
+                                                <span>${escapeHtml(r.sourceLabel)}</span>
+                                            </span>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-gray-600 whitespace-nowrap max-w-[200px] truncate" title="${escapeHtml(r.meta)}">
+                                            ${escapeHtml(r.meta)}
+                                        </td>
+                                        <td class="py-2.5 px-4 text-right whitespace-nowrap">
+                                            <button type="button" onclick="${actFn}"
+                                                class="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:border-teal-500 text-[10px] font-semibold text-gray-700 hover:text-teal-700 transition-colors">
+                                                Perbarui
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `;
+        }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="px-4 py-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-gray-500 bg-gray-50/50">
+                    <span>Menampilkan <strong>${startIdx + 1}–${Math.min(startIdx + pageRows.length, filtered.length)}</strong> dari <strong>${filtered.length}</strong> dokumen</span>
+                    ${totalPages > 1 ? `
+                        <div class="inline-flex items-center gap-1.5">
+                            <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage - 1})" ${docAnalisisPage <= 1 ? 'disabled' : ''}
+                                class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
+                                <i class="fa-solid fa-chevron-left text-[9px]"></i>
+                            </button>
+                            <span class="px-2 font-mono font-bold text-gray-700">${docAnalisisPage} / ${totalPages}</span>
+                            <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage + 1})" ${docAnalisisPage >= totalPages ? 'disabled' : ''}
+                                class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
+                                <i class="fa-solid fa-chevron-right text-[9px]"></i>
+                            </button>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        `;
     }
 
-    // MODE TABLE (Referensi Foto 1 — Clean Table + Stage Pills + Flag Priority + Pagination)
-    const totalPages = Math.max(1, Math.ceil(filtered.length / DOC_ANALISIS_PAGE_SIZE));
-    if (docAnalisisPage > totalPages) docAnalisisPage = totalPages;
-    const startIdx = (docAnalisisPage - 1) * DOC_ANALISIS_PAGE_SIZE;
-    const pageRows = filtered.slice(startIdx, startIdx + DOC_ANALISIS_PAGE_SIZE);
-
-    const sortIcon = (col) => {
-        if (docAnalisisSort.col !== col) return '<i class="fa-solid fa-sort text-[8.5px] text-gray-300 ml-1"></i>';
-        return docAnalisisSort.dir === 'asc'
-            ? '<i class="fa-solid fa-sort-up text-[8.5px] text-teal-600 ml-1"></i>'
-            : '<i class="fa-solid fa-sort-down text-[8.5px] text-teal-600 ml-1"></i>';
-    };
+    const calAsideCls = docAnalisisViewMode === 'board'
+        ? 'doc-cal-aside w-full xl:w-[clamp(380px,29vw,540px)] xl:aspect-square xl:self-start shrink-0 flex flex-col'
+        : 'doc-cal-aside w-full xl:w-[clamp(420px,31vw,540px)] xl:aspect-square xl:self-start shrink-0 flex flex-col xl:sticky xl:top-2';
 
     listEl.innerHTML = `
-        <div class="flex-1 overflow-x-auto">
-            <table class="w-full text-left border-collapse text-[11px] min-w-[780px]">
-                <thead>
-                    <tr class="text-[10px] uppercase tracking-wider text-gray-500 border-b border-gray-200">
-                        <th class="py-2.5 px-4 cursor-pointer select-none" onclick="toggleDocAnalisisSort('title')">Nama / No Unit ${sortIcon('title')}</th>
-                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('date')">Berlaku s/d ${sortIcon('date')}</th>
-                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('priority')">Sisa Hari ${sortIcon('priority')}</th>
-                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('doc')">Dokumen ${sortIcon('doc')}</th>
-                        <th class="py-2.5 px-3 text-center cursor-pointer select-none" onclick="toggleDocAnalisisSort('priority')">Prioritas ${sortIcon('priority')}</th>
-                        <th class="py-2.5 px-3 cursor-pointer select-none" onclick="toggleDocAnalisisSort('source')">Sumber ${sortIcon('source')}</th>
-                        <th class="py-2.5 px-3">Jabatan / Model</th>
-                        <th class="py-2.5 px-4 text-right">Aksi</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100">
-                    ${pageRows.map(r => {
-        const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
-        const initials = r.source === 'manpower'
-            ? (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(r.title) : r.title.slice(0, 2).toUpperCase())
-            : '';
-        const avatarHtml = r.source === 'manpower'
-            ? `<span class="w-7 h-7 rounded-full bg-teal-50 text-teal-700 border border-teal-200/70 text-[9.5px] font-extrabold flex items-center justify-center shrink-0">${escapeHtml(initials)}</span>`
-            : `<span class="w-7 h-7 rounded-full bg-sky-50 text-sky-600 border border-sky-200/70 text-[10px] flex items-center justify-center shrink-0"><i class="fa-solid fa-truck-front"></i></span>`;
-        const statusTxtCls = r.priority === 'urgent'
-            ? 'text-gray-900 font-extrabold'
-            : (r.priority === 'high' ? 'text-red-600 font-bold'
-                : (r.priority === 'normal' ? 'text-amber-600 font-semibold'
-                    : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
-        const actFn = r.source === 'manpower'
-            ? `openManpowerDetailModal(${Number(r.id)})`
-            : `openKomisioningDetailModal(${Number(r.id)})`;
-
-        return `
-                            <tr class="bg-white hover:bg-gray-50/70 transition-colors">
-                                <td class="py-2.5 px-4 whitespace-nowrap">
-                                    <button type="button" onclick="${actFn}" class="flex items-center gap-2.5 text-left group focus:outline-none">
-                                        ${avatarHtml}
-                                        <div class="min-w-0">
-                                            <p class="font-bold text-gray-900 group-hover:text-teal-600 truncate max-w-[200px]">${escapeHtml(r.title)}</p>
-                                            <p class="text-[9.5px] text-gray-400 font-mono truncate">${escapeHtml(r.code)}</p>
-                                        </div>
-                                    </button>
-                                </td>
-                                <td class="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">
-                                    ${r.dateStr ? formatDateID(r.dateStr) : '<span class="text-gray-300">-</span>'}
-                                </td>
-                                <td class="py-2.5 px-3 font-mono whitespace-nowrap ${statusTxtCls}">
-                                    ${escapeHtml(r.subText)}
-                                </td>
-                                <td class="py-2.5 px-3 whitespace-nowrap">
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9.5px] font-bold shadow-2xs ${pillCls}">
-                                        ${escapeHtml(r.docShort)}
-                                    </span>
-                                </td>
-                                <td class="py-2.5 px-3 text-center whitespace-nowrap">
-                                    ${renderDocPriorityFlagHtml(r.priority)}
-                                </td>
-                                <td class="py-2.5 px-3 whitespace-nowrap">
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9.5px] font-semibold ${r.source === 'manpower' ? 'bg-gray-100 text-gray-700' : 'bg-sky-50 text-sky-700'}">
-                                        <i class="fa-solid ${r.source === 'manpower' ? 'fa-user' : 'fa-truck-front'} text-[8.5px]"></i>
-                                        <span>${escapeHtml(r.sourceLabel)}</span>
-                                    </span>
-                                </td>
-                                <td class="py-2.5 px-3 text-gray-600 whitespace-nowrap max-w-[200px] truncate" title="${escapeHtml(r.meta)}">
-                                    ${escapeHtml(r.meta)}
-                                </td>
-                                <td class="py-2.5 px-4 text-right whitespace-nowrap">
-                                    <button type="button" onclick="${actFn}"
-                                        class="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:border-teal-500 text-[10px] font-semibold text-gray-700 hover:text-teal-700 transition-colors">
-                                        Perbarui
-                                    </button>
-                                </td>
-                            </tr>
-                        `;
-    }).join('')}
-                </tbody>
-            </table>
-        </div>
-        <div class="px-4 py-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-gray-500 bg-gray-50/50">
-            <span>Menampilkan <strong>${startIdx + 1}–${Math.min(startIdx + pageRows.length, filtered.length)}</strong> dari <strong>${filtered.length}</strong> dokumen</span>
-            ${totalPages > 1 ? `
-                <div class="inline-flex items-center gap-1.5">
-                    <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage - 1})" ${docAnalisisPage <= 1 ? 'disabled' : ''}
-                        class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
-                        <i class="fa-solid fa-chevron-left text-[9px]"></i>
-                    </button>
-                    <span class="px-2 font-mono font-bold text-gray-700">${docAnalisisPage} / ${totalPages}</span>
-                    <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage + 1})" ${docAnalisisPage >= totalPages ? 'disabled' : ''}
-                        class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
-                        <i class="fa-solid fa-chevron-right text-[9px]"></i>
-                    </button>
-                </div>
-            ` : ''}
+        <div class="doc-analisis-workspace p-3 flex flex-col xl:flex-row items-stretch xl:items-stretch gap-3 flex-1 min-w-0">
+            <div class="flex-1 min-w-0 w-full flex flex-col">${mainContentHtml}</div>
+            <aside class="${calAsideCls}">${calendarPanelHtml}</aside>
         </div>
     `;
 
-    if (typeof initUniversalTableDragScroll === 'function') {
+    if (docAnalisisViewMode === 'table' && typeof initUniversalTableDragScroll === 'function') {
         initUniversalTableDragScroll();
     }
 }

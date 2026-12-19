@@ -1367,6 +1367,190 @@ body.theme-glass .doc-board-card:hover {
     background: rgba(255, 255, 255, 0.92);
 }
 
+/* Kalender Tanggal EXP Dokumen (Dokumen Analisis) */
+body.theme-glass .doc-cal-card {
+    background: var(--glass-card-bg);
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    color: var(--glass-text-primary);
+}
+
+body.theme-glass .doc-cal-title,
+body.theme-glass .doc-cal-strong {
+    color: var(--glass-text-primary);
+}
+
+body.theme-glass .doc-cal-weekday,
+body.theme-glass .doc-cal-muted {
+    color: var(--glass-text-muted);
+}
+
+body.theme-glass .doc-cal-nav-btn {
+    color: var(--glass-text-secondary);
+    background: transparent;
+}
+
+body.theme-glass .doc-cal-nav-btn:hover {
+    color: var(--glass-text-primary);
+    background: rgba(24, 24, 27, 0.07);
+}
+
+body.theme-glass .doc-cal-day {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+    user-select: none;
+}
+
+@media (min-width: 1280px) {
+    body.theme-glass .doc-cal-day {
+        width: 44px;
+        height: 44px;
+        font-size: 14px;
+    }
+}
+
+@media (min-width: 1536px) {
+    body.theme-glass .doc-cal-day {
+        width: 48px;
+        height: 48px;
+        font-size: 14.5px;
+    }
+}
+
+body.theme-glass .doc-cal-day--outside {
+    color: var(--glass-text-muted);
+    opacity: 0.32;
+    pointer-events: none;
+}
+
+body.theme-glass .doc-cal-day--empty {
+    color: var(--glass-text-primary);
+}
+
+body.theme-glass .doc-cal-day--empty.doc-cal-day--today::after {
+    content: "";
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 4.5px;
+    height: 4.5px;
+    border-radius: 9999px;
+    background: var(--theme-accent-500);
+}
+
+body.theme-glass .doc-cal-day--has-exp {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+body.theme-glass .doc-cal-day--has-exp:hover {
+    transform: scale(1.08);
+    box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.35);
+}
+
+body.theme-glass .doc-cal-day--urgent {
+    background: #18181B;
+    color: #FFFFFF;
+}
+
+body.theme-glass .doc-cal-day--high {
+    background: #EF4444;
+    color: #FFFFFF;
+}
+
+body.theme-glass .doc-cal-day--normal {
+    background: #FACC15;
+    color: #18181B;
+}
+
+body.theme-glass .doc-cal-day--low {
+    background: #10B981;
+    color: #FFFFFF;
+}
+
+body.theme-glass .doc-cal-day--selected {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px var(--theme-accent-600);
+    z-index: 2;
+}
+
+body.theme-glass .doc-cal-count {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 3px;
+    border-radius: 9999px;
+    background: #FFFFFF;
+    color: #18181B;
+    border: 1px solid rgba(24, 24, 27, 0.16);
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+body.theme-glass .doc-cal-selected-bar {
+    background: rgba(24, 24, 27, 0.045);
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    color: var(--glass-text-primary);
+}
+
+body.theme-glass .doc-cal-clear-btn {
+    background: #FFFFFF;
+    color: var(--glass-text-primary);
+    border: 1px solid rgba(24, 24, 27, 0.12);
+}
+
+body.theme-glass .doc-cal-clear-btn:hover {
+    background: var(--theme-accent-600);
+    color: #FFFFFF;
+    border-color: var(--theme-accent-600);
+}
+
+body.theme-glass .doc-cal-jump-btn {
+    background: rgba(24, 24, 27, 0.05);
+    color: var(--glass-text-primary);
+    border: 1px solid rgba(24, 24, 27, 0.10);
+}
+
+body.theme-glass .doc-cal-jump-btn:hover {
+    background: rgba(24, 24, 27, 0.10);
+}
+
+body.theme-glass .doc-cal-foot {
+    border-top: 1px solid rgba(24, 24, 27, 0.08);
+}
+
+body.theme-glass .doc-cal-today-btn {
+    color: var(--theme-accent-600);
+}
+
+body.theme-glass .doc-cal-legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
 /* Primary Buttons (Translucent Glossy Accent — bebas per-button GPU backdrop-filter stall) */
 body.theme-glass button.bg-teal-500:not(:disabled),
 body.theme-glass button.bg-teal-600:not(:disabled) {
@@ -3902,6 +4086,75 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-board-card .doc-b
     border-top-color: rgba(255, 255, 255, 0.10) !important;
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-card {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 12px 28px -12px rgba(0, 0, 0, 0.50) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-title,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-strong,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-day--empty {
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-weekday,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-muted {
+    color: #A1A1AA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-nav-btn {
+    color: #D4D4D8 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-nav-btn:hover {
+    color: #FFFFFF !important;
+    background: rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-day--urgent {
+    background: #09090B !important;
+    color: #FFFFFF !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.72) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-day--selected {
+    box-shadow: 0 0 0 2px #18181B, 0 0 0 4px #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-count {
+    background: #18181B !important;
+    color: #FFFFFF !important;
+    border-color: rgba(255, 255, 255, 0.35) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-selected-bar,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-jump-btn {
+    background: rgba(255, 255, 255, 0.07) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-clear-btn {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.20) !important;
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-foot {
+    border-top-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-today-btn {
+    color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .doc-cal-legend-dot.bg-\[\#18181B\] {
+    background: #09090B !important;
+    border: 1px solid rgba(255, 255, 255, 0.72) !important;
+}
+
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white *,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .grid.rounded-xl.bg-gray-100>button.bg-white *,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #master-subtab-bar>button.bg-white *,
@@ -4935,6 +5188,12 @@ html[data-pantau-theme="soft-pastel"] body.theme-glass .doc-board-col {
 }
 
 html[data-pantau-theme="soft-pastel"] body.theme-glass .doc-board-card {
+    background: #FFFFFF !important;
+    border-color: #EAEAEF !important;
+    box-shadow: none !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .doc-cal-card {
     background: #FFFFFF !important;
     border-color: #EAEAEF !important;
     box-shadow: none !important;
