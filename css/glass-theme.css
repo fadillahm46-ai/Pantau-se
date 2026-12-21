@@ -4165,6 +4165,12 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass .roster-subtab-btn.bg-
     color: #FFFFFF !important;
 }
 
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white span.rounded-full.bg-emerald-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #util-p2h-tab-approved-count {
+    background: rgba(16, 185, 129, 0.26) !important;
+    color: #A7F3D0 !important;
+}
+
 /* Global Dark Typography Contrast (Safe Exclusion for Colored Roster Cells, Bright Cyan/Yellow Badges, & Crisp White Active/CTA Buttons) */
 html[data-pantau-theme="obsidian-glass"] body.theme-glass :where(.text-black, .text-gray-950, .text-gray-900, .text-gray-800, .text-slate-950, .text-slate-900, .text-slate-800, .text-zinc-900, .text-zinc-800, .text-neutral-900, .text-neutral-800):not([data-cal-day]):not([data-cal-day] *):not([id^="roster-day-cell-"]):not([id^="roster-day-cell-"] *):not(button.bg-teal-500):not(button.bg-teal-500 *):not(button.bg-teal-600):not(button.bg-teal-600 *):not(button.bg-white):not(button.bg-white *):not(.bg-\[\#00B0F0\]):not(.bg-\[\#00B0F0\] *):not(.bg-\[\#FFC000\]):not(.bg-\[\#FFC000\] *):not(.bg-\[\#FFFF00\]):not(.bg-\[\#FFFF00\] *) {
     color: #F5F5F7 !important;
@@ -4193,6 +4199,12 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #mp-detail-tab-switche
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .kpi-se-tab-btn.is-active *,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .roster-subtab-btn.bg-white * {
     color: #FFFFFF !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white span.rounded-full.bg-emerald-100,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #util-p2h-tab-approved-count {
+    background: rgba(16, 185, 129, 0.26) !important;
+    color: #A7F3D0 !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #absensi-color-filter>button.bg-white[data-abs-color="green"],
@@ -5240,6 +5252,24 @@ html[data-pantau-theme="soft-pastel"] body.theme-glass .mob-flt-bar-menu>button.
 html[data-pantau-theme="soft-pastel"] body.theme-glass #mp-detail-tab-switcher button.bg-white *,
 html[data-pantau-theme="soft-pastel"] body.theme-glass .kpi-se-tab-btn.is-active * {
     color: #FFFFFF !important;
+}
+
+/* Pastikan angka badge berlatar terang di dalam tombol tab aktif tetap gelap & terbaca jelas */
+html[data-pantau-theme="soft-pastel"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white span.rounded-full.bg-emerald-100,
+html[data-pantau-theme="soft-pastel"] body.theme-glass #btn-util-p2h-tab-approved.bg-white #util-p2h-tab-approved-count {
+    color: #065F46 !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white span.rounded-full.bg-teal-100 {
+    color: #115E59 !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white span.rounded-full.bg-amber-100 {
+    color: #92400E !important;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass .inline-flex.rounded-xl.bg-gray-100>button.bg-white span.rounded-full.bg-red-100 {
+    color: #991B1B !important;
 }
 
 /* Input & Search Pills Solid White Flat */

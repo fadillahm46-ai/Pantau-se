@@ -2288,14 +2288,15 @@ function getUtilitasP2hBuckets() {
 
     const pendingRecords = p2hRecordsState.filter(r => {
         const st = String(r.approvalStatus || 'PENDING').toUpperCase();
-        if (st === 'FULL_APPROVED') return false;
+        if (st !== 'PENDING') return false;
         // GL hanya melihat permintaan approval sesuai nama/NRP GL yang dipakai
         if (role === 'gl' && activeGl && !isP2hRecordAssignedToGl(r, activeGl)) return false;
         return true;
     });
 
     const approvedRecords = p2hRecordsState.filter(r => {
-        return String(r.approvalStatus || '').toUpperCase() === 'FULL_APPROVED';
+        const st = String(r.approvalStatus || '').toUpperCase();
+        return st === 'FULL_APPROVED' || st === 'REJECTED';
     });
 
     return { pendingRecords, approvedRecords, role, activeGl };
@@ -2308,7 +2309,7 @@ function renderUtilitasP2hRowsOnly() {
 
     const pendingBadge = document.getElementById('util-p2h-tab-pending-count');
     const approvedBadge = document.getElementById('util-p2h-tab-approved-count');
-    const waitingApprovalCount = pendingRecords.filter(r => String(r.approvalStatus || 'PENDING').toUpperCase() === 'PENDING').length;
+    const waitingApprovalCount = pendingRecords.length;
     if (pendingBadge) {
         pendingBadge.textContent = String(waitingApprovalCount);
         pendingBadge.classList.toggle('hidden', waitingApprovalCount === 0);
@@ -2330,10 +2331,10 @@ function renderUtilitasP2hRowsOnly() {
     });
 
     const emptyMsg = isApprovedTab
-        ? 'Belum ada laporan P2H yang sudah di-approve.'
+        ? 'Belum ada riwayat laporan P2H.'
         : (role === 'gl'
             ? 'Tidak ada permintaan approval P2H untuk Anda saat ini.'
-            : 'Semua laporan P2H sudah di-approve / belum ada permintaan approval.');
+            : 'Tidak ada permintaan approval P2H saat ini.');
 
     tbody.innerHTML = filtered.length
         ? filtered.map(rec => {
@@ -2420,7 +2421,7 @@ function renderUtilitasP2hTab() {
 
     if (!document.getElementById('util-p2h-tbody')) {
         host.innerHTML = `
-            <!-- 2 Bar Menu: Minta Approval P2H & All P2H Approved -->
+            <!-- 2 Bar Menu: Minta Approval P2H & Riwayat P2H -->
             <div class="flex flex-wrap items-center justify-between gap-2.5">
                 <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-gray-100 border border-gray-200/80">
                     <button type="button" id="btn-util-p2h-tab-pending" onclick="switchUtilitasP2hSubTab('pending')"
@@ -2431,8 +2432,8 @@ function renderUtilitasP2hTab() {
                     </button>
                     <button type="button" id="btn-util-p2h-tab-approved" onclick="switchUtilitasP2hSubTab('approved')"
                         class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5 cursor-pointer">
-                        <i class="fa-solid fa-circle-check text-[11px]"></i>
-                        <span>All P2H Approved</span>
+                        <i class="fa-solid fa-clock-rotate-left text-[11px]"></i>
+                        <span>Riwayat P2H</span>
                         <span id="util-p2h-tab-approved-count" class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9.5px] font-bold leading-none">0</span>
                     </button>
                 </div>
