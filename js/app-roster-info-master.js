@@ -10854,6 +10854,7 @@ function confirmDeleteInformasi(infoId) {
         message: `Informasi "<strong>${escapeHtml(item.judul || '-')}</strong>" beserta seluruh komentarnya akan dihapus.`,
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
+            if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('informasi', [item]);
             informasiState = informasiState.filter(i => Number(i.id) !== Number(infoId));
             expandedInfoCommentIds.delete(infoId);
             if (Number(activeInfoChatId) === Number(infoId)) activeInfoChatId = null;
@@ -10861,12 +10862,9 @@ function confirmDeleteInformasi(infoId) {
             if (typeof deleteInformasiPostFromSupabase === 'function') {
                 deleteInformasiPostFromSupabase(infoId);
             }
-            if (itemPhotos.length && typeof deleteMediaBatchFromGas === 'function') {
-                deleteMediaBatchFromGas(itemPhotos).catch(() => { });
-            }
             closeInformasiModal();
             renderInformasiSection();
-            showToast('Informasi berhasil dihapus.', 'success');
+            showToast('Informasi dipindahkan ke Tong Sampah (15 hari).', 'success');
         }
     });
 }
@@ -12963,6 +12961,7 @@ function confirmDeleteMasterManpower(mpId) {
         message: `Hapus <strong>${escapeHtml(mp.nama)}</strong> (NRP: ${escapeHtml(mp.nrp)})? Seluruh tabel yang terkoneksi akan otomatis diperbarui.`,
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
+            if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('manpower', [mp]);
             manpowerState = manpowerState.filter(m => Number(m.id) !== Number(mpId));
             if (typeof deleteManpowerRowsFromSupabase === 'function' && mp.nrp) {
                 deleteManpowerRowsFromSupabase([mp.nrp]);
@@ -14237,22 +14236,30 @@ function confirmDeleteMasterItem(type, id) {
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
             if (type === 'jabatan') {
-                const delNama = masterJabatanState.find(j => Number(j.id) === Number(id))?.nama;
+                const delObj = masterJabatanState.find(j => Number(j.id) === Number(id));
+                const delNama = delObj?.nama;
+                if (delObj && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_jabatan', [delObj]);
                 masterJabatanState = masterJabatanState.filter(j => Number(j.id) !== Number(id));
                 if (delNama && typeof deleteMasterJabatanFromSupabase === 'function') deleteMasterJabatanFromSupabase([delNama]);
             }
             if (type === 'perusahaan') {
-                const delKode = masterPerusahaanState.find(p => Number(p.id) === Number(id))?.kode;
+                const delObj = masterPerusahaanState.find(p => Number(p.id) === Number(id));
+                const delKode = delObj?.kode;
+                if (delObj && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_perusahaan', [delObj]);
                 masterPerusahaanState = masterPerusahaanState.filter(p => Number(p.id) !== Number(id));
                 if (delKode && typeof deleteMasterPerusahaanFromSupabase === 'function') deleteMasterPerusahaanFromSupabase([delKode]);
             }
             if (type === 'unit') {
-                const delUnit = komisioningState.find(u => Number(u.id) === Number(id))?.no_unit;
+                const delObj = komisioningState.find(u => Number(u.id) === Number(id));
+                const delUnit = delObj?.no_unit;
+                if (delObj && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('komisioning', [delObj]);
                 komisioningState = komisioningState.filter(u => Number(u.id) !== Number(id));
                 if (delUnit && typeof deleteKomisioningRowsFromSupabase === 'function') deleteKomisioningRowsFromSupabase([delUnit]);
             }
             if (type === 'kode-roster') {
-                const delKode = masterKodeRosterState.find(k => Number(k.id) === Number(id))?.kode;
+                const delObj = masterKodeRosterState.find(k => Number(k.id) === Number(id));
+                const delKode = delObj?.kode;
+                if (delObj && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_kode_roster', [delObj]);
                 masterKodeRosterState = masterKodeRosterState.filter(k => Number(k.id) !== Number(id));
                 if (delKode && typeof deleteMasterKodeRosterFromSupabase === 'function') {
                     deleteMasterKodeRosterFromSupabase([delKode]);
@@ -14260,6 +14267,7 @@ function confirmDeleteMasterItem(type, id) {
             }
             if (type === 'kode-spi') {
                 const delSpi = masterKodeSpiState.find(s => Number(s.id) === Number(id));
+                if (delSpi && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_kode_spi', [delSpi]);
                 masterKodeSpiState = masterKodeSpiState.filter(s => Number(s.id) !== Number(id));
                 if (delSpi && typeof deleteMasterKodeSpiFromSupabase === 'function') {
                     deleteMasterKodeSpiFromSupabase([delSpi]);
@@ -14267,6 +14275,7 @@ function confirmDeleteMasterItem(type, id) {
             }
             if (type === 'tgl-merah') {
                 const delTgl = (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).find(x => Number(x.id) === Number(id));
+                if (delTgl && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_tgl_merah', [delTgl]);
                 masterTglMerahState = (Array.isArray(masterTglMerahState) ? masterTglMerahState : []).filter(x => Number(x.id) !== Number(id));
                 if (typeof saveMasterTglMerahLocal === 'function') saveMasterTglMerahLocal();
                 if (delTgl?.tanggal && typeof deleteMasterTglMerahFromSupabase === 'function') {

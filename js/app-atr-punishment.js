@@ -1066,6 +1066,7 @@ function confirmDeletePunishmentRecord(recordId) {
         message: `Riwayat ${rec.tingkat} (${rec.kategori === 'NON_ATR' ? 'Non-ATR' : 'ATR'}) milik ${rec.nama} periode ${formatPunishmentPeriodLabel(rec.year, rec.monthIdx)} akan dihapus.`,
         confirmText: 'Ya, Hapus',
         onConfirm: () => {
+            if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('punishment', [rec]);
             punishmentHistoryState = punishmentHistoryState.filter(p => Number(p.id) !== Number(recordId));
             if (typeof deletePunishmentRecordFromSupabase === 'function') {
                 deletePunishmentRecordFromSupabase(recordId).catch(() => { });

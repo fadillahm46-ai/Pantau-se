@@ -4769,6 +4769,7 @@ function buildDocPhotoAccordionContentHtml(mp, docKey, docLabel, docDate, contex
                         <i class="fa-solid ${isUploading ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}"></i>
                         <span>${isUploading ? 'Proses upload...' : (hasAny ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen')}</span>
                     </button>
+                    <span class="hidden lg:inline text-[10px] text-gray-400">atau <kbd class="px-1 py-0.5 rounded bg-gray-100 border border-gray-200 font-mono text-[9.5px] text-gray-600">Ctrl+V</kbd></span>
                     <input id="${escapeHtml(inputId)}" type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden"
                         onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
                 </div>
@@ -4941,7 +4942,13 @@ function closeManpowerDocSourceSheet() {
 
 function triggerManpowerDocPhotoUpload(event, mpId, docKey, inputId = '') {
     if (event) event.preventDefault();
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    const hasExisting = mp ? getDocMediaPhotosList(mp.media_links?.[docKey]).length > 0 : false;
     if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
+        return;
+    }
+    if (hasExisting) {
+        openManpowerDocReviewModal(mpId, docKey, []);
         return;
     }
     const desktopInput = (inputId && document.getElementById(inputId))
@@ -4996,27 +5003,260 @@ function readDocFileAsDataUrl(file) {
     });
 }
 
+let _mpDocReviewState = null;
+
+function isValidManpowerDocFile(f) {
+    if (!f) return false;
+    const isImg = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name || '');
+    const isPdf = /^application\/pdf$/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
+    return isImg || isPdf;
+}
+
+function closeManpowerDocReviewModal() {
+    const el = document.getElementById('modal-mp-doc-review');
+    if (el) {
+        if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
+        el.remove();
+    }
+    _mpDocReviewState = null;
+}
+window.closeManpowerDocReviewModal = closeManpowerDocReviewModal;
+
+function renderManpowerDocReviewModal() {
+    if (!_mpDocReviewState) return;
+    const { mpId, docKey, docLabel, prevList, stagedItems } = _mpDocReviewState;
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    const hasPrev = prevList.length > 0;
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark ? 'linear-gradient(155deg, rgba(34, 34, 38, 0.98) 0%, rgba(22, 22, 26, 0.99) 100%)' : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const subColor = isDark ? '#A1A1AA' : '#64748B';
+    const boxBg = isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC';
+
+    let overlay = document.getElementById('modal-mp-doc-review');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'modal-mp-doc-review';
+        overlay.style.cssText = `position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:16px;background:${isDark ? 'rgba(8, 9, 12, 0.78)' : 'rgba(15, 23, 42, 0.55)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
+        const onKey = (e) => { if (e.key === 'Escape') closeManpowerDocReviewModal(); };
+        overlay._escHandler = onKey;
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) closeManpowerDocReviewModal(); });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(overlay);
+    }
+
+    const oldPreviewHtml = hasPrev ? `
+        <div class="rounded-xl p-2.5 space-y-1.5" style="background:${boxBg};border:1px solid ${cardBorder};">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[10.5px] font-bold" style="color:${subColor};">Foto Lama Saat Ini (${prevList.length})</span>
+                <span class="text-[10px]" style="color:${subColor};">Akan diganti jika disetujui</span>
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto pb-0.5">
+                ${prevList.map((p, idx) => {
+                    const url = p._localPreviewUrl || (typeof toDisplayableMediaUrl === 'function' ? (toDisplayableMediaUrl(p.viewUrl || p.driveUrl, p.fileId) || p.viewUrl || p.driveUrl) : (p.viewUrl || p.driveUrl || ''));
+                    const isPdf = /pdf/i.test(p.mimeType || '') || /\.pdf$/i.test(p.fileName || '');
+                    return isPdf
+                        ? `<div class="w-16 h-16 rounded-lg flex flex-col items-center justify-center shrink-0 border text-red-600 bg-red-50/70" style="border-color:${cardBorder};"><i class="fa-solid fa-file-pdf text-base"></i><span class="text-[8px] font-bold mt-0.5">PDF ${idx + 1}</span></div>`
+                        : `<img src="${escapeHtml(url)}" alt="Foto lama ${idx + 1}" referrerpolicy="no-referrer" class="w-16 h-16 rounded-lg object-cover shrink-0 border" style="border-color:${cardBorder};">`;
+                }).join('')}
+            </div>
+        </div>
+    ` : '';
+
+    const stagedHtml = stagedItems.length > 0 ? `
+        <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold" style="color:${titleColor};">Pratinjau Foto Baru (${stagedItems.length}/3)</span>
+                <div class="flex items-center gap-1.5">
+                    ${stagedItems.length < 3 ? `
+                        <button type="button" onclick="triggerManpowerDocReviewAddFile(false)"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600/15 hover:bg-teal-600/25 text-teal-600 text-[10.5px] font-bold cursor-pointer transition-colors">
+                            <i class="fa-solid fa-plus text-[9px]"></i>
+                            <span>Tambah</span>
+                        </button>` : ''}
+                    <button type="button" onclick="triggerManpowerDocReviewAddFile(true)"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-colors" style="background:rgba(148,163,184,0.16);color:${titleColor};">
+                        <span>Pilih Ulang</span>
+                    </button>
+                </div>
+            </div>
+            <div class="grid ${stagedItems.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'} gap-2">
+                ${stagedItems.map((it, idx) => `
+                    <div class="relative rounded-xl overflow-hidden border" style="background:${boxBg};border-color:${cardBorder};">
+                        ${it.isPdf
+                            ? `<div class="h-44 flex flex-col items-center justify-center p-3 text-center gap-1.5"><i class="fa-solid fa-file-pdf text-3xl text-red-500"></i><span class="text-[10.5px] font-semibold break-all line-clamp-2" style="color:${titleColor};">${escapeHtml(it.file.name || 'Dokumen.pdf')}</span></div>`
+                            : `<img src="${escapeHtml(it.dataUrl)}" alt="Preview foto baru ${idx + 1}" class="w-full ${stagedItems.length === 1 ? 'max-h-[300px] object-contain bg-black/5' : 'h-40 object-cover'} block mx-auto">`
+                        }
+                        <button type="button" onclick="removeManpowerDocReviewItem(${idx})" title="Hapus pilihan ini"
+                            class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white inline-flex items-center justify-center shadow-sm cursor-pointer">
+                            <i class="fa-solid fa-xmark text-[10px]"></i>
+                        </button>
+                    </div>
+                `).join('')}
+            </div>
+            <p class="hidden lg:block text-[10px] text-center" style="color:${subColor};">Periksa foto di atas. Anda juga bisa menekan <kbd class="px-1 py-0.5 rounded border font-mono text-[9px]" style="border-color:${cardBorder};">Ctrl+V</kbd> untuk menambah screenshot lain.</p>
+        </div>
+    ` : `
+        <div class="rounded-xl p-6 text-center space-y-2.5 border border-dashed" style="background:${boxBg};border-color:${cardBorder};">
+            <div class="w-11 h-11 rounded-full bg-teal-500/15 text-teal-600 inline-flex items-center justify-center mx-auto">
+                <i class="fa-solid fa-cloud-arrow-up text-base"></i>
+            </div>
+            <div class="space-y-0.5">
+                <p class="text-xs font-bold" style="color:${titleColor};">Masukkan Foto Baru Terlebih Dahulu</p>
+                <p class="text-[10.5px]" style="color:${subColor};">Foto lama belum akan berubah sebelum Anda me-review dan mengonfirmasi.</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button type="button" onclick="triggerManpowerDocReviewAddFile(true)"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer transition-colors">
+                    <i class="fa-solid fa-image text-[11px]"></i>
+                    <span>Pilih Foto / PDF</span>
+                </button>
+            </div>
+            <p class="hidden lg:block text-[10.5px]" style="color:${subColor};">atau tekan <kbd class="px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-bold" style="border-color:${cardBorder};">Ctrl+V</kbd> untuk tempel screenshot langsung</p>
+        </div>
+    `;
+
+    const primaryLabel = hasPrev ? 'Ganti Foto Lama' : 'Simpan & Upload';
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[520px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3.5 flex items-start justify-between gap-2.5 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <div class="min-w-0">
+                    <h3 class="text-[14px] font-extrabold truncate" style="color:${titleColor};">${hasPrev ? 'Review & Ganti Foto Dokumen' : 'Review Foto Dokumen'}</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color:${subColor};">${escapeHtml(docLabel)}${mp?.nama ? ' · ' + escapeHtml(mp.nama) : ''}</p>
+                </div>
+                <button type="button" onclick="closeManpowerDocReviewModal()"
+                    class="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer shrink-0" style="background:rgba(148,163,184,0.18);color:${titleColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-3 overflow-y-auto flex-1">
+                ${oldPreviewHtml}
+                ${stagedHtml}
+                <input id="mp-doc-review-file-input" type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden">
+            </div>
+            <div class="px-4 py-3 flex items-center justify-end gap-2 shrink-0" style="border-top:1px solid ${cardBorder};">
+                <button type="button" onclick="closeManpowerDocReviewModal()"
+                    class="px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors" style="background:rgba(148,163,184,0.16);color:${titleColor};">
+                    Batal
+                </button>
+                <button type="button" onclick="confirmManpowerDocReviewUpload()" ${stagedItems.length === 0 ? 'disabled' : ''}
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors cursor-pointer">
+                    <i class="fa-solid fa-check text-[11px]"></i>
+                    <span>${primaryLabel}</span>
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+async function appendFilesToManpowerDocReviewModal(rawFiles, replaceExisting = false) {
+    if (!_mpDocReviewState) return;
+    const valid = Array.from(rawFiles || []).filter(isValidManpowerDocFile);
+    if (!valid.length) {
+        showToast('Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.', 'error');
+        return;
+    }
+    const baseList = replaceExisting ? [] : _mpDocReviewState.stagedItems;
+    const remain = Math.max(0, 3 - baseList.length);
+    if (remain <= 0) {
+        showToast('Maksimal 3 foto per dokumen. Hapus salah satu foto baru terlebih dahulu.', 'info');
+        return;
+    }
+    if (valid.length > remain) {
+        showToast(`Maksimal 3 foto · ${remain} file pertama yang ditambahkan.`, 'info');
+    }
+    const toRead = valid.slice(0, remain);
+    const added = [];
+    for (let i = 0; i < toRead.length; i++) {
+        const file = toRead[i];
+        const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+        const mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
+        const dataUrl = await readDocFileAsDataUrl(file);
+        if (dataUrl) added.push({ file, isPdf, mimeType, dataUrl });
+    }
+    if (!_mpDocReviewState) return;
+    _mpDocReviewState.stagedItems = [...baseList, ...added].slice(0, 3);
+    renderManpowerDocReviewModal();
+}
+window.appendFilesToManpowerDocReviewModal = appendFilesToManpowerDocReviewModal;
+
+function triggerManpowerDocReviewAddFile(replaceExisting = false) {
+    if (!_mpDocReviewState) return;
+    const { mpId, docKey } = _mpDocReviewState;
+    if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
+        return;
+    }
+    const inp = document.getElementById('mp-doc-review-file-input');
+    if (!inp) return;
+    inp.value = '';
+    inp.onchange = (ev) => {
+        const files = Array.from(ev.target?.files || []);
+        ev.target.value = '';
+        if (files.length) appendFilesToManpowerDocReviewModal(files, replaceExisting);
+    };
+    inp.click();
+}
+window.triggerManpowerDocReviewAddFile = triggerManpowerDocReviewAddFile;
+
+function removeManpowerDocReviewItem(idx) {
+    if (!_mpDocReviewState) return;
+    _mpDocReviewState.stagedItems.splice(idx, 1);
+    renderManpowerDocReviewModal();
+}
+window.removeManpowerDocReviewItem = removeManpowerDocReviewItem;
+
+async function openManpowerDocReviewModal(mpId, docKey, initialFiles = []) {
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    if (!mp) return;
+    const prevList = getDocMediaPhotosList(mp.media_links?.[docKey]);
+    _mpDocReviewState = {
+        mpId: Number(mp.id),
+        docKey,
+        docLabel: getManpowerDocLabel(docKey),
+        prevList,
+        stagedItems: []
+    };
+    renderManpowerDocReviewModal();
+    if (initialFiles && initialFiles.length) {
+        await appendFilesToManpowerDocReviewModal(initialFiles, true);
+    }
+}
+window.openManpowerDocReviewModal = openManpowerDocReviewModal;
+
+async function confirmManpowerDocReviewUpload() {
+    if (!_mpDocReviewState || !_mpDocReviewState.stagedItems.length) return;
+    const { mpId, docKey, stagedItems } = _mpDocReviewState;
+    const preparedCopy = [...stagedItems];
+    closeManpowerDocReviewModal();
+    await executeManpowerDocPhotoUpload(mpId, docKey, preparedCopy);
+}
+window.confirmManpowerDocReviewUpload = confirmManpowerDocReviewUpload;
+
 async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     const rawFiles = Array.from(event.target?.files || []);
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!rawFiles.length || !mp) return;
 
-    const validFiles = rawFiles.filter(f => {
-        const isImg = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(f.name || '');
-        const isPdf = /^application\/pdf$/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
-        return isImg || isPdf;
-    });
+    const validFiles = rawFiles.filter(isValidManpowerDocFile);
+    if (event.target) event.target.value = '';
 
     if (!validFiles.length) {
         showToast('Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.', 'error');
-        if (event.target) event.target.value = '';
         return;
     }
 
-    if (validFiles.length > 3) {
-        showToast('Maksimal 3 foto · 3 file pertama yang akan diunggah.', 'info');
+    if (_mpDocReviewState && Number(_mpDocReviewState.mpId) === Number(mpId) && _mpDocReviewState.docKey === docKey) {
+        await appendFilesToManpowerDocReviewModal(validFiles, false);
+        return;
     }
-    const selectedFiles = validFiles.slice(0, 3);
+
+    await openManpowerDocReviewModal(mpId, docKey, validFiles);
+}
+
+async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    if (!mp || !Array.isArray(prepared) || !prepared.length) return;
     if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
 
     const prevList = getDocMediaPhotosList(mp.media_links[docKey]);
@@ -5042,17 +5282,6 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     };
 
     try {
-        setUploadProgress(`Menyiapkan ${selectedFiles.length} foto...`, 10);
-        const prepared = [];
-        for (let i = 0; i < selectedFiles.length; i++) {
-            const file = selectedFiles[i];
-            const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
-            const mimeType = file.type || (isPdf ? 'application/pdf' : '');
-            const dataUrl = await readDocFileAsDataUrl(file);
-            if (dataUrl) prepared.push({ file, isPdf, mimeType, dataUrl });
-        }
-        if (!prepared.length) return;
-
         if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
             // Replace total seluruh foto sebelumnya dengan foto baru
             const localPhotos = prepared.map(p => ({
@@ -5124,7 +5353,6 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
         showToast('Upload ke Google Drive gagal · coba lagi beberapa saat.', 'error');
     } finally {
         clearUploadProgress();
-        if (event.target) event.target.value = '';
     }
 }
 
@@ -5465,6 +5693,7 @@ function deleteManpowerFromModal() {
         message: `Apakah Anda yakin ingin menghapus <strong>${escapeHtml(mp.nama)}</strong> (NRP: ${escapeHtml(mp.nrp)})? Data juga akan otomatis terhapus dari menu <strong>Performa Manpower</strong>.`,
         confirmText: 'Ya, Hapus Data',
         onConfirm: () => {
+            if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('manpower', [mp]);
             manpowerState = manpowerState.filter(m => Number(m.id) !== Number(editId));
             if (typeof deleteManpowerRowsFromSupabase === 'function' && mp.nrp) {
                 deleteManpowerRowsFromSupabase([mp.nrp]);

@@ -401,6 +401,7 @@ function deleteRosterRowsForMonth(rowIds, ymKey) {
 
     const updatedRows = [];
     const removedNrps = [];
+    const archivedRosterSnapshots = [];
     const nextRoster = [];
     let deletedCount = 0;
     let keptInOtherMonthsCount = 0;
@@ -412,6 +413,13 @@ function deleteRosterRowsForMonth(rowIds, ymKey) {
             return;
         }
         const hadMonth = isRosterRowInMonth(r, ymKey);
+        if (hadMonth) {
+            archivedRosterSnapshots.push({
+                ...r,
+                scheduleByMonth: r.scheduleByMonth?.[ymKey] ? { [ymKey]: { ...r.scheduleByMonth[ymKey] } } : {},
+                unitByMonth: r.unitByMonth?.[ymKey] ? { [ymKey]: { ...r.unitByMonth[ymKey] } } : {}
+            });
+        }
         if (r.scheduleByMonth && Object.prototype.hasOwnProperty.call(r.scheduleByMonth, ymKey)) {
             delete r.scheduleByMonth[ymKey];
         }
@@ -433,6 +441,10 @@ function deleteRosterRowsForMonth(rowIds, ymKey) {
             permanentlyRemovedCount++;
         }
     });
+
+    if (archivedRosterSnapshots.length > 0 && typeof pushItemsToRecycleBin === 'function') {
+        pushItemsToRecycleBin('roster', archivedRosterSnapshots, { ymKey });
+    }
 
     rosterState = nextRoster;
 
@@ -1138,6 +1150,7 @@ const PAGE_META = {
     'master:kode-spi': { title: 'Master Data › Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
     'master:tgl-merah': { title: 'Master Data › Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
     'master:link-dokumen': { title: 'Master Data › Link Tautan Dokumen', subtitle: 'Atur link tautan pengajuan Permit BIB & Permit TIA serta pantau bukti pengajuan karyawan' },
+    'recycle': { title: 'Tong Sampah', subtitle: 'Data terhapus dari Data Manpower, Roster, & modul lain (otomatis terhapus setelah 15 hari)' },
     'searching': { title: 'Cari', subtitle: 'Cari menu, sub-menu, tautan cepat, dan data lintas modul' },
     'profil': { title: 'Profil', subtitle: 'Informasi akun pengguna dan akses menu lainnya' }
 };
@@ -1914,6 +1927,8 @@ function navigateTo(section, subSection = null, opts = {}) {
             }
         } else if (section === 'master') {
             renderMasterDataSection(currentSubSection);
+        } else if (section === 'recycle') {
+            if (typeof renderRecycleBinSection === 'function') renderRecycleBinSection();
         } else if (section === 'searching') {
             if (typeof renderGlobalSearchSection === 'function') renderGlobalSearchSection();
         } else if (section === 'form-se') {
@@ -6770,6 +6785,7 @@ function deleteRentalFromModal() {
             if (isAuto) {
                 addRentalLiftingDismissed(editId.slice(6));
             } else {
+                if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('rental_bib', [rec]);
                 const links = getRentalLiftingLinks();
                 Object.entries(links).forEach(([lk, rid]) => {
                     if (Number(rid) === Number(editId)) {
@@ -7205,6 +7221,7 @@ function deleteCraneScheduleFromModal() {
         message: `Apakah Anda yakin ingin menghapus schedule unit <strong>${escapeHtml(sched.no_unit)}</strong> · ${escapeHtml(sched.pekerjaan)} (${escapeHtml(sched.user)})?`,
         confirmText: 'Ya, Hapus Schedule',
         onConfirm: () => {
+            if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('crane_timeframe', [sched]);
             bigCraneTimeframeState = bigCraneTimeframeState.filter(item => Number(item.id) !== Number(editId));
             if (sched._persistedToCloud && Number(sched.id) > 0) {
                 deleteBigCraneRowsFromSupabase([sched.id]);
@@ -7485,6 +7502,7 @@ function deleteKomisioningFromModal() {
         message: `Apakah Anda yakin ingin menghapus unit <strong>${escapeHtml(unit.no_unit)}</strong> (${escapeHtml(unit.model_tipe)})? Unit ini juga akan otomatis terhapus dari daftar <strong>HM Unit</strong>, <strong>UA Unit</strong>, dan <strong>Master Data</strong>.`,
         confirmText: 'Ya, Hapus Unit',
         onConfirm: () => {
+            if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('komisioning', [unit]);
             komisioningState = komisioningState.filter(u => Number(u.id) !== Number(editId));
             if (typeof deleteKomisioningFromSupabase === 'function') {
                 deleteKomisioningFromSupabase(unit.no_unit);
@@ -7951,3 +7969,179 @@ if (document.readyState === 'loading') {
 } else {
     initDesktopSidebarMenuSearch();
 }
+
+/* =====================================================================
+ * GLOBAL DESKTOP CLIPBOARD IMAGE PASTE (Ctrl+V SCREENSHOT -> UPLOAD)
+ * - Khusus perangkat desktop / komputer (>= 1024px & bukan perangkat HP).
+ * - Di HP tetap menggunakan alur kamera / galeri seperti biasa.
+ * ===================================================================== */
+let _pantauDesktopPhotoPasteBound = false;
+
+function isDesktopClipboardPasteMode() {
+    if (typeof window === 'undefined') return false;
+    if (typeof isMobileUploadDevice === 'function' && isMobileUploadDevice()) return false;
+    return window.innerWidth >= 1024;
+}
+
+function extractClipboardImageFiles(clipboardData) {
+    if (!clipboardData) return [];
+    const extMap = {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+        'image/jpg': 'jpg',
+        'image/webp': 'webp',
+        'image/gif': 'gif',
+        'image/bmp': 'bmp'
+    };
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+    const rawImages = [];
+
+    if (clipboardData.items && clipboardData.items.length) {
+        for (let i = 0; i < clipboardData.items.length; i++) {
+            const item = clipboardData.items[i];
+            if (item && item.kind === 'file' && /^image\//i.test(item.type || '')) {
+                const blob = item.getAsFile();
+                if (blob) rawImages.push(blob);
+            }
+        }
+    }
+    if (!rawImages.length && clipboardData.files && clipboardData.files.length) {
+        for (let i = 0; i < clipboardData.files.length; i++) {
+            const f = clipboardData.files[i];
+            if (f && /^image\//i.test(f.type || '')) rawImages.push(f);
+        }
+    }
+
+    return rawImages.map((blob, idx) => {
+        const mime = String(blob.type || 'image/png').toLowerCase();
+        const ext = extMap[mime] || 'png';
+        const fileName = `screenshot_${stamp}_${idx + 1}.${ext}`;
+        try {
+            return new File([blob], fileName, { type: mime });
+        } catch (_) {
+            return blob;
+        }
+    });
+}
+
+function dispatchPastedFilesToInput(inputEl, files) {
+    if (!inputEl || !files || !files.length) return false;
+    const filesToSend = inputEl.multiple ? files : [files[0]];
+    try {
+        const dt = new DataTransfer();
+        filesToSend.forEach(f => dt.items.add(f));
+        inputEl.files = dt.files;
+    } catch (_) {
+        try {
+            Object.defineProperty(inputEl, 'files', { value: filesToSend, configurable: true });
+        } catch (__) {
+            return false;
+        }
+    }
+    inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+}
+
+function isElementEffectivelyVisible(el) {
+    if (!el) return false;
+    if (el.classList && el.classList.contains('hidden')) return false;
+    const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+    return true;
+}
+
+function resolveActiveDesktopPhotoUploadInput() {
+    const pick = (id, label) => {
+        const el = document.getElementById(id);
+        return el ? { input: el, label } : null;
+    };
+
+    const modalDocReview = document.getElementById('modal-mp-doc-review');
+    if (isElementEffectivelyVisible(modalDocReview) && typeof appendFilesToManpowerDocReviewModal === 'function') {
+        return { customHandler: (files) => appendFilesToManpowerDocReviewModal(files, false), label: 'Review Foto Dokumen' };
+    }
+
+    const modalFseTake = document.getElementById('modal-form-se-take');
+    if (isElementEffectivelyVisible(modalFseTake)) {
+        return pick('form-se-eviden-gallery', 'Eviden Form SE');
+    }
+    const modalFseBuilder = document.getElementById('modal-form-se-builder');
+    if (isElementEffectivelyVisible(modalFseBuilder)) {
+        return pick('fse-b-photo-file', 'Banner Form SE');
+    }
+    const modalFseDynBuilder = document.getElementById('modal-form-se-dyn-builder');
+    if (isElementEffectivelyVisible(modalFseDynBuilder)) {
+        return pick('fse-dyn-photo-file', 'Banner Form SE');
+    }
+    const modalInfo = document.getElementById('modal-informasi');
+    if (isElementEffectivelyVisible(modalInfo)) {
+        return pick('info-photo-files', 'Lampiran Foto Informasi');
+    }
+    const modalPunish = document.getElementById('modal-punishment-manual');
+    if (isElementEffectivelyVisible(modalPunish)) {
+        return pick('punish-modal-photo-file', 'Eviden Punishment');
+    }
+    const modalMp = document.getElementById('modal-manpower');
+    if (isElementEffectivelyVisible(modalMp)) {
+        const openDocInput = modalMp.querySelector('#manpower-detail-panel .doc-photo-accordion-shell.is-open input[type="file"]');
+        if (openDocInput) {
+            const row = openDocInput.closest('[data-mp-detail-doc-row]');
+            const docKey = row ? row.getAttribute('data-mp-detail-doc-row') : '';
+            const docLabel = (typeof getManpowerDocLabel === 'function' && docKey) ? getManpowerDocLabel(docKey) : 'Dokumen Manpower';
+            return { input: openDocInput, label: docLabel };
+        }
+        return { needOpenDoc: true };
+    }
+
+    // Tanpa modal terbuka: cek accordion dokumen atau input bukti permit yang sedang terlihat
+    const anyOpenDocInput = document.querySelector('.doc-photo-accordion-shell.is-open input[type="file"]');
+    if (anyOpenDocInput && anyOpenDocInput.closest('.doc-photo-accordion-shell')?.offsetParent !== null) {
+        return { input: anyOpenDocInput, label: 'Foto Dokumen' };
+    }
+    const permitInputs = Array.from(document.querySelectorAll('input[type="file"][id*="permit"][accept*="image"]'));
+    const visPermit = permitInputs.find(inp => inp.parentElement && inp.parentElement.offsetParent !== null);
+    if (visPermit) {
+        return { input: visPermit, label: 'Bukti Pengajuan Permit' };
+    }
+    return null;
+}
+
+function initDesktopClipboardPhotoPaste() {
+    if (typeof document === 'undefined' || _pantauDesktopPhotoPasteBound) return;
+    _pantauDesktopPhotoPasteBound = true;
+
+    document.addEventListener('paste', (e) => {
+        if (!isDesktopClipboardPasteMode()) return;
+        const files = extractClipboardImageFiles(e.clipboardData);
+        if (!files.length) return;
+
+        const target = resolveActiveDesktopPhotoUploadInput();
+        if (!target) return;
+
+        if (target.needOpenDoc) {
+            e.preventDefault();
+            if (typeof showToast === 'function') {
+                showToast('Buka salah satu dokumen (ikon mata) terlebih dahulu untuk menempel foto (Ctrl+V).', 'info');
+            }
+            return;
+        }
+        if (typeof target.customHandler === 'function') {
+            e.preventDefault();
+            target.customHandler(files);
+            if (typeof showToast === 'function') {
+                showToast(`Foto screenshot ditambahkan ke ${target.label}.`, 'success');
+            }
+            return;
+        }
+        if (target.input && target.input.disabled) return;
+
+        e.preventDefault();
+        const ok = dispatchPastedFilesToInput(target.input, files);
+        if (ok && typeof showToast === 'function') {
+            showToast(`Foto screenshot berhasil ditempel (Ctrl+V) ke ${target.label}.`, 'success');
+        }
+    });
+}
+window.initDesktopClipboardPhotoPaste = initDesktopClipboardPhotoPaste;
+initDesktopClipboardPhotoPaste();

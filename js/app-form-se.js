@@ -4540,6 +4540,15 @@ function confirmDeleteFormSe(formId) {
         confirmLabel: 'Hapus Permanen',
         danger: true,
         onConfirm: async () => {
+            const relatedItems = formSeItemsState.filter(it => it.form_id === formObj.id);
+            const relatedResponses = formSeResponsesState.filter(rp => rp.form_id === formObj.id);
+            if (typeof pushItemsToRecycleBin === 'function') {
+                pushItemsToRecycleBin('form_se', [{
+                    form: formObj,
+                    items: relatedItems,
+                    responses: relatedResponses
+                }]);
+            }
             formSeState = formSeState.filter(f => f.id !== formObj.id);
             formSeItemsState = formSeItemsState.filter(it => it.form_id !== formObj.id);
             formSeResponsesState = formSeResponsesState.filter(rp => rp.form_id !== formObj.id);

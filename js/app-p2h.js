@@ -212,6 +212,117 @@ function formatP2hDateDisplay(iso) {
     return `${String(d.getDate()).padStart(2, '0')} ${months[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+const P2H_AUTO_REJECT_SHIFT1_HOUR = 15; // Maks. 15:00 WITA (Shift I / Siang)
+const P2H_AUTO_REJECT_SHIFT2_HOUR = 3;  // Maks. 03:00 WITA (Shift II / Malam)
+let _p2hAutoRejectSyncInFlight = false;
+
+function addDaysToIsoDate(isoDate, deltaDays) {
+    const s = String(isoDate || '').trim().slice(0, 10);
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return s;
+    const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Number(deltaDays || 0)));
+    if (isNaN(dt.getTime())) return s;
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+function extractP2hSubmitHourWita(rec) {
+    const jamStr = String(rec?.jam || '').trim();
+    const jm = jamStr.match(/^(\d{1,2}):(\d{2})/);
+    if (jm) {
+        const hh = parseInt(jm[1], 10);
+        if (!isNaN(hh) && hh >= 0 && hh <= 23) return hh;
+    }
+    const createdStr = String(rec?.createdAt || rec?.created_at || '').trim();
+    if (createdStr) {
+        const ms = Date.parse(createdStr);
+        if (!isNaN(ms)) {
+            const witaDate = new Date(ms + 8 * 3600 * 1000);
+            return witaDate.getUTCHours();
+        }
+    }
+    return null;
+}
+
+function getP2hApprovalDeadlineMs(rec) {
+    if (!rec) return null;
+    const tgl = String(rec.tanggal || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl)) return null;
+    const shiftNum = Number(rec.shift) === 2 ? 2 : 1;
+    if (shiftNum === 2) {
+        const submitHour = extractP2hSubmitHourWita(rec);
+        const deadlineDate = (submitHour !== null && submitHour < 12) ? tgl : addDaysToIsoDate(tgl, 1);
+        const ms = Date.parse(`${deadlineDate}T${String(P2H_AUTO_REJECT_SHIFT2_HOUR).padStart(2, '0')}:00:00+08:00`);
+        return isNaN(ms) ? null : ms;
+    }
+    const ms = Date.parse(`${tgl}T${String(P2H_AUTO_REJECT_SHIFT1_HOUR).padStart(2, '0')}:00:00+08:00`);
+    return isNaN(ms) ? null : ms;
+}
+
+function isP2hApprovalExpired(rec, nowMs = Date.now()) {
+    if (!rec) return false;
+    if (String(rec.approvalStatus || 'PENDING').toUpperCase() !== 'PENDING') return false;
+    const deadlineMs = getP2hApprovalDeadlineMs(rec);
+    return deadlineMs !== null && nowMs >= deadlineMs;
+}
+window.isP2hApprovalExpired = isP2hApprovalExpired;
+
+function isP2hAutoRejectedRecord(rec) {
+    if (!rec) return false;
+    return String(rec.approvalStatus || '').toUpperCase() === 'REJECTED'
+        && /^Auto Reject/i.test(String(rec.approvedBy || '').trim());
+}
+
+function enforceP2hAutoRejectExpired({ syncCloud = true, rerender = true } = {}) {
+    ensureP2hRecordsLoaded();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const expiredRecs = [];
+
+    p2hRecordsState.forEach(rec => {
+        if (!isP2hApprovalExpired(rec, nowMs)) return;
+        const shiftNum = Number(rec.shift) === 2 ? 2 : 1;
+        rec.approvalStatus = 'REJECTED';
+        rec.approvedBy = shiftNum === 2 ? 'Auto Reject (> 03:00 WITA)' : 'Auto Reject (> 15:00 WITA)';
+        rec.approvedAt = nowIso;
+        rec.updatedAt = nowIso;
+        expiredRecs.push(rec);
+    });
+
+    if (!expiredRecs.length) return 0;
+
+    saveP2hRecordsLocal();
+
+    if (
+        syncCloud
+        && !_p2hAutoRejectSyncInFlight
+        && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()
+        && typeof supabaseUpsert === 'function'
+    ) {
+        const payloads = expiredRecs.map(toP2hDbPayload);
+        _p2hAutoRejectSyncInFlight = true;
+        supabaseUpsert('p2h_siaga', payloads, 'id', { returnData: false, keepalive: true })
+            .then(() => {
+                if (typeof emitPantauRealtimeBroadcast === 'function') {
+                    payloads.forEach(p => emitPantauRealtimeBroadcast('p2h_siaga', 'UPSERT', p));
+                }
+                const activeScope = buildP2hSyncScope();
+                if (activeScope) advanceP2hSyncWatermark(activeScope.scopeKey, expiredRecs);
+            })
+            .catch(err => {
+                console.warn('Sinkron batch auto-reject p2h_siaga gagal:', err);
+            })
+            .finally(() => {
+                _p2hAutoRejectSyncInFlight = false;
+            });
+    }
+
+    if (rerender) {
+        refreshP2hActiveViews();
+    }
+    return expiredRecs.length;
+}
+window.enforceP2hAutoRejectExpired = enforceP2hAutoRejectExpired;
+
 function getP2hOperatorProfile() {
     const prof = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
     const team = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
@@ -539,6 +650,7 @@ async function pullP2hRecordsFromSupabase(silent = true, forceFull = false) {
 
             if (Array.isArray(rows)) {
                 const normalized = rows.map(normalizeP2hDbRow).filter(Boolean);
+                let didMutate = false;
                 if (!useDelta) {
                     p2hRecordsState = normalized;
                     if (normalized.length > 0) {
@@ -546,8 +658,7 @@ async function pullP2hRecordsFromSupabase(silent = true, forceFull = false) {
                     } else {
                         writeP2hSyncMeta(scope.scopeKey, new Date().toISOString());
                     }
-                    saveP2hRecordsLocal();
-                    refreshP2hActiveViews();
+                    didMutate = true;
                 } else if (normalized.length > 0) {
                     const mapById = new Map();
                     p2hRecordsState.forEach((it, idx) => mapById.set(String(it.id), idx));
@@ -562,6 +673,10 @@ async function pullP2hRecordsFromSupabase(silent = true, forceFull = false) {
                         }
                     });
                     advanceP2hSyncWatermark(scope.scopeKey, normalized);
+                    didMutate = true;
+                }
+                const autoRejectedCount = enforceP2hAutoRejectExpired({ syncCloud: true, rerender: false });
+                if (didMutate || autoRejectedCount > 0) {
                     saveP2hRecordsLocal();
                     refreshP2hActiveViews();
                 }
@@ -784,6 +899,7 @@ function hydrateP2hRealtimeEvent(op, record, oldRecord) {
     else p2hRecordsState.unshift(norm);
     const activeScope = buildP2hSyncScope();
     if (activeScope) advanceP2hSyncWatermark(activeScope.scopeKey, [norm]);
+    enforceP2hAutoRejectExpired({ syncCloud: false, rerender: false });
     saveP2hRecordsLocal();
     refreshP2hActiveViews();
     if (isNewRecord && norm.approvalStatus === 'PENDING') {
@@ -1029,6 +1145,7 @@ async function deleteOwnP2hRecord(recordId) {
         iconClass: 'fa-trash'
     });
     if (!confirmed) return;
+    if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('p2h', [rec]);
     p2hRecordsState = p2hRecordsState.filter(r => String(r.id) !== String(recordId));
     if (String(p2hEditingRecordId) === String(recordId)) {
         p2hEditingRecordId = null;
@@ -1397,6 +1514,7 @@ function renderP2hSiagaOperatorPage() {
     const container = document.getElementById('global-search-results');
     if (!container) return;
     ensureP2hRecordsLoaded();
+    enforceP2hAutoRejectExpired({ syncCloud: true, rerender: false });
     const op = getP2hOperatorProfile();
 
     const myRecords = p2hRecordsState.filter(r =>
@@ -1433,20 +1551,25 @@ function renderP2hSiagaOperatorPage() {
             ? myRecords.map(rec => {
                 const isApproved = rec.approvalStatus === 'FULL_APPROVED';
                 const isRejected = rec.approvalStatus === 'REJECTED';
+                const isAutoRejected = isP2hAutoRejectedRecord(rec);
                 const idSafe = escapeJsString(rec.id);
                 const statusBadge = isApproved
                     ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">Full Approved</span>'
-                    : (isRejected
-                        ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200">Ditolak</span>'
-                        : '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Menunggu Approval</span>');
+                    : (isAutoRejected
+                        ? `<span title="${escapeHtml(rec.approvedBy)}" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200">Auto Reject</span>`
+                        : (isRejected
+                            ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200">Ditolak</span>'
+                            : '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">Menunggu Approval</span>'));
                 const readyCls = rec.readinessStatus === 'TIDAK SIAP OPERASI'
                     ? 'text-red-600'
                     : (rec.readinessStatus === 'SIAP OPERASI BERSYARAT' ? 'text-amber-600' : 'text-emerald-600');
                 const footerInfo = isApproved
                     ? `Disetujui oleh ${escapeHtml(rec.approvedBy || rec.glNama)}`
-                    : (isRejected
-                        ? `Ditolak oleh ${escapeHtml(rec.approvedBy || rec.glNama)}`
-                        : `Jam periksa: ${escapeHtml(rec.jam || '-')}`);
+                    : (isAutoRejected
+                        ? `Otomatis ditolak · Lewat batas jam ${Number(rec.shift) === 2 ? '03:00' : '15:00'} WITA`
+                        : (isRejected
+                            ? `Ditolak oleh ${escapeHtml(rec.approvedBy || rec.glNama)}`
+                            : `Jam periksa: ${escapeHtml(rec.jam || '-')}`));
                 return `
                     <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-3.5 space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
@@ -1690,8 +1813,9 @@ function buildP2hOfficialDocumentHtml(rec) {
     const isTidakSiap = rec.readinessStatus === 'TIDAK SIAP OPERASI';
     const isApproved = rec.approvalStatus === 'FULL_APPROVED';
     const isRejected = rec.approvalStatus === 'REJECTED';
+    const isAutoRejected = isP2hAutoRejectedRecord(rec);
     const dateFmt = formatP2hDateDisplay(rec.tanggal);
-    const glNameUpper = String(rec.approvedBy || rec.glNama || '-').toUpperCase();
+    const glNameUpper = String((isApproved ? rec.approvedBy : '') || rec.glNama || '-').toUpperCase();
     const opNameUpper = String(rec.operatorNama || '-').toUpperCase();
 
     const approvedStampSvg = `
@@ -1761,7 +1885,7 @@ function buildP2hOfficialDocumentHtml(rec) {
                     <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">${escapeHtml(rec.unitCode)}</td>
                     <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">${isSiap ? '&#9745;' : '&#9744;'} SIAP OPERASI</td>
                     <td rowspan="2" style="border:1px solid #111111;padding:4px;text-align:center;vertical-align:middle;">
-                        ${isApproved ? approvedStampSvg : (isRejected ? '<div class="p2h-mark-na" style="font-size:9.5px;color:#DC2626;font-weight:900;">DITOLAK</div>' : '<div class="p2h-stamp-pending" style="font-size:9px;color:#B45309;font-weight:700;">MENUNGGU APPROVAL</div>')}
+                        ${isApproved ? approvedStampSvg : (isRejected ? `<div class="p2h-mark-na" style="font-size:9.5px;color:#DC2626;font-weight:900;">${isAutoRejected ? 'AUTO REJECT' : 'DITOLAK'}</div>` : '<div class="p2h-stamp-pending" style="font-size:9px;color:#B45309;font-weight:700;">MENUNGGU APPROVAL</div>')}
                         <div style="font-size:8.5px;font-weight:700;margin-top:3px;">( ${escapeHtml(glNameUpper)} )</div>
                     </td>
                     <td rowspan="2" style="border:1px solid #111111;padding:4px;text-align:center;vertical-align:middle;">
@@ -1975,6 +2099,13 @@ async function approveP2hRecordByGl(recordId) {
         if (typeof showToast === 'function') showToast('P2H ini ditujukan ke Group Leader lain.', 'warning');
         return;
     }
+    if (isP2hApprovalExpired(rec)) {
+        enforceP2hAutoRejectExpired({ syncCloud: true, rerender: true });
+        if (typeof showToast === 'function') {
+            showToast(`Batas waktu approval P2H (${Number(rec.shift) === 2 ? '03:00 WITA Shift II' : '15:00 WITA Shift I'}) sudah lewat. P2H otomatis ditolak.`, 'warning');
+        }
+        return;
+    }
     const confirmed = await openP2hConfirmDialog({
         title: 'Approve P2H?',
         message: `Setujui dan pindahkan P2H unit ${rec.unitCode} (${rec.operatorNama}) ke daftar Approved?`,
@@ -2012,6 +2143,13 @@ async function rejectP2hRecordByGl(recordId) {
     if (!rec) return;
     if (!isP2hRecordAssignedToGl(rec)) {
         if (typeof showToast === 'function') showToast('P2H ini ditujukan ke Group Leader lain.', 'warning');
+        return;
+    }
+    if (isP2hApprovalExpired(rec)) {
+        enforceP2hAutoRejectExpired({ syncCloud: true, rerender: true });
+        if (typeof showToast === 'function') {
+            showToast(`Batas waktu approval P2H (${Number(rec.shift) === 2 ? '03:00 WITA Shift II' : '15:00 WITA Shift I'}) sudah lewat. P2H otomatis ditolak.`, 'warning');
+        }
         return;
     }
     const confirmed = await openP2hConfirmDialog({
@@ -2053,6 +2191,7 @@ async function deleteP2hRecordByAdmin(recordId) {
         iconClass: 'fa-trash'
     });
     if (!confirmed) return;
+    if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('p2h', [rec]);
     p2hRecordsState = p2hRecordsState.filter(r => String(r.id) !== String(recordId));
     saveP2hRecordsLocal();
     refreshP2hActiveViews();
@@ -2169,9 +2308,10 @@ function renderUtilitasP2hRowsOnly() {
 
     const pendingBadge = document.getElementById('util-p2h-tab-pending-count');
     const approvedBadge = document.getElementById('util-p2h-tab-approved-count');
+    const waitingApprovalCount = pendingRecords.filter(r => String(r.approvalStatus || 'PENDING').toUpperCase() === 'PENDING').length;
     if (pendingBadge) {
-        pendingBadge.textContent = String(pendingRecords.length);
-        pendingBadge.classList.toggle('hidden', pendingRecords.length === 0);
+        pendingBadge.textContent = String(waitingApprovalCount);
+        pendingBadge.classList.toggle('hidden', waitingApprovalCount === 0);
     }
     if (approvedBadge) {
         approvedBadge.textContent = String(approvedRecords.length);
@@ -2199,6 +2339,7 @@ function renderUtilitasP2hRowsOnly() {
         ? filtered.map(rec => {
             const isApproved = rec.approvalStatus === 'FULL_APPROVED';
             const isRejected = rec.approvalStatus === 'REJECTED';
+            const isAutoRejected = isP2hAutoRejectedRecord(rec);
             const idSafe = escapeJsString(rec.id);
             const readyBadge = rec.readinessStatus === 'TIDAK SIAP OPERASI'
                 ? '<span class="text-[11px] font-bold text-red-600">Tidak Siap</span>'
@@ -2207,9 +2348,11 @@ function renderUtilitasP2hRowsOnly() {
                     : '<span class="text-[11px] font-bold text-emerald-600">Siap Operasi</span>');
             const approvalBadge = isApproved
                 ? '<span class="text-[11px] font-bold text-emerald-600">Full Approved</span>'
-                : (isRejected
-                    ? '<span class="text-[11px] font-bold text-red-600">Ditolak</span>'
-                    : '<span class="text-[11px] font-bold text-amber-600">Menunggu</span>');
+                : (isAutoRejected
+                    ? `<span title="${escapeHtml(rec.approvedBy)}" class="text-[11px] font-bold text-red-600">Auto Reject</span>`
+                    : (isRejected
+                        ? '<span class="text-[11px] font-bold text-red-600">Ditolak</span>'
+                        : '<span class="text-[11px] font-bold text-amber-600">Menunggu</span>'));
             const glInfoLabel = isApproved
                 ? (rec.approvedBy || rec.glNama || '-')
                 : (rec.glNama || '-');
@@ -2270,6 +2413,7 @@ window.renderUtilitasP2hRowsOnly = renderUtilitasP2hRowsOnly;
 function renderUtilitasP2hTab() {
     ensureUtilitasP2hDom();
     ensureP2hRecordsLoaded();
+    enforceP2hAutoRejectExpired({ syncCloud: true, rerender: false });
     pullP2hRecordsFromSupabase(true);
     const host = document.getElementById('utilitas-p2h-host');
     if (!host) return;
@@ -2330,9 +2474,16 @@ if (typeof document !== 'undefined') {
     const bootP2h = () => {
         ensureUtilitasP2hDom();
         ensureP2hRecordsLoaded();
+        enforceP2hAutoRejectExpired({ syncCloud: true, rerender: false });
         const role = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : '';
         if (role === 'gl') {
             setTimeout(() => pullP2hRecordsFromSupabase(true), 1200);
+        }
+        if (!window._p2hAutoRejectIntervalId) {
+            window._p2hAutoRejectIntervalId = setInterval(() => {
+                if (typeof document !== 'undefined' && document.hidden) return;
+                enforceP2hAutoRejectExpired({ syncCloud: true, rerender: true });
+            }, 60 * 1000);
         }
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootP2h);

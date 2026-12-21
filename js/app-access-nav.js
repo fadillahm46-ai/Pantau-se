@@ -208,6 +208,9 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
         if (sec === 'master') {
             return { section: 'informasi', subSection: '', redirected: true, reason: 'Menu Master Data khusus untuk akses Admin.' };
         }
+        if (sec === 'recycle') {
+            return { section: 'informasi', subSection: '', redirected: true, reason: 'Menu Tong Sampah khusus untuk akses Admin.' };
+        }
         if (sec === 'form-se' && !sub) {
             return { section: 'informasi', subSection: '', redirected: true, reason: '' };
         }
@@ -311,6 +314,7 @@ function getSectionDisplayMeta(section, role = getNormalizedAccessRole()) {
         roster: { title: 'Roster SE', icon: 'fa-calendar-days' },
         'form-se': { title: 'Form SE', icon: 'fa-file-signature' },
         master: { title: 'Master Data', icon: 'fa-database' },
+        recycle: { title: 'Tong Sampah', icon: 'fa-trash-can-arrow-up' },
         searching: { title: 'Cari', icon: 'fa-magnifying-glass' },
         profil: { title: 'Profil', icon: 'fa-user' }
     };
@@ -352,6 +356,8 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     setVis('sidebar-group-roster', true);
     setVis('sidebar-btn-form-se', isAdmin);
     setVis('sidebar-btn-master', isAdmin);
+    setVis('sidebar-btn-recycle', isAdmin);
+    if (typeof updateRecycleBinSidebarBadge === 'function') updateRecycleBinSidebarBadge();
     setVis('sidebar-btn-profil', isManpower);
     setVis('sidebar-group-tema', !isDriver);
     if (typeof updateFormSeSidebarBadge === 'function') updateFormSeSidebarBadge();
@@ -835,7 +841,8 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
             { title: 'Master Kode Roster', parent: 'Master Data', keywords: 'master data kode roster dws nws off cuti mcu', icon: 'fa-calendar-check', action: () => navigateTo('master', 'kode-roster') },
             { title: 'Master Kode SPI', parent: 'Master Data', keywords: 'master data kode spi pengawas operator', icon: 'fa-shield', action: () => navigateTo('master', 'kode-spi') },
             { title: 'Master Tanggal Merah', parent: 'Master Data', keywords: 'master data tanggal merah tgl merah libur nasional lembur indeks 25', icon: 'fa-calendar-xmark', action: () => navigateTo('master', 'tgl-merah') },
-            { title: 'Master Link Tautan Dokumen', parent: 'Master Data', keywords: 'master data link tautan dokumen pengajuan permit bib tia ppd bukti', icon: 'fa-link', action: () => navigateTo('master', 'link-dokumen') }
+            { title: 'Master Link Tautan Dokumen', parent: 'Master Data', keywords: 'master data link tautan dokumen pengajuan permit bib tia ppd bukti', icon: 'fa-link', action: () => navigateTo('master', 'link-dokumen') },
+            { title: 'Tong Sampah (Recycle Bin)', parent: 'Menu Utama', keywords: 'recycle bin tong sampah pulihkan restore data terhapus 15 hari', icon: 'fa-trash-can-arrow-up', action: () => navigateTo('recycle') }
         );
     }
 

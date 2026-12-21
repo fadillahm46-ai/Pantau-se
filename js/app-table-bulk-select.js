@@ -250,6 +250,7 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
     switch (tbodyId) {
         case 'ops-ltwt-tbody': {
             const removed = opsLtWtState.filter(r => keySet.has(String(r.id)));
+            if (removed.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('ops_ltwt', removed);
             const before = opsLtWtState.length;
             opsLtWtState = opsLtWtState.filter(r => !keySet.has(String(r.id)));
             deletedCount = before - opsLtWtState.length;
@@ -263,6 +264,7 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'ops-lifting-tbody': {
             const removed = opsLiftingState.filter(r => keySet.has(String(r.id)));
+            if (removed.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('ops_lifting', removed);
             const before = opsLiftingState.length;
             opsLiftingState = opsLiftingState.filter(r => !keySet.has(String(r.id)));
             deletedCount = before - opsLiftingState.length;
@@ -276,7 +278,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'manpower-table-body':
         case 'master-manpower-tbody': {
-            const removedNrps = manpowerState.filter(m => numSet.has(Number(m.id))).map(m => m.nrp).filter(Boolean);
+            const removedItems = manpowerState.filter(m => numSet.has(Number(m.id)));
+            if (removedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('manpower', removedItems);
+            const removedNrps = removedItems.map(m => m.nrp).filter(Boolean);
             const before = manpowerState.length;
             manpowerState = manpowerState.filter(m => !numSet.has(Number(m.id)));
             deletedCount = before - manpowerState.length;
@@ -293,7 +297,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'komisioning-table-body':
         case 'master-unit-tbody': {
-            const removedUnits = komisioningState.filter(u => numSet.has(Number(u.id))).map(u => u.no_unit).filter(Boolean);
+            const removedItems = komisioningState.filter(u => numSet.has(Number(u.id)));
+            if (removedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('komisioning', removedItems);
+            const removedUnits = removedItems.map(u => u.no_unit).filter(Boolean);
             const before = komisioningState.length;
             komisioningState = komisioningState.filter(u => !numSet.has(Number(u.id)));
             deletedCount = before - komisioningState.length;
@@ -324,6 +330,8 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
                         if (typeof addRentalLiftingDismissed === 'function') addRentalLiftingDismissed(lk);
                     }
                 });
+                const removedManual = rentalBibState.filter(r => manualIdsToRemove.has(Number(r.id)));
+                if (removedManual.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('rental_bib', removedManual);
                 const before = rentalBibState.length;
                 rentalBibState = rentalBibState.filter(r => !manualIdsToRemove.has(Number(r.id)));
                 removed += (before - rentalBibState.length);
@@ -336,8 +344,10 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'crane-timeframe-tbody': {
-            const removedCloudIds = bigCraneTimeframeState
-                .filter(c => numSet.has(Number(c.id)) && c._persistedToCloud && Number(c.id) > 0)
+            const removedItems = bigCraneTimeframeState.filter(c => numSet.has(Number(c.id)));
+            if (removedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('crane_timeframe', removedItems);
+            const removedCloudIds = removedItems
+                .filter(c => c._persistedToCloud && Number(c.id) > 0)
                 .map(c => Number(c.id));
             const before = bigCraneTimeframeState.length;
             bigCraneTimeframeState = bigCraneTimeframeState.filter(c => !numSet.has(Number(c.id)));
@@ -351,7 +361,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'punishment-history-tbody': {
-            const removedIds = punishmentHistoryState.filter(p => numSet.has(Number(p.id))).map(p => Number(p.id));
+            const removedItems = punishmentHistoryState.filter(p => numSet.has(Number(p.id)));
+            if (removedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('punishment', removedItems);
+            const removedIds = removedItems.map(p => Number(p.id));
             const before = punishmentHistoryState.length;
             punishmentHistoryState = punishmentHistoryState.filter(p => !numSet.has(Number(p.id)));
             deletedCount = before - punishmentHistoryState.length;
@@ -373,7 +385,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
                 const res = deleteRosterRowsForMonth(Array.from(numSet), activeInfo.ymKey);
                 deletedCount = res.deletedCount;
             } else {
-                const removedNrps = rosterState.filter(r => numSet.has(Number(r.id))).map(r => r.nrp);
+                const removedItems = rosterState.filter(r => numSet.has(Number(r.id)));
+                if (removedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('roster', removedItems);
+                const removedNrps = removedItems.map(r => r.nrp);
                 const before = rosterState.length;
                 rosterState = rosterState.filter(r => !numSet.has(Number(r.id)));
                 deletedCount = before - rosterState.length;
@@ -388,8 +402,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'master-jabatan-tbody': {
-            const deletedNames = masterJabatanState
-                .filter(j => numSet.has(Number(j.id)))
+            const deletedItems = masterJabatanState.filter(j => numSet.has(Number(j.id)));
+            if (deletedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_jabatan', deletedItems);
+            const deletedNames = deletedItems
                 .map(j => j.nama)
                 .filter(Boolean);
             const before = masterJabatanState.length;
@@ -402,8 +417,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             break;
         }
         case 'master-perusahaan-tbody': {
-            const deletedCodes = masterPerusahaanState
-                .filter(p => numSet.has(Number(p.id)))
+            const deletedItems = masterPerusahaanState.filter(p => numSet.has(Number(p.id)));
+            if (deletedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_perusahaan', deletedItems);
+            const deletedCodes = deletedItems
                 .map(p => p.kode)
                 .filter(Boolean);
             const before = masterPerusahaanState.length;
@@ -417,8 +433,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'master-kode-roster-tbody': {
             const before = masterKodeRosterState.length;
-            const deletedKodes = masterKodeRosterState
-                .filter(k => numSet.has(Number(k.id)))
+            const deletedItems = masterKodeRosterState.filter(k => numSet.has(Number(k.id)));
+            if (deletedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_kode_roster', deletedItems);
+            const deletedKodes = deletedItems
                 .map(k => k.kode)
                 .filter(Boolean);
             masterKodeRosterState = masterKodeRosterState.filter(k => !numSet.has(Number(k.id)));
@@ -432,6 +449,7 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         case 'master-kode-spi-tbody': {
             const before = masterKodeSpiState.length;
             const deletedItems = masterKodeSpiState.filter(s => numSet.has(Number(s.id)));
+            if (deletedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_kode_spi', deletedItems);
             masterKodeSpiState = masterKodeSpiState.filter(s => !numSet.has(Number(s.id)));
             deletedCount = before - masterKodeSpiState.length;
             if (deletedItems.length && typeof deleteMasterKodeSpiFromSupabase === 'function') {
@@ -443,7 +461,9 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         case 'master-tgl-merah-tbody': {
             const list = Array.isArray(masterTglMerahState) ? masterTglMerahState : [];
             const before = list.length;
-            const deletedDates = list.filter(x => numSet.has(Number(x.id))).map(x => x.tanggal).filter(Boolean);
+            const deletedItems = list.filter(x => numSet.has(Number(x.id)));
+            if (deletedItems.length && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_tgl_merah', deletedItems);
+            const deletedDates = deletedItems.map(x => x.tanggal).filter(Boolean);
             masterTglMerahState = list.filter(x => !numSet.has(Number(x.id)));
             deletedCount = before - masterTglMerahState.length;
             if (typeof saveMasterTglMerahLocal === 'function') saveMasterTglMerahLocal();
