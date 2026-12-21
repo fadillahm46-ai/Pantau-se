@@ -305,6 +305,14 @@ function isFormSeAdmin() {
         : false;
 }
 
+function canViewFormSeItemEvidence(item, actor = null) {
+    if (!item) return false;
+    if (isFormSeAdmin()) return true;
+    const act = actor || getFormSeLoginActor();
+    if (!act) return false;
+    return isFormSeSamePerson(item.recipient_nrp, item.recipient_nama, act.nrp, act.nama);
+}
+
 function getFormSeLoginActor() {
     const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'karyawan';
     const session = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
@@ -2595,6 +2603,7 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
                 ${visibleItems.map((it) => {
                     const itemIdSafe = escapeJsString(it.id);
                     const isMine = isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama);
+                    const canViewEviden = canViewFormSeItemEvidence(it, actor);
                     const isTaken = it.status === 'sudah';
                     const shiftInfo = getShiftInfo(it);
                     const evUrl = String(it.evidence_url || it.evidence_drive_url || '').trim();
@@ -2613,7 +2622,7 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
                         <div class="px-4 py-3 flex items-center justify-between gap-3 ${isMine ? 'bg-teal-50/45' : 'hover:bg-gray-50/70'} transition-colors">
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-1.5">
-                                    ${isTaken
+                                    ${isTaken && canViewEviden
                                         ? `<button type="button" onclick="openFormSeTakenDetailModal('${itemIdSafe}')" title="Klik untuk lihat detail &amp; eviden foto" class="text-[13px] font-bold text-gray-900 hover:text-teal-600 hover:underline truncate text-left cursor-pointer">${escapeHtml(it.recipient_nama)}</button>`
                                         : `<p class="text-[13px] font-bold text-gray-900 truncate">${escapeHtml(it.recipient_nama)}</p>`
                                     }
@@ -2631,13 +2640,13 @@ function buildFormSeDetailParts(formObj, isAdmin, actor) {
                                     class="px-4 py-2 rounded-xl text-xs font-bold shrink-0 transition-all ${isClosed ? 'bg-gray-200 text-gray-400 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white shadow-2xs cursor-pointer'}">
                                     Ambil
                                 </button>
-                            ` : `
+                            ` : (canViewEviden ? `
                                 <button type="button" onclick="${evUrl ? `openFormSeEvidenceLightbox('${itemIdSafe}')` : `openFormSeTakenDetailModal('${itemIdSafe}')`}" title="Lihat Eviden Foto"
                                     class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-700 text-[11px] font-semibold shrink-0 transition-colors cursor-pointer">
                                     <i class="fa-solid fa-image text-[10px]"></i>
                                     <span>Eviden</span>
                                 </button>
-                            `}
+                            ` : '')}
                         </div>
                     `;
                 }).join('')}
@@ -3877,6 +3886,12 @@ function openFormSeEvidenceLightbox(itemId) {
     ensureFormSeLoaded();
     const item = formSeItemsState.find(it => it.id === String(itemId));
     if (!item) return;
+    if (!canViewFormSeItemEvidence(item)) {
+        if (typeof showToast === 'function') {
+            showToast('Eviden foto hanya dapat dilihat oleh Admin atau pemilik data sendiri.', 'warning');
+        }
+        return;
+    }
     const rawUrl = String(item.evidence_url || item.evidence_drive_url || '').trim();
     if (!rawUrl) return;
     const displayUrl = (typeof toDisplayableMediaUrl === 'function')
@@ -3954,6 +3969,13 @@ function openFormSeTakenDetailModal(itemId) {
     ensureFormSeLoaded();
     const item = formSeItemsState.find(it => it.id === String(itemId));
     if (!item) return;
+    const isAdmin = isFormSeAdmin();
+    if (!canViewFormSeItemEvidence(item)) {
+        if (typeof showToast === 'function') {
+            showToast('Eviden foto hanya dapat dilihat oleh Admin atau pemilik data sendiri.', 'warning');
+        }
+        return;
+    }
     const formObj = formSeState.find(f => f.id === item.form_id);
     closeFormSeTakenDetailModal();
 
@@ -4532,6 +4554,7 @@ function confirmDeleteFormSe(formId) {
 window.confirmDeleteFormSe = confirmDeleteFormSe;
 
 function exportFormSeToCsv(formId) {
+    if (!isFormSeAdmin()) return;
     const formObj = formSeState.find(f => f.id === String(formId));
     if (!formObj) return;
     const formType = normalizeFormSeType(formObj.form_type);
