@@ -182,6 +182,9 @@ function getAllSelectableKeysForTable(tableEl) {
     if (tbodyId === 'master-manpower-tbody' && Array.isArray(window.masterManpowerFilteredIds)) {
         return window.masterManpowerFilteredIds;
     }
+    if (tbodyId === 'recycle-bin-tbody' && Array.isArray(window.recycleBinFilteredIds)) {
+        return window.recycleBinFilteredIds;
+    }
     const tbody = tableEl?.querySelector('tbody');
     if (!tbody) return [];
     return Array.from(tbody.querySelectorAll('input.bulk-row-cb'))
@@ -233,6 +236,7 @@ function getBulkDeleteLabel(tbodyId) {
         'absensi-monthly-tbody': 'data Absensi bulan aktif',
         'input-kpi-pengawas-tbody': 'data KPI Pengawas week aktif',
         'dashboard-kpi-pengawas-tbody': 'data KPI Pengawas week aktif',
+        'recycle-bin-tbody': 'data di Tong Sampah (permanen)',
         'hm-unit-tbody': 'data HM Daily tanggal aktif',
         'ua-unit-tbody': 'data UA Unit tanggal aktif',
         'ua-weekly-tbody': 'data UA Weekly periode tampil',
@@ -698,6 +702,13 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
             renderHmUaTables();
             break;
         }
+        case 'recycle-bin-tbody': {
+            if (typeof bulkDeleteRecycleBinItemsPermanently === 'function') {
+                bulkDeleteRecycleBinItemsPermanently(Array.from(keySet));
+            }
+            deletedCount = keySet.size;
+            break;
+        }
         default: {
             deletedCount = keySet.size;
             break;
@@ -731,6 +742,14 @@ function updateBulkActionBarUi(tableEl) {
         ? `<button type="button" data-bulk-select-all-filtered="1" class="text-[11px] font-semibold text-teal-700 hover:underline ml-1">Pilih semua ${allKeys.length.toLocaleString('id-ID')} data</button>`
         : '';
 
+    const restoreRecycleBtnHtml = tbodyId === 'recycle-bin-tbody'
+        ? `<button type="button" data-bulk-restore="1"
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold shadow-sm transition-colors">
+                <i class="fa-solid fa-rotate-left text-[10px]"></i>
+                <span>Pulihkan (${count.toLocaleString('id-ID')})</span>
+            </button>`
+        : '';
+
     bar.classList.remove('hidden');
     bar.classList.add('flex');
     bar.innerHTML = `
@@ -746,6 +765,7 @@ function updateBulkActionBarUi(tableEl) {
                 class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 text-[11px] font-semibold transition-colors">
                 Batal
             </button>
+            ${restoreRecycleBtnHtml}
             <button type="button" data-bulk-delete="1"
                 class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold shadow-sm transition-colors">
                 <i class="fa-solid fa-trash-can text-[10px]"></i>
@@ -753,6 +773,32 @@ function updateBulkActionBarUi(tableEl) {
             </button>
         </div>
     `;
+
+    const restoreBtn = bar.querySelector('[data-bulk-restore]');
+    if (restoreBtn) {
+        restoreBtn.addEventListener('click', () => {
+            const keysToRestore = Array.from(st.selected);
+            if (!keysToRestore.length) return;
+            const doRestore = async () => {
+                if (typeof bulkRestoreRecycleBinItems === 'function') {
+                    await bulkRestoreRecycleBinItems(keysToRestore);
+                }
+                st.selected.clear();
+                st.lastClickedKey = null;
+                refreshBulkSelectForTable(tableEl);
+            };
+            if (typeof openConfirmDeleteModal === 'function') {
+                openConfirmDeleteModal({
+                    title: `Pulihkan ${keysToRestore.length.toLocaleString('id-ID')} Data Terpilih?`,
+                    message: `Anda akan memulihkan <strong>${keysToRestore.length.toLocaleString('id-ID')} data</strong> dari Tong Sampah kembali ke menu asalnya.`,
+                    confirmText: `Ya, Pulihkan (${keysToRestore.length.toLocaleString('id-ID')})`,
+                    onConfirm: doRestore
+                });
+            } else if (window.confirm(`Pulihkan ${keysToRestore.length.toLocaleString('id-ID')} data terpilih?`)) {
+                doRestore();
+            }
+        });
+    }
 
     const selAllBtn = bar.querySelector('[data-bulk-select-all-filtered]');
     if (selAllBtn) {

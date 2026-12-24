@@ -2174,11 +2174,11 @@ function findRosterAutoGenSourceMonth(targetYear, targetMonthIdx, subMenuKey) {
     return null;
 }
 
-function buildContinuedStandardMonthSchedule(row, prevYear, prevMonthIdx, prevYmKey, targetYear, targetMonthIdx) {
+function resolveRowCycleAnchorUtcMs(row, prevYear, prevMonthIdx, prevYmKey) {
     const MS_PER_DAY = 86400000;
     const prevSched = row?.scheduleByMonth?.[prevYmKey] || {};
     const prevDaysInMonth = new Date(prevYear, prevMonthIdx + 1, 0).getDate();
-    const targetDaysInMonth = new Date(targetYear, targetMonthIdx + 1, 0).getDate();
+    const prevLastDayShift = getRosterCodeShiftNumber(prevSched[prevDaysInMonth]);
     let anchorUtcMs = null;
 
     // Prioritas 1: Cari tanggal OFF terakhir di bulan sumber
@@ -2230,20 +2230,1179 @@ function buildContinuedStandardMonthSchedule(row, prevYear, prevMonthIdx, prevYm
         }
     }
 
-    if (anchorUtcMs === null) {
+    return { anchorUtcMs, prevLastDayShift };
+}
+
+function buildScheduleFromCycleAnchor(anchorUtcMs, targetYear, targetMonthIdx, dwsDays = 6, prevLastDayShift = 0) {
+    const MS_PER_DAY = 86400000;
+    if (anchorUtcMs === null || anchorUtcMs === undefined) {
         return generateMonthlyRosterFromOffDay(targetYear, targetMonthIdx, 'Minggu 1');
     }
-
+    const safeDwsDays = Number(dwsDays) === 7 ? 7 : 6;
+    const targetDaysInMonth = new Date(targetYear, targetMonthIdx + 1, 0).getDate();
     const out = {};
     for (let d = 1; d <= targetDaysInMonth; d++) {
         const diffDays = Math.round((Date.UTC(targetYear, targetMonthIdx, d) - anchorUtcMs) / MS_PER_DAY);
         const cyclePos = ((diffDays % 14) + 14) % 14;
-        if (cyclePos === 0) out[d] = 'OFF';
-        else if (cyclePos <= 6) out[d] = 'DWS';
-        else out[d] = 'NWS';
+        if (cyclePos === 0) {
+            out[d] = 'OFF';
+        } else if (d === 1 && prevLastDayShift === 2 && cyclePos >= 7) {
+            // Hindari loncatan NWS di akhir bulan lalu ke DWS di tanggal 1 tanpa OFF
+            out[d] = 'NWS';
+        } else {
+            out[d] = cyclePos <= safeDwsDays ? 'DWS' : 'NWS';
+        }
     }
     return out;
 }
+
+function buildContinuedStandardMonthSchedule(row, prevYear, prevMonthIdx, prevYmKey, targetYear, targetMonthIdx, dwsDays = 6) {
+    const { anchorUtcMs, prevLastDayShift } = resolveRowCycleAnchorUtcMs(row, prevYear, prevMonthIdx, prevYmKey);
+    return buildScheduleFromCycleAnchor(anchorUtcMs, targetYear, targetMonthIdx, dwsDays, prevLastDayShift);
+}
+
+function optimizeBatanganShiftPatternsForMonth(year, monthIdx, ymKey, daysInMonth, touchedRows, anchorMetaByRowId) {
+    const emptyRes = { adjustedRowsCount: 0, resolvedDoubleSlots: 0, remainingDoubleSlots: 0 };
+    if (!Array.isArray(touchedRows) || touchedRows.length === 0) return emptyRes;
+
+    const touchedIds = new Set(touchedRows.map(r => r?.id).filter(id => id !== undefined && id !== null));
+    const monthRoster = rosterState.filter(r =>
+        r && (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true)
+    );
+    const haulingWtKeysForWashman = getHaulingWtUnitKeysForRosterAlert(monthRoster);
+
+    // Kelompokkan seluruh baris batangan per (unit + kelompok jabatan kuota)
+    const groups = new Map();
+    monthRoster.forEach(r => {
+        if (!r || !isUnitBasedRole(r.jabatan)) return;
+        if (matchesRosterSubMenu(r.jabatan, 'operator-exca-dozer')) return;
+        if (typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(r.unit) : (!String(r.unit || '').trim() || String(r.unit).trim() === '-')) {
+            return;
+        }
+        const roleGroup = getRosterConflictRoleGroup(r.jabatan);
+        if (!roleGroup) return;
+        const uKey = canonicalizeRosterUnitKey(r.unit, roleGroup.key);
+        if (!uKey) return;
+        const gKey = `${uKey}::${roleGroup.key}`;
+        if (!groups.has(gKey)) {
+            groups.set(gKey, { uKey, roleKey: roleGroup.key, rows: [] });
+        }
+        groups.get(gKey).rows.push(r);
+    });
+
+    let adjustedRowsCount = 0;
+    let resolvedDoubleSlots = 0;
+    let remainingDoubleSlots = 0;
+
+    groups.forEach(grp => {
+        if (grp.rows.length < 2) return;
+
+        const editableRows = grp.rows.filter(r => {
+            if (!touchedIds.has(r.id)) return false;
+            const meta = anchorMetaByRowId?.get(r.id);
+            return Boolean(meta && meta.anchorUtcMs !== null && meta.anchorUtcMs !== undefined);
+        });
+        if (editableRows.length === 0) return;
+
+        const editableIds = new Set(editableRows.map(r => r.id));
+        const maxQuota = Math.max(1, getRosterUnitShiftQuota(grp.uKey, grp.roleKey));
+        const skipShift2 = ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(grp.uKey)
+            || (grp.roleKey === 'washingman' && haulingWtKeysForWashman.has(grp.uKey))
+            || (grp.roleKey === 'rigger' && isHelperLowboyUnitForRosterAlert(null, grp.uKey, monthRoster));
+
+        // Cakupan tetap dari baris batangan yang tidak ikut diubah
+        const fixedS1 = new Array(daysInMonth + 1).fill(0);
+        const fixedS2 = new Array(daysInMonth + 1).fill(0);
+        grp.rows.forEach(r => {
+            if (editableIds.has(r.id)) return;
+            const sched = r.scheduleByMonth?.[ymKey] || {};
+            for (let d = 1; d <= daysInMonth; d++) {
+                const sh = getRosterCodeShiftNumber(sched[d]);
+                if (sh === 1) fixedS1[d] += 1;
+                else if (sh === 2) fixedS2[d] += 1;
+            }
+        });
+
+        // Precompute dua kandidat jadwal per baris: 6-7 (mode 0) dan 7-6 (mode 1)
+        const cand6 = editableRows.map(r => {
+            const meta = anchorMetaByRowId.get(r.id);
+            return buildScheduleFromCycleAnchor(meta.anchorUtcMs, year, monthIdx, 6, meta.prevLastDayShift);
+        });
+        const cand7 = editableRows.map(r => {
+            const meta = anchorMetaByRowId.get(r.id);
+            return buildScheduleFromCycleAnchor(meta.anchorUtcMs, year, monthIdx, 7, meta.prevLastDayShift);
+        });
+
+        const cand6Shifts = cand6.map(sc => {
+            const arr = new Uint8Array(daysInMonth + 1);
+            for (let d = 1; d <= daysInMonth; d++) arr[d] = getRosterCodeShiftNumber(sc[d]);
+            return arr;
+        });
+        const cand7Shifts = cand7.map(sc => {
+            const arr = new Uint8Array(daysInMonth + 1);
+            for (let d = 1; d <= daysInMonth; d++) arr[d] = getRosterCodeShiftNumber(sc[d]);
+            return arr;
+        });
+
+        const evaluateModes = (modes) => {
+            let excessSlots = 0;
+            let excessDays = 0;
+            let shortageSlots = 0;
+            let switchedCount = 0;
+            for (let i = 0; i < modes.length; i++) {
+                if (modes[i] === 1) switchedCount += 1;
+            }
+            for (let d = 1; d <= daysInMonth; d++) {
+                let s1 = fixedS1[d];
+                let s2 = fixedS2[d];
+                for (let i = 0; i < modes.length; i++) {
+                    const sh = modes[i] === 1 ? cand7Shifts[i][d] : cand6Shifts[i][d];
+                    if (sh === 1) s1 += 1;
+                    else if (sh === 2) s2 += 1;
+                }
+                if (s1 > maxQuota) {
+                    excessSlots += (s1 - maxQuota);
+                    excessDays += 1;
+                } else if (s1 < maxQuota) {
+                    shortageSlots += (maxQuota - s1);
+                }
+                if (!skipShift2) {
+                    if (s2 > maxQuota) {
+                        excessSlots += (s2 - maxQuota);
+                        excessDays += 1;
+                    } else if (s2 < maxQuota) {
+                        shortageSlots += (maxQuota - s2);
+                    }
+                }
+            }
+            const score = excessSlots * 10000 + excessDays * 1000 + shortageSlots * 10 + switchedCount;
+            return { score, excessSlots, excessDays, shortageSlots, switchedCount };
+        };
+
+        const zeroModes = new Array(editableRows.length).fill(0);
+        const baselineEval = evaluateModes(zeroModes);
+        let bestModes = [...zeroModes];
+        let bestEval = baselineEval;
+
+        // Tahap 1: Exact search untuk grup <= 10 baris, coordinate descent untuk grup lebih besar
+        if (editableRows.length <= 10) {
+            const totalComb = 1 << editableRows.length;
+            const probeModes = new Array(editableRows.length).fill(0);
+            for (let mask = 1; mask < totalComb; mask++) {
+                for (let i = 0; i < editableRows.length; i++) {
+                    probeModes[i] = (mask >> i) & 1;
+                }
+                const ev = evaluateModes(probeModes);
+                if (ev.score < bestEval.score) {
+                    bestEval = ev;
+                    bestModes = [...probeModes];
+                }
+            }
+        } else {
+            let improved = true;
+            let guard = 0;
+            while (improved && guard < 20) {
+                improved = false;
+                guard += 1;
+                for (let i = 0; i < editableRows.length; i++) {
+                    bestModes[i] = bestModes[i] === 1 ? 0 : 1;
+                    const ev = evaluateModes(bestModes);
+                    if (ev.score < bestEval.score) {
+                        bestEval = ev;
+                        improved = true;
+                    } else {
+                        bestModes[i] = bestModes[i] === 1 ? 0 : 1;
+                    }
+                }
+            }
+        }
+
+        // Terapkan hasil Tahap 1 ke scheduleByMonth
+        let groupChangedRows = new Set();
+        editableRows.forEach((row, i) => {
+            if (!row.scheduleByMonth) row.scheduleByMonth = {};
+            const chosenSched = bestModes[i] === 1 ? { ...cand7[i] } : { ...cand6[i] };
+            row.scheduleByMonth[ymKey] = chosenSched;
+            if (bestModes[i] === 1) {
+                groupChangedRows.add(row.id);
+            }
+        });
+
+        let curExcess = bestEval.excessSlots;
+
+        // Tahap 2: Safeguard residu jika masih terdapat hari double-setting setelah {6, 7}
+        if (curExcess > 0 && !skipShift2) {
+            const computeDayCounts = (dayNum) => {
+                let s1 = fixedS1[dayNum];
+                let s2 = fixedS2[dayNum];
+                editableRows.forEach(r => {
+                    const sh = getRosterCodeShiftNumber(r.scheduleByMonth?.[ymKey]?.[dayNum]);
+                    if (sh === 1) s1 += 1;
+                    else if (sh === 2) s2 += 1;
+                });
+                return { s1, s2 };
+            };
+
+            for (let d = 1; d <= daysInMonth; d++) {
+                let { s1, s2 } = computeDayCounts(d);
+
+                // Jika Shift 1 kelebihan dan Shift 2 kekurangan -> geser DWS terakhir (d+1 sudah NWS) menjadi NWS
+                while (s1 > maxQuota && s2 < maxQuota) {
+                    const candidate = editableRows.find(r => {
+                        const sc = r.scheduleByMonth?.[ymKey] || {};
+                        const meta = anchorMetaByRowId.get(r.id);
+                        if (getRosterCodeShiftNumber(sc[d]) !== 1) return false;
+                        if (d < daysInMonth && getRosterCodeShiftNumber(sc[d + 1]) !== 2) return false;
+                        if (d === 1 && meta?.prevLastDayShift === 1 && d < daysInMonth && getRosterCodeShiftNumber(sc[d + 1]) !== 2) return false;
+                        return d < daysInMonth;
+                    });
+                    if (!candidate) break;
+                    candidate.scheduleByMonth[ymKey][d] = 'NWS';
+                    groupChangedRows.add(candidate.id);
+                    s1 -= 1;
+                    s2 += 1;
+                    curExcess -= 1;
+                }
+
+                // Jika Shift 2 kelebihan dan Shift 1 kekurangan -> geser NWS pertama (d-1 sudah DWS) menjadi DWS
+                while (s2 > maxQuota && s1 < maxQuota) {
+                    const candidate = editableRows.find(r => {
+                        const sc = r.scheduleByMonth?.[ymKey] || {};
+                        const meta = anchorMetaByRowId.get(r.id);
+                        if (getRosterCodeShiftNumber(sc[d]) !== 2) return false;
+                        if (d === 1 && meta?.prevLastDayShift === 2) return false;
+                        if (d > 1 && getRosterCodeShiftNumber(sc[d - 1]) !== 1) return false;
+                        return d > 1;
+                    });
+                    if (!candidate) break;
+                    candidate.scheduleByMonth[ymKey][d] = 'DWS';
+                    groupChangedRows.add(candidate.id);
+                    s2 -= 1;
+                    s1 += 1;
+                    curExcess -= 1;
+                }
+            }
+        }
+
+        const safeCurExcess = Math.max(0, curExcess);
+        if (baselineEval.excessSlots > safeCurExcess) {
+            resolvedDoubleSlots += (baselineEval.excessSlots - safeCurExcess);
+        }
+        remainingDoubleSlots += safeCurExcess;
+        adjustedRowsCount += groupChangedRows.size;
+    });
+
+    return { adjustedRowsCount, resolvedDoubleSlots, remainingDoubleSlots };
+}
+
+function isExplicitRosterSpareUnit(rawUnit) {
+    const clean = String(rawUnit || '').trim().toUpperCase();
+    if (!clean || clean === '-') return false;
+    return /^(SPARE|CADANGAN|STANDBY|STB|BACKUP|NON[\s\-]?UNIT)(?:\s+.*)?$/.test(clean);
+}
+
+function resolveRosterCodeForUnitAndShift(unitNo, shiftNum, jabatan = '', scopeKey = '') {
+    const targetShift = Number(shiftNum) === 2 ? 2 : 1;
+    const targetArti = targetShift === 2 ? 'SHIFT_2' : 'SHIFT_1';
+    const prefix = targetShift === 2 ? 'N' : 'D';
+    const targetKey = canonicalizeRosterUnitKey(unitNo, scopeKey);
+    if (!targetKey) return '';
+
+    const isValidForTarget = (candidateCode) => {
+        const clean = String(candidateCode || '').trim().toUpperCase();
+        if (!clean || clean === '-') return false;
+        if (getRosterCodeShiftNumber(clean) !== targetShift) return false;
+        const resolvedUnit = typeof resolveRosterCodeTargetUnit === 'function'
+            ? resolveRosterCodeTargetUnit(clean, jabatan)
+            : '';
+        if (!resolvedUnit) return false;
+        return canonicalizeRosterUnitKey(resolvedUnit, scopeKey) === targetKey;
+    };
+
+    // Tahap 1: Cari di Master Data Kode Roster (prioritaskan kode kerja berawalan D/N paling singkat)
+    if (Array.isArray(masterKodeRosterState) && masterKodeRosterState.length > 0) {
+        const candidates = masterKodeRosterState
+            .filter(item => {
+                if (!item || !item.kode) return false;
+                if (item.artiSistem !== targetArti) return false;
+                const k = String(item.kode).trim().toUpperCase();
+                if (/^(DMC|NMC|MCU|INDK|INDUKSI|OFF|OOFF|CUTI|CCUTI|TR|SAKIT|IZIN)/.test(k)) return false;
+                return isValidForTarget(k);
+            })
+            .map(item => String(item.kode).trim().toUpperCase())
+            .sort((a, b) => {
+                const aPref = a.startsWith(prefix) ? 0 : 1;
+                const bPref = b.startsWith(prefix) ? 0 : 1;
+                if (aPref !== bPref) return aPref - bPref;
+                return a.length - b.length;
+            });
+        if (candidates.length > 0) return candidates[0];
+    }
+
+    // Tahap 2: Reverse lookup dari ROSTER_CODE_AUTO_UNIT_MAP (termasuk disambiguasi lintas departemen)
+    const roleLow = String(jabatan || '').trim().toLowerCase();
+    const isDriverRole = /driver/.test(roleLow);
+    const isLiftingRole = /crane|rigger|lowboy|helper/.test(roleLow);
+    if (targetKey === 'TS07' && isDriverRole && isValidForTarget(`${prefix}S07`)) return `${prefix}S07`;
+    if (targetKey === 'CT2514' && isLiftingRole && isValidForTarget(`${prefix}514`)) return `${prefix}514`;
+    if (targetKey === 'CT2515' && isLiftingRole && isValidForTarget(`${prefix}515`)) return `${prefix}515`;
+
+    if (typeof ROSTER_CODE_AUTO_UNIT_MAP === 'object' && ROSTER_CODE_AUTO_UNIT_MAP) {
+        for (const [suffix, mappedUnit] of Object.entries(ROSTER_CODE_AUTO_UNIT_MAP)) {
+            if (canonicalizeRosterUnitKey(mappedUnit, scopeKey) === targetKey) {
+                const candidate = `${prefix}${suffix}`;
+                if (isValidForTarget(candidate)) return candidate;
+            }
+        }
+    }
+
+    // Tahap 3: Ekstrak 3 atau 4 digit terakhir dari nomor unit (mis. CT52505 -> D505 / N505)
+    const cleanUnitUpper = String(unitNo || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const digitsMatch = cleanUnitUpper.match(/(\d{3,4})$/);
+    if (digitsMatch) {
+        const lastDigits = digitsMatch[1];
+        const tryList = lastDigits.length === 4 ? [lastDigits.slice(-3), lastDigits] : [lastDigits];
+        for (const dPart of tryList) {
+            const candidate = `${prefix}${dPart}`;
+            if (isValidForTarget(candidate)) return candidate;
+        }
+    }
+
+    return '';
+}
+
+function isSpareCompatibleWithVacantUnit(spareRow, unitObj, scopeKey) {
+    if (!spareRow || !unitObj) return false;
+    const role = String(spareRow.jabatan || '').trim().toLowerCase();
+    const unitCode = String(unitObj.no_unit || '').trim().toUpperCase();
+    const unitText = `${unitCode} ${String(unitObj.model_tipe || '').toUpperCase()}`;
+
+    // Operator LT vs WT bila jabatan menyebut salah satu secara spesifik saja
+    if (scopeKey === 'operator-lt-wt') {
+        const saysWt = /\bwt\b|water\s*truck/.test(role);
+        const saysLt = /\blt\b|lube\s*truck/.test(role);
+        if (saysWt && !saysLt && /^LT/i.test(unitCode)) return false;
+        if (saysLt && !saysWt && /^WT/i.test(unitCode)) return false;
+    }
+
+    // Rigger vs Helper Lowboy bila jabatan spesifik salah satu saja
+    if (scopeKey === 'rigger-lowboy') {
+        const saysHelper = /\bhelper\b|lowboy/.test(role);
+        const saysRigger = /\brigger\b|\bcrane\b/.test(role);
+        const isLowboyUnit = /^LB/i.test(unitCode) || /LOWBOY/.test(unitText);
+        if (saysHelper && !saysRigger && !isLowboyUnit) return false;
+        if (saysRigger && !saysHelper && isLowboyUnit) return false;
+    }
+
+    return true;
+}
+
+function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMonth, subMenuKey, touchedRows) {
+    const emptyRes = { totalFilledSlots: 0, filledUnitCount: 0, touchedSpareCount: 0 };
+    if (!Array.isArray(touchedRows) || touchedRows.length === 0) return emptyRes;
+
+    const normScope = ROSTER_SUBMENU_CONFIG[subMenuKey] ? subMenuKey : 'all';
+    const targetCategories = normScope === 'all'
+        ? Object.keys(ROSTER_SUBMENU_CONFIG).filter(k => k !== 'all' && ROSTER_SUBMENU_CONFIG[k]?.usesUnit)
+        : (ROSTER_SUBMENU_CONFIG[normScope]?.usesUnit ? [normScope] : []);
+    if (targetCategories.length === 0) return emptyRes;
+
+    const touchedRowsSet = new Set(touchedRows.map(r => r?.id).filter(id => id !== undefined && id !== null));
+    const monthRoster = rosterState.filter(r =>
+        r && (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true)
+    );
+
+    let totalFilledSlots = 0;
+    const filledUnitNames = new Set();
+    const touchedSpareIds = new Set();
+
+    targetCategories.forEach(catKey => {
+        const cfg = ROSTER_SUBMENU_CONFIG[catKey];
+        if (!cfg || !cfg.usesUnit) return;
+
+        const catRows = monthRoster.filter(r => matchesRosterSubMenu(r.jabatan, catKey));
+        if (catRows.length === 0) return;
+
+        const scopedUnits = getScopedUnitsForRosterSubMenu(catKey, catRows);
+        if (!Array.isArray(scopedUnits) || scopedUnits.length === 0) return;
+
+        // Prioritaskan unit yang memiliki operator batangan (yang kemungkinan sedang OFF/cuti)
+        const batanganUnitKeys = new Set();
+        catRows.forEach(r => {
+            if (!isExplicitRosterSpareUnit(r.unit)) {
+                const bk = canonicalizeRosterUnitKey(r.unit, catKey);
+                if (bk) batanganUnitKeys.add(bk);
+            }
+        });
+        const orderedUnits = [...scopedUnits].sort((a, b) => {
+            const aHas = batanganUnitKeys.has(canonicalizeRosterUnitKey(a.no_unit, catKey)) ? 0 : 1;
+            const bHas = batanganUnitKeys.has(canonicalizeRosterUnitKey(b.no_unit, catKey)) ? 0 : 1;
+            return aHas - bHas;
+        });
+
+        const haulingWtKeysForWashman = catKey === 'washingman'
+            ? getHaulingWtUnitKeysForRosterAlert(monthRoster)
+            : new Set();
+
+        const rowIndexMap = new Map();
+        catRows.forEach((r, idx) => rowIndexMap.set(r.id, idx));
+
+        const assignCountByRowId = new Map();
+        const lastAssignedByRowId = new Map(); // id -> { day, shiftNum, uKey }
+
+        for (let d = 1; d <= daysInMonth; d++) {
+            const coverageCount = {}; // { [uKey]: { 1: n, 2: n } }
+            const availableSparesByShift = { 1: [], 2: [] };
+            const usedSpareIdsToday = new Set();
+
+            catRows.forEach(r => {
+                const rawCode = String(r.scheduleByMonth?.[ymKey]?.[d] || '').trim().toUpperCase();
+                if (!rawCode || rawCode === '-') return;
+                const shiftNum = getRosterCodeShiftNumber(rawCode);
+                if (shiftNum !== 1 && shiftNum !== 2) return;
+
+                const effUnit = typeof getRosterUnitForDate === 'function'
+                    ? getRosterUnitForDate(r, ymKey, d)
+                    : (r.unit || '-');
+                const effIsSpare = typeof isRosterSpareUnit === 'function'
+                    ? isRosterSpareUnit(effUnit)
+                    : (!effUnit || effUnit === '-');
+
+                if (!effIsSpare) {
+                    const uKey = canonicalizeRosterUnitKey(effUnit, catKey);
+                    if (uKey) {
+                        if (!coverageCount[uKey]) coverageCount[uKey] = { 1: 0, 2: 0 };
+                        coverageCount[uKey][shiftNum] += 1;
+                    }
+                    return;
+                }
+
+                // Hanya tarik SPARE/STB yang termasuk baris baru hasil generate
+                if (touchedRowsSet.has(r.id) && isExplicitRosterSpareUnit(r.unit)) {
+                    availableSparesByShift[shiftNum].push(r);
+                }
+            });
+
+            if (availableSparesByShift[1].length === 0 && availableSparesByShift[2].length === 0) {
+                continue;
+            }
+
+            orderedUnits.forEach(u => {
+                const uKey = canonicalizeRosterUnitKey(u.no_unit, catKey);
+                if (!uKey) return;
+
+                const skipShift2 = catKey === 'operator-exca-dozer'
+                    || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
+                    || (catKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
+                    || (catKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
+                const minRequired = (catKey === 'oilman' && Number(u.minMp) > 1) ? Number(u.minMp) : 1;
+                const shiftsToFill = skipShift2 ? [1] : [1, 2];
+
+                shiftsToFill.forEach(shiftNum => {
+                    let curCount = coverageCount[uKey]?.[shiftNum] || 0;
+                    while (curCount < minRequired) {
+                        const candidates = availableSparesByShift[shiftNum].filter(sp =>
+                            !usedSpareIdsToday.has(sp.id) && isSpareCompatibleWithVacantUnit(sp, u, catKey)
+                        );
+                        if (candidates.length === 0) break;
+
+                        candidates.sort((a, b) => {
+                            const lastA = lastAssignedByRowId.get(a.id);
+                            const lastB = lastAssignedByRowId.get(b.id);
+                            const contA = (lastA && lastA.day === d - 1 && lastA.shiftNum === shiftNum && lastA.uKey === uKey) ? 0 : 1;
+                            const contB = (lastB && lastB.day === d - 1 && lastB.shiftNum === shiftNum && lastB.uKey === uKey) ? 0 : 1;
+                            if (contA !== contB) return contA - contB;
+
+                            const loadA = assignCountByRowId.get(a.id) || 0;
+                            const loadB = assignCountByRowId.get(b.id) || 0;
+                            if (loadA !== loadB) return loadA - loadB;
+
+                            return (rowIndexMap.get(a.id) || 0) - (rowIndexMap.get(b.id) || 0);
+                        });
+
+                        const chosen = candidates[0];
+                        if (!chosen.scheduleByMonth) chosen.scheduleByMonth = {};
+                        if (!chosen.scheduleByMonth[ymKey]) chosen.scheduleByMonth[ymKey] = {};
+
+                        const resolvedCode = resolveRosterCodeForUnitAndShift(u.no_unit, shiftNum, chosen.jabatan, catKey);
+                        if (resolvedCode) {
+                            chosen.scheduleByMonth[ymKey][d] = resolvedCode;
+                            if (chosen.unitByMonth?.[ymKey]?.[d] !== undefined) {
+                                delete chosen.unitByMonth[ymKey][d];
+                            }
+                        } else if (typeof setRosterUnitForDate === 'function') {
+                            setRosterUnitForDate(chosen, ymKey, d, u.no_unit);
+                        }
+
+                        usedSpareIdsToday.add(chosen.id);
+                        if (!coverageCount[uKey]) coverageCount[uKey] = { 1: 0, 2: 0 };
+                        coverageCount[uKey][shiftNum] += 1;
+                        curCount += 1;
+
+                        assignCountByRowId.set(chosen.id, (assignCountByRowId.get(chosen.id) || 0) + 1);
+                        lastAssignedByRowId.set(chosen.id, { day: d, shiftNum, uKey });
+                        totalFilledSlots += 1;
+                        filledUnitNames.add(String(u.no_unit || uKey).trim().toUpperCase());
+                        touchedSpareIds.add(chosen.id);
+                    }
+                });
+            });
+        }
+    });
+
+    return {
+        totalFilledSlots,
+        filledUnitCount: filledUnitNames.size,
+        touchedSpareCount: touchedSpareIds.size
+    };
+}
+
+let _pendingRosterAutoGenCtx = null;
+
+const ROSTER_CUTI_MONTH_MAP = {
+    jan: 0, januari: 0, january: 0,
+    feb: 1, februari: 1, february: 1,
+    mar: 2, maret: 2, march: 2,
+    apr: 3, april: 3,
+    mei: 4, may: 4,
+    jun: 5, juni: 5, june: 5,
+    jul: 6, juli: 6, july: 6,
+    agu: 7, agt: 7, agustus: 7, aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    okt: 9, oktober: 9, oct: 9, october: 9,
+    nov: 10, november: 10,
+    des: 11, desember: 11, dec: 11, december: 11
+};
+
+function normalizeRosterCutiNrp(raw) {
+    let s = String(raw === null || raw === undefined ? '' : raw).trim();
+    if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, '');
+    return s;
+}
+
+function makeRosterCutiDateObj(y, m, d) {
+    const yy = Number(y);
+    const mm = Number(m);
+    const dd = Number(d);
+    if (!Number.isInteger(yy) || !Number.isInteger(mm) || !Number.isInteger(dd)) return null;
+    if (yy < 1990 || yy > 2100 || mm < 0 || mm > 11 || dd < 1 || dd > 31) return null;
+    const utcMs = Date.UTC(yy, mm, dd);
+    const check = new Date(utcMs);
+    if (check.getUTCFullYear() !== yy || check.getUTCMonth() !== mm || check.getUTCDate() !== dd) return null;
+    return {
+        y: yy,
+        m: mm,
+        d: dd,
+        utcMs,
+        iso: `${yy}-${String(mm + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
+    };
+}
+
+function parseRosterCutiDateCell(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return null;
+    if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+        return makeRosterCutiDateObj(rawVal.getFullYear(), rawVal.getMonth(), rawVal.getDate());
+    }
+    if (typeof rawVal === 'number' && Number.isFinite(rawVal) && rawVal > 20000) {
+        if (typeof XLSX !== 'undefined' && XLSX.SSF && typeof XLSX.SSF.parse_date_code === 'function') {
+            const p = XLSX.SSF.parse_date_code(rawVal);
+            if (p && p.y && p.m && p.d) return makeRosterCutiDateObj(p.y, p.m - 1, p.d);
+        }
+        const excelEpochMs = Date.UTC(1899, 11, 30) + Math.floor(rawVal) * 86400000;
+        const dt = new Date(excelEpochMs);
+        return makeRosterCutiDateObj(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
+    }
+
+    const s = String(rawVal).trim();
+    if (!s || s === '-') return null;
+
+    // Angka string serial Excel
+    if (/^\d{5}(?:\.\d+)?$/.test(s)) {
+        const num = Number(s);
+        if (num > 20000) return parseRosterCutiDateCell(num);
+    }
+
+    // Format ISO: YYYY-MM-DD / YYYY/MM/DD
+    let m = s.match(/^(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})(?:[T\s].*)?$/);
+    if (m) return makeRosterCutiDateObj(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+
+    // Format Indonesia: DD/MM/YYYY atau DD-MM-YYYY atau DD.MM.YYYY
+    m = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$/);
+    if (m) {
+        const dd = Number(m[1]);
+        const mm = Number(m[2]);
+        let yy = Number(m[3]);
+        if (yy < 100) yy += 2000;
+        return makeRosterCutiDateObj(yy, mm - 1, dd);
+    }
+
+    // Format nama bulan Indonesia / Inggris: "5 Jan 2027", "12 Januari 2027", "15-Des-2026"
+    m = s.match(/^(\d{1,2})[\s\-\/\.]+([A-Za-z]+)[\s\-\/\.]+(\d{2,4})$/);
+    if (m) {
+        const dd = Number(m[1]);
+        const monKey = m[2].toLowerCase();
+        let yy = Number(m[3]);
+        if (yy < 100) yy += 2000;
+        if (Object.prototype.hasOwnProperty.call(ROSTER_CUTI_MONTH_MAP, monKey)) {
+            return makeRosterCutiDateObj(yy, ROSTER_CUTI_MONTH_MAP[monKey], dd);
+        }
+    }
+
+    return null;
+}
+
+function parseRosterInduksiCell(rawVal, endDateObj) {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return [];
+    if (rawVal instanceof Date || (typeof rawVal === 'number' && rawVal > 20000)) {
+        const parsed = parseRosterCutiDateCell(rawVal);
+        return parsed ? [parsed] : [];
+    }
+    const rawStr = String(rawVal).trim();
+    if (!rawStr || /^(-|0|tidak|no|n|false)$/i.test(rawStr)) return [];
+
+    // Format jumlah hari kecil (1..5), mis. "1", "2", "1 hari"
+    const countMatch = rawStr.match(/^([1-5])(?:\s*hari)?$/i);
+    if (countMatch && endDateObj) {
+        const nDays = Number(countMatch[1]);
+        const out = [];
+        for (let k = 1; k <= nDays; k++) {
+            const dt = new Date(endDateObj.utcMs + k * 86400000);
+            const obj = makeRosterCutiDateObj(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
+            if (obj) out.push(obj);
+        }
+        return out;
+    }
+
+    // Format penanda teks ("YA", "YES", "INDK", "INDUKSI", dll.) -> 1 hari setelah Tgl Akhir cuti
+    if (/^(ya|yes|y|true|indk|induksi|ok|ada)$/i.test(rawStr) && endDateObj) {
+        const dt = new Date(endDateObj.utcMs + 86400000);
+        const obj = makeRosterCutiDateObj(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
+        return obj ? [obj] : [];
+    }
+
+    // Format satu atau beberapa tanggal eksplisit dipisah koma / titik koma / "&" / baris baru
+    const parts = rawStr.split(/[,;&\n|]+/).map(p => p.trim()).filter(Boolean);
+    const out = [];
+    const seen = new Set();
+    parts.forEach(p => {
+        const dt = parseRosterCutiDateCell(p);
+        if (dt && !seen.has(dt.iso)) {
+            seen.add(dt.iso);
+            out.push(dt);
+        }
+    });
+    return out;
+}
+
+function downloadRosterCutiExcelTemplate() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const headers = ['NRP', 'Nama', 'Tgl Mulai', 'Tgl Akhir', 'Induksi'];
+    const ws = XLSX.utils.aoa_to_sheet([headers]);
+    ws['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 15 }, { wch: 15 }, { wch: 18 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template Cuti');
+    XLSX.writeFile(wb, 'Template_Cuti_Roster_PANTAU_SE.xlsx');
+    showToast('Template Excel Cuti (NRP, Nama, Tgl Mulai, Tgl Akhir, Induksi) berhasil diunduh.', 'success');
+}
+if (typeof window !== 'undefined') window.downloadRosterCutiExcelTemplate = downloadRosterCutiExcelTemplate;
+
+function parseRosterCutiExcelArrayBuffer(arrayBuffer) {
+    if (typeof XLSX === 'undefined') {
+        throw new Error('Library Excel (SheetJS) belum termuat.');
+    }
+    const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+    const firstSheetName = wb.SheetNames?.[0];
+    if (!firstSheetName) return [];
+    const ws = wb.Sheets[firstSheetName];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+    if (!Array.isArray(aoa) || aoa.length === 0) return [];
+
+    // Deteksi baris header & indeks kolom
+    let headerIdx = -1;
+    let colMap = { nrp: 0, nama: 1, mulai: 2, akhir: 3, induksi: 4 };
+    for (let r = 0; r < Math.min(aoa.length, 10); r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+        const normCells = row.map(c => String(c || '').trim().toLowerCase().replace(/[\s_\-\.]+/g, ' '));
+        const nrpIdx = normCells.findIndex(c => c === 'nrp' || c.includes('nrp'));
+        const mulaiIdx = normCells.findIndex(c => c.includes('mulai') || c.includes('start') || c === 'tgl awal');
+        const akhirIdx = normCells.findIndex(c => c.includes('akhir') || c.includes('selesai') || c.includes('end'));
+        if (nrpIdx >= 0 && (mulaiIdx >= 0 || akhirIdx >= 0)) {
+            headerIdx = r;
+            colMap = {
+                nrp: nrpIdx,
+                nama: normCells.findIndex(c => c.includes('nama') || c.includes('name')),
+                mulai: mulaiIdx >= 0 ? mulaiIdx : 2,
+                akhir: akhirIdx >= 0 ? akhirIdx : 3,
+                induksi: normCells.findIndex(c => c.includes('induk') || c === 'indk')
+            };
+            break;
+        }
+    }
+
+    const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+    const entries = [];
+    for (let r = startRow; r < aoa.length; r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+        const nrp = normalizeRosterCutiNrp(row[colMap.nrp]);
+        if (!nrp) continue;
+        // Lewati jika ternyata baris header tanpa NRP numerik/kode valid
+        if (nrp.toLowerCase() === 'nrp') continue;
+
+        const nama = colMap.nama >= 0 ? String(row[colMap.nama] || '').trim() : '';
+        let startDate = parseRosterCutiDateCell(row[colMap.mulai]);
+        let endDate = parseRosterCutiDateCell(row[colMap.akhir]);
+        if (startDate && !endDate) endDate = startDate;
+        if (!startDate && endDate) startDate = endDate;
+        if (startDate && endDate && endDate.utcMs < startDate.utcMs) {
+            const tmp = startDate;
+            startDate = endDate;
+            endDate = tmp;
+        }
+
+        const rawInduksi = colMap.induksi >= 0 ? row[colMap.induksi] : '';
+        const induksiDates = parseRosterInduksiCell(rawInduksi, endDate);
+        if (!startDate && !endDate && induksiDates.length === 0) continue;
+
+        entries.push({
+            nrp,
+            nrpKey: nrp.toLowerCase(),
+            nama,
+            startDate,
+            endDate,
+            induksiDates,
+            rawInduksi: String(rawInduksi ?? '').trim()
+        });
+    }
+    return entries;
+}
+
+function applyRosterCutiEntriesToMonth(year, monthIdx, ymKey, daysInMonth, touchedRows, cutiEntries) {
+    const emptyRes = { matchedEmployeesCount: 0, totalCutiDays: 0, totalInduksiDays: 0 };
+    if (!Array.isArray(touchedRows) || !touchedRows.length) return emptyRes;
+    if (!Array.isArray(cutiEntries) || !cutiEntries.length) return emptyRes;
+
+    const rowsByNrp = new Map();
+    touchedRows.forEach(row => {
+        const key = normalizeRosterCutiNrp(row?.nrp).toLowerCase();
+        if (!key || key === '-') return;
+        if (!rowsByNrp.has(key)) rowsByNrp.set(key, []);
+        rowsByNrp.get(key).push(row);
+    });
+
+    const matchedIds = new Set();
+    let totalCutiDays = 0;
+    let totalInduksiDays = 0;
+
+    cutiEntries.forEach(entry => {
+        const targetRows = rowsByNrp.get(entry.nrpKey);
+        if (!targetRows || !targetRows.length) return;
+
+        targetRows.forEach(row => {
+            if (!row.scheduleByMonth) row.scheduleByMonth = {};
+            if (!row.scheduleByMonth[ymKey]) row.scheduleByMonth[ymKey] = {};
+            let touchedThisEntry = false;
+
+            if (entry.startDate && entry.endDate) {
+                for (let ms = entry.startDate.utcMs; ms <= entry.endDate.utcMs; ms += 86400000) {
+                    const dt = new Date(ms);
+                    if (dt.getUTCFullYear() === year && dt.getUTCMonth() === monthIdx) {
+                        const day = dt.getUTCDate();
+                        if (day >= 1 && day <= daysInMonth) {
+                            row.scheduleByMonth[ymKey][day] = 'CUTI';
+                            if (row.unitByMonth?.[ymKey]?.[day] !== undefined) {
+                                delete row.unitByMonth[ymKey][day];
+                            }
+                            totalCutiDays += 1;
+                            touchedThisEntry = true;
+                        }
+                    }
+                }
+            }
+
+            (entry.induksiDates || []).forEach(ind => {
+                if (ind && ind.y === year && ind.m === monthIdx && ind.d >= 1 && ind.d <= daysInMonth) {
+                    row.scheduleByMonth[ymKey][ind.d] = 'INDK';
+                    if (row.unitByMonth?.[ymKey]?.[ind.d] !== undefined) {
+                        delete row.unitByMonth[ymKey][ind.d];
+                    }
+                    totalInduksiDays += 1;
+                    touchedThisEntry = true;
+                }
+            });
+
+            if (touchedThisEntry) matchedIds.add(row.id);
+        });
+    });
+
+    return {
+        matchedEmployeesCount: matchedIds.size,
+        totalCutiDays,
+        totalInduksiDays
+    };
+}
+
+function ensureRosterAutoGenModalDom() {
+    let modal = document.getElementById('modal-roster-autogen');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'modal-roster-autogen';
+    modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
+    modal.innerHTML = `
+        <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onclick="event.stopPropagation()">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-wand-magic-sparkles text-sm"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-bold text-gray-900 truncate">Buat Roster Otomatis</h3>
+                        <p id="roster-autogen-subtitle" class="text-[11px] text-gray-500 truncate mt-0.5">-</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeRosterAutoGenModal()"
+                    class="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors shrink-0">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
+            </div>
+
+            <div class="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+                <div class="rounded-xl border border-teal-100 bg-teal-50/50 p-3.5 space-y-1.5 text-[11px] text-gray-700 leading-relaxed">
+                    <p id="roster-autogen-info-line1">-</p>
+                    <p>&bull; Pola otomatis: <strong>6 hari DWS + 7 hari NWS</strong> atau <strong>7 hari DWS + 6 hari NWS</strong> + OFF agar tidak terjadi double setting batangan.</p>
+                    <p>&bull; Otomatis isi unit kosong: <strong>SPARE / STB</strong> yang masuk shift akan mengisi kekosongan unit akibat OFF, Cuti, atau Induksi.</p>
+                </div>
+
+                <div class="rounded-xl border border-gray-200 bg-white p-3.5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h4 class="text-xs font-bold text-gray-800">Upload Data Cuti &amp; Induksi (Opsional)</h4>
+                            <p class="text-[10.5px] text-gray-500 mt-0.5">Format kolom: <span class="font-mono font-semibold text-gray-700">NRP, Nama, Tgl Mulai, Tgl Akhir, Induksi</span></p>
+                        </div>
+                        <button type="button" onclick="downloadRosterCutiExcelTemplate()"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[10.5px] font-semibold transition-colors">
+                            <i class="fa-solid fa-download text-teal-600 text-[10px]"></i>
+                            <span>Download Template</span>
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label for="roster-autogen-cuti-file"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-[11px] font-semibold cursor-pointer transition-colors">
+                            <i class="fa-solid fa-file-excel text-emerald-400"></i>
+                            <span id="roster-autogen-cuti-btn-label">Pilih File Excel Cuti</span>
+                        </label>
+                        <input id="roster-autogen-cuti-file" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleRosterCutiFileChange(event)">
+                        <span id="roster-autogen-cuti-filename" class="text-[11px] text-gray-500 truncate max-w-[230px]">Belum ada file dipilih (lewati jika tanpa cuti)</span>
+                        <button type="button" id="btn-roster-autogen-cuti-clear" onclick="confirmClearRosterAutoGenCutiFile()"
+                            class="hidden items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10.5px] font-semibold transition-colors">
+                            <i class="fa-solid fa-trash-can text-[10px]"></i>
+                            <span>Hapus</span>
+                        </button>
+                    </div>
+
+                    <p class="text-[10px] text-gray-400 leading-normal">
+                        Kolom <strong class="text-gray-600">Induksi</strong> boleh diisi tanggal (mis. <span class="font-mono">19/01/2027</span>), jumlah hari setelah cuti (mis. <span class="font-mono">1</span> atau <span class="font-mono">2</span>), <span class="font-mono">YA</span>, atau dikosongkan.
+                    </p>
+
+                    <div id="roster-autogen-cuti-preview" class="hidden space-y-2"></div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 border-t border-gray-100 bg-gray-50/70 flex items-center justify-end gap-2 shrink-0">
+                <button type="button" onclick="closeRosterAutoGenModal()"
+                    class="px-4 py-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors">
+                    Batal
+                </button>
+                <button type="button" id="btn-roster-autogen-confirm" onclick="confirmExecuteRosterAutoGen()"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-semibold shadow-sm transition-colors">
+                    <i class="fa-solid fa-wand-magic-sparkles text-[11px]"></i>
+                    <span>Ya, Buat Roster</span>
+                </button>
+            </div>
+        </div>
+    `;
+    modal.addEventListener('click', () => closeRosterAutoGenModal());
+    document.body.appendChild(modal);
+    return modal;
+}
+
+function renderRosterAutoGenCutiPreview() {
+    const previewEl = document.getElementById('roster-autogen-cuti-preview');
+    const fileNameEl = document.getElementById('roster-autogen-cuti-filename');
+    const btnLabelEl = document.getElementById('roster-autogen-cuti-btn-label');
+    const clearBtn = document.getElementById('btn-roster-autogen-cuti-clear');
+    if (!previewEl) return;
+
+    const ctx = _pendingRosterAutoGenCtx;
+    const entries = ctx?.cutiEntries || [];
+    const hasFile = Boolean(ctx && ctx.fileName);
+
+    if (fileNameEl) fileNameEl.textContent = hasFile ? ctx.fileName : 'Belum ada file dipilih (lewati jika tanpa cuti)';
+    if (btnLabelEl) btnLabelEl.textContent = hasFile ? 'Ganti File Excel Cuti' : 'Pilih File Excel Cuti';
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', !hasFile);
+        clearBtn.classList.toggle('inline-flex', hasFile);
+    }
+
+    if (!entries.length) {
+        previewEl.classList.add('hidden');
+        previewEl.innerHTML = '';
+        return;
+    }
+
+    const sourceNrpSet = new Set(
+        (ctx.sourceInfo?.sourceRows || []).map(r => normalizeRosterCutiNrp(r?.nrp).toLowerCase()).filter(Boolean)
+    );
+    const fmtIsoShort = (dObj) => dObj ? `${String(dObj.d).padStart(2, '0')}/${String(dObj.m + 1).padStart(2, '0')}/${dObj.y}` : '-';
+
+    let matchedCount = 0;
+    let totalMonthCutiDays = 0;
+    let totalMonthIndkDays = 0;
+    const previewRowsHtml = entries.map(e => {
+        const isMatched = sourceNrpSet.has(e.nrpKey);
+        if (isMatched) matchedCount += 1;
+        if (isMatched && e.startDate && e.endDate) {
+            for (let ms = e.startDate.utcMs; ms <= e.endDate.utcMs; ms += 86400000) {
+                const dt = new Date(ms);
+                if (dt.getUTCFullYear() === ctx.year && dt.getUTCMonth() === ctx.monthIdx) {
+                    totalMonthCutiDays += 1;
+                }
+            }
+        }
+        if (isMatched) {
+            (e.induksiDates || []).forEach(ind => {
+                if (ind && ind.y === ctx.year && ind.m === ctx.monthIdx) totalMonthIndkDays += 1;
+            });
+        }
+        const indLabel = (e.induksiDates || []).length > 0
+            ? e.induksiDates.map(fmtIsoShort).join(', ')
+            : '-';
+        const statusBadge = isMatched
+            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[9.5px] font-bold">Cocok</span>'
+            : '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[9.5px] font-semibold">NRP tdk ditemukan</span>';
+        return `
+            <tr class="border-t border-gray-100 ${isMatched ? '' : 'bg-amber-50/30'}">
+                <td class="py-1.5 px-2 font-mono text-[10px] text-gray-800 whitespace-nowrap">${escapeHtml(e.nrp)}</td>
+                <td class="py-1.5 px-2 text-[10px] text-gray-700 truncate max-w-[140px]">${escapeHtml(e.nama || '-')}</td>
+                <td class="py-1.5 px-2 font-mono text-[10px] text-gray-600 whitespace-nowrap">${fmtIsoShort(e.startDate)}</td>
+                <td class="py-1.5 px-2 font-mono text-[10px] text-gray-600 whitespace-nowrap">${fmtIsoShort(e.endDate)}</td>
+                <td class="py-1.5 px-2 font-mono text-[10px] text-amber-700 whitespace-nowrap">${escapeHtml(indLabel)}</td>
+                <td class="py-1.5 px-2 text-right whitespace-nowrap">${statusBadge}</td>
+            </tr>
+        `;
+    }).join('');
+
+    previewEl.classList.remove('hidden');
+    previewEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-bold">${entries.length} baris dibaca</span>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">${matchedCount} NRP cocok</span>
+            <span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-bold">${totalMonthCutiDays} hari CUTI</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold">${totalMonthIndkDays} hari INDK</span>
+        </div>
+        <div class="rounded-lg border border-gray-200 overflow-x-auto max-h-40 overflow-y-auto">
+            <table class="w-full text-left border-collapse min-w-[460px]">
+                <thead class="bg-gray-50 text-[9.5px] font-semibold text-gray-500 sticky top-0">
+                    <tr>
+                        <th class="py-1.5 px-2">NRP</th>
+                        <th class="py-1.5 px-2">Nama</th>
+                        <th class="py-1.5 px-2">Mulai</th>
+                        <th class="py-1.5 px-2">Akhir</th>
+                        <th class="py-1.5 px-2">Induksi</th>
+                        <th class="py-1.5 px-2 text-right">Status</th>
+                    </tr>
+                </thead>
+                <tbody>${previewRowsHtml}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function handleRosterCutiFileChange(event) {
+    const file = event?.target?.files?.[0];
+    if (!file || !_pendingRosterAutoGenCtx) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try {
+            const entries = parseRosterCutiExcelArrayBuffer(e.target.result);
+            if (!entries.length) {
+                showToast('Tidak ada data cuti valid di file Excel tersebut. Pastikan kolom NRP, Tgl Mulai, dan Tgl Akhir terisi.', 'warning');
+                return;
+            }
+            _pendingRosterAutoGenCtx.cutiEntries = entries;
+            _pendingRosterAutoGenCtx.fileName = file.name;
+            renderRosterAutoGenCutiPreview();
+            showToast(`Berhasil membaca ${entries.length} baris data cuti dari ${file.name}.`, 'success');
+        } catch (err) {
+            console.error('Gagal membaca Excel cuti:', err);
+            showToast('File Excel cuti gagal dibaca. Gunakan template yang tersedia.', 'error');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+if (typeof window !== 'undefined') window.handleRosterCutiFileChange = handleRosterCutiFileChange;
+
+function confirmClearRosterAutoGenCutiFile() {
+    if (!_pendingRosterAutoGenCtx || !_pendingRosterAutoGenCtx.fileName) return;
+    const clearFn = () => {
+        if (!_pendingRosterAutoGenCtx) return;
+        _pendingRosterAutoGenCtx.cutiEntries = [];
+        _pendingRosterAutoGenCtx.fileName = '';
+        const inp = document.getElementById('roster-autogen-cuti-file');
+        if (inp) inp.value = '';
+        renderRosterAutoGenCutiPreview();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus File Cuti?',
+            message: `Hapus file cuti <strong>${escapeHtml(_pendingRosterAutoGenCtx.fileName)}</strong> dari daftar generate roster?`,
+            confirmText: 'Ya, Hapus',
+            onConfirm: clearFn
+        });
+    } else {
+        clearFn();
+    }
+}
+if (typeof window !== 'undefined') window.confirmClearRosterAutoGenCutiFile = confirmClearRosterAutoGenCutiFile;
+
+function openRosterAutoGenModal(ctx) {
+    _pendingRosterAutoGenCtx = ctx;
+    const modal = ensureRosterAutoGenModalDom();
+    const subEl = document.getElementById('roster-autogen-subtitle');
+    const line1El = document.getElementById('roster-autogen-info-line1');
+    const inp = document.getElementById('roster-autogen-cuti-file');
+    if (inp) inp.value = '';
+    if (subEl) subEl.textContent = `${ctx.targetPeriodLabel} (${ctx.subLabel})`;
+    if (line1El) {
+        line1El.innerHTML = `&bull; Acuan siklus: <strong>${ctx.sourceInfo.sourceRows.length} personil</strong> dari ${escapeHtml(ctx.prevPeriodLabel)}.`;
+    }
+    renderRosterAutoGenCutiPreview();
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeRosterAutoGenModal() {
+    const modal = document.getElementById('modal-roster-autogen');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+    _pendingRosterAutoGenCtx = null;
+}
+if (typeof window !== 'undefined') window.closeRosterAutoGenModal = closeRosterAutoGenModal;
+
+async function confirmExecuteRosterAutoGen() {
+    const ctx = _pendingRosterAutoGenCtx;
+    if (!ctx) return;
+
+    const btn = document.getElementById('btn-roster-autogen-confirm');
+    if (btn) btn.disabled = true;
+
+    try {
+        const { year, monthIdx, ymKey, daysInMonth, subMenuKey, targetPeriodLabel, sourceInfo, cutiEntries } = ctx;
+        const touchedRows = [];
+        const anchorMetaByRowId = new Map();
+
+        sourceInfo.sourceRows.forEach(row => {
+            if (!hasRosterRowEditAccess(row).allowed) return;
+            if (!row.scheduleByMonth || typeof row.scheduleByMonth !== 'object') {
+                row.scheduleByMonth = {};
+            }
+            if (row.unitByMonth && typeof row.unitByMonth === 'object' && row.unitByMonth[ymKey]) {
+                delete row.unitByMonth[ymKey];
+            }
+            const anchorMeta = resolveRowCycleAnchorUtcMs(
+                row,
+                sourceInfo.prevYear,
+                sourceInfo.prevMonthIdx,
+                sourceInfo.prevYmKey
+            );
+            anchorMetaByRowId.set(row.id, anchorMeta);
+            const newSched = buildScheduleFromCycleAnchor(
+                anchorMeta.anchorUtcMs,
+                year,
+                monthIdx,
+                6,
+                anchorMeta.prevLastDayShift
+            );
+            row.scheduleByMonth[ymKey] = newSched;
+            if (typeof detectOffDayFromSchedule === 'function') {
+                const detectedOff = detectOffDayFromSchedule(year, monthIdx, newSched, daysInMonth);
+                if (detectedOff && detectedOff !== '-') {
+                    row.offDay = detectedOff;
+                }
+            }
+            touchedRows.push(row);
+        });
+
+        if (!touchedRows.length) {
+            showToast('Tidak ada baris dengan hak edit pada sub-menu ini.', 'warning');
+            return;
+        }
+
+        // Urutan pipeline wajib: Optimasi Batangan -> Overlay Cuti/Induksi -> Auto-Isi SPARE/STB
+        const optRes = optimizeBatanganShiftPatternsForMonth(
+            year,
+            monthIdx,
+            ymKey,
+            daysInMonth,
+            touchedRows,
+            anchorMetaByRowId
+        );
+
+        const cutiRes = applyRosterCutiEntriesToMonth(
+            year,
+            monthIdx,
+            ymKey,
+            daysInMonth,
+            touchedRows,
+            cutiEntries || []
+        );
+
+        const autoFillRes = autoFillVacantUnitsWithSparesForMonth(
+            year,
+            monthIdx,
+            ymKey,
+            daysInMonth,
+            subMenuKey,
+            touchedRows
+        );
+
+        closeRosterAutoGenModal();
+
+        if (typeof schedulePersistLocalCache === 'function') {
+            schedulePersistLocalCache();
+        }
+        renderRosterTable();
+
+        if (typeof pushRosterRowsToSupabase === 'function' && touchedRows.length > 0) {
+            try {
+                await pushRosterRowsToSupabase(touchedRows);
+            } catch (err) {
+                console.warn('Auto-generate roster sync error:', err);
+            }
+        }
+
+        const cutiSuffix = (cutiRes.totalCutiDays > 0 || cutiRes.totalInduksiDays > 0)
+            ? ` · Cuti ${cutiRes.totalCutiDays} hr & Induksi ${cutiRes.totalInduksiDays} hr (${cutiRes.matchedEmployeesCount} MP)`
+            : '';
+        const optSuffix = optRes.resolvedDoubleSlots > 0
+            ? ` · ${optRes.resolvedDoubleSlots} bentrok double setting dihindari (${optRes.adjustedRowsCount} pola disesuaikan 7-6)`
+            : '';
+        const fillSuffix = autoFillRes.totalFilledSlots > 0
+            ? ` · ${autoFillRes.totalFilledSlots} slot unit kosong (${autoFillRes.filledUnitCount} unit) otomatis diisi oleh ${autoFillRes.touchedSpareCount} SPARE/STB`
+            : '';
+        showToast(`Roster ${targetPeriodLabel} (${touchedRows.length} personil) berhasil dibuat otomatis${cutiSuffix}${optSuffix}${fillSuffix}.`, 'success');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+if (typeof window !== 'undefined') window.confirmExecuteRosterAutoGen = confirmExecuteRosterAutoGen;
 
 async function promptAutoGenerateRosterForActiveMonth() {
     const actor = getCurrentRosterActor();
@@ -2263,66 +3422,19 @@ async function promptAutoGenerateRosterForActiveMonth() {
     }
 
     const prevPeriodLabel = `${MONTH_NAMES_ID[sourceInfo.prevMonthIdx] || ''} ${sourceInfo.prevYear}`.trim();
-    const count = sourceInfo.sourceRows.length;
-    const executeAutoGen = async () => {
-        const touchedRows = [];
-        sourceInfo.sourceRows.forEach(row => {
-            if (!hasRosterRowEditAccess(row).allowed) return;
-            if (!row.scheduleByMonth || typeof row.scheduleByMonth !== 'object') {
-                row.scheduleByMonth = {};
-            }
-            const newSched = buildContinuedStandardMonthSchedule(
-                row,
-                sourceInfo.prevYear,
-                sourceInfo.prevMonthIdx,
-                sourceInfo.prevYmKey,
-                year,
-                monthIdx
-            );
-            row.scheduleByMonth[ymKey] = newSched;
-            if (typeof detectOffDayFromSchedule === 'function') {
-                const detectedOff = detectOffDayFromSchedule(year, monthIdx, newSched, daysInMonth);
-                if (detectedOff && detectedOff !== '-') {
-                    row.offDay = detectedOff;
-                }
-            }
-            touchedRows.push(row);
-        });
-
-        if (!touchedRows.length) {
-            showToast('Tidak ada baris dengan hak edit pada sub-menu ini.', 'warning');
-            return;
-        }
-        if (typeof schedulePersistLocalCache === 'function') {
-            schedulePersistLocalCache();
-        }
-        renderRosterTable();
-
-        if (typeof pushRosterRowsToSupabase === 'function' && touchedRows.length > 0) {
-            try {
-                await pushRosterRowsToSupabase(touchedRows);
-            } catch (err) {
-                console.warn('Auto-generate roster sync error:', err);
-            }
-        }
-        showToast(`Roster ${targetPeriodLabel} (${touchedRows.length} personil) berhasil dibuat otomatis.`, 'success');
-    };
-
-    const msgHtml = `Buat Roster otomatis untuk <strong>${escapeHtml(targetPeriodLabel)}</strong> (${escapeHtml(subLabel)})?<br><br>` +
-        `&bull; Acuan siklus: <strong>${count} personil</strong> dari ${escapeHtml(prevPeriodLabel)}<br>` +
-        `&bull; Pola standar: 6 hari DWS + 7 hari NWS + OFF (cuti dan kode khusus dapat diedit manual setelahnya)`;
-    if (typeof openConfirmDeleteModal === 'function') {
-        openConfirmDeleteModal({
-            title: 'Buat Roster Otomatis?',
-            message: msgHtml,
-            confirmText: 'Ya, Buat Roster',
-            confirmIcon: 'fa-wand-magic-sparkles',
-            danger: false,
-            onConfirm: executeAutoGen
-        });
-    } else if (window.confirm(`Buat Roster otomatis untuk ${targetPeriodLabel} (${subLabel}) bagi ${count} personil dari ${prevPeriodLabel}?`)) {
-        await executeAutoGen();
-    }
+    openRosterAutoGenModal({
+        year,
+        monthIdx,
+        ymKey,
+        daysInMonth,
+        subMenuKey: activeRosterSubMenu,
+        subLabel,
+        targetPeriodLabel,
+        prevPeriodLabel,
+        sourceInfo,
+        cutiEntries: [],
+        fileName: ''
+    });
 }
 window.promptAutoGenerateRosterForActiveMonth = promptAutoGenerateRosterForActiveMonth;
 

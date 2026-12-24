@@ -404,7 +404,8 @@ async function deleteRecycleBinRowsCloud(ids) {
     }
 }
 
-function restoreSingleRecyclePayload(item) {
+function restoreSingleRecyclePayload(item, opts = {}) {
+    const deferSync = Boolean(opts && opts.deferSync);
     const type = item.source_type;
     const rawData = item.payload?.data || {};
     const extraMeta = item.payload?.meta || {};
@@ -417,6 +418,9 @@ function restoreSingleRecyclePayload(item) {
             }
             const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
             manpowerState.push(restored);
+            if (deferSync) {
+                return { ok: true, deferredType: 'manpower', deferredRow: restored };
+            }
             if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([restored]);
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             return { ok: true };
@@ -443,6 +447,9 @@ function restoreSingleRecyclePayload(item) {
             } else {
                 targetRow = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
                 rosterState.push(targetRow);
+            }
+            if (deferSync) {
+                return { ok: true, deferredType: 'roster', deferredRow: targetRow };
             }
             if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([targetRow]);
             if (typeof renderRosterTable === 'function') renderRosterTable();
@@ -685,6 +692,89 @@ function confirmEmptyRecycleBin() {
 }
 window.confirmEmptyRecycleBin = confirmEmptyRecycleBin;
 
+async function bulkRestoreRecycleBinItems(ids = []) {
+    ensureRecycleBinLoaded();
+    const idSet = new Set((Array.isArray(ids) ? ids : []).map(x => String(x)));
+    if (!idSet.size) return 0;
+
+    const targets = recycleBinState.filter(x => idSet.has(String(x.id)));
+    if (!targets.length) return 0;
+
+    const restoredIds = new Set();
+    const deferredManpower = [];
+    const deferredRosterMap = new Map();
+    let failedCount = 0;
+
+    targets.forEach(item => {
+        const res = restoreSingleRecyclePayload(item, { deferSync: true });
+        if (!res.ok) {
+            failedCount += 1;
+            return;
+        }
+        restoredIds.add(String(item.id));
+        if (res.deferredType === 'manpower' && res.deferredRow) {
+            deferredManpower.push(res.deferredRow);
+        } else if (res.deferredType === 'roster' && res.deferredRow) {
+            const rKey = String(res.deferredRow.nrp || res.deferredRow.id || '').trim().toLowerCase();
+            deferredRosterMap.set(rKey || String(item.id), res.deferredRow);
+        }
+    });
+
+    if (deferredManpower.length > 0) {
+        if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase(deferredManpower);
+        if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+    }
+    if (deferredRosterMap.size > 0) {
+        const rosterBatch = Array.from(deferredRosterMap.values());
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase(rosterBatch);
+        if (typeof renderRosterTable === 'function') renderRosterTable();
+        if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
+        if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+    }
+
+    if (restoredIds.size > 0) {
+        const idArr = Array.from(restoredIds);
+        recycleBinState = recycleBinState.filter(x => !restoredIds.has(String(x.id)));
+        saveRecycleBinLocal();
+        updateRecycleBinSidebarBadge();
+        renderRecycleBinRowsOnly();
+        await deleteRecycleBinRowsCloud(idArr);
+        if (typeof showToast === 'function') {
+            const failNote = failedCount > 0 ? ` (${failedCount} gagal karena duplikat)` : '';
+            showToast(`${restoredIds.size} data berhasil dipulihkan${failNote}.`, 'success');
+        }
+    } else if (failedCount > 0 && typeof showToast === 'function') {
+        showToast(`${failedCount} data gagal dipulihkan (kemungkinan sudah ada di data aktif).`, 'warning');
+    }
+    return restoredIds.size;
+}
+window.bulkRestoreRecycleBinItems = bulkRestoreRecycleBinItems;
+
+async function bulkDeleteRecycleBinItemsPermanently(ids = []) {
+    ensureRecycleBinLoaded();
+    const idSet = new Set((Array.isArray(ids) ? ids : []).map(x => String(x)));
+    if (!idSet.size) return 0;
+
+    const targets = recycleBinState.filter(x => idSet.has(String(x.id)));
+    if (!targets.length) return 0;
+
+    targets.forEach(item => {
+        if (item.source_type === 'informasi' && typeof getInformasiPhotos === 'function' && typeof deleteMediaBatchFromGas === 'function') {
+            const photos = getInformasiPhotos(item.payload?.data || {});
+            if (photos.length) deleteMediaBatchFromGas(photos).catch(() => { });
+        }
+    });
+
+    const delIds = targets.map(x => String(x.id));
+    recycleBinState = recycleBinState.filter(x => !idSet.has(String(x.id)));
+    saveRecycleBinLocal();
+    updateRecycleBinSidebarBadge();
+    renderRecycleBinRowsOnly();
+    await deleteRecycleBinRowsCloud(delIds);
+    return delIds.length;
+}
+window.bulkDeleteRecycleBinItemsPermanently = bulkDeleteRecycleBinItemsPermanently;
+
 function renderRecycleBinRowsOnly() {
     const tbody = document.getElementById('recycle-bin-tbody');
     const mobileHost = document.getElementById('recycle-bin-mobile-list');
@@ -704,6 +794,7 @@ function renderRecycleBinRowsOnly() {
         const hay = `${item.search_text || ''} ${item.title} ${item.subtitle} ${item.source_label} ${item.deleted_by}`.toLowerCase();
         return hay.includes(q);
     });
+    window.recycleBinFilteredIds = filtered.map(item => String(item.id));
 
     if (emptyBtn) emptyBtn.classList.toggle('hidden', recycleBinState.length === 0);
     if (countEl) {
@@ -716,6 +807,9 @@ function renderRecycleBinRowsOnly() {
             : 'Tong Sampah masih kosong. Data yang dihapus akan tampil di sini selama 15 hari.';
         tbody.innerHTML = `<tr><td colspan="5" class="py-12 text-center text-xs text-gray-400">${msg}</td></tr>`;
         mobileHost.innerHTML = `<div class="py-12 px-4 text-center text-xs text-gray-400">${msg}</div>`;
+        if (typeof refreshBulkSelectForTable === 'function') {
+            refreshBulkSelectForTable(document.getElementById('table-recycle-bin'));
+        }
         return;
     }
 
@@ -727,7 +821,7 @@ function renderRecycleBinRowsOnly() {
         const daysLeft = isNaN(expMs) ? 15 : Math.ceil((expMs - Date.now()) / (24 * 60 * 60 * 1000));
         const remCls = daysLeft <= 3 ? 'text-red-600 font-bold' : (daysLeft <= 7 ? 'text-amber-600 font-semibold' : 'text-gray-600 font-medium');
         return `
-            <tr class="hover:bg-gray-50/70 transition-colors">
+            <tr data-row-id="${escapeHtml(item.id)}" class="hover:bg-gray-50/70 transition-colors">
                 <td class="px-4 py-2.5">
                     <p class="text-xs font-bold text-gray-900">${escapeHtml(item.title)}</p>
                     <p class="text-[10.5px] text-gray-500 mt-0.5">${escapeHtml(item.subtitle || '-')}</p>
@@ -746,21 +840,19 @@ function renderRecycleBinRowsOnly() {
                     <span class="text-[11px] font-mono ${remCls}">${escapeHtml(remText)}</span>
                 </td>
                 <td class="px-4 py-2.5 text-right whitespace-nowrap">
-                    <div class="inline-flex items-center gap-1.5">
-                        <button type="button" onclick="restoreRecycleBinItem('${idSafe}')"
-                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold transition-colors cursor-pointer">
-                            <i class="fa-solid fa-rotate-left text-[9.5px]"></i>
-                            <span>Pulihkan</span>
-                        </button>
-                        <button type="button" onclick="confirmPermanentDeleteRecycleItem('${idSafe}')" title="Hapus Permanen"
-                            class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-red-200 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white transition-colors cursor-pointer">
-                            <i class="fa-solid fa-trash-can text-[10.5px]"></i>
-                        </button>
-                    </div>
+                    <button type="button" onclick="restoreRecycleBinItem('${idSafe}')"
+                        class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold transition-colors cursor-pointer">
+                        <i class="fa-solid fa-rotate-left text-[9.5px]"></i>
+                        <span>Pulihkan</span>
+                    </button>
                 </td>
             </tr>
         `;
     }).join('');
+
+    if (typeof refreshBulkSelectForTable === 'function') {
+        refreshBulkSelectForTable(document.getElementById('table-recycle-bin'));
+    }
 
     mobileHost.innerHTML = filtered.map(item => {
         const meta = getRecycleSourceMeta(item.source_type);
@@ -784,11 +876,6 @@ function renderRecycleBinRowsOnly() {
                         class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-semibold cursor-pointer">
                         <i class="fa-solid fa-rotate-left text-[9.5px]"></i>
                         <span>Pulihkan</span>
-                    </button>
-                    <button type="button" onclick="confirmPermanentDeleteRecycleItem('${idSafe}')"
-                        class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 text-[10.5px] font-semibold cursor-pointer">
-                        <i class="fa-solid fa-trash-can text-[9.5px]"></i>
-                        <span>Hapus</span>
                     </button>
                 </div>
             </div>
@@ -843,7 +930,7 @@ function renderRecycleBinSection() {
             <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
                 <div id="recycle-bin-mobile-list" class="md:hidden"></div>
                 <div class="hidden md:block overflow-x-auto">
-                    <table data-no-bulk-select="1" class="w-full text-left border-collapse">
+                    <table id="table-recycle-bin" class="w-full text-left border-collapse">
                         <thead>
                             <tr class="bg-gray-50 border-b border-gray-200 text-[10.5px] font-bold uppercase tracking-wider text-gray-500">
                                 <th class="px-4 py-2.5">Data Terhapus</th>
