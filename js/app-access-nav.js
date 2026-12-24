@@ -138,8 +138,23 @@ function getManpowerTeamInfo() {
         ? normalizeJabatanCanonicalKey(jabatan)
         : jabatan.toLowerCase();
 
+    const attachActiveRosterSubTab = (info) => {
+        if (!nrp || typeof rosterState === 'undefined' || !Array.isArray(rosterState)) return info;
+        const nrpLow = nrp.toLowerCase();
+        const ownRos = rosterState.find(r => String(r?.nrp || '').trim().toLowerCase() === nrpLow);
+        if (!ownRos || !ownRos.jabatan || typeof getRosterSubMenuKeyForJabatan !== 'function') return info;
+        const rosSub = getRosterSubMenuKeyForJabatan(ownRos.jabatan);
+        if (!rosSub || rosSub === 'all') return info;
+        const tabs = Array.isArray(info.allowedRosterSubTabs) ? [...info.allowedRosterSubTabs] : [];
+        if (!tabs.includes(rosSub)) {
+            tabs.push(rosSub);
+            return { ...info, allowedRosterSubTabs: tabs, defaultRosterSubTab: rosSub };
+        }
+        return info;
+    };
+
     if (canon === 'driver_elf' || canon === 'driver_truck') {
-        return {
+        return attachActiveRosterSubTab({
             isManpower: true,
             viewOnly: true,
             team: 'driver',
@@ -152,14 +167,14 @@ function getManpowerTeamInfo() {
             defaultRosterSubTab: 'driver-elf',
             allowedDailyFormats: ['driver'],
             defaultDailyFormat: 'driver'
-        };
+        });
     }
 
     if (canon === 'operator_lt_wt' || canon === 'oilman' || canon === 'washingman') {
         const defaultRosterSubTab = canon === 'oilman'
             ? 'oilman'
             : (canon === 'washingman' ? 'washingman' : 'operator-lt-wt');
-        return {
+        return attachActiveRosterSubTab({
             isManpower: true,
             viewOnly: true,
             team: 'ltwt',
@@ -172,7 +187,7 @@ function getManpowerTeamInfo() {
             defaultRosterSubTab,
             allowedDailyFormats: ['ltwt'],
             defaultDailyFormat: 'ltwt'
-        };
+        });
     }
 
     const liftingSubTabs = ['operator-crane', 'operator-telehandler', 'operator-forklift', 'rigger-lowboy'];
@@ -191,7 +206,7 @@ function getManpowerTeamInfo() {
         rigger_helper_lowboy: 'rigger-lowboy'
     };
 
-    return {
+    return attachActiveRosterSubTab({
         isManpower: true,
         viewOnly: true,
         team: 'lifting',
@@ -204,7 +219,7 @@ function getManpowerTeamInfo() {
         defaultRosterSubTab: liftingDefaultMap[canon] || 'operator-crane',
         allowedDailyFormats: ['lifting'],
         defaultDailyFormat: 'lifting'
-    };
+    });
 }
 
 function isRealAdminLoggedIn() {

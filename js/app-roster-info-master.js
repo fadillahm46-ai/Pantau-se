@@ -999,7 +999,8 @@ function getFilteredRosterRows() {
     return scopedRows.filter(r => {
         const linkedMp = typeof findManpowerForRosterRow === 'function' ? findManpowerForRosterRow(r) : null;
         const domisiliTxt = linkedMp?.domisili || r.domisili || '';
-        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''} ${domisiliTxt}`.toLowerCase().includes(query);
+        const mpJabatanTxt = linkedMp?.jabatan || '';
+        return `${r.nrp} ${r.nama} ${r.jabatan} ${mpJabatanTxt} ${r.unit} ${r.lokasi || ''} ${domisiliTxt}`.toLowerCase().includes(query);
     });
 }
 
@@ -2597,6 +2598,86 @@ function isSpareCompatibleWithVacantUnit(spareRow, unitObj, scopeKey) {
     return true;
 }
 
+const ROSTER_TIA_CLUSTER_CATEGORIES = new Set(['operator-lt-wt', 'oilman', 'washingman']);
+const ROSTER_CLUSTER_RANK_MAP = { SELATAN: 0, TENGAH: 1, UTARA: 2, OTHER: 3 };
+const ROSTER_UNIT_CLUSTER_FALLBACK = {
+    SELATAN: new Set(['LT2622', 'LT2535', 'LT2530', 'WT2623', 'WT2636', 'WT2620', 'PS']),
+    TENGAH: new Set(['LT2514', 'LT2518', 'LT52506', 'WT2645', 'WT2520', 'PT', 'PR']),
+    UTARA: new Set(['LT2515', 'LT2510', 'LT2525', 'LT2541', 'WT2640', 'WT52534', 'PU', 'HU'])
+};
+
+function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = []) {
+    const parseClusterText = (txt) => {
+        const up = String(txt || '').toUpperCase();
+        if (!up) return '';
+        if (/SELATAN|SELTAN/.test(up)) return 'SELATAN';
+        if (/TENGAH/.test(up)) return 'TENGAH';
+        if (/UTARA/.test(up)) return 'UTARA';
+        return '';
+    };
+
+    const cleanKey = String(uKey || canonicalizeRosterUnitKey(unitObj?.no_unit || '') || '').trim().toUpperCase();
+    if (!cleanKey) return { cluster: 'OTHER', rank: ROSTER_CLUSTER_RANK_MAP.OTHER };
+
+    // 1. Cek kolom lokasi baris batangan unit pada catRows lalu monthRoster
+    const scanSources = [catRows, monthRoster];
+    for (const src of scanSources) {
+        if (!Array.isArray(src)) continue;
+        for (const r of src) {
+            if (!r || isExplicitRosterSpareUnit(r.unit)) continue;
+            const rk = canonicalizeRosterUnitKey(r.unit);
+            if (rk !== cleanKey) continue;
+            const hit = parseClusterText(r.lokasi);
+            if (hit) return { cluster: hit, rank: ROSTER_CLUSTER_RANK_MAP[hit] };
+        }
+    }
+
+    // 2. Cek DEFAULT_LTWT_ZONES
+    if (typeof DEFAULT_LTWT_ZONES !== 'undefined' && Array.isArray(DEFAULT_LTWT_ZONES)) {
+        for (const zone of DEFAULT_LTWT_ZONES) {
+            const zKey = String(zone?.key || '').trim().toUpperCase();
+            if (zKey !== 'SELATAN' && zKey !== 'TENGAH' && zKey !== 'UTARA') continue;
+            const found = (zone.units || []).some(u => canonicalizeRosterUnitKey(u?.code || '') === cleanKey);
+            if (found) return { cluster: zKey, rank: ROSTER_CLUSTER_RANK_MAP[zKey] };
+        }
+    }
+
+    // 3. Cek fallback daftar unit & bay area bawaan
+    for (const clusterName of ['SELATAN', 'TENGAH', 'UTARA']) {
+        if (ROSTER_UNIT_CLUSTER_FALLBACK[clusterName].has(cleanKey)) {
+            return { cluster: clusterName, rank: ROSTER_CLUSTER_RANK_MAP[clusterName] };
+        }
+    }
+
+    // 4. Cek deskripsi area unit bila menyebut nama kluster
+    const descHit = parseClusterText(unitObj?.model_tipe || unitObj?.area || '');
+    if (descHit) return { cluster: descHit, rank: ROSTER_CLUSTER_RANK_MAP[descHit] };
+
+    return { cluster: 'OTHER', rank: ROSTER_CLUSTER_RANK_MAP.OTHER };
+}
+
+function getSparePermitTiaRank(spareRow, catKey = '') {
+    if (!spareRow) return 2;
+    const mp = typeof findManpowerForRosterRow === 'function'
+        ? findManpowerForRosterRow(spareRow)
+        : (Array.isArray(manpowerState)
+            ? manpowerState.find(m => String(m?.nrp || '').trim().toLowerCase() === String(spareRow.nrp || '').trim().toLowerCase())
+            : null);
+    if (!mp) return 2;
+
+    let badge = '';
+    if (typeof getManpowerTiaBadgeType === 'function') {
+        badge = String(getManpowerTiaBadgeType(mp, spareRow.jabatan || '') || '').trim().toUpperCase();
+    } else if (mp.docs && typeof isActivePermitTiaDate === 'function' && isActivePermitTiaDate(mp.docs.PERMIT_TIA)) {
+        badge = String(mp.docs.PERMIT_TIA_JENIS || mp.docs.tia_jenis || 'TIA').trim().toUpperCase();
+    }
+
+    if (!badge) return 2; // Non-TIA / expired
+    if (badge === 'TIA') return 0; // Prioritas tertinggi: Permit TIA reguler (bukan TIA ELF)
+    if (badge.includes('ELF')) return 1; // Prioritas kedua bila tidak ada TIA reguler
+    return 0;
+}
+
 function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMonth, subMenuKey, touchedRows) {
     const emptyRes = { totalFilledSlots: 0, filledUnitCount: 0, touchedSpareCount: 0 };
     if (!Array.isArray(touchedRows) || touchedRows.length === 0) return emptyRes;
@@ -2626,7 +2707,26 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
         const scopedUnits = getScopedUnitsForRosterSubMenu(catKey, catRows);
         if (!Array.isArray(scopedUnits) || scopedUnits.length === 0) return;
 
-        // Prioritaskan unit yang memiliki operator batangan (yang kemungkinan sedang OFF/cuti)
+        const useTiaClusterPriority = ROSTER_TIA_CLUSTER_CATEGORIES.has(catKey);
+        const unitClusterByKey = new Map();
+        if (useTiaClusterPriority) {
+            scopedUnits.forEach(u => {
+                const uk = canonicalizeRosterUnitKey(u.no_unit, catKey);
+                if (uk) unitClusterByKey.set(uk, resolveLtWtUnitCluster(u, uk, catRows, monthRoster));
+            });
+        }
+
+        const spareTiaRankById = new Map();
+        if (useTiaClusterPriority) {
+            catRows.forEach(r => {
+                if (touchedRowsSet.has(r.id) && isExplicitRosterSpareUnit(r.unit)) {
+                    spareTiaRankById.set(r.id, getSparePermitTiaRank(r, catKey));
+                }
+            });
+        }
+
+        // Prioritaskan unit yang memiliki operator batangan (yang kemungkinan sedang OFF/cuti),
+        // dan untuk LTWT/Oilman/Washingman urutkan kluster Selatan -> Tengah -> Utara
         const batanganUnitKeys = new Set();
         catRows.forEach(r => {
             if (!isExplicitRosterSpareUnit(r.unit)) {
@@ -2635,8 +2735,16 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
             }
         });
         const orderedUnits = [...scopedUnits].sort((a, b) => {
-            const aHas = batanganUnitKeys.has(canonicalizeRosterUnitKey(a.no_unit, catKey)) ? 0 : 1;
-            const bHas = batanganUnitKeys.has(canonicalizeRosterUnitKey(b.no_unit, catKey)) ? 0 : 1;
+            const keyA = canonicalizeRosterUnitKey(a.no_unit, catKey);
+            const keyB = canonicalizeRosterUnitKey(b.no_unit, catKey);
+            const aHas = batanganUnitKeys.has(keyA) ? 0 : 1;
+            const bHas = batanganUnitKeys.has(keyB) ? 0 : 1;
+            if (useTiaClusterPriority) {
+                const rankA = unitClusterByKey.get(keyA)?.rank ?? ROSTER_CLUSTER_RANK_MAP.OTHER;
+                const rankB = unitClusterByKey.get(keyB)?.rank ?? ROSTER_CLUSTER_RANK_MAP.OTHER;
+                // Selatan selalu diprioritaskan penuh lebih dulu sebelum Tengah & Utara
+                if (rankA !== rankB) return rankA - rankB;
+            }
             return aHas - bHas;
         });
 
@@ -2690,6 +2798,7 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
             orderedUnits.forEach(u => {
                 const uKey = canonicalizeRosterUnitKey(u.no_unit, catKey);
                 if (!uKey) return;
+                const unitCluster = useTiaClusterPriority ? (unitClusterByKey.get(uKey)?.cluster || 'OTHER') : 'OTHER';
 
                 const skipShift2 = catKey === 'operator-exca-dozer'
                     || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
@@ -2707,6 +2816,15 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                         if (candidates.length === 0) break;
 
                         candidates.sort((a, b) => {
+                            if (useTiaClusterPriority) {
+                                const tiaA = spareTiaRankById.get(a.id) ?? 2;
+                                const tiaB = spareTiaRankById.get(b.id) ?? 2;
+                                if (unitCluster === 'SELATAN') {
+                                    // Kluster Selatan: utamakan TIA reguler (0) -> TIA ELF (1) -> Non-TIA (2)
+                                    if (tiaA !== tiaB) return tiaA - tiaB;
+                                }
+                            }
+
                             const lastA = lastAssignedByRowId.get(a.id);
                             const lastB = lastAssignedByRowId.get(b.id);
                             const contA = (lastA && lastA.day === d - 1 && lastA.shiftNum === shiftNum && lastA.uKey === uKey) ? 0 : 1;
@@ -2716,6 +2834,13 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                             const loadA = assignCountByRowId.get(a.id) || 0;
                             const loadB = assignCountByRowId.get(b.id) || 0;
                             if (loadA !== loadB) return loadA - loadB;
+
+                            if (useTiaClusterPriority && unitCluster !== 'SELATAN') {
+                                // Di luar Selatan, jika beban sama sedikit dahulukan Non-TIA agar TIA terjaga untuk Selatan
+                                const tiaA = spareTiaRankById.get(a.id) ?? 2;
+                                const tiaB = spareTiaRankById.get(b.id) ?? 2;
+                                if (tiaA !== tiaB) return tiaB - tiaA;
+                            }
 
                             return (rowIndexMap.get(a.id) || 0) - (rowIndexMap.get(b.id) || 0);
                         });
@@ -3074,6 +3199,7 @@ function ensureRosterAutoGenModalDom() {
                     <p id="roster-autogen-info-line1">-</p>
                     <p>&bull; Pola otomatis: <strong>6 hari DWS + 7 hari NWS</strong> atau <strong>7 hari DWS + 6 hari NWS</strong> + OFF agar tidak terjadi double setting batangan.</p>
                     <p>&bull; Otomatis isi unit kosong: <strong>SPARE / STB</strong> yang masuk shift akan mengisi kekosongan unit akibat OFF, Cuti, atau Induksi.</p>
+                    <p>&bull; Prioritas Permit TIA (LT &amp; WT, Oilman, Washingman): SPARE ber-Permit <strong>TIA</strong> (bukan TIA ELF) diprioritaskan ke <strong>Kluster Selatan</strong>, lalu sisanya ke Tengah &amp; Utara.</p>
                 </div>
 
                 <div class="rounded-xl border border-gray-200 bg-white p-3.5 space-y-3">
@@ -3686,10 +3812,15 @@ function renderRosterTable() {
             ? findManpowerForRosterRow(r)
             : (Array.isArray(manpowerState) ? manpowerState.find(m => String(m.nrp || '').trim() === String(r.nrp || '').trim()) : null);
         const syncedJabatan = String(linkedMp?.jabatan || '').trim();
-        if (syncedJabatan && syncedJabatan !== String(r.jabatan || '').trim()) {
-            r.jabatan = syncedJabatan;
-        }
-        const resolvedJabatan = syncedJabatan || String(r.jabatan || '-').trim() || '-';
+        const rosterJabatan = String(r.jabatan || '').trim();
+        // Jangan timpa r.jabatan dengan jabatan terbaru di Data Manpower agar karyawan tetap berada di roster asalnya
+        const resolvedJabatan = syncedJabatan || rosterJabatan || '-';
+        const rosterScopeKey = typeof getRosterSubMenuKeyForJabatan === 'function' ? getRosterSubMenuKeyForJabatan(rosterJabatan) : '';
+        const rosterScopeLabel = (rosterScopeKey && ROSTER_SUBMENU_CONFIG[rosterScopeKey]?.label) || rosterJabatan || '';
+        const isJabatanDiffFromRoster = Boolean(syncedJabatan && rosterJabatan && syncedJabatan.toLowerCase() !== rosterJabatan.toLowerCase());
+        const jabatanTitleText = isJabatanDiffFromRoster
+            ? `Jabatan Data Manpower: ${syncedJabatan} · Tetap di roster ${rosterScopeLabel}`
+            : 'Jabatan terkunci · menampilkan Data Manpower tanpa memindahkan roster';
         const domisiliVal = String(linkedMp?.domisili || r.domisili || '').trim();
         const domisiliBadgeHtml = (domisiliVal && domisiliVal !== '-')
             ? `<span class="domisili-badge-gray inline-flex items-center px-1.5 py-0.5 rounded bg-gray-500 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none" title="Domisili: ${escapeHtml(domisiliVal)}">${escapeHtml(domisiliVal)}</span>`
@@ -3760,8 +3891,8 @@ function renderRosterTable() {
                     >${tiaBadgeHtml}
                </div>`;
 
-        // Kolom JABATAN terkunci: otomatis menyesuaikan Master Data Manpower
-        const jabatanCellHtml = `<span title="Jabatan terkunci · otomatis menyesuaikan Data Manpower" class="text-left text-[10px] text-gray-700 truncate max-w-full block select-none">${escapeHtml(resolvedJabatan)}</span>`;
+        // Kolom JABATAN terkunci: menampilkan jabatan Data Manpower tanpa memindahkan kategori roster
+        const jabatanCellHtml = `<span title="${escapeHtml(jabatanTitleText)}" class="text-left text-[10px] text-gray-700 truncate max-w-full block select-none">${escapeHtml(resolvedJabatan)}</span>`;
 
         const offCellHtml = isViewOnlyUser
             ? `<span class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'}">${escapeHtml(offDisplay)}</span>`
@@ -4866,7 +4997,11 @@ function commitRosterPersonEdit(rowId, mpId) {
     const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama;
     row.nrp = mp.nrp;
     row.nama = cleanNama;
-    row.jabatan = mp.jabatan;
+    // Pertahankan kategori roster baris agar tidak otomatis berpindah tab saat ganti personil
+    const curRowJabatan = String(row.jabatan || '').trim();
+    if (!curRowJabatan || curRowJabatan === '-') {
+        row.jabatan = mp.jabatan;
+    }
     if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
     renderRosterTable();
     renderManpowerTable();
@@ -6605,7 +6740,10 @@ function commitRosterNrpDirectInput(inputEl) {
 
         row.nrp = finalNrp;
         if (matchedMp) {
-            if (matchedMp.jabatan) row.jabatan = String(matchedMp.jabatan).trim();
+            const curRowJab = String(row.jabatan || '').trim();
+            if ((!curRowJab || curRowJab === '-') && matchedMp.jabatan) {
+                row.jabatan = String(matchedMp.jabatan).trim();
+            }
             if (matchedMp.domisili !== undefined) row.domisili = String(matchedMp.domisili || '').trim();
             if (!cleanNama || cleanNama === '-') {
                 row.nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(matchedMp.nama) : String(matchedMp.nama || '').trim();
@@ -6800,7 +6938,7 @@ function commitRosterNamaDirectInput(inputEl) {
     const beforeA = {
         nrp: String(rowA.nrp || '').trim(),
         nama: cleanNamaA,
-        jabatan: String(mpA?.jabatan || rowA.jabatan || '-').trim() || '-',
+        jabatan: String(rowA.jabatan || mpA?.jabatan || '-').trim() || '-',
         domisili: String(mpA?.domisili || rowA.domisili || '').trim()
     };
 
@@ -6821,7 +6959,7 @@ function commitRosterNamaDirectInput(inputEl) {
             const beforeB = {
                 nrp: String(rowB.nrp || '').trim(),
                 nama: cleanNamaB,
-                jabatan: String(mpB?.jabatan || rowB.jabatan || '-').trim() || '-',
+                jabatan: String(rowB.jabatan || mpB?.jabatan || '-').trim() || '-',
                 domisili: String(mpB?.domisili || rowB.domisili || '').trim()
             };
             const { ymKey } = getRosterActiveMonthYear();
@@ -6927,10 +7065,11 @@ function commitRosterNamaDirectInput(inputEl) {
             return true;
         }
 
+        const keepJabatanForReplace = (beforeA.jabatan && beforeA.jabatan !== '-') ? beforeA.jabatan : target.jabatan;
         const after = {
             nrp: target.nrp,
             nama: target.nama,
-            jabatan: target.jabatan,
+            jabatan: keepJabatanForReplace,
             domisili: target.domisili
         };
         const executeReplace = () => {
@@ -8276,10 +8415,18 @@ function handleAddRosterRowSubmit(event) {
 
     const existing = rosterState.find(r => String(r.nrp) === String(mp.nrp));
     const offLabel = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(normalizedOff) : normalizedOff;
+    const assignedRosterJabatan = (activeRosterSubMenu !== 'all' && ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.defaultJabatan)
+        ? ROSTER_SUBMENU_CONFIG[activeRosterSubMenu].defaultJabatan
+        : mp.jabatan;
     if (existing) {
         existing.unit = unitVal;
         existing.lokasi = lokasiVal !== '-' ? lokasiVal : (existing.lokasi || '-');
-        existing.jabatan = mp.jabatan;
+        // Hormati tab roster yang sedang dipilih; pada tab 'all' pertahankan roster asal baris
+        if (activeRosterSubMenu !== 'all') {
+            existing.jabatan = assignedRosterJabatan;
+        } else if (!String(existing.jabatan || '').trim() || String(existing.jabatan || '').trim() === '-') {
+            existing.jabatan = mp.jabatan;
+        }
         existing.offDay = normalizedOff;
         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
         existing.scheduleByMonth[ymKey] = monthSched;
@@ -8290,7 +8437,7 @@ function handleAddRosterRowSubmit(event) {
             id: nextId,
             nrp: mp.nrp,
             nama: typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama,
-            jabatan: mp.jabatan,
+            jabatan: assignedRosterJabatan,
             unit: unitVal,
             lokasi: lokasiVal,
             offDay: normalizedOff,
