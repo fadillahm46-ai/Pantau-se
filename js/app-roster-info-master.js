@@ -4439,6 +4439,10 @@ function renderRosterTable() {
         syncRosterMonthYearControlsForUser('roster-filter-month', 'roster-filter-year', { notifyOnClamp: true });
     }
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
+    const periodHeadingEl = document.getElementById('roster-all-period-text');
+    if (periodHeadingEl) {
+        periodHeadingEl.textContent = `${(MONTH_NAMES_ID[monthIdx] || '').toUpperCase()} ${year}`.trim();
+    }
     ensureRosterDayFilterSelect(daysInMonth, monthIdx, year);
     const days = getRosterVisibleDays(daysInMonth);
 
