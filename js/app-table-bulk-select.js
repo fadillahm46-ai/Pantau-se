@@ -245,8 +245,14 @@ function getBulkDeleteLabel(tbodyId) {
     return labels[tbodyId] || 'baris data';
 }
 
-function executeBulkDeleteForTable(tableEl, selectedKeys) {
+async function executeBulkDeleteForTable(tableEl, selectedKeys) {
     const tbodyId = getBulkTbodyId(tableEl);
+    const activeRole = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '';
+    const isAdminOnlyTable = tbodyId === 'manpower-table-body' || tbodyId === 'recycle-bin-tbody' || tbodyId.startsWith('master-');
+    if (isAdminOnlyTable && activeRole !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: hanya Admin yang dapat menghapus data ini.', 'warning');
+        return;
+    }
     const keySet = new Set(selectedKeys.map(String));
     const numSet = new Set(selectedKeys.map(k => Number(k)).filter(n => !isNaN(n)));
     let deletedCount = 0;
@@ -704,9 +710,10 @@ function executeBulkDeleteForTable(tableEl, selectedKeys) {
         }
         case 'recycle-bin-tbody': {
             if (typeof bulkDeleteRecycleBinItemsPermanently === 'function') {
-                bulkDeleteRecycleBinItemsPermanently(Array.from(keySet));
+                deletedCount = await bulkDeleteRecycleBinItemsPermanently(Array.from(keySet));
+            } else {
+                deletedCount = keySet.size;
             }
-            deletedCount = keySet.size;
             break;
         }
         default: {
@@ -737,7 +744,8 @@ function updateBulkActionBarUi(tableEl) {
     }
 
     const allKeys = getAllSelectableKeysForTable(tableEl);
-    const canSelectAllFiltered = allKeys.length > count && allKeys.length > TABLE_PAGE_SIZE;
+    const visibleCount = typeof getVisibleRowCheckboxes === 'function' ? getVisibleRowCheckboxes(tableEl).length : TABLE_PAGE_SIZE;
+    const canSelectAllFiltered = allKeys.length > count && allKeys.length > visibleCount;
     const selectAllBtnHtml = canSelectAllFiltered
         ? `<button type="button" data-bulk-select-all-filtered="1" class="text-[11px] font-semibold text-teal-700 hover:underline ml-1">Pilih semua ${allKeys.length.toLocaleString('id-ID')} data</button>`
         : '';
@@ -1125,9 +1133,13 @@ function shouldExcludeTableFromBulkSelect(tableEl) {
 
 function refreshBulkSelectForTable(tableEl) {
     if (!tableEl) return;
+    const tbodyId = getBulkTbodyId(tableEl);
+    const activeRole = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '';
+    const isAdminOnlyTable = tbodyId === 'manpower-table-body' || tbodyId === 'recycle-bin-tbody' || tbodyId.startsWith('master-');
     if (shouldExcludeTableFromBulkSelect(tableEl)
         || (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser())
-        || (typeof isSrjAdminRole === 'function' && isSrjAdminRole())) {
+        || (typeof isSrjAdminRole === 'function' && isSrjAdminRole())
+        || (isAdminOnlyTable && activeRole !== 'admin')) {
         stripBulkSelectFromTable(tableEl);
         return;
     }

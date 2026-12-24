@@ -508,11 +508,13 @@ function mapSupabaseToManpower(r) {
     const cleanNama = typeof stripLegacyTiaSuffix === 'function'
         ? stripLegacyTiaSuffix(r.nama)
         : String(r.nama || '');
+    const hasRealPwd = Object.prototype.hasOwnProperty.call(r, 'password') && r.password !== undefined && r.password !== null && String(r.password).trim() !== '';
     return {
         id: Number(r.id), nrp: String(r.nrp || ''), nama: cleanNama,
         jabatan: String(r.jabatan || ''), perusahaan: String(r.perusahaan || 'PPA'),
         domisili: String(r.domisili || 'Mess'), kontak: String(r.kontak || ''),
-        email: String(r.email || ''), password: String(r.password || r.nrp || ''),
+        email: String(r.email || ''), password: hasRealPwd ? String(r.password) : String(r.nrp || ''),
+        _hasRealPassword: hasRealPwd,
         bapak_asuh: String(r.bapak_asuh || ''),
         mcu_awal: r.mcu_awal || '', mcu_ulang: r.mcu_ulang || '',
         atr: Number(r.atr ?? 100),
@@ -1122,7 +1124,8 @@ function mapManpowerRowToSupabase(m) {
     const cleanNama = typeof stripLegacyTiaSuffix === 'function'
         ? stripLegacyTiaSuffix(m.nama)
         : String(m.nama || '').trim();
-    return {
+    const canIncludePassword = getActiveRoleTypeForSync() === 'admin' && Boolean(m._hasRealPassword || m._passwordEdited || !m.id || Number(m.id) >= 1e12);
+    const out = {
         nrp: String(m.nrp || '').trim(),
         nama: cleanNama,
         jabatan: m.jabatan || '',
@@ -1130,7 +1133,6 @@ function mapManpowerRowToSupabase(m) {
         domisili: m.domisili || 'Mess',
         kontak: m.kontak || '',
         email: m.email || '',
-        password: m.password || m.nrp || '',
         bapak_asuh: m.bapak_asuh || '',
         mcu_awal: m.mcu_awal || null,
         mcu_ulang: effectiveMcu || null,
@@ -1138,6 +1140,10 @@ function mapManpowerRowToSupabase(m) {
         docs: docsCopy,
         media_links: sanitizeMediaLinksMap(m.media_links || {})
     };
+    if (canIncludePassword) {
+        out.password = m.password || m.nrp || '';
+    }
+    return out;
 }
 
 async function pushRosterPicToSupabase(entries = null) {
@@ -1538,7 +1544,7 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
     }
 }
 
-async function pushRosterRowsToSupabase(rows = null) {
+async function pushRosterRowsToSupabase(rows = null, options = {}) {
     if (!isSupabaseConfigured()) return null;
     let bulkMarked = false;
     try {
@@ -1552,11 +1558,12 @@ async function pushRosterRowsToSupabase(rows = null) {
             markLocalBulkWriteActive('roster_bulanan', true);
             bulkMarked = true;
         }
+        const upsertOpts = { returnData: false, ...(options && options.keepalive ? { keepalive: true } : {}) };
         // Chunk per 100 baris agar payload hemat & tidak timeout
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
             try {
-                await supabaseUpsert('roster_bulanan', batch, 'nrp', { returnData: false });
+                await supabaseUpsert('roster_bulanan', batch, 'nrp', upsertOpts);
             } catch (upsertErr) {
                 const msg = String(upsertErr?.message || '');
                 if (_pantauRosterLokasiSupported && (msg.includes('lokasi') || msg.includes('PGRST204') || msg.includes('42703'))) {
@@ -3153,10 +3160,13 @@ function advanceWatermarkFromRows(table, rows) {
 function stripTransientFromArray(arr, type) {
     if (!Array.isArray(arr)) return [];
     if (type === 'manpower') {
-        return arr.map((m) => ({
-            ...m,
-            media_links: sanitizeMediaLinksMap(m.media_links || {})
-        }));
+        return arr.map((m) => {
+            const copy = { ...m, media_links: sanitizeMediaLinksMap(m.media_links || {}) };
+            delete copy.password;
+            delete copy._hasRealPassword;
+            delete copy._passwordEdited;
+            return copy;
+        });
     }
     if (type === 'punishment') {
         return arr.map((p) => {
@@ -3312,10 +3322,7 @@ function applySnapshotToClientState(snap, { allowOverwriteCore = true } = {}) {
 
     // Hydrate grup lazy dari IndexedDB bila masih kosong di memori
     let lazyHydrated = false;
-    if (typeof absensiRecordsState !== 'undefined' && Array.isArray(snap.absensiRecordsState) && snap.absensiRecordsState.length && !Object.keys(absensiRecordsState || {}).length) {
-        absensiRecordsState = snap.absensiRecordsState;
-        lazyHydrated = true;
-    } else if (typeof absensiRecordsState !== 'undefined' && snap.absensiRecordsState && typeof snap.absensiRecordsState === 'object' && !Array.isArray(snap.absensiRecordsState) && Object.keys(snap.absensiRecordsState).length && !Object.keys(absensiRecordsState || {}).length) {
+    if (typeof absensiRecordsState !== 'undefined' && snap.absensiRecordsState && typeof snap.absensiRecordsState === 'object' && !Array.isArray(snap.absensiRecordsState) && Object.keys(snap.absensiRecordsState).length && !Object.keys(absensiRecordsState || {}).length) {
         Object.assign(absensiRecordsState, snap.absensiRecordsState);
         lazyHydrated = true;
     }
@@ -3331,8 +3338,8 @@ function applySnapshotToClientState(snap, { allowOverwriteCore = true } = {}) {
         punishmentHistoryState = snap.punishmentHistoryState;
         lazyHydrated = true;
     }
-    if (typeof hmUaRecordsState !== 'undefined' && Array.isArray(snap.hmUaRecordsState) && snap.hmUaRecordsState.length && !hmUaRecordsState.length) {
-        hmUaRecordsState = snap.hmUaRecordsState;
+    if (typeof hmUaRecordsState !== 'undefined' && snap.hmUaRecordsState && typeof snap.hmUaRecordsState === 'object' && !Array.isArray(snap.hmUaRecordsState) && Object.keys(snap.hmUaRecordsState).length && !Object.keys(hmUaRecordsState || {}).length) {
+        Object.assign(hmUaRecordsState, snap.hmUaRecordsState);
         lazyHydrated = true;
     }
     if (typeof uaWeeklyUploadState !== 'undefined' && snap.uaWeeklyUploadState && typeof snap.uaWeeklyUploadState === 'object' && Object.keys(snap.uaWeeklyUploadState).length && !Object.keys(uaWeeklyUploadState || {}).length) {
@@ -3683,6 +3690,9 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             }
             return rows.length > 0;
         case 'absensi_harian':
+            if (!isDelta && typeof absensiRecordsState === 'object' && absensiRecordsState) {
+                Object.keys(absensiRecordsState).forEach(k => delete absensiRecordsState[k]);
+            }
             rows.forEach((r) => {
                 if (!r.record_key) return;
                 absensiRecordsState[r.record_key] = {
@@ -3690,8 +3700,11 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     shift: r.shift || '-', cekin: r.cekin || '', status: r.status || '-', note: r.note || ''
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'atr_weekly':
+            if (!isDelta && typeof atrWeeklyState === 'object' && atrWeeklyState) {
+                Object.keys(atrWeeklyState).forEach(k => delete atrWeeklyState[k]);
+            }
             rows.forEach((r) => {
                 if (!r.record_key) return;
                 atrWeeklyState[r.record_key] = {
@@ -3700,8 +3713,11 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     periode: r.periode || ''
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'atr_monthly':
+            if (!isDelta && typeof atrMonthlyState === 'object' && atrMonthlyState) {
+                Object.keys(atrMonthlyState).forEach(k => delete atrMonthlyState[k]);
+            }
             rows.forEach((r) => {
                 if (!r.record_key) return;
                 atrMonthlyState[r.record_key] = {
@@ -3709,7 +3725,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     s: Number(r.s ?? 0), i: Number(r.i ?? 0), a: Number(r.a ?? 0)
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'atr_punishment_history':
             if (rows.length || !isDelta) {
                 const mapped = rows.map(mapSupabaseToPunishment);
@@ -3718,6 +3734,9 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             }
             return true;
         case 'kpi_pengawas':
+            if (!isDelta && typeof kpiPengawasStore === 'object' && kpiPengawasStore) {
+                Object.keys(kpiPengawasStore).forEach(k => delete kpiPengawasStore[k]);
+            }
             rows.forEach((r) => {
                 if (!r.record_key) return;
                 kpiPengawasStore[r.record_key] = {
@@ -3730,13 +3749,16 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     updatedAt: r.updated_at_label || ''
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'kpi_pengawas_board':
             if (typeof hydrateKpiPengawasBoardFromSupabase === 'function') {
                 hydrateKpiPengawasBoardFromSupabase(rows, !isDelta);
             }
             return rows.length > 0;
         case 'hm_ua_daily':
+            if (!isDelta && typeof hmUaRecordsState === 'object' && hmUaRecordsState) {
+                Object.keys(hmUaRecordsState).forEach(k => delete hmUaRecordsState[k]);
+            }
             rows.forEach((r) => {
                 if (!r.record_key) return;
                 const prev = hmUaRecordsState[r.record_key];
@@ -3802,7 +3824,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
         case 'big_crane_timeframe':
             if (rows.length || !isDelta) {
                 const mapped = rows.map((r) => ({
-                    id: r.id, no_unit: r.no_unit, user: r.user_dept || '',
+                    id: r.id, _persistedToCloud: true, no_unit: r.no_unit, user: r.user_dept || '',
                     pekerjaan: r.pekerjaan || '', lokasi: r.lokasi || '',
                     status: r.status || 'Schedule', month: Number(r.month_idx), year: Number(r.year),
                     planning: parseMaybeJson(r.planning, {}),
@@ -3934,6 +3956,9 @@ function safeRefreshAllPantauViews() {
  */
 async function syncBerandaFromSupabase({ deltaOnly = true, silent = true } = {}) {
     if (!isSupabaseConfigured()) return { ok: false, changed: false };
+    if (typeof isRoleAllowedForSyncGroup === 'function' && !isRoleAllowedForSyncGroup('beranda')) {
+        return { ok: true, changed: false };
+    }
     const inflightKey = `beranda:${deltaOnly ? 'delta' : 'full'}`;
     if (_pantauInFlightGroups.has(inflightKey)) return _pantauInFlightGroups.get(inflightKey);
 
@@ -4123,7 +4148,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
                 ? ['atr_weekly', 'atr_monthly']
                 : ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history'];
         } else if (group === 'utilitas') {
-            tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe', 'operasional_lifting'];
+            tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe'];
         } else if (group === 'operasional') {
             tables = ['operasional_lt_wt', 'operasional_lifting'];
         }
@@ -4155,6 +4180,12 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             if (tbl === 'kpi_pengawas_board') return typeof getKpiPengawasBoardMap === 'function' && Object.keys(getKpiPengawasBoardMap()).length > 0;
             if (tbl === 'kpi_pengawas') return typeof kpiPengawasStore !== 'undefined' && Object.keys(kpiPengawasStore).length > 0;
             if (tbl === 'komisioning_unit') return Array.isArray(komisioningState) && komisioningState.length > 0;
+            if (tbl === 'absensi_harian') return typeof absensiRecordsState === 'object' && absensiRecordsState !== null && Object.keys(absensiRecordsState).length > 0;
+            if (tbl === 'atr_weekly') return typeof atrWeeklyState === 'object' && atrWeeklyState !== null && Object.keys(atrWeeklyState).length > 0;
+            if (tbl === 'atr_monthly') return typeof atrMonthlyState === 'object' && atrMonthlyState !== null && Object.keys(atrMonthlyState).length > 0;
+            if (tbl === 'hm_ua_daily') return typeof hmUaRecordsState === 'object' && hmUaRecordsState !== null && Object.keys(hmUaRecordsState).length > 0;
+            if (tbl === 'ua_weekly_upload') return typeof uaWeeklyUploadState === 'object' && uaWeeklyUploadState !== null && Object.keys(uaWeeklyUploadState).length > 0;
+            if (tbl === 'ua_mtd_upload') return typeof uaMtdUploadState === 'object' && uaMtdUploadState !== null && Object.keys(uaMtdUploadState).length > 0;
             if (tbl === 'atr_punishment_history') return Array.isArray(punishmentHistoryState) && punishmentHistoryState.length > 0;
             if (tbl === 'rental_bib') return Array.isArray(rentalBibState) && rentalBibState.length > 0;
             if (tbl === 'big_crane_timeframe') return Array.isArray(bigCraneTimeframeState) && bigCraneTimeframeState.length > 0;
@@ -4171,7 +4202,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             const useDelta = Boolean(!forceFullTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
             const isManpowerNonAdmin = tbl === 'manpower' && getActiveRoleTypeForSync() !== 'admin';
             const baseQuery = isManpowerNonAdmin
-                ? TABLE_SELECT_QUERIES.manpower_public
+                ? (getActiveRoleTypeForSync() === 'srj' ? `${TABLE_SELECT_QUERIES.manpower_public}&perusahaan=ilike.*SRJ*` : TABLE_SELECT_QUERIES.manpower_public)
                 : (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
                     ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
                     : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
@@ -4240,7 +4271,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
         _pantauStaleGroups.delete(group);
         if (updated > 0 || !deltaOnly) {
             refreshViewsForGroup(group);
-            if (group === 'core') schedulePersistLocalCache();
+            if (group === 'core' || group === 'performa' || group === 'utilitas') schedulePersistLocalCache();
         }
         return { ok: true, updated };
     })();
@@ -4702,6 +4733,9 @@ function nextRtRef() {
 
 function getRealtimeWatchTables() {
     const role = getActiveRoleTypeForSync();
+    if (role === 'srj') {
+        return ['master_jabatan', 'master_perusahaan', 'manpower', 'atr_weekly', 'atr_monthly'];
+    }
     let canAccessKpi = role !== 'karyawan';
     if (!canAccessKpi && typeof getManpowerTeamInfo === 'function') {
         try {
@@ -4880,19 +4914,24 @@ async function syncForegroundCatchupFromSupabase(reason = 'resume', forceFullChe
     _pantauRtLastCatchupAt = now;
 
     const tasks = [];
-    tasks.push(syncBerandaFromSupabase({ deltaOnly: !forceFullCheck }).catch(() => { }));
+    const activeRole = getActiveRoleTypeForSync();
+    if (activeRole !== 'srj') {
+        tasks.push(syncBerandaFromSupabase({ deltaOnly: !forceFullCheck }).catch(() => { }));
+    }
     tasks.push(syncTableGroupFromSupabase('core', { deltaOnly: !forceFullCheck, forceMaster: forceFullCheck }).catch(() => { }));
-    if (forceFullCheck) {
-        if (typeof pullFormSeFromSupabase === 'function') {
-            tasks.push(pullFormSeFromSupabase(true, true).catch(() => { }));
+    if (activeRole !== 'srj') {
+        if (forceFullCheck) {
+            if (typeof pullFormSeFromSupabase === 'function') {
+                tasks.push(pullFormSeFromSupabase(true, true).catch(() => { }));
+            }
+        } else if (typeof pullFormSeDeltaFromSupabase === 'function') {
+            tasks.push(pullFormSeDeltaFromSupabase({
+                bypassCooldown: reason === 'online' || reason === 'ws_reconnect',
+                respectRealtimeCooldown: reason !== 'online' && reason !== 'ws_reconnect'
+            }).catch(() => { }));
+        } else if (typeof pullFormSeFromSupabase === 'function') {
+            tasks.push(pullFormSeFromSupabase(false, true).catch(() => { }));
         }
-    } else if (typeof pullFormSeDeltaFromSupabase === 'function') {
-        tasks.push(pullFormSeDeltaFromSupabase({
-            bypassCooldown: reason === 'online' || reason === 'ws_reconnect',
-            respectRealtimeCooldown: reason !== 'online' && reason !== 'ws_reconnect'
-        }).catch(() => { }));
-    } else if (typeof pullFormSeFromSupabase === 'function') {
-        tasks.push(pullFormSeFromSupabase(false, true).catch(() => { }));
     }
 
     // Hanya sinkronkan grup dari halaman yang SEDANG DILIHAT; grup lain yang pernah dibuka cukup ditandai stale
@@ -5386,6 +5425,15 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     }
 
     if (table === 'atr_weekly' || table === 'atr_monthly') {
+        if (cleanOp === 'DELETE') {
+            const delKey = record?.record_key || oldRecord?.record_key;
+            if (delKey) {
+                if (table === 'atr_weekly' && typeof atrWeeklyState === 'object') delete atrWeeklyState[delKey];
+                if (table === 'atr_monthly' && typeof atrMonthlyState === 'object') delete atrMonthlyState[delKey];
+                scheduleRealtimeViewRefresh('performa');
+            }
+            return;
+        }
         if (cleanOp === 'REFRESH') {
             scheduleRealtimeTablePull(table, true);
             return;
@@ -5400,6 +5448,16 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     }
 
     if (table === 'hm_ua_daily' || table === 'ua_weekly_upload' || table === 'ua_mtd_upload') {
+        if (cleanOp === 'DELETE') {
+            const delKey = record?.record_key || oldRecord?.record_key;
+            if (delKey) {
+                if (table === 'hm_ua_daily' && typeof hmUaRecordsState === 'object') delete hmUaRecordsState[delKey];
+                if (table === 'ua_weekly_upload' && typeof uaWeeklyUploadState === 'object') delete uaWeeklyUploadState[delKey];
+                if (table === 'ua_mtd_upload' && typeof uaMtdUploadState === 'object') delete uaMtdUploadState[delKey];
+                scheduleRealtimeViewRefresh('utilitas');
+            }
+            return;
+        }
         if (cleanOp === 'REFRESH') {
             scheduleRealtimeTablePull(table, true);
             return;
@@ -5486,6 +5544,7 @@ function joinRealtimeDbTopic() {
 }
 
 function joinRealtimeFormSeDbTopic() {
+    if (getActiveRoleTypeForSync() === 'srj') return false;
     if (!_pantauRtSocket || _pantauRtSocket.readyState !== WebSocket.OPEN) return false;
     const cfg = getPantauSeConfig();
     const pgChanges = [

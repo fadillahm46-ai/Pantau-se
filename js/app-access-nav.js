@@ -1247,7 +1247,9 @@ function renderGlobalSearchResults() {
     );
 
     // 2. Cari Karyawan di Masing-Masing Menu
-    const mpList = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [];
+    const mpList = typeof getScopedManpowerList === 'function'
+        ? getScopedManpowerList((typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : [])
+        : ((typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState : []);
     const matchedEmployees = mpList.filter(mp =>
         typeof matchesManpowerSearchQuery === 'function'
             ? matchesManpowerSearchQuery(mp, rawQuery)

@@ -1973,6 +1973,7 @@ function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr
         }
         window.rosterFilteredIds = getFilteredRosterRows().map(r => String(r.id));
         syncRosterTbodyRowMetaAfterReorder();
+        rebuildRosterGridCellIndex();
         clearRosterGridSelection(false);
 
         sourceTr.classList.remove('roster-row-just-moved');
@@ -2566,6 +2567,7 @@ function resolveRosterCodeForUnitAndShift(unitNo, shiftNum, jabatan = '', scopeK
             ? resolveRosterCodeTargetUnit(clean, jabatan)
             : '';
         if (!resolvedUnit) return false;
+        if (typeof validateMasterRosterCode === 'function' && !validateMasterRosterCode(clean).valid) return false;
         return canonicalizeRosterUnitKey(resolvedUnit, scopeKey) === targetKey;
     };
 
@@ -2655,7 +2657,7 @@ const ROSTER_UNIT_CLUSTER_FALLBACK = {
     UTARA: new Set(['LT2515', 'LT2510', 'LT2525', 'LT2541', 'WT2640', 'WT52534', 'PU', 'HU'])
 };
 
-function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = []) {
+function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = [], catKey = '') {
     const parseClusterText = (txt) => {
         const up = String(txt || '').toUpperCase();
         if (!up) return '';
@@ -2665,7 +2667,7 @@ function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = []) {
         return '';
     };
 
-    const cleanKey = String(uKey || canonicalizeRosterUnitKey(unitObj?.no_unit || '') || '').trim().toUpperCase();
+    const cleanKey = String(uKey || canonicalizeRosterUnitKey(unitObj?.no_unit || '', catKey) || '').trim().toUpperCase();
     if (!cleanKey) return { cluster: 'OTHER', rank: ROSTER_CLUSTER_RANK_MAP.OTHER };
 
     // 1. Cek kolom lokasi baris batangan unit pada catRows lalu monthRoster
@@ -2674,7 +2676,7 @@ function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = []) {
         if (!Array.isArray(src)) continue;
         for (const r of src) {
             if (!r || isExplicitRosterSpareUnit(r.unit)) continue;
-            const rk = canonicalizeRosterUnitKey(r.unit);
+            const rk = canonicalizeRosterUnitKey(r.unit, catKey);
             if (rk !== cleanKey) continue;
             const hit = parseClusterText(r.lokasi);
             if (hit) return { cluster: hit, rank: ROSTER_CLUSTER_RANK_MAP[hit] };
@@ -2761,7 +2763,7 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
         if (useTiaClusterPriority) {
             scopedUnits.forEach(u => {
                 const uk = canonicalizeRosterUnitKey(u.no_unit, catKey);
-                if (uk) unitClusterByKey.set(uk, resolveLtWtUnitCluster(u, uk, catRows, monthRoster));
+                if (uk) unitClusterByKey.set(uk, resolveLtWtUnitCluster(u, uk, catRows, monthRoster, catKey));
             });
         }
 
@@ -2853,7 +2855,8 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                     || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
                     || (catKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
                     || (catKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
-                const minRequired = (catKey === 'oilman' && Number(u.minMp) > 1) ? Number(u.minMp) : 1;
+                const quotaNum = typeof getRosterUnitShiftQuota === 'function' ? (Number(getRosterUnitShiftQuota(uKey, catKey)) || 1) : 1;
+                const minRequired = Math.max(1, Number(u.minMp) || 1, quotaNum);
                 const shiftsToFill = skipShift2 ? [1] : [1, 2];
 
                 shiftsToFill.forEach(shiftNum => {
@@ -3554,6 +3557,9 @@ async function confirmExecuteRosterAutoGen() {
             schedulePersistLocalCache();
         }
         renderRosterTable();
+        if (typeof scheduleRosterPostEditRefresh === 'function') {
+            scheduleRosterPostEditRefresh();
+        }
 
         if (typeof pushRosterRowsToSupabase === 'function' && touchedRows.length > 0) {
             try {
@@ -3561,6 +3567,16 @@ async function confirmExecuteRosterAutoGen() {
             } catch (err) {
                 console.warn('Auto-generate roster sync error:', err);
             }
+        }
+
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'cells',
+                targetNrp: '',
+                targetNama: `${touchedRows.length} personil`,
+                summary: `Buat Roster Otomatis · ${targetPeriodLabel}: ${touchedRows.length} personil, ${cutiRes.totalCutiDays} hr cuti, ${autoFillRes.totalFilledSlots} slot SPARE`,
+                details: { count: touchedRows.length, cutiDays: cutiRes.totalCutiDays, filledSlots: autoFillRes.totalFilledSlots }
+            });
         }
 
         const cutiSuffix = (cutiRes.totalCutiDays > 0 || cutiRes.totalInduksiDays > 0)
@@ -3688,7 +3704,8 @@ function analyzeRosterSpareStatusForMonth(year, monthIdx, ymKey, daysInMonth, su
                     || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
                     || (catKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
                     || (catKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
-                const minRequired = (catKey === 'oilman' && Number(u.minMp) > 1) ? Number(u.minMp) : 1;
+                const quotaNum = typeof getRosterUnitShiftQuota === 'function' ? (Number(getRosterUnitShiftQuota(uKey, catKey)) || 1) : 1;
+                const minRequired = Math.max(1, Number(u.minMp) || 1, quotaNum);
                 const shiftsToCheck = skipShift2 ? [1] : [1, 2];
 
                 shiftsToCheck.forEach(shiftNum => {
@@ -3836,7 +3853,7 @@ function openGenerateRosterSpareModal() {
         subMenuKey: activeRosterSubMenu,
         scopeLabel,
         periodLabel,
-        editableSpareRows
+        editableSpareRowIds: editableSpareRows.map(r => Number(r.id))
     };
 
     const modal = ensureGenerateRosterSpareModalDom();
@@ -3874,7 +3891,16 @@ async function confirmExecuteGenerateRosterSpare() {
     try {
         const modal = document.getElementById('modal-roster-generate-spare');
         const mode = modal?.querySelector('input[name="roster-genspare-mode"]:checked')?.value || 'reset_all';
-        const { year, monthIdx, ymKey, daysInMonth, subMenuKey, scopeLabel, periodLabel, editableSpareRows } = ctx;
+        const { year, monthIdx, ymKey, daysInMonth, subMenuKey, scopeLabel, periodLabel, editableSpareRowIds } = ctx;
+        const spareIdSet = new Set((editableSpareRowIds || []).map(Number));
+        const editableSpareRows = rosterState.filter(r =>
+            r && spareIdSet.has(Number(r.id)) && hasRosterRowEditAccess(r).allowed && isExplicitRosterSpareUnit(r.unit)
+        );
+        if (!editableSpareRows.length) {
+            closeGenerateRosterSpareModal();
+            showToast('Data personil SPARE berubah sebelum eksekusi. Silakan buka kembali Generate Spare.', 'warning');
+            return;
+        }
 
         // Simpan snapshot sebelum mutasi untuk kebutuhan Undo/Redo dan log perubahan
         const beforeSnap = new Map();
@@ -4208,6 +4234,11 @@ function renderRosterTable() {
         }
         syncRosterEditToolbarState();
         tbody.dataset.renderedSubMenu = activeRosterSubMenu;
+        if (rosterDragState.active) finishRosterDrag();
+        activeRosterGridInputEl = null;
+        rosterCopiedCells.clear();
+        rebuildRosterGridCellIndex();
+        clearRosterGridSelection(false);
         if (!isViewOnlyUser) renderRosterInfoPanel();
         return;
     }
@@ -4457,6 +4488,8 @@ function renderRosterTable() {
     }
     syncRosterEditToolbarState();
     tbody.dataset.renderedSubMenu = activeRosterSubMenu;
+    if (rosterDragState.active) finishRosterDrag();
+    activeRosterGridInputEl = null;
     rosterCopiedCells.clear();
     rebuildRosterGridCellIndex();
     clearRosterGridSelection(false);
@@ -4465,7 +4498,7 @@ function renderRosterTable() {
     // Tunda kalkulasi berat panel info (double settingan 385x31 sel) ke idle setelah tabel tergambar
     if (typeof _rosterInfoIdleTimer !== 'undefined' && _rosterInfoIdleTimer) clearTimeout(_rosterInfoIdleTimer);
     window._rosterInfoIdleTimer = setTimeout(() => {
-        renderRosterInfoPanel();
+        if (!isViewOnlyUser) renderRosterInfoPanel();
         if (typeof updateManpowerSyncBadges === 'function') updateManpowerSyncBadges();
     }, 35);
 }
@@ -5811,11 +5844,12 @@ function selectRosterColumnRange(dayA, dayB, mergeBaseSet = null) {
 function selectRosterRowRange(rowA, rowB, mergeBaseSet = null) {
     const { maxDay } = getRosterMaxRowAndDay();
     if (maxDay <= 0) return;
+    const minDay = (rosterGridMinDay > 0 && rosterGridMinDay <= maxDay) ? rosterGridMinDay : 1;
     const rMin = Math.min(Number(rowA), Number(rowB));
     const rMax = Math.max(Number(rowA), Number(rowB));
-    rosterGridAnchor = { rowIdx: Number(rowA), day: 1 };
+    rosterGridAnchor = { rowIdx: Number(rowA), day: minDay };
     rosterGridCursor = { rowIdx: Number(rowB), day: maxDay };
-    setRosterSelectionRect({ rowIdx: rMin, day: 1 }, { rowIdx: rMax, day: maxDay }, mergeBaseSet);
+    setRosterSelectionRect({ rowIdx: rMin, day: minDay }, { rowIdx: rMax, day: maxDay }, mergeBaseSet);
 }
 
 function computeRosterFillPreview(targetRow, targetDay) {
@@ -6136,6 +6170,7 @@ document.addEventListener('touchcancel', () => {
 let rosterGridCellMap = new Map();
 let rosterGridCellList = [];
 let rosterGridMaxRow = -1;
+let rosterGridMinDay = 1;
 let rosterGridMaxDay = 0;
 let rosterPrevStyledKeys = new Set();
 let rosterCurrentFillHandleKey = '';
@@ -6162,6 +6197,7 @@ function rebuildRosterGridCellIndex() {
     rosterGridCellMap.clear();
     rosterGridCellList = [];
     rosterGridMaxRow = -1;
+    rosterGridMinDay = Infinity;
     rosterGridMaxDay = 0;
     rosterPrevStyledKeys.clear();
     rosterLastSelectionRectSig = '';
@@ -6184,8 +6220,10 @@ function rebuildRosterGridCellIndex() {
         rosterGridCellMap.set(key, entry);
         rosterGridCellList.push(entry);
         if (rowIdx > rosterGridMaxRow) rosterGridMaxRow = rowIdx;
+        if (day < rosterGridMinDay) rosterGridMinDay = day;
         if (day > rosterGridMaxDay) rosterGridMaxDay = day;
     }
+    if (!Number.isFinite(rosterGridMinDay)) rosterGridMinDay = 1;
 }
 
 function getRosterGridInputByPos(rowIdx, dayNum) {
@@ -6506,7 +6544,7 @@ function handleRosterRowHeaderMouseDown(event, rowIdx) {
     rosterDragState.anchorRow = Number(rowIdx);
     rosterLastPointerPos = { x: event.clientX, y: event.clientY };
 
-    const firstCell = getRosterGridInputByPos(rowIdx, 1);
+    const firstCell = getRosterGridInputByPos(rowIdx, rosterGridMinDay > 0 ? rosterGridMinDay : 1);
     if (firstCell) {
         activeRosterGridInputEl = firstCell;
         firstCell.focus({ preventScroll: true });
@@ -6534,7 +6572,7 @@ function handleRosterRowHeaderTouchStart(event, rowIdx) {
     rosterDragState.anchorDay = null;
     rosterDragState.anchorRow = Number(rowIdx);
     setRosterDraggingVisual(true, 'row');
-    const firstCell = getRosterGridInputByPos(rowIdx, 1);
+    const firstCell = getRosterGridInputByPos(rowIdx, rosterGridMinDay > 0 ? rosterGridMinDay : 1);
     if (firstCell) activeRosterGridInputEl = firstCell;
 }
 
@@ -6639,7 +6677,10 @@ function handleRosterGridMouseEnter(event, inputEl) {
     }
     if (rosterDragState.mode !== 'cell' || !rosterGridAnchor) return;
     if (pos.rowIdx !== rosterGridAnchor.rowIdx || pos.day !== rosterGridAnchor.day) {
-        rosterDragState.moved = true;
+        if (!rosterDragState.moved) {
+            rosterDragState.moved = true;
+            ensureRosterAutoScrollLoop();
+        }
         exitRosterCellTextEditMode();
         setRosterDraggingVisual(true, 'cell');
         if (window.getSelection) {
@@ -6720,7 +6761,7 @@ function scheduleRosterPostEditRefresh() {
     }
 }
 
-function flushRosterPendingSupabasePush() {
+function flushRosterPendingSupabasePush(useKeepalive = false) {
     if (rosterSupabasePushTimer) {
         clearTimeout(rosterSupabasePushTimer);
         rosterSupabasePushTimer = 0;
@@ -6729,7 +6770,7 @@ function flushRosterPendingSupabasePush() {
     const ids = new Set(rosterPendingSupabaseRowIds);
     rosterPendingSupabaseRowIds.clear();
     const rowsToPush = rosterState.filter(r => ids.has(Number(r.id)));
-    if (rowsToPush.length) pushRosterRowsToSupabase(rowsToPush);
+    if (rowsToPush.length) pushRosterRowsToSupabase(rowsToPush, useKeepalive ? { keepalive: true } : undefined);
 }
 
 function scheduleRosterRowsSupabasePush(rows) {
@@ -6741,16 +6782,16 @@ function scheduleRosterRowsSupabasePush(rows) {
     });
     if (rosterSupabasePushTimer) clearTimeout(rosterSupabasePushTimer);
     rosterSupabasePushTimer = setTimeout(() => {
-        flushRosterPendingSupabasePush();
+        flushRosterPendingSupabasePush(false);
     }, 350);
 }
 
 if (typeof window !== 'undefined' && !window._rosterFlushListenersBound) {
     window._rosterFlushListenersBound = true;
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') flushRosterPendingSupabasePush();
+        if (document.visibilityState === 'hidden') flushRosterPendingSupabasePush(true);
     });
-    window.addEventListener('pagehide', () => flushRosterPendingSupabasePush());
+    window.addEventListener('pagehide', () => flushRosterPendingSupabasePush(true));
 }
 
 function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
@@ -6792,8 +6833,9 @@ function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
             cachedStyle = getRosterCodeCellStyle(after);
             styleCache.set(after, cachedStyle);
         }
-        const inp = spec.inputEl || document.getElementById(`roster-day-input-${row.id}-${spec.dayNum}`);
-        updateRosterDayCellVisual(inp?.closest('td'), inp, row, spec.ymKey, spec.dayNum, after, cachedStyle);
+        let inp = spec.inputEl || document.getElementById(`roster-day-input-${row.id}-${spec.dayNum}`);
+        if (inp && inp.dataset.ymKey !== String(spec.ymKey)) inp = null;
+        if (inp) updateRosterDayCellVisual(inp.closest('td'), inp, row, spec.ymKey, spec.dayNum, after, cachedStyle);
     });
 
     if (blockedRow && undoBatch.length === 0) {
@@ -6813,6 +6855,7 @@ function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
         const touchedRows = Array.from(touchedIds).map(id => rowByIdMap.get(id)).filter(Boolean);
         if (touchedRows.length) {
             if (touchedRows.length >= 25 && typeof pushRosterRowsToSupabase === 'function') {
+                touchedIds.forEach(id => rosterPendingSupabaseRowIds.delete(Number(id)));
                 pushRosterRowsToSupabase(touchedRows);
             } else {
                 scheduleRosterRowsSupabasePush(touchedRows);
@@ -7011,8 +7054,13 @@ function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
         if (applyTarget.domisili !== undefined) row.domisili = applyTarget.domisili;
 
         saveRosterCustomOrderLocal(rosterState);
-        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
-        if (removedNrp && removedNrp !== applyTarget.nrp && typeof deleteRosterRowsFromSupabase === 'function') {
+        if (typeof pushRosterRowsToSupabase === 'function') {
+            pushRosterRowsToSupabase([row]).then((ok) => {
+                if (ok !== null && removedNrp && removedNrp !== applyTarget.nrp && typeof deleteRosterRowsFromSupabase === 'function') {
+                    deleteRosterRowsFromSupabase([removedNrp]);
+                }
+            });
+        } else if (removedNrp && removedNrp !== applyTarget.nrp && typeof deleteRosterRowsFromSupabase === 'function') {
             deleteRosterRowsFromSupabase([removedNrp]);
         }
         renderRosterTable();
@@ -8632,8 +8680,21 @@ function handleRosterGridCut(event, inputEl) {
             newVal: ''
         }));
     if (specs.length > 0) {
-        applyRosterBatchChanges(specs, true);
-        showToast(`${specs.length} sel dipotong (Cut) · blok tujuan lalu tekan Ctrl+V.`, 'info');
+        const doCut = () => {
+            applyRosterBatchChanges(specs, true);
+            showToast(`${specs.length} sel dipotong (Cut) · blok tujuan lalu tekan Ctrl+V.`, 'info');
+        };
+        if (specs.length > 1 && typeof openConfirmDeleteModal === 'function') {
+            openConfirmDeleteModal({
+                title: 'Potong (Cut) Sel Roster?',
+                message: `Data sudah disalin ke clipboard. Kosongkan <strong>${specs.length} sel</strong> roster yang sedang dipilih?`,
+                confirmText: 'Ya, Potong',
+                confirmIcon: 'fa-scissors',
+                onConfirm: doCut
+            });
+        } else {
+            doCut();
+        }
     }
 }
 
@@ -9737,7 +9798,7 @@ async function applyPendingRosterExcelUpload() {
         if (saveMode === 'replace_all') {
             // Hapus hanya jadwal pada bulan aktif (ymKey) & hanya untuk baris di sub-menu aktif yang dapat diedit
             rosterState.forEach(r => {
-                if (typeof isRowInActiveRosterSubMenu === 'function' && !isRowInActiveRosterSubMenu(r, activeRosterSubMenu)) return;
+                if (!matchesRosterSubMenu(r.jabatan, activeRosterSubMenu)) return;
                 if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(r).allowed) return;
                 const wasInMonth = typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true;
                 if (wasInMonth) {
@@ -9859,11 +9920,27 @@ async function applyPendingRosterExcelUpload() {
         showToast(formatUploadResultToast(`Roster SE (${daysInMonth} hari)`, { added, updated, skipped }, saveMode), 'success');
     };
 
-    if (typeof runWithUploadButtonLoading === 'function') {
-        await runWithUploadButtonLoading('btn-apply-roster-upload', task, 'Menyimpan ke Supabase...');
-    } else {
-        await task();
+    const runUpload = async () => {
+        if (typeof runWithUploadButtonLoading === 'function') {
+            await runWithUploadButtonLoading('btn-apply-roster-upload', task, 'Menyimpan ke Supabase...');
+        } else {
+            await task();
+        }
+    };
+
+    if (saveMode === 'replace_all' && typeof openConfirmDeleteModal === 'function') {
+        const scopeLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
+        openConfirmDeleteModal({
+            title: 'Ganti Semua Jadwal Bulan Ini?',
+            message: `Mode <strong>Ganti Semua</strong> akan menghapus seluruh jadwal bulan <strong>${escapeHtml(ymKey)}</strong> untuk kategori <strong>${escapeHtml(scopeLabel)}</strong> yang dapat Anda edit, lalu menggantinya dengan file Excel ini.`,
+            confirmText: 'Ya, Ganti Semua',
+            confirmIcon: 'fa-triangle-exclamation',
+            onConfirm: () => { runUpload(); }
+        });
+        return;
     }
+
+    await runUpload();
 }
 
 function openRosterUploadModal() {

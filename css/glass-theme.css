@@ -33,10 +33,10 @@
     --glass-row-bg: transparent;
     --glass-row-alt-bg: rgba(24, 24, 27, 0.025);
     --glass-row-hover-bg: rgba(24, 24, 27, 0.055);
-    --glass-sticky-bg: rgba(252, 253, 255, 0.96);
-    --glass-sticky-alt-bg: rgba(245, 246, 250, 0.96);
-    --glass-sticky-head-bg: rgba(238, 240, 246, 0.96);
-    --glass-sticky-hover-bg: rgba(236, 238, 244, 0.97);
+    --glass-sticky-bg: rgb(252, 253, 255);
+    --glass-sticky-alt-bg: rgb(245, 246, 250);
+    --glass-sticky-head-bg: rgb(238, 240, 246);
+    --glass-sticky-hover-bg: rgb(236, 238, 244);
     --glass-control-bg: rgba(255, 255, 255, 0.78);
     --glass-control-border: rgba(24, 24, 27, 0.11);
     --glass-control-focus-bg: rgba(255, 255, 255, 0.96);
@@ -1202,10 +1202,19 @@ body.table-drag-panning {
 }
 
 /* Solid Opaque-Frosted Sticky Table Cells (Selaras warna kaca, zero bleed saat scroll horizontal) */
+body.theme-glass main #table-roster thead#roster-table-head {
+    background-color: var(--glass-sticky-head-bg) !important;
+}
+
+body.theme-glass main #table-roster tfoot#roster-table-foot td {
+    background-clip: border-box !important;
+}
+
 body.theme-glass main table:not(.kpi-red-table) thead th.sticky,
 body.theme-glass main table:not(.kpi-red-table) thead th[class*="sm:sticky"],
 body.theme-glass main #table-roster thead#roster-table-head th:not(.roster-th-off):not(.roster-th-wknd) {
     background-color: var(--glass-sticky-head-bg) !important;
+    background-clip: border-box !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
@@ -1217,6 +1226,7 @@ body.theme-glass main table tbody tr:nth-child(odd) td[class*="sm:sticky"]:not([
 body.theme-glass main table tfoot tr.roster-summary-s1 td.sticky,
 body.theme-glass main table tfoot tr.roster-summary-s1 td[class*="sm:sticky"] {
     background-color: var(--glass-sticky-bg) !important;
+    background-clip: border-box !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
@@ -1230,6 +1240,7 @@ body.theme-glass main table tbody td.sticky[class*=" bg-gray-50/"],
 body.theme-glass main table tbody td[class*="sm:sticky"][class^="bg-gray-50/"],
 body.theme-glass main table tbody td[class*="sm:sticky"][class*=" bg-gray-50/"] {
     background-color: var(--glass-sticky-alt-bg) !important;
+    background-clip: border-box !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
@@ -2969,10 +2980,10 @@ html[data-pantau-theme="warm-linen"] {
     --glass-row-bg: transparent;
     --glass-row-alt-bg: rgba(107, 75, 52, 0.045);
     --glass-row-hover-bg: rgba(122, 84, 56, 0.095);
-    --glass-sticky-bg: rgba(252, 249, 244, 0.96);
-    --glass-sticky-alt-bg: rgba(245, 239, 231, 0.96);
-    --glass-sticky-head-bg: rgba(236, 226, 212, 0.96);
-    --glass-sticky-hover-bg: rgba(238, 227, 213, 0.97);
+    --glass-sticky-bg: rgb(252, 249, 244);
+    --glass-sticky-alt-bg: rgb(245, 239, 231);
+    --glass-sticky-head-bg: rgb(236, 226, 212);
+    --glass-sticky-hover-bg: rgb(238, 227, 213);
     --glass-control-bg: rgba(255, 252, 247, 0.80);
     --glass-control-border: rgba(107, 75, 52, 0.18);
     --glass-control-focus-bg: rgba(255, 254, 251, 0.96);
@@ -3123,10 +3134,10 @@ html[data-pantau-theme="emerald-glass"] {
     --glass-row-bg: transparent;
     --glass-row-alt-bg: rgba(27, 115, 97, 0.04);
     --glass-row-hover-bg: rgba(27, 115, 97, 0.09);
-    --glass-sticky-bg: rgba(248, 253, 251, 0.95);
-    --glass-sticky-alt-bg: rgba(239, 249, 245, 0.95);
-    --glass-sticky-head-bg: rgba(220, 241, 234, 0.96);
-    --glass-sticky-hover-bg: rgba(225, 243, 237, 0.96);
+    --glass-sticky-bg: rgb(248, 253, 251);
+    --glass-sticky-alt-bg: rgb(239, 249, 245);
+    --glass-sticky-head-bg: rgb(220, 241, 234);
+    --glass-sticky-hover-bg: rgb(225, 243, 237);
     --glass-control-bg: rgba(255, 255, 255, 0.72);
     --glass-control-border: rgba(21, 94, 79, 0.16);
     --glass-control-focus-bg: rgba(255, 255, 255, 0.94);
@@ -3270,10 +3281,10 @@ html[data-pantau-theme="cloud-ice"] {
     --glass-row-bg: transparent;
     --glass-row-alt-bg: rgba(59, 89, 148, 0.045);
     --glass-row-hover-bg: rgba(74, 116, 201, 0.095);
-    --glass-sticky-bg: rgba(248, 251, 255, 0.95);
-    --glass-sticky-alt-bg: rgba(238, 244, 253, 0.95);
-    --glass-sticky-head-bg: rgba(220, 233, 252, 0.96);
-    --glass-sticky-hover-bg: rgba(226, 237, 253, 0.96);
+    --glass-sticky-bg: rgb(248, 251, 255);
+    --glass-sticky-alt-bg: rgb(238, 244, 253);
+    --glass-sticky-head-bg: rgb(220, 233, 252);
+    --glass-sticky-hover-bg: rgb(226, 237, 253);
     --glass-control-bg: rgba(255, 255, 255, 0.74);
     --glass-control-border: rgba(71, 102, 158, 0.18);
     --glass-control-focus-bg: rgba(255, 255, 255, 0.95);
@@ -3423,10 +3434,10 @@ html[data-pantau-theme="obsidian-glass"] {
     --glass-row-bg: transparent;
     --glass-row-alt-bg: rgba(255, 255, 255, 0.032);
     --glass-row-hover-bg: rgba(255, 255, 255, 0.08);
-    --glass-sticky-bg: rgba(44, 43, 49, 0.96);
-    --glass-sticky-alt-bg: rgba(51, 50, 57, 0.96);
-    --glass-sticky-head-bg: rgba(56, 54, 62, 0.97);
-    --glass-sticky-hover-bg: rgba(62, 60, 68, 0.97);
+    --glass-sticky-bg: rgb(44, 43, 49);
+    --glass-sticky-alt-bg: rgb(51, 50, 57);
+    --glass-sticky-head-bg: rgb(56, 54, 62);
+    --glass-sticky-hover-bg: rgb(62, 60, 68);
     --glass-control-bg: rgba(22, 21, 26, 0.64);
     --glass-control-border: rgba(255, 255, 255, 0.16);
     --glass-control-focus-bg: rgba(28, 27, 33, 0.86);

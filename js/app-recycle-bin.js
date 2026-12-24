@@ -479,15 +479,16 @@ function restoreSingleRecyclePayload(item, opts = {}) {
         }
         case 'crane_timeframe': {
             const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            delete restored._persistedToCloud;
             if (!bigCraneTimeframeState.some(c => Number(c.id) === Number(restored.id))) {
                 bigCraneTimeframeState.unshift(restored);
             }
-            if (typeof pushBigCraneRowsToSupabase === 'function') pushBigCraneRowsToSupabase([restored]);
+            if (typeof pushBigCraneRowToSupabase === 'function') pushBigCraneRowToSupabase(restored);
             if (typeof renderBigCraneTimeframeTable === 'function') renderBigCraneTimeframeTable();
             return { ok: true };
         }
         case 'punishment': {
-            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            const restored = { ...cloneRecycleValue(rawData), id: Date.now() + Math.floor(Math.random() * 1000) };
             if (!punishmentHistoryState.some(p => Number(p.id) === Number(restored.id))) {
                 punishmentHistoryState.unshift(restored);
             }
@@ -497,12 +498,12 @@ function restoreSingleRecyclePayload(item, opts = {}) {
             return { ok: true };
         }
         case 'informasi': {
-            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            const restored = { ...cloneRecycleValue(rawData), id: Date.now() + Math.floor(Math.random() * 1000) };
             if (!informasiState.some(i => Number(i.id) === Number(restored.id))) {
                 informasiState.unshift(restored);
             }
             if (typeof persistBerandaCacheNow === 'function') persistBerandaCacheNow();
-            if (typeof pushInformasiPostToSupabase === 'function') pushInformasiPostToSupabase(restored);
+            if (typeof pushInformasiPostToSupabase === 'function') pushInformasiPostToSupabase(restored, true);
             if (typeof renderInformasiSection === 'function') renderInformasiSection();
             return { ok: true };
         }
@@ -526,6 +527,9 @@ function restoreSingleRecyclePayload(item, opts = {}) {
                 if (typeof refreshAllFormSeViews === 'function') refreshAllFormSeViews();
                 if (typeof pushFormSeHeaderAndItemsToSupabase === 'function') {
                     pushFormSeHeaderAndItemsToSupabase(fObj, itemsArr, []);
+                }
+                if (respArr.length && typeof supabaseUpsert === 'function' && typeof mapFormSeResponseToSupabase === 'function') {
+                    supabaseUpsert('form_se_responses', respArr.map(mapFormSeResponseToSupabase), 'id', { returnData: false }).catch(() => { });
                 }
                 return { ok: true };
             }
@@ -615,6 +619,7 @@ function restoreSingleRecyclePayload(item, opts = {}) {
 }
 
 function restoreRecycleBinItem(recycleId) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') return;
     ensureRecycleBinLoaded();
     const item = recycleBinState.find(x => x.id === String(recycleId));
     if (!item) return;
@@ -642,6 +647,7 @@ function restoreRecycleBinItem(recycleId) {
 window.restoreRecycleBinItem = restoreRecycleBinItem;
 
 function confirmPermanentDeleteRecycleItem(recycleId) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') return;
     ensureRecycleBinLoaded();
     const item = recycleBinState.find(x => x.id === String(recycleId));
     if (!item) return;
@@ -666,6 +672,7 @@ function confirmPermanentDeleteRecycleItem(recycleId) {
 window.confirmPermanentDeleteRecycleItem = confirmPermanentDeleteRecycleItem;
 
 function confirmEmptyRecycleBin() {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') return;
     ensureRecycleBinLoaded();
     if (!recycleBinState.length) return;
     const total = recycleBinState.length;
@@ -693,6 +700,7 @@ function confirmEmptyRecycleBin() {
 window.confirmEmptyRecycleBin = confirmEmptyRecycleBin;
 
 async function bulkRestoreRecycleBinItems(ids = []) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') return 0;
     ensureRecycleBinLoaded();
     const idSet = new Set((Array.isArray(ids) ? ids : []).map(x => String(x)));
     if (!idSet.size) return 0;
@@ -751,6 +759,7 @@ async function bulkRestoreRecycleBinItems(ids = []) {
 window.bulkRestoreRecycleBinItems = bulkRestoreRecycleBinItems;
 
 async function bulkDeleteRecycleBinItemsPermanently(ids = []) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') return 0;
     ensureRecycleBinLoaded();
     const idSet = new Set((Array.isArray(ids) ? ids : []).map(x => String(x)));
     if (!idSet.size) return 0;
@@ -956,10 +965,7 @@ if (typeof document !== 'undefined') {
         ensureRecycleBinLoaded();
         purgeExpiredRecycleBinItems({ syncCloud: true, rerender: false });
         updateRecycleBinSidebarBadge();
-        const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '';
-        if (role === 'admin') {
-            setTimeout(() => pullRecycleBinFromSupabase(true), 2000);
-        }
+        // Hemat egress: data penuh (termasuk kolom JSONB payload) hanya ditarik saat Admin membuka menu Tong Sampah
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootRecycle);
     else bootRecycle();

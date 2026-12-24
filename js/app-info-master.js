@@ -1,8 +1,11 @@
 /* =====================================================================
  * 8. MODAL KONFIRMASI HAPUS DATA (REUSABLE)
  * ===================================================================== */
-function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, danger = true, onConfirm }) {
+let pendingConfirmCancelAction = null;
+
+function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, danger = true, onConfirm, onCancel }) {
     pendingConfirmDeleteAction = typeof onConfirm === 'function' ? onConfirm : null;
+    pendingConfirmCancelAction = typeof onCancel === 'function' ? onCancel : null;
     const isDanger = danger !== false;
     const rowEl = document.getElementById('confirm-delete-row');
     const iconWrapEl = document.getElementById('confirm-delete-icon-wrap');
@@ -53,13 +56,17 @@ function openConfirmDeleteModal({ title, message, confirmText, confirmIcon, dang
 }
 
 function closeConfirmDeleteModal() {
+    const cancelAction = pendingConfirmCancelAction;
     pendingConfirmDeleteAction = null;
+    pendingConfirmCancelAction = null;
     const modal = document.getElementById('modal-confirm-delete');
     if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    if (cancelAction) cancelAction();
 }
 
 function executeConfirmDelete() {
     const action = pendingConfirmDeleteAction;
+    pendingConfirmCancelAction = null;
     closeConfirmDeleteModal();
     if (action) action();
 }
@@ -99,8 +106,9 @@ function escapeHtml(str) {
 function escapeJsString(str) {
     return String(str ?? '')
         .replace(/\\/g, '\\\\')
+        .replace(/&/g, '\\x26')
         .replace(/'/g, "\\'")
-        .replace(/"/g, '\\"')
+        .replace(/"/g, '\\x22')
         .replace(/\r/g, '\\r')
         .replace(/\n/g, '\\n')
         .replace(/</g, '\\x3C')
@@ -305,6 +313,10 @@ function isInfoVisibleToProfile(item, profile) {
  */
 function setActiveUserProfile(profileKey, notify = true) {
     if (!USER_ACCESS_PROFILES[profileKey]) return;
+    if (profileKey === 'admin' && !window._pantauAuthApplyingSession && typeof isRealAdminLoggedIn === 'function' && !isRealAdminLoggedIn()) {
+        console.warn('Akses ditolak: hanya sesi Admin resmi yang dapat beralih ke profil admin.');
+        return;
+    }
     activeUserProfileKey = profileKey;
     const profile = getActiveUserProfile();
 
@@ -1483,13 +1495,15 @@ function renderInformasiChatRoom(item, profile) {
     const cardAccent = getInfoCardAccent(item.kategori);
     const editedMeta = item.editedBy ? ` · Diedit oleh ${escapeHtml(item.editedBy)}` : '';
 
-    const legacyLinks = getUnembeddedLegacyInfoLinks(item);
+    const legacyLinks = getUnembeddedLegacyInfoLinks(item)
+        .map(lnk => ({ ...lnk, safeUrl: sanitizeExternalUrl(lnk?.url) }))
+        .filter(lnk => Boolean(lnk.safeUrl));
     const linksHtml = legacyLinks.length
         ? `<div class="flex flex-wrap items-center gap-2 mt-2">
                 ${legacyLinks.map(lnk => `
-                    <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50/70 hover:bg-teal-100 border border-teal-200 text-[10px] font-medium text-teal-700 transition-colors">
+                    <a href="${escapeHtml(lnk.safeUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50/70 hover:bg-teal-100 border border-teal-200 text-[10px] font-medium text-teal-700 transition-colors">
                         <i class="fa-solid fa-link text-[9px]"></i>
-                        <span>${escapeHtml(lnk.label || lnk.url)}</span>
+                        <span>${escapeHtml(lnk.label || lnk.safeUrl)}</span>
                         <i class="fa-solid fa-arrow-up-right-from-square text-[8px] opacity-75"></i>
                     </a>
                 `).join('')}
@@ -2174,13 +2188,15 @@ function renderInformasiSection() {
             : (getInfoCooldownMs(item) > 0 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200');
         const cooldownIcon = !item.chatEnabled ? 'fa-comment-slash' : (getInfoCooldownMs(item) > 0 ? 'fa-clock' : 'fa-comments');
 
-        const legacyLinks = getUnembeddedLegacyInfoLinks(item);
+        const legacyLinks = getUnembeddedLegacyInfoLinks(item)
+            .map(lnk => ({ ...lnk, safeUrl: sanitizeExternalUrl(lnk?.url) }))
+            .filter(lnk => Boolean(lnk.safeUrl));
         const linksHtml = legacyLinks.length
             ? `<div class="flex flex-wrap items-center gap-1 mt-1.5">
                         ${legacyLinks.map(lnk => `
-                            <a href="${escapeHtml(lnk.url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[8.5px] font-medium text-teal-700 transition-colors">
+                            <a href="${escapeHtml(lnk.safeUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-50 hover:bg-teal-50 border border-gray-200 hover:border-teal-200 text-[8.5px] font-medium text-teal-700 transition-colors">
                                 <i class="fa-solid fa-link text-[7.5px]"></i>
-                                <span>${escapeHtml(lnk.label || lnk.url)}</span>
+                                <span>${escapeHtml(lnk.label || lnk.safeUrl)}</span>
                                 <i class="fa-solid fa-arrow-up-right-from-square text-[7px] opacity-70"></i>
                             </a>
                         `).join('')}
@@ -3622,9 +3638,10 @@ function ensureMasterDocLinksTabDom() {
 function normalizeHttpLinkUrl(rawUrl) {
     const clean = String(rawUrl || '').trim();
     if (!clean) return '';
+    if (/^(javascript|data|vbscript):/i.test(clean)) return '';
     if (/^https?:\/\//i.test(clean)) return clean;
     if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(clean)) return `https://${clean}`;
-    return clean;
+    return '';
 }
 
 async function saveMasterDocLinkForm(docKey) {
@@ -4100,9 +4117,9 @@ function autoClearUpdatedPermitSubmissions(targetMps = null, opts = {}) {
             isUpdated = true;
         }
         // 2. Fallback bila docDateAtSubmit tidak terekam, namun dokumen kini sudah aktif aman (> 30 hari)
-        if (!isUpdated && currDate && !submitDate && typeof getDocStatus === 'function') {
-            const st = getDocStatus(currDate);
-            if (st === 'active' || st === 'valid' || st === 'ok') {
+        if (!isUpdated && currDate && !submitDate && typeof evaluateDocumentStatus === 'function') {
+            const st = evaluateDocumentStatus(docKey, currDate);
+            if (st?.level === 'aman') {
                 isUpdated = true;
             }
         }
@@ -4956,6 +4973,10 @@ function toggleMasterMpPasswordVisibility(mpId) {
 }
 
 function confirmDeleteMasterManpower(mpId) {
+    if (typeof isRealAdminLoggedIn === 'function' && !isRealAdminLoggedIn()) {
+        showToast('Hanya Admin yang dapat menghapus data manpower.', 'warning');
+        return;
+    }
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!mp) return;
     openConfirmDeleteModal({
@@ -5394,13 +5415,31 @@ function handleMasterItemSubmit(event) {
             if (oldName && oldName.toLowerCase() !== nama.toLowerCase()) oldJabatanToDelete = oldName;
             item.nama = nama;
             savedJabatan = item;
-            manpowerState.forEach(m => { if (m.jabatan === oldName) m.jabatan = nama; });
-            rosterState.forEach(r => { if (r.jabatan === oldName) r.jabatan = nama; });
+            const touchedMpJab = [];
+            manpowerState.forEach(m => {
+                if (m.jabatan === oldName) {
+                    m.jabatan = nama;
+                    touchedMpJab.push(m);
+                }
+            });
+            const touchedRosterJab = [];
+            rosterState.forEach(r => {
+                if (r.jabatan === oldName) {
+                    r.jabatan = nama;
+                    touchedRosterJab.push(r);
+                }
+            });
             informasiState.forEach(info => {
                 if (Array.isArray(info.audiens)) {
                     info.audiens = info.audiens.map(a => a === oldName ? nama : a);
                 }
             });
+            if (touchedMpJab.length && typeof pushManpowerRowsToSupabase === 'function') {
+                pushManpowerRowsToSupabase(touchedMpJab);
+            }
+            if (touchedRosterJab.length && typeof pushRosterRowsToSupabase === 'function') {
+                pushRosterRowsToSupabase(touchedRosterJab);
+            }
             showToast(`Jabatan diperbarui ke "${nama}" & tersinkron.`, 'success');
         } else {
             savedJabatan = { id: nextIdFor(masterJabatanState), nama };
@@ -5430,7 +5469,16 @@ function handleMasterItemSubmit(event) {
             item.kode = kode;
             item.keterangan = keterangan;
             savedPerusahaan = item;
-            manpowerState.forEach(m => { if (m.perusahaan === oldKode) m.perusahaan = kode; });
+            const touchedMpComp = [];
+            manpowerState.forEach(m => {
+                if (m.perusahaan === oldKode) {
+                    m.perusahaan = kode;
+                    touchedMpComp.push(m);
+                }
+            });
+            if (touchedMpComp.length && typeof pushManpowerRowsToSupabase === 'function') {
+                pushManpowerRowsToSupabase(touchedMpComp);
+            }
             showToast(`Perusahaan "${kode}" diperbarui & tersinkron.`, 'success');
         } else {
             savedPerusahaan = { id: nextIdFor(masterPerusahaanState), kode, keterangan };
@@ -6079,6 +6127,7 @@ async function handleMasterItemExcelImport() {
 
         if (type === 'kode-roster') {
             const removedKodes = [];
+            const touchedKodes = [];
             if (saveMode === 'replace_all') {
                 const nextSet = new Set(rows.map(x => x.kode.toUpperCase()));
                 masterKodeRosterState.forEach(old => {
@@ -6095,6 +6144,7 @@ async function handleMasterItemExcelImport() {
                     keterangan: item.keterangan
                 }));
                 added = masterKodeRosterState.length;
+                touchedKodes.push(...masterKodeRosterState);
             } else {
                 rows.forEach(item => {
                     const existing = masterKodeRosterState.find(k => String(k.kode || '').trim().toUpperCase() === item.kode);
@@ -6105,16 +6155,19 @@ async function handleMasterItemExcelImport() {
                             existing.artiSistem = item.artiSistem;
                             existing.unitTarget = item.unitTarget || '';
                             existing.keterangan = item.keterangan;
+                            touchedKodes.push(existing);
                             updated++;
                         }
                     } else {
-                        masterKodeRosterState.push({
+                        const created = {
                             id: nextIdFor(masterKodeRosterState),
                             kode: item.kode,
                             artiSistem: item.artiSistem,
                             unitTarget: item.unitTarget || '',
                             keterangan: item.keterangan
-                        });
+                        };
+                        masterKodeRosterState.push(created);
+                        touchedKodes.push(created);
                         added++;
                     }
                 });
@@ -6123,8 +6176,8 @@ async function handleMasterItemExcelImport() {
             if (removedKodes.length && typeof deleteMasterKodeRosterFromSupabase === 'function') {
                 await deleteMasterKodeRosterFromSupabase(removedKodes).catch(() => { });
             }
-            if (typeof pushMasterKodeRosterToSupabase === 'function') {
-                const ok = await pushMasterKodeRosterToSupabase(masterKodeRosterState);
+            if (touchedKodes.length && typeof pushMasterKodeRosterToSupabase === 'function') {
+                const ok = await pushMasterKodeRosterToSupabase(touchedKodes);
                 if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
                     alert('Peringatan: Data Master Kode Roster gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
                 }
@@ -6136,6 +6189,7 @@ async function handleMasterItemExcelImport() {
                 return iso || `${Number(s?.tahun)}-${Number(s?.bulan)}`;
             };
             const removedPeriods = [];
+            const touchedSpis = [];
             if (saveMode === 'replace_all') {
                 const nextSet = new Set(rows.map(x => spiItemKey(x)));
                 masterKodeSpiState.forEach(old => {
@@ -6155,6 +6209,7 @@ async function handleMasterItemExcelImport() {
                     keterangan: item.keterangan
                 }));
                 added = masterKodeSpiState.length;
+                touchedSpis.push(...masterKodeSpiState);
             } else {
                 rows.forEach(item => {
                     const itemKey = spiItemKey(item);
@@ -6169,10 +6224,11 @@ async function handleMasterItemExcelImport() {
                             existing.kodePengawas = item.kodePengawas;
                             existing.kodeOperator = item.kodeOperator;
                             existing.keterangan = item.keterangan;
+                            touchedSpis.push(existing);
                             updated++;
                         }
                     } else {
-                        masterKodeSpiState.push({
+                        const created = {
                             id: typeof makeMasterSpiDailyId === 'function' ? makeMasterSpiDailyId(item.tanggal, nextIdFor(masterKodeSpiState)) : nextIdFor(masterKodeSpiState),
                             tanggal: item.tanggal || '',
                             tahun: item.tahun,
@@ -6180,7 +6236,9 @@ async function handleMasterItemExcelImport() {
                             kodePengawas: item.kodePengawas,
                             kodeOperator: item.kodeOperator,
                             keterangan: item.keterangan
-                        });
+                        };
+                        masterKodeSpiState.push(created);
+                        touchedSpis.push(created);
                         added++;
                     }
                 });
@@ -6189,8 +6247,8 @@ async function handleMasterItemExcelImport() {
             if (removedPeriods.length && typeof deleteMasterKodeSpiFromSupabase === 'function') {
                 await deleteMasterKodeSpiFromSupabase(removedPeriods).catch(() => { });
             }
-            if (typeof pushMasterKodeSpiToSupabase === 'function') {
-                const ok = await pushMasterKodeSpiToSupabase(masterKodeSpiState);
+            if (touchedSpis.length && typeof pushMasterKodeSpiToSupabase === 'function') {
+                const ok = await pushMasterKodeSpiToSupabase(touchedSpis);
                 if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
                     alert('Peringatan: Data Master Kode SPI gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
                 }
@@ -6437,7 +6495,7 @@ function formatRosterChangeLogTimestamp(isoStr) {
             hour12: false,
             timeZone: 'Asia/Makassar'
         }).replace('.', ':');
-        return `${dateStr} Â· ${timeStr} WITA`;
+        return `${dateStr} · ${timeStr} WITA`;
     } catch (_) {
         return dt.toISOString().slice(0, 16).replace('T', ' ');
     }
@@ -6451,6 +6509,7 @@ function getRosterChangeLogMeta(actionType) {
     if (t === 'unit') return { label: 'Unit', badgeCls: 'bg-teal-50 text-teal-700 border-teal-200', icon: 'fa-truck-pickup' };
     if (t === 'lokasi') return { label: 'Lokasi', badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: 'fa-location-dot' };
     if (t === 'off') return { label: 'Hari OFF', badgeCls: 'bg-red-50 text-red-700 border-red-200', icon: 'fa-calendar-xmark' };
+    if (t === 'spare_generate') return { label: 'Generate Spare', badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: 'fa-wand-magic-sparkles' };
     if (t === 'undo') return { label: 'Undo', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', icon: 'fa-rotate-left' };
     if (t === 'redo') return { label: 'Redo', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200', icon: 'fa-rotate-right' };
     return { label: 'Jadwal', badgeCls: 'bg-slate-100 text-slate-700 border-slate-200', icon: 'fa-calendar-days' };
@@ -6509,7 +6568,7 @@ function ensureRosterChangeLogModalDom() {
                 </div>
                 <div id="roster-log-cloud-notice" class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10.5px] text-amber-800 flex items-start gap-2">
                     <i class="fa-solid fa-circle-info mt-0.5 shrink-0"></i>
-                    <span>Tabel <code>roster_change_logs</code> belum tersedia di Supabase Â· log sementara hanya tersimpan di perangkat ini. Jalankan file <code>supabase/setup_roster_change_logs.sql</code> agar sinkron lintas admin.</span>
+                    <span>Tabel <code>roster_change_logs</code> belum tersedia di Supabase · log sementara hanya tersimpan di perangkat ini. Jalankan file <code>supabase/setup_roster_change_logs.sql</code> agar sinkron lintas admin.</span>
                 </div>
             </div>
 
@@ -6553,7 +6612,8 @@ function renderRosterChangeLogModalList() {
         if (_rosterChangeLogFilterType !== 'all') {
             if (_rosterChangeLogFilterType === 'person' && type !== 'swap_person' && type !== 'replace_person' && type !== 'nrp') return false;
             else if (_rosterChangeLogFilterType === 'undo' && type !== 'undo' && type !== 'redo') return false;
-            else if (_rosterChangeLogFilterType !== 'person' && _rosterChangeLogFilterType !== 'undo' && type !== _rosterChangeLogFilterType) return false;
+            else if (_rosterChangeLogFilterType === 'cells' && type !== 'cells' && type !== 'spare_generate') return false;
+            else if (_rosterChangeLogFilterType !== 'person' && _rosterChangeLogFilterType !== 'undo' && _rosterChangeLogFilterType !== 'cells' && type !== _rosterChangeLogFilterType) return false;
         }
         if (!q) return true;
         const samplesText = Array.isArray(it.details?.samples) ? it.details.samples.join(' ') : '';
@@ -6606,9 +6666,9 @@ function renderRosterChangeLogModalList() {
 
 function formatRosterChangeLogYmLabel(ymKey) {
     const raw = String(ymKey || '').trim();
-    const m = raw.match(/^(\d{4})-(\d{2})$/);
+    const m = raw.match(/^(\d{4})-(\d{1,2})$/);
     if (!m) return raw;
-    const idx = parseInt(m[2], 10) - 1;
+    const idx = parseInt(m[2], 10);
     const mon = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[idx]) ? MONTH_NAMES_ID[idx] : m[2];
     return `${mon} ${m[1]}`.trim();
 }

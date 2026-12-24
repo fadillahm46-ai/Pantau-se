@@ -386,6 +386,11 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
 
     const panel = document.getElementById('atr-detail-punishment-section');
     if (!panel) return;
+    if (isSrj) {
+        panel.innerHTML = '';
+        panel.classList.add('hidden');
+        return;
+    }
 
     const timeline = evaluateEmployeeAtrPunishmentTimeline(mpId, year);
     const mInfo = timeline.months[monthIdx];
@@ -740,7 +745,7 @@ function renderPunishmentHistoryTable() {
             ? '<span class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-bold">Non-ATR</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 text-[9px] font-bold">ATR</span>';
 
-        const photoSrc = item.evidenPhoto || item._localEvidenPreview || '';
+        const photoSrc = item._localEvidenPreview || item.evidenPhoto || '';
         const evidenHtml = photoSrc
             ? `<button type="button" onclick="openPunishmentEvidenPreview(${Number(item.id)})" title="Klik untuk memperbesar eviden foto"
                             class="inline-flex items-center gap-1.5 group cursor-pointer">
@@ -805,7 +810,7 @@ window.openPunishmentRowKebabMenu = openPunishmentRowKebabMenu;
 
 function openPunishmentEvidenPreview(recordId) {
     const rec = punishmentHistoryState.find(p => Number(p.id) === Number(recordId));
-    const previewSrc = rec ? (rec.evidenPhoto || rec._localEvidenPreview || '') : '';
+    const previewSrc = rec ? (rec._localEvidenPreview || rec.evidenPhoto || '') : '';
     if (!rec || !previewSrc) {
         showToast('Eviden foto belum diunggah pada riwayat ini.', 'info');
         return;
@@ -955,6 +960,7 @@ function closePunishmentModal() {
 
 async function handlePunishmentFormSubmit(event) {
     event.preventDefault();
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
     const formEl = document.getElementById('form-punishment-manual');
     const submitBtn = formEl?.querySelector('button[type="submit"]') || null;
     if (submitBtn?.disabled) return;
@@ -1085,6 +1091,7 @@ async function handlePunishmentFormSubmit(event) {
 }
 
 function confirmDeletePunishmentRecord(recordId) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
     const rec = punishmentHistoryState.find(p => Number(p.id) === Number(recordId));
     if (!rec) return;
     openConfirmDeleteModal({

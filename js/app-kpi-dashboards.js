@@ -3287,12 +3287,9 @@ function handleKpiGlCardPointerDown(event, mpKey) {
                         confirmText: 'Ya, Pindahkan',
                         confirmIcon: 'fa-arrows-up-down',
                         danger: false,
-                        onConfirm: applyMove
+                        onConfirm: applyMove,
+                        onCancel: cancelMove
                     });
-                    const cancelBtn = document.querySelector('#modal-confirm-delete button[onclick="closeConfirmDeleteModal()"]');
-                    if (cancelBtn) {
-                        cancelBtn.addEventListener('click', cancelMove, { once: true });
-                    }
                 } else if (window.confirm('Simpan perubahan urutan kartu Group Leader ini?')) {
                     applyMove();
                 } else {

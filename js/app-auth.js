@@ -207,6 +207,7 @@ async function persistAuthSession(sessionObj) {
 function deriveRoleTypeFromJabatan(jabatan) {
     const j = String(jabatan || '').trim().toLowerCase();
     if (!j) return 'karyawan';
+    if (j.includes('srj')) return 'srj';
     if (j.includes('admin')) return 'admin';
     if (j.includes('section')) return 'section';
     if (j.includes('group leader') || j === 'gl' || j.startsWith('gl ') || j.includes('pengawas')) return 'gl';
@@ -290,12 +291,13 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
                         nrp: acc.nrp,
                         nama: acc.nama,
                         jabatan: acc.jabatan,
+                        perusahaan: acc.perusahaan || '',
                         roleLabel: acc.roleLabel,
                         signedInAt: new Date().toISOString()
                     }
                 };
             }
-            return { ok: false, error: 'Password Admin SE tidak sesuai.' };
+            return { ok: false, error: acc.type === 'srj' ? 'Password Admin SRJ tidak sesuai.' : 'Password Admin SE tidak sesuai.' };
         }
     }
 
@@ -400,7 +402,12 @@ function applyAuthenticatedSessionToApp(sessionObj) {
     }
 
     if (typeof setActiveUserProfile === 'function') {
-        setActiveUserProfile(sessionObj.profileKey, false);
+        window._pantauAuthApplyingSession = true;
+        try {
+            setActiveUserProfile(sessionObj.profileKey, false);
+        } finally {
+            window._pantauAuthApplyingSession = false;
+        }
     }
 
     const sideName = document.getElementById('sidebar-user-name');
@@ -1080,6 +1087,28 @@ async function executePantauLogout() {
     closePantauLogoutModal();
     if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
     if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
+    try {
+        localStorage.removeItem('pantau_se_cloud_cache_v3');
+        localStorage.removeItem('pantau_se_cloud_wm_v2');
+        localStorage.removeItem('pantau_se_beranda_cache_v1');
+        if (typeof P2H_STORAGE_KEY !== 'undefined') localStorage.removeItem(P2H_STORAGE_KEY);
+    } catch (_) { }
+    try {
+        if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
+            indexedDB.deleteDatabase('pantau_se_cache_db');
+        }
+    } catch (_) { }
+    if (typeof _pantauWatermarks === 'object' && _pantauWatermarks) {
+        Object.keys(_pantauWatermarks).forEach(k => delete _pantauWatermarks[k]);
+    }
+    if (typeof _pantauSyncedGroups !== 'undefined' && _pantauSyncedGroups?.clear) _pantauSyncedGroups.clear();
+    if (typeof _pantauStaleGroups !== 'undefined' && _pantauStaleGroups?.clear) _pantauStaleGroups.clear();
+    if (typeof _pantauBootstrapped !== 'undefined') _pantauBootstrapped = false;
+    if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) manpowerState.length = 0;
+    if (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) informasiState.length = 0;
+    if (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) rosterState.length = 0;
+    if (typeof recycleBinState !== 'undefined' && Array.isArray(recycleBinState)) recycleBinState.length = 0;
+    if (typeof p2hRecordsState !== 'undefined' && Array.isArray(p2hRecordsState)) p2hRecordsState.length = 0;
     await persistAuthSession(null);
     showPantauLoginScreen();
 }

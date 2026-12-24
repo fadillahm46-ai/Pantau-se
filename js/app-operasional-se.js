@@ -1334,9 +1334,11 @@ function scrollTableContainerTop(tableEl) {
     if (wrap) wrap.scrollTop = 0;
     const card = wrap?.parentElement;
     if (card && typeof card.getBoundingClientRect === 'function') {
+        const hdr = document.querySelector('#app-main-shell > header');
+        const hdrH = hdr ? Math.ceil(hdr.getBoundingClientRect().height) : 34;
         const rect = card.getBoundingClientRect();
-        if (rect.top < 56) {
-            window.scrollBy({ top: rect.top - 64, behavior: 'smooth' });
+        if (rect.top < hdrH + 6) {
+            window.scrollBy({ top: rect.top - (hdrH + 10), behavior: 'smooth' });
         }
     }
 }

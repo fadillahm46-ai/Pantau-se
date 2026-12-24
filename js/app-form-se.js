@@ -4517,8 +4517,20 @@ async function toggleFormSeOpenStatus(formId) {
     if (!isFormSeAdmin()) return;
     const formObj = formSeState.find(f => f.id === String(formId));
     if (!formObj) return;
+    const nextStatus = formObj.status === 'closed' ? 'open' : 'closed';
+    const isClosing = nextStatus === 'closed';
+    if (typeof openFormSeConfirmDialog === 'function') {
+        const ok = await openFormSeConfirmDialog({
+            title: isClosing ? 'Tutup Form SE?' : 'Buka Kembali Form SE?',
+            message: isClosing
+                ? `Form "${formObj.judul || 'Form SE'}" akan dinonaktifkan sementara sehingga karyawan tidak dapat mengisi.`
+                : `Form "${formObj.judul || 'Form SE'}" akan dibuka kembali untuk diisi karyawan.`,
+            confirmText: isClosing ? 'Ya, Tutup' : 'Ya, Buka'
+        });
+        if (!ok) return;
+    }
     const actor = getFormSeLoginActor();
-    formObj.status = formObj.status === 'closed' ? 'open' : 'closed';
+    formObj.status = nextStatus;
     formObj.updated_by = actor.nama;
     formObj.updated_at = new Date().toISOString();
     saveFormSeCacheLocal();

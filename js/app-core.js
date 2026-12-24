@@ -3982,7 +3982,7 @@ function ensureHmDailyReportSidePanel() {
 
         drawerWrap = document.createElement('div');
         drawerWrap.id = 'hm-report-drawer-wrap';
-        drawerWrap.className = 'pantau-side-report-wrap pantau-hm-report-wrap relative xl:sticky xl:top-[58px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[84vh] xl:max-h-[calc(100vh-110px)]';
+        drawerWrap.className = 'pantau-side-report-wrap pantau-hm-report-wrap relative xl:sticky xl:top-[36px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[84vh] xl:max-h-[calc(100vh-44px)]';
         drawerWrap.innerHTML = `
             <button type="button" id="hm-report-slide-handle"
                 onmousedown="handleHmReportSlideStart(event)"
@@ -4496,7 +4496,7 @@ function ensureUaReportSidePanel() {
 
         drawerWrap = document.createElement('div');
         drawerWrap.id = 'ua-report-drawer-wrap';
-        drawerWrap.className = 'pantau-side-report-wrap pantau-ua-report-wrap relative xl:sticky xl:top-[58px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[84vh] xl:max-h-[calc(100vh-110px)]';
+        drawerWrap.className = 'pantau-side-report-wrap pantau-ua-report-wrap relative xl:sticky xl:top-[36px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[84vh] xl:max-h-[calc(100vh-44px)]';
         drawerWrap.innerHTML = `
             <button type="button" id="ua-report-slide-handle"
                 onmousedown="handleUaReportSlideStart(event)"
@@ -7888,7 +7888,7 @@ function filterDesktopSidebarMenu(rawQuery) {
 
         const parentLabel = String(mainBtn.textContent || '').toLowerCase();
         const parentMatch = parentLabel.includes(q);
-        const subBtns = submenu
+        const subBtns = (submenu && !submenu.classList.contains('hidden'))
             ? Array.from(submenu.querySelectorAll('button')).filter(b => !b.classList.contains('hidden'))
             : [];
 
@@ -8146,6 +8146,13 @@ function initDesktopClipboardPhotoPaste() {
 
     document.addEventListener('paste', (e) => {
         if (!isDesktopClipboardPasteMode()) return;
+        if (window._formSeTakeSubmitting) return;
+        const activeEl = document.activeElement;
+        const isTypingField = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable);
+        if (isTypingField) {
+            const plainTxt = String(e.clipboardData?.getData('text/plain') || '').trim();
+            if (plainTxt.length > 0) return;
+        }
         const files = extractClipboardImageFiles(e.clipboardData);
         if (!files.length) return;
 

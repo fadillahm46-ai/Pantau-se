@@ -272,6 +272,8 @@ function isP2hAutoRejectedRecord(rec) {
         && /^Auto Reject/i.test(String(rec.approvedBy || '').trim());
 }
 
+const _p2hAutoRejectPendingQueue = new Map();
+
 function enforceP2hAutoRejectExpired({ syncCloud = true, rerender = true } = {}) {
     ensureP2hRecordsLoaded();
     const nowMs = Date.now();
@@ -288,17 +290,21 @@ function enforceP2hAutoRejectExpired({ syncCloud = true, rerender = true } = {})
         expiredRecs.push(rec);
     });
 
-    if (!expiredRecs.length) return 0;
-
-    saveP2hRecordsLocal();
+    if (expiredRecs.length) {
+        saveP2hRecordsLocal();
+        expiredRecs.forEach(r => _p2hAutoRejectPendingQueue.set(String(r.id), r));
+    }
 
     if (
         syncCloud
         && !_p2hAutoRejectSyncInFlight
+        && _p2hAutoRejectPendingQueue.size > 0
         && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()
         && typeof supabaseUpsert === 'function'
     ) {
-        const payloads = expiredRecs.map(toP2hDbPayload);
+        const batchRecs = Array.from(_p2hAutoRejectPendingQueue.values());
+        _p2hAutoRejectPendingQueue.clear();
+        const payloads = batchRecs.map(toP2hDbPayload);
         _p2hAutoRejectSyncInFlight = true;
         supabaseUpsert('p2h_siaga', payloads, 'id', { returnData: false, keepalive: true })
             .then(() => {
@@ -306,15 +312,21 @@ function enforceP2hAutoRejectExpired({ syncCloud = true, rerender = true } = {})
                     payloads.forEach(p => emitPantauRealtimeBroadcast('p2h_siaga', 'UPSERT', p));
                 }
                 const activeScope = buildP2hSyncScope();
-                if (activeScope) advanceP2hSyncWatermark(activeScope.scopeKey, expiredRecs);
+                if (activeScope) advanceP2hSyncWatermark(activeScope.scopeKey, batchRecs);
             })
             .catch(err => {
+                batchRecs.forEach(r => _p2hAutoRejectPendingQueue.set(String(r.id), r));
                 console.warn('Sinkron batch auto-reject p2h_siaga gagal:', err);
             })
             .finally(() => {
                 _p2hAutoRejectSyncInFlight = false;
+                if (_p2hAutoRejectPendingQueue.size > 0) {
+                    setTimeout(() => enforceP2hAutoRejectExpired({ syncCloud: true, rerender: false }), 250);
+                }
             });
     }
+
+    if (!expiredRecs.length) return 0;
 
     if (rerender) {
         refreshP2hActiveViews();
@@ -624,6 +636,10 @@ async function pullP2hRecordsFromSupabase(silent = true, forceFull = false) {
 
     const now = Date.now();
     const meta = readP2hSyncMeta();
+    if (_p2hLastScopeKey && _p2hLastScopeKey !== scope.scopeKey) {
+        p2hRecordsState = [];
+        _p2hLastPullAt = 0;
+    }
     const hasLocal = meta.scopeKey === scope.scopeKey && Boolean(meta.watermark) && Array.isArray(p2hRecordsState);
     if (silent && !forceFull && _p2hLastScopeKey === scope.scopeKey) {
         if ((now - _p2hLastPullAt) < P2H_PULL_COOLDOWN_MS) return;
@@ -818,6 +834,7 @@ function getPendingP2hRecordsForCurrentGl() {
     return p2hRecordsState.filter(r =>
         r
         && String(r.approvalStatus || 'PENDING').toUpperCase() === 'PENDING'
+        && !isP2hApprovalExpired(r)
         && isP2hRecordAssignedToGl(r, gl)
     );
 }
@@ -1024,6 +1041,10 @@ function editOwnP2hRecord(recordId) {
     if (!rec) return;
     if (rec.approvalStatus === 'FULL_APPROVED') {
         if (typeof showToast === 'function') showToast('P2H yang sudah Full Approved tidak dapat diedit.', 'info');
+        return;
+    }
+    if (String(rec.approvalStatus || '').toUpperCase() === 'REJECTED') {
+        if (typeof showToast === 'function') showToast('P2H yang sudah ditolak / Auto-Reject tidak dapat diedit ulang.', 'info');
         return;
     }
     initP2hDraftForOperator(rec);
@@ -2179,6 +2200,11 @@ async function rejectP2hRecordByGl(recordId) {
 window.rejectP2hRecordByGl = rejectP2hRecordByGl;
 
 async function deleteP2hRecordByAdmin(recordId) {
+    const role = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : '';
+    if (role !== 'admin' && role !== 'section') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: hanya Admin atau Section Head yang dapat menghapus data P2H ini.', 'warning');
+        return;
+    }
     ensureP2hRecordsLoaded();
     const rec = p2hRecordsState.find(r => String(r.id) === String(recordId));
     if (!rec) return;
@@ -2296,7 +2322,9 @@ function getUtilitasP2hBuckets() {
 
     const approvedRecords = p2hRecordsState.filter(r => {
         const st = String(r.approvalStatus || '').toUpperCase();
-        return st === 'FULL_APPROVED' || st === 'REJECTED';
+        if (st !== 'FULL_APPROVED' && st !== 'REJECTED') return false;
+        if (role === 'gl' && activeGl && !isP2hRecordAssignedToGl(r, activeGl)) return false;
+        return true;
     });
 
     return { pendingRecords, approvedRecords, role, activeGl };

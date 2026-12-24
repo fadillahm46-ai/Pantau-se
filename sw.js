@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.390';
+const CACHE_VERSION = 'v1.0.392';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -61,6 +61,7 @@ function shouldBypassRequest(request, url) {
   if (request.method !== 'GET') return true;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
   if (url.pathname.startsWith('/api/')) return true;
+  if (url.pathname.endsWith('/sw.js')) return true;
   return BYPASS_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`));
 }
 
@@ -118,7 +119,8 @@ self.addEventListener('fetch', (event) => {
           const cached = await caches.match(request, { ignoreSearch: true });
           if (cached) return cached;
           if (request.mode === 'navigate') {
-            return caches.match('./index.html');
+            const shellPage = await caches.match('./index.html');
+            if (shellPage) return shellPage;
           }
           return new Response('Offline · resource tidak tersedia di cache.', {
             status: 503,
@@ -141,9 +143,13 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => cached);
+        .catch(() => cached || new Response('', { status: 503, statusText: 'Offline' }));
 
-      return cached || networkFetch;
+      if (cached) {
+        event.waitUntil(networkFetch);
+        return cached;
+      }
+      return networkFetch;
     })
   );
 });

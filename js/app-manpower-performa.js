@@ -472,6 +472,9 @@ function syncManpowerAndAtrToolbarForRole() {
         punishFilterEl.classList.toggle('hidden', isSrj);
         if (isSrj) punishFilterEl.value = 'all';
     }
+    document.querySelectorAll('[data-atr-punish-legend]').forEach(el => {
+        el.classList.toggle('hidden', isSrj);
+    });
     const pendingBadgeEl = document.getElementById('atr-monthly-pending-badge');
     if (pendingBadgeEl) {
         pendingBadgeEl.classList.toggle('hidden', isSrj);
@@ -600,7 +603,10 @@ function renderManpowerTable(skipDependentViews = false) {
         else if (currentSection === 'performa') {
             if (currentSubSection === 'input-kpi-pengawas') renderInputKpiPengawasTable();
             else if (currentSubSection === 'absensi') renderPerformaManpower('absensi-monitoring');
-            else renderPerformaManpower('atr-monitoring');
+            else if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+                if (typeof activeAtrSubView !== 'undefined' && activeAtrSubView === 'monthly' && typeof renderAtrMonthlyTable === 'function') renderAtrMonthlyTable();
+                else if (typeof renderAtrWeeklyTable === 'function') renderAtrWeeklyTable();
+            } else renderPerformaManpower('atr-monitoring');
         } else if (currentSection === 'profil' && typeof renderProfilSection === 'function') {
             renderProfilSection();
         }
@@ -1333,7 +1339,8 @@ function renderPerformaManpower(targetScope = 'all') {
 
         if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
 
-        let atrRows = manpowerState.map(mp => {
+        const scopedMpList = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+        let atrRows = scopedMpList.map(mp => {
             const rec = atrMode === 'monthly'
                 ? atrMonthlyState[`${mp.id}::${selectedYear}-${selectedMonthIdx}`]
                 : atrWeeklyState[`${mp.id}::${selectedWeekKey}`];
@@ -1384,7 +1391,10 @@ function renderPerformaManpower(targetScope = 'all') {
             return true;
         });
 
-        if (atrCountEl) atrCountEl.textContent = `Total Manpower: ${atrRows.length}`;
+        if (atrCountEl) {
+            const isSrjCount = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
+            atrCountEl.textContent = isSrjCount ? `Total Karyawan SRJ: ${atrRows.length}` : `Total Manpower: ${atrRows.length}`;
+        }
 
         if (atrSortState.column && atrSortState.direction !== 'none') {
             const col = atrSortState.column;
@@ -1744,7 +1754,7 @@ function ensureAbsensiReportSidePanel() {
 
         drawerWrap = document.createElement('div');
         drawerWrap.id = 'absensi-report-drawer-wrap';
-        drawerWrap.className = 'pantau-side-report-wrap pantau-abs-report-wrap relative xl:sticky xl:top-[58px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[82vh] xl:max-h-[calc(100vh-110px)]';
+        drawerWrap.className = 'pantau-side-report-wrap pantau-abs-report-wrap relative xl:sticky xl:top-[36px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[82vh] xl:max-h-[calc(100vh-44px)]';
         drawerWrap.innerHTML = `
             <button type="button" id="absensi-report-slide-handle"
                 onmousedown="handleAbsensiReportSlideStart(event)"
@@ -4378,16 +4388,29 @@ function toggleCloseKpiWeek(mpId, weekKey) {
     if (!mp) return;
 
     const rec = getOrInitKpiRecord(mp, weekObj);
-    rec.status = rec.status === 'Closed' ? 'MTD Daily' : 'Closed';
-    rec.updatedAt = formatDateID(getTodayISO());
-
-    if (typeof pushKpiPengawasRecordToSupabase === 'function') {
-        pushKpiPengawasRecordToSupabase(mp, weekKey, rec);
+    const nextStatus = rec.status === 'Closed' ? 'MTD Daily' : 'Closed';
+    const applyToggle = () => {
+        rec.status = nextStatus;
+        rec.updatedAt = formatDateID(getTodayISO());
+        if (typeof pushKpiPengawasRecordToSupabase === 'function') {
+            pushKpiPengawasRecordToSupabase(mp, weekKey, rec);
+        }
+        renderInputKpiPengawasTable();
+        renderDashboardKpiPengawas();
+        showToast(`${mp.nama} (${weekObj.label}) diubah ke status ${rec.status}.`, rec.status === 'Closed' ? 'success' : 'info');
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: nextStatus === 'Closed' ? 'Tutup KPI Minggu Ini?' : 'Buka Kembali KPI Minggu Ini?',
+            message: `Ubah status KPI <strong>${escapeHtml(mp.nama)}</strong> (${escapeHtml(weekObj.label)}) menjadi <strong>${escapeHtml(nextStatus)}</strong>?`,
+            confirmText: nextStatus === 'Closed' ? 'Ya, Tutup' : 'Ya, Buka Kembali',
+            confirmIcon: nextStatus === 'Closed' ? 'fa-lock' : 'fa-lock-open',
+            danger: false,
+            onConfirm: applyToggle
+        });
+    } else {
+        applyToggle();
     }
-
-    renderInputKpiPengawasTable();
-    renderDashboardKpiPengawas();
-    showToast(`${mp.nama} (${weekObj.label}) diubah ke status ${rec.status}.`, rec.status === 'Closed' ? 'success' : 'info');
 }
 
 function syncInputKpiHeaderLabels() {
@@ -5291,8 +5314,22 @@ window.triggerManpowerDocReviewAddFile = triggerManpowerDocReviewAddFile;
 
 function removeManpowerDocReviewItem(idx) {
     if (!_mpDocReviewState) return;
-    _mpDocReviewState.stagedItems.splice(idx, 1);
-    renderManpowerDocReviewModal();
+    const doRemove = () => {
+        if (!_mpDocReviewState) return;
+        _mpDocReviewState.stagedItems.splice(idx, 1);
+        renderManpowerDocReviewModal();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Foto Dokumen?',
+            message: 'Foto yang dihapus dari pratinjau tidak akan ikut diunggah saat Anda menyimpan.',
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: doRemove
+        });
+    } else {
+        doRemove();
+    }
 }
 window.removeManpowerDocReviewItem = removeManpowerDocReviewItem;
 
@@ -5513,7 +5550,9 @@ function editManpowerDocExpiry(docKey) {
 let _manpowerModalForceReadOnly = false;
 
 function isManpowerModalAdmin() {
-    return typeof getActiveUserProfile === 'function' && getActiveUserProfile().type === 'admin';
+    return typeof getActiveUserProfile === 'function'
+        && getActiveUserProfile().type === 'admin'
+        && (typeof isRealAdminLoggedIn !== 'function' || isRealAdminLoggedIn());
 }
 
 function isSrjManpowerEditor() {

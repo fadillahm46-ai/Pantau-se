@@ -2267,8 +2267,13 @@ function getRosterDailyActiveContext(formatOverride = null) {
 
 function getRosterDailyActorName() {
     try {
-        if (typeof currentAuthUser !== 'undefined' && currentAuthUser) {
-            return String(currentAuthUser.nama || currentAuthUser.nrp || 'User').trim();
+        if (typeof getCurrentRosterActor === 'function') {
+            const act = getCurrentRosterActor();
+            if (act?.nama) return String(act.nama).trim();
+        }
+        if (typeof getActiveUserProfile === 'function') {
+            const prof = getActiveUserProfile();
+            if (prof?.nama) return String(prof.nama).trim();
         }
     } catch (_) { /* ignore */ }
     return 'Admin';
@@ -2297,8 +2302,7 @@ function ensureRosterDailyCloudHydrated(forceRefresh = false) {
     let lastWm = '';
     try { lastWm = String(localStorage.getItem(ROSTER_DAILY_WM_KEY) || '').trim(); } catch (_) { lastWm = ''; }
     const hasLocalSaved = Object.keys(rosterDailyState.savedLogs || {}).length > 0
-        || Object.keys(rosterDailyState.customDefaults || {}).length > 0
-        || Object.keys(rosterDailyState.savedDailyFormats || {}).length > 0;
+        || Object.values(rosterDailyState.customDefaults || {}).some(v => Boolean(String(v || '').trim()));
     const useDelta = Boolean(lastWm && hasLocalSaved);
     const qs = useDelta
         ? `select=tanggal,shift,format_type,content_text,updated_at&updated_at=gt.${encodeURIComponent(lastWm)}&order=updated_at.asc&limit=150`
@@ -4159,7 +4163,10 @@ function refreshRosterDailySearch(autoScroll = true) {
     }
 
     // Cek kecocokan di tab format lain yang diizinkan untuk user aktif
-    const allowedDailyFormats = getAllowedRosterDailyFormats();
+    const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
+    const allowedDailyFormats = (teamInfo?.isManpower && Array.isArray(teamInfo.allowedDailyFormats))
+        ? teamInfo.allowedDailyFormats
+        : Object.keys(ROSTER_DAILY_FORMAT_META);
     const otherFormatHits = Object.keys(ROSTER_DAILY_FORMAT_META)
         .filter(k => k !== activeFmt && allowedDailyFormats.includes(k))
         .map(k => {
