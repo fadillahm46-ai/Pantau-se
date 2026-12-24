@@ -8311,7 +8311,7 @@ function setActiveUserProfile(profileKey, notify = true) {
     const roleEl = document.getElementById('sidebar-user-role');
     if (avatarEl) {
         avatarEl.textContent = profile.avatar;
-        avatarEl.className = `w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shrink-0 ${profile.type === 'admin' ? 'bg-teal-600' : (profile.type === 'section' ? 'bg-purple-700' : (profile.type === 'gl' ? 'bg-gray-800' : 'bg-sky-600'))
+        avatarEl.className = `w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shrink-0 ${profile.type === 'admin' ? 'bg-teal-600' : (profile.type === 'srj' ? 'bg-amber-600' : (profile.type === 'section' ? 'bg-purple-700' : (profile.type === 'gl' ? 'bg-gray-800' : 'bg-sky-600')))
             }`;
     }
     if (nameEl) nameEl.textContent = profile.nama;

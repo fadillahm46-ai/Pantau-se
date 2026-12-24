@@ -153,6 +153,14 @@ function updateManpowerSortIndicators() {
 let activeManpowerReconcileTab = 'unregistered';
 
 function updateManpowerSyncBadges() {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        const badgesWrap = document.getElementById('manpower-sync-badges');
+        if (badgesWrap) {
+            badgesWrap.classList.add('hidden');
+            badgesWrap.classList.remove('inline-flex');
+        }
+        return;
+    }
     const data = typeof getManpowerRosterReconcileData === 'function'
         ? getManpowerRosterReconcileData()
         : { unregistered: [], outList: [] };
@@ -436,7 +444,52 @@ function filterManpowerTableToOut() {
     }
 }
 
+function syncManpowerAndAtrToolbarForRole() {
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
+
+    // Section Manpower: sembunyikan + Tambah Manpower & badge rekonsiliasi saat SRJ
+    document.querySelectorAll('#section-manpower button[onclick*="openManpowerModal"]').forEach(btn => {
+        btn.classList.toggle('hidden', isSrj);
+    });
+    if (isSrj) {
+        const badgesWrap = document.getElementById('manpower-sync-badges');
+        if (badgesWrap) {
+            badgesWrap.classList.add('hidden');
+            badgesWrap.classList.remove('inline-flex');
+        }
+    }
+
+    // Section Performa / ATR: hanya Weekly & Monthly + Download (view-only untuk SRJ, tanpa Status Pembinaan)
+    ['btn-atr-view-monitoring', 'btn-atr-view-punishment', 'btn-atr-open-upload'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', isSrj);
+    });
+    document.querySelectorAll('#atr-view-monthly button[onclick*="openPunishmentModal"]').forEach(btn => {
+        btn.classList.toggle('hidden', isSrj);
+    });
+    const punishFilterEl = document.getElementById('atr-monthly-punishment-filter');
+    if (punishFilterEl) {
+        punishFilterEl.classList.toggle('hidden', isSrj);
+        if (isSrj) punishFilterEl.value = 'all';
+    }
+    const pendingBadgeEl = document.getElementById('atr-monthly-pending-badge');
+    if (pendingBadgeEl) {
+        pendingBadgeEl.classList.toggle('hidden', isSrj);
+        if (isSrj) pendingBadgeEl.classList.remove('inline-flex');
+        else if (!pendingBadgeEl.classList.contains('inline-flex')) pendingBadgeEl.classList.add('inline-flex');
+    }
+    const pembinaanTh = document.querySelector("#table-atr-monthly thead th[onclick*=\"toggleAtrMonthlySort('pembinaan')\"]");
+    if (pembinaanTh) pembinaanTh.classList.toggle('hidden', isSrj);
+    const atrCountEl = document.getElementById('atr-sync-count');
+    if (atrCountEl) {
+        const scopedCount = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState).length : manpowerState.length;
+        atrCountEl.textContent = isSrj ? `Total Karyawan SRJ: ${scopedCount}` : `Total Manpower: ${scopedCount}`;
+    }
+}
+if (typeof window !== 'undefined') window.syncManpowerAndAtrToolbarForRole = syncManpowerAndAtrToolbarForRole;
+
 function renderManpowerTable(skipDependentViews = false) {
+    syncManpowerAndAtrToolbarForRole();
     updateManpowerSyncBadges();
     const tbody = document.getElementById('manpower-table-body');
     if (!tbody) return;
@@ -445,7 +498,8 @@ function renderManpowerTable(skipDependentViews = false) {
 
     const rawQuery = (document.getElementById('manpower-search')?.value || '').trim();
     const query = rawQuery.toLowerCase();
-    let rows = manpowerState.filter(mp => {
+    const scopedMp = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMp.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, rawQuery);
@@ -789,12 +843,20 @@ function syncAtrUploadButtonLabel() {
 }
 
 function switchAtrSubView(view) {
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     if (view === 'upload') {
+        if (isSrj) {
+            if (typeof showToast === 'function') showToast('Akses SRJ bersifat view-only pada Data ATR.', 'warning');
+            return;
+        }
         openAtrUploadModal();
         return;
     }
     const views = ['monitoring', 'weekly', 'monthly', 'punishment'];
-    activeAtrSubView = views.includes(view) ? view : 'monitoring';
+    if (isSrj && !['weekly', 'monthly'].includes(view)) {
+        view = 'weekly';
+    }
+    activeAtrSubView = views.includes(view) ? view : (isSrj ? 'weekly' : 'monitoring');
     const activeBtn = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all inline-flex items-center gap-1.5';
     const inactiveBtn = 'px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5';
 
@@ -808,6 +870,7 @@ function switchAtrSubView(view) {
         if (btn) btn.className = v === activeAtrSubView ? activeBtn : inactiveBtn;
     });
 
+    syncManpowerAndAtrToolbarForRole();
     syncAtrUploadButtonLabel();
 
     if (activeAtrSubView === 'monitoring') renderPerformaManpower('atr-monitoring');
@@ -817,6 +880,10 @@ function switchAtrSubView(view) {
 }
 
 function openAtrUploadModal() {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        if (typeof showToast === 'function') showToast('Akses SRJ bersifat view-only pada Data ATR.', 'warning');
+        return;
+    }
     const mode = resolveActiveAtrUploadMode();
     const modeEl = document.getElementById('atr-upload-mode');
     if (modeEl) modeEl.value = mode;
@@ -1079,6 +1146,9 @@ function getBapakAsuhSupervisorOptions() {
 function renderBapakAsuhDisplayHtml(mpId, val, scope = 'monitoring') {
     const clean = String(val || '').trim();
     const label = clean ? escapeHtml(clean) : '-';
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        return `<span class="${clean ? 'text-gray-800' : 'text-gray-400'}">${label}</span>`;
+    }
     const cls = clean
         ? 'text-gray-800 hover:text-teal-700 hover:underline'
         : 'text-gray-400 hover:text-teal-600';
@@ -1093,6 +1163,7 @@ function renderBapakAsuhDisplayHtml(mpId, val, scope = 'monitoring') {
 }
 
 function startEditBapakAsuhCell(mpId, scope = 'monitoring') {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
     const cellEl = document.getElementById(getBapakAsuhCellId(mpId, scope));
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!cellEl || !mp) return;
@@ -1959,6 +2030,7 @@ function toggleAtrWeeklySort(column) {
 
 function renderAtrWeeklyTable() {
     seedInitialPerformaHistory();
+    syncManpowerAndAtrToolbarForRole();
     const thead = document.getElementById('atr-weekly-thead');
     const tbody = document.getElementById('atr-weekly-tbody');
     if (!thead || !tbody) return;
@@ -1998,7 +2070,8 @@ function renderAtrWeeklyTable() {
                 </tr>
             `;
 
-    let rows = manpowerState.filter(mp => {
+    const scopedMpWeekly = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpWeekly.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, query, String(mp.bapak_asuh || ''));
@@ -2076,17 +2149,20 @@ function toggleAtrMonthlySort(column) {
 }
 
 function renderAtrMonthlyTable() {
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     seedInitialPerformaHistory();
-    if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
+    if (!isSrj && typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
+    syncManpowerAndAtrToolbarForRole();
     const tbody = document.getElementById('atr-monthly-tbody');
     const year = parseInt(document.getElementById('atr-monthly-year')?.value || '2026', 10);
     if (typeof updateAtrPunishmentBadges === 'function') updateAtrPunishmentBadges(year);
     if (!tbody) return;
 
     const query = (document.getElementById('atr-monthly-search')?.value || '').trim().toLowerCase();
-    const punishFilter = document.getElementById('atr-monthly-punishment-filter')?.value || 'all';
+    const punishFilter = isSrj ? 'all' : (document.getElementById('atr-monthly-punishment-filter')?.value || 'all');
 
-    let rows = manpowerState.filter(mp => {
+    const scopedMpMonthly = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpMonthly.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, query, String(mp.bapak_asuh || ''));
@@ -2105,7 +2181,7 @@ function renderAtrMonthlyTable() {
             }
         }
         const avg = count > 0 ? Number((sum / count).toFixed(1)) : null;
-        const timeline = typeof evaluateEmployeeAtrPunishmentTimeline === 'function'
+        const timeline = (!isSrj && typeof evaluateEmployeeAtrPunishmentTimeline === 'function')
             ? evaluateEmployeeAtrPunishmentTimeline(mp.id, year)
             : { months: new Array(12).fill(null), pendingCount: 0, currentActiveLevel: 0, currentActiveCode: '', currentGreenStreak: 0, currentExpiryNeeded: 0 };
         return { mp, months, avg, timeline };
@@ -2124,7 +2200,7 @@ function renderAtrMonthlyTable() {
             if (col === 'jabatan') return `${a.mp.jabatan} ${a.mp.perusahaan}`.localeCompare(`${b.mp.jabatan} ${b.mp.perusahaan}`, 'id') * dir;
             if (col === 'bapak_asuh') return String(a.mp.bapak_asuh || '').localeCompare(String(b.mp.bapak_asuh || ''), 'id') * dir;
             if (col === 'avg') return ((a.avg ?? -1) - (b.avg ?? -1)) * dir;
-            if (col === 'pembinaan') {
+            if (!isSrj && col === 'pembinaan') {
                 const scoreA = a.timeline.currentActiveLevel * 100 + a.timeline.pendingCount;
                 const scoreB = b.timeline.currentActiveLevel * 100 + b.timeline.pendingCount;
                 return (scoreA - scoreB) * dir;
@@ -2138,7 +2214,7 @@ function renderAtrMonthlyTable() {
     }
 
     if (rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="17" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR Monthly yang cocok.</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${isSrj ? 16 : 17}" class="py-10 text-center text-xs text-gray-400">Tidak ada data ATR Monthly yang cocok.</td></tr>`;
         return;
     }
 
@@ -2148,9 +2224,9 @@ function renderAtrMonthlyTable() {
         const avgCls = getAtrColorClass(r.avg);
         const tl = r.timeline;
 
-        // Ringkasan status pembinaan aktif karyawan di akhir kolom
+        // Ringkasan status pembinaan aktif karyawan di akhir kolom (disembunyikan untuk SRJ)
         let statusHtml = '<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold">Aman</span>';
-        if (tl.currentActiveLevel > 0 || tl.pendingCount > 0) {
+        if (!isSrj && (tl.currentActiveLevel > 0 || tl.pendingCount > 0)) {
             const activeMeta = typeof getPunishmentMetaByLevel === 'function' ? getPunishmentMetaByLevel(tl.currentActiveLevel) : null;
             const activePill = tl.currentActiveCode
                 ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-bold ${activeMeta?.badgeCls || 'bg-amber-100 text-amber-800'}">${escapeHtml(tl.currentActiveCode)}</span>`
@@ -2180,8 +2256,8 @@ function renderAtrMonthlyTable() {
                         ${r.months.map((rec, mIdx) => {
             const mInfo = tl.months[mIdx];
             if (!rec) {
-                // Jika tidak ada angka ATR namun ada riwayat punishment di bulan ini
-                if (mInfo && (mInfo.givenAtrRecord || mInfo.nonAtrEscalatingRecord)) {
+                // Jika tidak ada angka ATR namun ada riwayat punishment di bulan ini (non-SRJ)
+                if (!isSrj && mInfo && (mInfo.givenAtrRecord || mInfo.nonAtrEscalatingRecord)) {
                     const tagRec = mInfo.givenAtrRecord || mInfo.nonAtrEscalatingRecord;
                     const tagText = mInfo.givenAtrRecord ? tagRec.tingkat : `${tagRec.tingkat} Non-ATR`;
                     return `<td class="py-2 px-1.5 text-center border-b border-gray-100 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[8.5px] font-bold">${escapeHtml(tagText)}</span></td>`;
@@ -2189,13 +2265,13 @@ function renderAtrMonthlyTable() {
                 return `<td class="py-2.5 px-2 text-center text-gray-300 border-b border-gray-100">-</td>`;
             }
             const cls = getAtrColorClass(rec.atr);
-            const clickFn = typeof openAtrMonthlyCellDetail === 'function'
+            const clickFn = (!isSrj && typeof openAtrMonthlyCellDetail === 'function')
                 ? `openAtrMonthlyCellDetail(${Number(r.mp.id)}, ${year}, ${mIdx})`
                 : `openAtrDetailModal(${Number(r.mp.id)}, '${escapeJsString(`${MONTH_NAMES_ID[mIdx]} ${year}`)}', ${rec.atr}, ${rec.nc || 0}, ${rec.s || 0}, ${rec.i || 0}, ${rec.a || 0})`;
 
             let badgeHtml = '';
-            let cellTitle = 'Klik untuk detail NC/S/I/A & pembinaan';
-            if (mInfo) {
+            let cellTitle = isSrj ? 'Klik untuk detail NC/S/I/A' : 'Klik untuk detail NC/S/I/A & pembinaan';
+            if (!isSrj && mInfo) {
                 cellTitle = mInfo.reasonNote || cellTitle;
                 if (mInfo.status === 'PENDING') {
                     const meta = typeof getPunishmentMetaByLevel === 'function' ? getPunishmentMetaByLevel(mInfo.requiredLevel) : null;
@@ -2249,9 +2325,9 @@ function renderAtrMonthlyTable() {
                         <td class="py-2.5 px-3 text-center border-b border-gray-100 bg-teal-50/40 whitespace-nowrap">
                             <span class="font-mono font-bold ${avgCls}">${r.avg !== null ? `${r.avg.toFixed(1)}%` : '-'}</span>
                         </td>
-                        <td class="py-2 px-2.5 text-center border-b border-gray-100 whitespace-nowrap">
+                        ${isSrj ? '' : `<td class="py-2 px-2.5 text-center border-b border-gray-100 whitespace-nowrap">
                             ${statusHtml}
-                        </td>
+                        </td>`}
                     </tr>
                 `;
     }).join('');
@@ -2511,7 +2587,8 @@ function downloadAtrWeeklyExcel() {
         ? allWeeks
         : allWeeks.filter(w => w.months.includes(parseInt(monthFilter, 10)));
 
-    let rows = manpowerState.filter(mp => {
+    const scopedMpDlWeekly = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpDlWeekly.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, query);
@@ -2566,19 +2643,22 @@ function downloadAtrWeeklyExcel() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, `ATR Weekly ${year}`);
     const scopeLabel = monthFilter === 'all' ? `Full_${year}` : `${MONTH_NAMES_ID[parseInt(monthFilter, 10)]}_${year}`;
-    XLSX.writeFile(wb, `Data_ATR_Weekly_${scopeLabel}.xlsx`);
+    const srjSuffixW = (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) ? '_SRJ' : '';
+    XLSX.writeFile(wb, `Data_ATR_Weekly${srjSuffixW}_${scopeLabel}.xlsx`);
     showToast(`Berhasil mengunduh Data ATR Weekly (${rows.length} personil • ${weeks.length} week).`, 'success');
 }
 
 function downloadAtrMonthlyExcel() {
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     seedInitialPerformaHistory();
-    if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
+    if (!isSrj && typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
 
     const year = parseInt(document.getElementById('atr-monthly-year')?.value || '2026', 10);
     const query = (document.getElementById('atr-monthly-search')?.value || '').trim().toLowerCase();
-    const punishFilter = document.getElementById('atr-monthly-punishment-filter')?.value || 'all';
+    const punishFilter = isSrj ? 'all' : (document.getElementById('atr-monthly-punishment-filter')?.value || 'all');
 
-    let rows = manpowerState.filter(mp => {
+    const scopedMpDlMonthly = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpDlMonthly.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, query, String(mp.bapak_asuh || ''));
@@ -2597,7 +2677,7 @@ function downloadAtrMonthlyExcel() {
             }
         }
         const avg = count > 0 ? Number((sum / count).toFixed(1)) : null;
-        const timeline = typeof evaluateEmployeeAtrPunishmentTimeline === 'function'
+        const timeline = (!isSrj && typeof evaluateEmployeeAtrPunishmentTimeline === 'function')
             ? evaluateEmployeeAtrPunishmentTimeline(mp.id, year)
             : { months: new Array(12).fill(null), pendingCount: 0, currentActiveLevel: 0, currentActiveCode: '' };
         return { mp, months, avg, timeline };
@@ -2616,7 +2696,7 @@ function downloadAtrMonthlyExcel() {
             if (col === 'jabatan') return `${a.mp.jabatan} ${a.mp.perusahaan}`.localeCompare(`${b.mp.jabatan} ${b.mp.perusahaan}`, 'id') * dir;
             if (col === 'bapak_asuh') return String(a.mp.bapak_asuh || '').localeCompare(String(b.mp.bapak_asuh || ''), 'id') * dir;
             if (col === 'avg') return ((a.avg ?? -1) - (b.avg ?? -1)) * dir;
-            if (col === 'pembinaan') {
+            if (!isSrj && col === 'pembinaan') {
                 const scoreA = a.timeline.currentActiveLevel * 100 + a.timeline.pendingCount;
                 const scoreB = b.timeline.currentActiveLevel * 100 + b.timeline.pendingCount;
                 return (scoreA - scoreB) * dir;
@@ -2638,7 +2718,8 @@ function downloadAtrMonthlyExcel() {
     const headers = [
         'No', 'NRP', 'Nama', 'Jabatan', 'Perusahaan', 'Domisili',
         ...monthShort.map(m => `${m} (%)`),
-        'Rata-rata 1 Thn (%)', 'Status Pembinaan', 'Belum Punishment'
+        'Rata-rata 1 Thn (%)',
+        ...(!isSrj ? ['Status Pembinaan', 'Belum Punishment'] : [])
     ];
     const aoa = [
         headers,
@@ -2656,8 +2737,7 @@ function downloadAtrMonthlyExcel() {
                 r.mp.domisili || '-',
                 ...r.months.map(rec => (rec && !isNaN(rec.atr) ? Number(Number(rec.atr).toFixed(1)) : '-')),
                 r.avg !== null ? r.avg : '-',
-                statusPembinaan,
-                tl.pendingCount || 0
+                ...(!isSrj ? [statusPembinaan, tl.pendingCount || 0] : [])
             ];
         })
     ];
@@ -2666,11 +2746,13 @@ function downloadAtrMonthlyExcel() {
     ws['!cols'] = [
         { wch: 5 }, { wch: 13 }, { wch: 24 }, { wch: 22 }, { wch: 12 }, { wch: 12 },
         ...monthShort.map(() => ({ wch: 9 })),
-        { wch: 17 }, { wch: 16 }, { wch: 15 }
+        { wch: 17 },
+        ...(!isSrj ? [{ wch: 16 }, { wch: 15 }] : [])
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, `ATR Monthly ${year}`);
-    XLSX.writeFile(wb, `Data_ATR_Monthly_${year}.xlsx`);
+    const srjSuffixM = isSrj ? '_SRJ' : '';
+    XLSX.writeFile(wb, `Data_ATR_Monthly${srjSuffixM}_${year}.xlsx`);
     showToast(`Berhasil mengunduh Data ATR Monthly ${year} (${rows.length} personil).`, 'success');
 }
 
@@ -3100,7 +3182,8 @@ function renderAbsensiMonthlyTable() {
                 </tr>
             `;
 
-    let rows = manpowerState.filter(mp => {
+    const scopedMpAbsMonthly = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpAbsMonthly.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, query);
@@ -3343,7 +3426,8 @@ function downloadAbsensiMonthlyExcel() {
     const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
     const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
-    let rows = manpowerState.filter(mp => {
+    const scopedMpAbsMonthly = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpAbsMonthly.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, query);
@@ -4514,6 +4598,10 @@ function switchManpowerModalMode(mode) {
 }
 
 function openManpowerModal() {
+    if (!isManpowerModalAdmin()) {
+        showToast('Akses SRJ hanya dapat mengedit data karyawan SRJ yang sudah ada.', 'warning');
+        return;
+    }
     const form = document.getElementById('form-manpower');
     if (form) form.reset();
 
@@ -4757,11 +4845,13 @@ function buildDocPhotoAccordionContentHtml(mp, docKey, docLabel, docDate, contex
         </div>
     ` : '';
 
+    const hideDocUploadActions = isSrjManpowerEditor() && _manpowerModalForceReadOnly;
     return `
         <div class="rounded-xl border border-teal-200/80 bg-gray-50/70 p-3 space-y-2.5">
             ${uploadingBannerHtml}
             ${galleryHtml}
             <div class="flex flex-wrap items-center justify-between gap-2">
+                ${hideDocUploadActions ? '<span class="text-[10px] text-gray-500 font-medium">Mode lihat saja (edit lewat menu Dokumen Karyawan SRJ)</span>' : `
                 <div class="flex flex-wrap items-center gap-1.5">
                     <button type="button" ${isUploading ? 'disabled' : ''}
                         onclick="triggerManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}', '${escapeHtml(inputId)}')"
@@ -4772,7 +4862,7 @@ function buildDocPhotoAccordionContentHtml(mp, docKey, docLabel, docDate, contex
                     <span class="hidden lg:inline text-[10px] text-gray-400">atau <kbd class="px-1 py-0.5 rounded bg-gray-100 border border-gray-200 font-mono text-[9.5px] text-gray-600">Ctrl+V</kbd></span>
                     <input id="${escapeHtml(inputId)}" type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden"
                         onchange="handleManpowerDocPhotoUpload(event, ${Number(mp.id)}, '${escapeHtml(docKey)}')">
-                </div>
+                </div>`}
                 <span class="text-[10px] text-gray-400 font-medium">${hasAny ? `${photos.length}/3 foto` : 'Maks. 3 foto'}</span>
             </div>
         </div>
@@ -5420,14 +5510,27 @@ function editManpowerDocExpiry(docKey) {
     });
 }
 
+let _manpowerModalForceReadOnly = false;
+
 function isManpowerModalAdmin() {
     return typeof getActiveUserProfile === 'function' && getActiveUserProfile().type === 'admin';
 }
 
+function isSrjManpowerEditor() {
+    return typeof isSrjAdminRole === 'function' && isSrjAdminRole();
+}
+
+function canEditManpowerModal(mp = null) {
+    if (isManpowerModalAdmin()) return true;
+    if (!isSrjManpowerEditor() || _manpowerModalForceReadOnly) return false;
+    const target = mp || manpowerState.find(m => Number(m.id) === Number(activeManpowerDetailId));
+    return Boolean(target && typeof isSrjCompanyManpower === 'function' && isSrjCompanyManpower(target));
+}
+
 function switchManpowerDetailTab(tab) {
-    const isAdmin = isManpowerModalAdmin();
-    if (tab === 'edit' && !isAdmin) {
-        if (typeof showToast === 'function') showToast('Hanya Admin yang dapat mengubah data manpower.', 'warning');
+    const canEdit = canEditManpowerModal();
+    if (tab === 'edit' && !canEdit) {
+        if (typeof showToast === 'function') showToast('Anda tidak memiliki izin untuk mengubah data manpower ini.', 'warning');
         tab = 'detail';
     }
     const detailPanel = document.getElementById('manpower-detail-panel');
@@ -5440,7 +5543,7 @@ function switchManpowerDetailTab(tab) {
     const inactiveCls = 'py-1.5 px-3 rounded-lg text-xs font-semibold text-gray-600 hover:text-gray-900 transition-all flex items-center justify-center gap-1.5 focus:outline-none';
 
     if (excelEl) { excelEl.classList.add('hidden'); excelEl.classList.remove('flex'); }
-    if (btnEdit) btnEdit.classList.toggle('hidden', !isAdmin);
+    if (btnEdit) btnEdit.classList.toggle('hidden', !canEdit);
 
     if (tab === 'edit') {
         if (detailPanel) { detailPanel.classList.add('hidden'); detailPanel.classList.remove('flex'); }
@@ -5458,10 +5561,17 @@ function switchManpowerDetailTab(tab) {
     }
 }
 
-function openManpowerDetailModal(id, initialTab = 'detail') {
+function openManpowerDetailModal(id, initialTab = 'detail', opts = {}) {
     const mp = manpowerState.find(m => Number(m.id) === Number(id));
     if (!mp) return;
+    if (isSrjManpowerEditor() && typeof isSrjCompanyManpower === 'function' && !isSrjCompanyManpower(mp)) {
+        if (typeof showToast === 'function') showToast('Akses SRJ hanya dapat membuka data karyawan perusahaan SRJ.', 'warning');
+        return;
+    }
+    _manpowerModalForceReadOnly = Boolean(opts && opts.readOnly);
     const isAdmin = isManpowerModalAdmin();
+    const isSrj = isSrjManpowerEditor();
+    const canEdit = canEditManpowerModal(mp);
 
     activeManpowerDetailId = Number(mp.id);
     activeManpowerDetailDocKey = null;
@@ -5482,6 +5592,10 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     setVal('mp-password', isAdmin ? ((mp.password || '').trim() || mp.nrp || '') : '');
     const pwdInput = document.getElementById('mp-password');
     const pwdIcon = document.getElementById('mp-password-toggle-icon');
+    const pwdGroupWrap = pwdInput?.closest('div')?.parentElement;
+    if (pwdGroupWrap) pwdGroupWrap.classList.toggle('hidden', !isAdmin);
+    const perusahaanSel = document.getElementById('mp-perusahaan');
+    if (perusahaanSel) perusahaanSel.disabled = isSrj;
     if (pwdInput) {
         pwdInput.type = 'text';
         pwdInput.classList.add('pantau-masked-input');
@@ -5524,8 +5638,8 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
     if (headerDefault) { headerDefault.classList.add('hidden'); headerDefault.classList.remove('flex'); }
     if (headerProfile) { headerProfile.classList.remove('hidden'); headerProfile.classList.add('flex'); }
     if (detailTabSwitcher) {
-        detailTabSwitcher.classList.toggle('hidden', !isAdmin);
-        detailTabSwitcher.classList.toggle('flex', isAdmin);
+        detailTabSwitcher.classList.toggle('hidden', !canEdit);
+        detailTabSwitcher.classList.toggle('flex', canEdit);
     }
     if (switcher) switcher.classList.add('hidden');
     if (delBtn) {
@@ -5536,7 +5650,7 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
 
     updateDocumentFieldsByRole();
     renderManpowerDetailPanel(mp);
-    switchManpowerDetailTab((isAdmin && initialTab === 'edit') ? 'edit' : 'detail');
+    switchManpowerDetailTab((canEdit && initialTab === 'edit') ? 'edit' : 'detail');
 
     const modal = document.getElementById('modal-manpower');
     if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
@@ -5544,7 +5658,12 @@ function openManpowerDetailModal(id, initialTab = 'detail') {
 
 function closeManpowerModal() {
     closeManpowerDocSourceSheet();
+    _manpowerModalForceReadOnly = false;
     const pwdInput = document.getElementById('mp-password');
+    const pwdGroupWrap = pwdInput?.closest('div')?.parentElement;
+    if (pwdGroupWrap) pwdGroupWrap.classList.remove('hidden');
+    const perusahaanSel = document.getElementById('mp-perusahaan');
+    if (perusahaanSel) perusahaanSel.disabled = false;
     if (pwdInput) {
         pwdInput.value = '';
         pwdInput.type = 'text';
@@ -5587,12 +5706,14 @@ function autoFillMcuUlangFromAwal() {
 
 function handleManpowerSubmit(event) {
     event.preventDefault();
-    if (!isManpowerModalAdmin()) {
+    const isAdmin = isManpowerModalAdmin();
+    const isSrj = isSrjManpowerEditor();
+    const getVal = (id) => (document.getElementById(id)?.value || '').trim();
+    const editId = getVal('mp-edit-id');
+    if (!isAdmin && !(isSrj && editId && !_manpowerModalForceReadOnly)) {
         showToast('Hanya Admin yang dapat mengubah atau menambahkan data manpower.', 'error');
         return;
     }
-    const getVal = (id) => (document.getElementById(id)?.value || '').trim();
-    const editId = getVal('mp-edit-id');
     const nrp = getVal('mp-nrp');
     const rawNama = getVal('mp-nama');
     const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
@@ -5639,20 +5760,32 @@ function handleManpowerSubmit(event) {
     if (editId) {
         const idx = manpowerState.findIndex(m => Number(m.id) === Number(editId));
         if (idx !== -1) {
+            if (!isAdmin && isSrj && typeof isSrjCompanyManpower === 'function' && !isSrjCompanyManpower(manpowerState[idx])) {
+                showToast('Akses SRJ hanya dapat mengubah data karyawan perusahaan SRJ.', 'error');
+                return;
+            }
             const oldNrp = String(manpowerState[idx].nrp || '').trim();
             const duplicateOther = manpowerState.find((m, i) => i !== idx && String(m.nrp || '').trim().toLowerCase() === nrp.toLowerCase());
             if (duplicateOther) {
                 showToast(`NRP ${nrp} sudah digunakan oleh ${duplicateOther.nama || 'personil lain'}.`, 'error');
                 return;
             }
+            const finalPerusahaan = isAdmin ? payload.perusahaan : (manpowerState[idx].perusahaan || 'SRJ');
+            const finalPassword = isAdmin ? payload.password : (manpowerState[idx].password || '');
             manpowerState[idx] = {
                 ...manpowerState[idx],
                 ...payload,
+                perusahaan: finalPerusahaan,
+                password: finalPassword,
                 docs: { ...(manpowerState[idx].docs || {}), ...payload.docs }
             };
-            if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([manpowerState[idx]]);
-            if (oldNrp && oldNrp.toLowerCase() !== nrp.toLowerCase() && typeof deleteManpowerRowsFromSupabase === 'function') {
-                deleteManpowerRowsFromSupabase([oldNrp]);
+            if (!isAdmin && typeof patchManpowerDetailsToSupabase === 'function') {
+                patchManpowerDetailsToSupabase(manpowerState[idx], oldNrp);
+            } else {
+                if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([manpowerState[idx]]);
+                if (oldNrp && oldNrp.toLowerCase() !== nrp.toLowerCase() && typeof deleteManpowerRowsFromSupabase === 'function') {
+                    deleteManpowerRowsFromSupabase([oldNrp]);
+                }
             }
             if (typeof autoClearUpdatedPermitSubmissions === 'function') {
                 autoClearUpdatedPermitSubmissions([manpowerState[idx]]);
@@ -5735,7 +5868,8 @@ function downloadManpowerExcel() {
 
     const rawQuery = (document.getElementById('manpower-search')?.value || '').trim();
     const query = rawQuery.toLowerCase();
-    let rows = manpowerState.filter(mp => {
+    const scopedMpDl = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    let rows = scopedMpDl.filter(mp => {
         if (!query) return true;
         if (typeof matchesManpowerSearchQuery === 'function') {
             return matchesManpowerSearchQuery(mp, rawQuery);
@@ -5811,7 +5945,8 @@ function downloadManpowerExcel() {
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Data Manpower');
-    XLSX.writeFile(wb, `Data_Manpower_PANTAU_SE_${getTodayISO()}.xlsx`);
+    const srjFileTag = (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) ? '_SRJ' : '_PANTAU_SE';
+    XLSX.writeFile(wb, `Data_Manpower${srjFileTag}_${getTodayISO()}.xlsx`);
     showToast(`Berhasil mengunduh Data Manpower (${rows.length} personil) ke Excel.`, 'success');
 }
 

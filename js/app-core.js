@@ -226,7 +226,8 @@ let pendingConfirmDeleteAction = null;
  * STATE PUSAT INFORMASI & PROFIL AKUN AKTIF
  * ===================================================================== */
 const USER_ACCESS_PROFILES = {
-    admin: { key: 'admin', type: 'admin', avatar: 'AD', nama: 'Admin SE', jabatan: 'Admin', roleLabel: 'Admin Support Equipment' }
+    admin: { key: 'admin', type: 'admin', avatar: 'AD', nama: 'Admin SE', jabatan: 'Admin', roleLabel: 'Admin Support Equipment' },
+    srj: { key: 'srj', type: 'srj', avatar: 'SR', nrp: 'SRJ', nama: 'Admin SRJ', jabatan: 'Admin SRJ', perusahaan: 'SRJ', roleLabel: 'Admin Perusahaan SRJ' }
 };
 let activeUserProfileKey = 'admin';
 const infoCommentCooldowns = {};      // { [`${infoId}::${profileKey}`]: lastTimestampMs }
@@ -1377,6 +1378,9 @@ if (typeof window !== 'undefined') {
 }
 
 function setSidebarDropdown(menuKey, isOpen) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        isOpen = false;
+    }
     if (menuKey === 'dashboard' && typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() === 'karyawan') {
         isOpen = false;
     }
@@ -1437,6 +1441,13 @@ function isFastPanelVisible(el) {
 }
 
 function toggleSidebarDropdown(menuKey) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        if (menuKey === 'dashboard') { navigateTo('dashboard', 'dokumen-analisis'); return; }
+        if (menuKey === 'manpower') { navigateTo('manpower', 'dokumen'); return; }
+        if (menuKey === 'performa') { navigateTo('performa', 'atr'); return; }
+        navigateTo('dashboard', 'dokumen-analisis');
+        return;
+    }
     const submenu = document.getElementById(`${menuKey}-submenu`);
     if (!submenu) return;
     const isCurrentlyOpen = submenu.dataset.ddOpen !== undefined
@@ -1551,14 +1562,19 @@ function navigateTo(section, subSection = null, opts = {}) {
     const prevSubSection = currentSubSection;
     const prevChatId = (prevSection === 'informasi' && activeInfoChatId !== null) ? Number(activeInfoChatId) : null;
 
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     const isMobileGlOrSection = (typeof window !== 'undefined' && window.innerWidth < 1024)
         && (typeof getNormalizedAccessRole === 'function')
         && ['gl', 'section'].includes(getNormalizedAccessRole());
-    const defaultSubs = { dashboard: isMobileGlOrSection ? 'kpi-pengawas' : 'kpi-se', manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-personal', master: 'manpower' };
+    const defaultSubs = { dashboard: isSrj ? 'dokumen-analisis' : (isMobileGlOrSection ? 'kpi-pengawas' : 'kpi-se'), manpower: 'dokumen', performa: 'atr', utilitas: 'hm', operasional: 'lt-wt', roster: 'roster-personal', master: 'manpower' };
     const nextChatId = (section === 'informasi' && subSection && !isNaN(Number(subSection))) ? Number(subSection) : null;
     const nextSubSection = section === 'informasi'
         ? (nextChatId !== null ? String(nextChatId) : '')
         : (subSection || defaultSubs[section] || '');
+
+    if (isSrj && section === 'performa' && nextSubSection === 'atr' && typeof activeAtrSubView !== 'undefined' && !['weekly', 'monthly'].includes(activeAtrSubView)) {
+        activeAtrSubView = 'weekly';
+    }
 
     const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
 
@@ -1591,25 +1607,33 @@ function navigateTo(section, subSection = null, opts = {}) {
     if (!opts.fromPopState && !_pantauHandlingPopState && !opts.skipHistory) {
         if (isChanged) {
             cancelPantauExitConfirmAndRearm(false);
-            const isGoingToRootHome = (section === 'informasi' && nextChatId === null);
+            const isGoingToRootHome = isSrj
+                ? (section === 'dashboard' && nextSubSection === 'dokumen-analisis')
+                : (section === 'informasi' && nextChatId === null);
             const targetHomeDepth = isPantauMobileBackMode() ? 1 : 0;
             if (isGoingToRootHome) {
                 const rewindSteps = _pantauHistoryDepth - targetHomeDepth;
                 _pantauHistoryDepth = targetHomeDepth;
-                _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+                const rootEntry = isSrj
+                    ? { section: 'dashboard', subSection: 'dokumen-analisis', chatId: null }
+                    : { section: 'informasi', subSection: '', chatId: null };
+                _pantauNavFallbackStack = [rootEntry];
                 if (_pantauHistoryPushSupported) {
                     if (rewindSteps > 0) {
                         _pantauRewindingToHome = true;
                         try { window.history.go(-rewindSteps); } catch (_) { _pantauRewindingToHome = false; }
                     } else if (rewindSteps < 0) {
-                        const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+                        const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, ...rootEntry };
                         try { window.history.pushState(homeGuard, ''); } catch (_) { /* ignore */ }
                     }
                 }
             } else {
                 // Jika mode HP dan sempat di depth 0 (setelah toast keluar), pastikan guard home ada dulu
                 if (_pantauHistoryPushSupported && isPantauMobileBackMode() && _pantauHistoryDepth === 0) {
-                    const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+                    const rootEntry = isSrj
+                        ? { section: 'dashboard', subSection: 'dokumen-analisis', chatId: null }
+                        : { section: 'informasi', subSection: '', chatId: null };
+                    const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, ...rootEntry };
                     try {
                         window.history.pushState(homeGuard, '');
                         _pantauHistoryDepth = 1;
@@ -1887,10 +1911,19 @@ function navigateTo(section, subSection = null, opts = {}) {
                 if (absSub === 'monthly') renderAbsensiMonthlyTable();
                 else renderPerformaManpower('absensi-monitoring');
             } else {
-                const atrSub = typeof activeAtrSubView !== 'undefined' ? activeAtrSubView : 'monitoring';
-                if (atrSub === 'weekly') renderAtrWeeklyTable();
-                else if (atrSub === 'monthly') renderAtrMonthlyTable();
-                else if (atrSub === 'punishment' && typeof renderPunishmentHistoryTable === 'function') renderPunishmentHistoryTable();
+                const atrSub = (typeof isSrjAdminRole === 'function' && isSrjAdminRole() && !['weekly', 'monthly'].includes(typeof activeAtrSubView !== 'undefined' ? activeAtrSubView : ''))
+                    ? 'weekly'
+                    : (typeof activeAtrSubView !== 'undefined' ? activeAtrSubView : 'monitoring');
+                if (typeof isSrjAdminRole === 'function' && isSrjAdminRole() && typeof activeAtrSubView !== 'undefined') {
+                    activeAtrSubView = atrSub;
+                }
+                if (atrSub === 'weekly') {
+                    if (typeof switchAtrSubView === 'function' && document.getElementById('atr-view-weekly')?.classList.contains('hidden')) switchAtrSubView('weekly');
+                    else renderAtrWeeklyTable();
+                } else if (atrSub === 'monthly') {
+                    if (typeof switchAtrSubView === 'function' && document.getElementById('atr-view-monthly')?.classList.contains('hidden')) switchAtrSubView('monthly');
+                    else renderAtrMonthlyTable();
+                } else if (atrSub === 'punishment' && typeof renderPunishmentHistoryTable === 'function') renderPunishmentHistoryTable();
                 else renderPerformaManpower('atr-monitoring');
             }
         } else if (section === 'utilitas') {

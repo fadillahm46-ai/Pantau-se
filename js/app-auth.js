@@ -27,6 +27,19 @@ const PANTAU_DEFAULT_ACCOUNTS = [
         nama: 'Admin SE',
         jabatan: 'Admin',
         roleLabel: 'Admin Support Equipment'
+    },
+    {
+        username: 'srj',
+        aliases: ['srj', 'admin srj', 'adminsrj'],
+        password: 'srj123',
+        profileKey: 'srj',
+        type: 'srj',
+        avatar: 'SR',
+        nrp: 'SRJ',
+        nama: 'Admin SRJ',
+        jabatan: 'Admin SRJ',
+        perusahaan: 'SRJ',
+        roleLabel: 'Admin Perusahaan SRJ'
     }
 ];
 
@@ -381,6 +394,7 @@ function applyAuthenticatedSessionToApp(sessionObj) {
             nama: sessionObj.nama,
             nrp: sessionObj.nrp || '',
             jabatan: sessionObj.jabatan || 'Karyawan',
+            perusahaan: sessionObj.perusahaan || (String(sessionObj.type || '').toLowerCase() === 'srj' ? 'SRJ' : ''),
             roleLabel: sessionObj.roleLabel || sessionObj.jabatan || 'Support Equipment'
         };
     }
@@ -394,9 +408,14 @@ function applyAuthenticatedSessionToApp(sessionObj) {
     const sideAvatar = document.getElementById('sidebar-user-avatar');
     if (sideName) sideName.textContent = sessionObj.nama;
     if (sideRole) {
-        sideRole.textContent = sessionObj.nrp && sessionObj.nrp !== 'ADMIN'
-            ? `${sessionObj.jabatan} · ${sessionObj.nrp}`
-            : (sessionObj.roleLabel || 'Admin Support Equipment');
+        const sessType = String(sessionObj.type || '').toLowerCase();
+        if (sessType === 'srj') {
+            sideRole.textContent = sessionObj.roleLabel || 'Admin Perusahaan SRJ';
+        } else {
+            sideRole.textContent = sessionObj.nrp && sessionObj.nrp !== 'ADMIN'
+                ? `${sessionObj.jabatan} · ${sessionObj.nrp}`
+                : (sessionObj.roleLabel || 'Admin Support Equipment');
+        }
     }
     if (sideAvatar) sideAvatar.textContent = sessionObj.avatar || buildInitialsFromName(sessionObj.nama);
     if (typeof syncSidebarUserAvatarPhoto === 'function') syncSidebarUserAvatarPhoto();
@@ -1009,7 +1028,11 @@ async function handlePantauLoginSubmit(event) {
         await persistAuthSession(res.session);
         applyAuthenticatedSessionToApp(res.session);
         if (typeof navigateTo === 'function') {
-            navigateTo('informasi');
+            if (String(res.session?.type || '').toLowerCase() === 'srj') {
+                navigateTo('dashboard', 'dokumen-analisis');
+            } else {
+                navigateTo('informasi');
+            }
         }
 
         // Bersihkan input form

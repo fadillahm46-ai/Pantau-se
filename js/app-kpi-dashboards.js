@@ -3945,9 +3945,13 @@ const DOC_TYPE_VISUAL_META = {
 
 function buildDokumenAnalisisDataset() {
     const records = [];
-    const mpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
-    const rawUnitList = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
-    const unitList = typeof isKomisioningLtwtOrLiftingUnit === 'function'
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
+    const rawMpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
+    const mpList = isSrj
+        ? (typeof getScopedManpowerList === 'function' ? getScopedManpowerList(rawMpList) : rawMpList.filter(mp => String(mp?.perusahaan || '').trim().toUpperCase().includes('SRJ')))
+        : rawMpList;
+    const rawUnitList = (!isSrj && Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : [])) ? komisioningState : [];
+    const unitList = (!isSrj && typeof isKomisioningLtwtOrLiftingUnit === 'function')
         ? rawUnitList.filter(isKomisioningLtwtOrLiftingUnit)
         : rawUnitList;
 
@@ -4139,6 +4143,30 @@ function renderDocPriorityFlagHtml(priority) {
 }
 
 function renderDokumenAnalisisDashboard(rebuildCharts = true) {
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
+    if (isSrj && docAnalisisScope === 'unit') {
+        docAnalisisScope = 'all';
+    }
+
+    // Sembunyikan elemen Komisioning Unit saat login sebagai Admin SRJ
+    const unitTabBtn = document.querySelector('#doc-analisis-scope-tabs [data-doc-scope="unit"]');
+    if (unitTabBtn) unitTabBtn.classList.toggle('hidden', isSrj);
+    document.querySelectorAll('#sub-dokumen-analisis button[onclick*="komisioning"]').forEach(btn => {
+        btn.classList.toggle('hidden', isSrj);
+    });
+    const typeFilterEl = document.getElementById('doc-analisis-type-filter');
+    if (typeFilterEl) {
+        Array.from(typeFilterEl.options).forEach(opt => {
+            if (String(opt.value || '').startsWith('KOMISIONING_')) {
+                opt.hidden = isSrj;
+                opt.disabled = isSrj;
+            }
+        });
+        if (isSrj && String(typeFilterEl.value || '').startsWith('KOMISIONING_')) {
+            typeFilterEl.value = 'ALL';
+        }
+    }
+
     const { records, mpCount, unitCount } = buildDokumenAnalisisDataset();
 
     // Hitung statistik global
@@ -4187,7 +4215,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
         { key: 'SIMPOL', label: 'SIMPOL', color: '#F43F5E', count: countTypeFilled('SIMPOL') },
         { key: 'LOTOTO', label: 'LOTOTO', color: '#FB923C', count: countTypeFilled('LOTOTO') },
         { key: 'KETINGGIAN', label: 'Ketinggian', color: '#EC4899', count: countTypeFilled('KETINGGIAN') },
-        { key: 'KOMISIONING_GROUP', label: 'Komisioning', color: '#0EA5E9', count: komFilledTotal }
+        ...(!isSrj ? [{ key: 'KOMISIONING_GROUP', label: 'Komisioning', color: '#0EA5E9', count: komFilledTotal }] : [])
     ];
 
     const pad2 = (n) => (n > 0 && n < 10) ? `0${n}` : String(n);
@@ -4200,7 +4228,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
             <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
                 <div class="flex items-center justify-between gap-2 mb-3">
                     <h4 class="text-xs font-extrabold text-gray-800 tracking-tight">Ringkasan</h4>
-                    <span class="text-[9.5px] font-semibold text-gray-400">${mpCount} MP • ${unitCount} Unit</span>
+                    <span class="text-[9.5px] font-semibold text-gray-400">${isSrj ? `${mpCount} Karyawan SRJ` : `${mpCount} MP • ${unitCount} Unit`}</span>
                 </div>
                 <div class="space-y-3 my-auto">
                     <div class="flex items-center gap-3">
@@ -4271,7 +4299,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
             <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
                 <div class="flex items-center justify-between gap-2 mb-3">
                     <h4 class="text-xs font-extrabold text-gray-800 tracking-tight">Jenis Dokumen</h4>
-                    <span class="text-[9.5px] font-semibold text-gray-400">MP &amp; Unit</span>
+                    <span class="text-[9.5px] font-semibold text-gray-400">${isSrj ? 'Karyawan SRJ' : 'MP &amp; Unit'}</span>
                 </div>
                 <div class="flex items-center gap-3 my-auto">
                     <div class="relative w-[104px] h-[104px] shrink-0">
@@ -4489,7 +4517,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                                 ${colItems.length ? colItems.slice(0, 40).map(r => {
                 const pillCls = DOC_TYPE_VISUAL_META[r.docKey]?.pillCls || 'bg-gray-700 text-white';
                 const actFn = r.source === 'manpower'
-                    ? `openManpowerDetailModal(${Number(r.id)})`
+                    ? (isSrj ? `openManpowerDetailModal(${Number(r.id)}, 'detail', { readOnly: true })` : `openManpowerDetailModal(${Number(r.id)})`)
                     : `openKomisioningDetailModal(${Number(r.id)})`;
                 return `
                                         <button type="button" onclick="${actFn}"
@@ -4558,7 +4586,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                     : (r.priority === 'normal' ? 'text-amber-600 font-semibold'
                         : (r.priority === 'low' ? 'text-emerald-600 font-semibold' : 'text-gray-400 italic')));
             const actFn = r.source === 'manpower'
-                ? `openManpowerDetailModal(${Number(r.id)})`
+                ? (isSrj ? `openManpowerDetailModal(${Number(r.id)}, 'detail', { readOnly: true })` : `openManpowerDetailModal(${Number(r.id)})`)
                 : `openKomisioningDetailModal(${Number(r.id)})`;
 
             return `
@@ -4598,7 +4626,7 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                                         <td class="py-2.5 px-4 text-right whitespace-nowrap">
                                             <button type="button" onclick="${actFn}"
                                                 class="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:border-teal-500 text-[10px] font-semibold text-gray-700 hover:text-teal-700 transition-colors">
-                                                Perbarui
+                                                ${isSrj ? 'Detail' : 'Perbarui'}
                                             </button>
                                         </td>
                                     </tr>

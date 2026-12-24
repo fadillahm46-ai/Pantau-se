@@ -1699,6 +1699,44 @@ async function patchManpowerMediaLinksToSupabase(nrp, mediaLinks) {
     }
 }
 
+async function patchManpowerDetailsToSupabase(mpObj, matchNrp = '') {
+    if (!isSupabaseConfigured() || !mpObj) return null;
+    const targetNrp = String(matchNrp || mpObj.nrp || '').trim();
+    if (!targetNrp) return null;
+    try {
+        const effectiveMcu = (typeof getEffectiveMcuDate === 'function')
+            ? getEffectiveMcuDate(mpObj)
+            : (mpObj.mcu_ulang || mpObj.docs?.MCU || '');
+        const docsCopy = { ...(mpObj.docs || {}) };
+        if (effectiveMcu) docsCopy.MCU = effectiveMcu;
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function'
+            ? stripLegacyTiaSuffix(mpObj.nama)
+            : String(mpObj.nama || '').trim();
+        const patchPayload = {
+            nrp: String(mpObj.nrp || targetNrp).trim(),
+            nama: cleanNama,
+            jabatan: mpObj.jabatan || '',
+            perusahaan: mpObj.perusahaan || 'SRJ',
+            domisili: mpObj.domisili || 'Mess',
+            kontak: mpObj.kontak || '',
+            email: mpObj.email || '',
+            mcu_awal: mpObj.mcu_awal || null,
+            mcu_ulang: effectiveMcu || null,
+            docs: docsCopy,
+            media_links: sanitizeMediaLinksMap(mpObj.media_links || {}),
+            updated_at: new Date().toISOString()
+        };
+        await supabasePatch('manpower', `nrp=eq.${encodeURIComponent(targetNrp)}`, patchPayload);
+        emitPantauRealtimeBroadcast('manpower', 'UPSERT', patchPayload);
+        schedulePersistLocalCache();
+        return true;
+    } catch (err) {
+        console.warn('Gagal memperbarui data manpower (tanpa password) ke Supabase:', err);
+        return null;
+    }
+}
+if (typeof window !== 'undefined') window.patchManpowerDetailsToSupabase = patchManpowerDetailsToSupabase;
+
 function mapKomisioningRowToSupabase(u, includeHmTambahan = _pantauKomisioningHmTambahanSupported) {
     const cleanDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : null);
     const row = {
@@ -3485,6 +3523,9 @@ function getActiveRoleTypeForSync() {
 
 function isRoleAllowedForSyncGroup(group) {
     const role = getActiveRoleTypeForSync();
+    if (role === 'srj') {
+        return group === 'core' || group === 'performa';
+    }
     if (group === 'beranda' || group === 'core' || group === 'operasional') return true;
     if (role === 'karyawan') {
         try {
@@ -4062,18 +4103,25 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
         const now = Date.now();
         let tables = [];
 
+        const activeSyncRole = getActiveRoleTypeForSync();
         if (group === 'core') {
-            const masterFresh = !forceMaster &&
-                deltaOnly &&
-                _pantauWatermarks._masterSavedAt &&
-                (now - Number(_pantauWatermarks._masterSavedAt) < PANTAU_MASTER_TTL_MS) &&
-                Array.isArray(masterJabatanState) && masterJabatanState.length > 0;
-            if (!masterFresh) {
-                tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah');
+            if (activeSyncRole === 'srj') {
+                tables = ['master_jabatan', 'master_perusahaan', 'manpower'];
+            } else {
+                const masterFresh = !forceMaster &&
+                    deltaOnly &&
+                    _pantauWatermarks._masterSavedAt &&
+                    (now - Number(_pantauWatermarks._masterSavedAt) < PANTAU_MASTER_TTL_MS) &&
+                    Array.isArray(masterJabatanState) && masterJabatanState.length > 0;
+                if (!masterFresh) {
+                    tables.push('master_jabatan', 'master_perusahaan', 'master_kode_roster', 'master_kode_spi', 'master_tgl_merah');
+                }
+                tables.push('master_link_dokumen', 'manpower', 'roster_bulanan', 'roster_pic', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
             }
-            tables.push('master_link_dokumen', 'manpower', 'roster_bulanan', 'roster_pic', 'pengajuan_permit', 'kpi_pengawas_board', 'kpi_pengawas');
         } else if (group === 'performa') {
-            tables = ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history'];
+            tables = activeSyncRole === 'srj'
+                ? ['atr_weekly', 'atr_monthly']
+                : ['absensi_harian', 'atr_weekly', 'atr_monthly', 'atr_punishment_history'];
         } else if (group === 'utilitas') {
             tables = ['komisioning_unit', 'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload', 'rental_bib', 'big_crane_timeframe', 'operasional_lifting'];
         } else if (group === 'operasional') {
@@ -4208,6 +4256,12 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
 function getGroupsNeededForSection(section, subSection = '') {
     const sec = String(section || '').toLowerCase();
     const sub = String(subSection || '').toLowerCase();
+    const role = getActiveRoleTypeForSync();
+    if (role === 'srj') {
+        if (sec === 'performa') return ['performa'];
+        if (sec === 'dashboard' && sub === 'dokumen-analisis') return [];
+        return [];
+    }
     if (sec === 'informasi') return ['beranda'];
     if (sec === 'performa') return ['performa'];
     if (sec === 'utilitas') return ['utilitas'];
@@ -4262,6 +4316,11 @@ async function syncCoreFromSupabase({ forceFull = false } = {}) {
     if (!isSupabaseConfigured()) return { ok: false, source: 'local' };
     try {
         loadSyncWatermarks();
+        if (getActiveRoleTypeForSync() === 'srj') {
+            await syncTableGroupFromSupabase('core', { deltaOnly: !forceFull, forceMaster: forceFull });
+            await syncTableGroupFromSupabase('performa', { deltaOnly: !forceFull });
+            return { ok: true, source: 'supabase' };
+        }
         const now = Date.now();
         const hasCachedBeranda = Array.isArray(informasiState) && informasiState.some(it => it && Number(it.id) < 1e12);
         const berandaFresh = !forceFull &&
@@ -4332,7 +4391,8 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
         }
 
         // Refresh manual: sinkron Beranda (full check agar penghapusan tersinkron) + Core delta + grup aktif
-        const groupsToSync = new Set(['beranda', 'core']);
+        const isSrjSync = getActiveRoleTypeForSync() === 'srj';
+        const groupsToSync = isSrjSync ? new Set(['core', 'performa']) : new Set(['beranda', 'core']);
         if (typeof currentSection !== 'undefined') {
             getGroupsNeededForSection(currentSection, typeof currentSubSection !== 'undefined' ? currentSubSection : '')
                 .forEach(g => groupsToSync.add(g));
@@ -4341,11 +4401,13 @@ async function syncAllFromSupabase(showFeedback = false, options = {}) {
         _pantauSyncedGroups.forEach(g => groupsToSync.add(g));
 
         let syncedCount = 0;
-        await syncBerandaFromSupabase({ deltaOnly: false });
-        if (typeof pullFormSeFromSupabase === 'function') {
-            pullFormSeFromSupabase(true, true).catch(() => { });
+        if (!isSrjSync) {
+            await syncBerandaFromSupabase({ deltaOnly: false });
+            if (typeof pullFormSeFromSupabase === 'function') {
+                pullFormSeFromSupabase(true, true).catch(() => { });
+            }
+            syncedCount++;
         }
-        syncedCount++;
 
         const otherGroups = Array.from(groupsToSync).filter(g => g !== 'beranda' && isRoleAllowedForSyncGroup(g));
         const resList = await Promise.allSettled(

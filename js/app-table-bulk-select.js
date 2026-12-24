@@ -1079,7 +1079,9 @@ function shouldExcludeTableFromBulkSelect(tableEl) {
 
 function refreshBulkSelectForTable(tableEl) {
     if (!tableEl) return;
-    if (shouldExcludeTableFromBulkSelect(tableEl) || (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser())) {
+    if (shouldExcludeTableFromBulkSelect(tableEl)
+        || (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser())
+        || (typeof isSrjAdminRole === 'function' && isSrjAdminRole())) {
         stripBulkSelectFromTable(tableEl);
         return;
     }

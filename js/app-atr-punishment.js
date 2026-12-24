@@ -334,13 +334,24 @@ function evaluateEmployeeAtrPunishmentTimeline(mpId, targetYear) {
 function getTotalPendingAtrPunishments(year) {
     seedInitialPunishmentHistory();
     let total = 0;
-    manpowerState.forEach(mp => {
+    const scopedList = typeof getScopedManpowerList === 'function' ? getScopedManpowerList(manpowerState) : manpowerState;
+    scopedList.forEach(mp => {
         total += evaluateEmployeeAtrPunishmentTimeline(mp.id, year).pendingCount;
     });
     return total;
 }
 
 function updateAtrPunishmentBadges(year = null) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        const tabBadge = document.getElementById('atr-punishment-tab-badge');
+        if (tabBadge) tabBadge.classList.add('hidden');
+        const monthlyBadge = document.getElementById('atr-monthly-pending-badge');
+        if (monthlyBadge) {
+            monthlyBadge.classList.add('hidden');
+            monthlyBadge.classList.remove('inline-flex');
+        }
+        return;
+    }
     const targetYear = Number(year || document.getElementById('atr-monthly-year')?.value || new Date().getFullYear());
     const totalPending = getTotalPendingAtrPunishments(targetYear);
 
@@ -367,6 +378,7 @@ function updateAtrPunishmentBadges(year = null) {
  * status Pembinaan Bertingkat, riwayat pemutihan, dan tombol cepat catat punishment.
  */
 function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
+    const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     seedInitialPunishmentHistory();
     const rec = atrMonthlyState[`${mpId}::${year}-${monthIdx}`] || { atr: 0, nc: 0, s: 0, i: 0, a: 0 };
     const pLabel = `${MONTH_NAMES_ID[monthIdx]} ${year}`;
@@ -385,6 +397,14 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
     let html = '';
     if (mInfo.status === 'PENDING') {
         const meta = getPunishmentMetaByLevel(mInfo.requiredLevel);
+        const pendingActionBtn = isSrj
+            ? ''
+            : `
+                        <button type="button" onclick="openPunishmentFromAtrDetail(${Number(mpId)}, ${Number(year)}, ${Number(monthIdx)}, '${escapeJsString(mInfo.requiredCode)}')"
+                            class="w-full px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors">
+                            <i class="fa-solid fa-camera"></i>
+                            <span>Upload Eviden &amp; Catat ${escapeHtml(mInfo.requiredCode)}</span>
+                        </button>`;
         html = `
                     <div class="p-3 rounded-xl bg-red-50 border border-red-200 space-y-2">
                         <div class="flex items-start justify-between gap-2">
@@ -395,12 +415,7 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
                                     <p class="text-[10px] text-red-700 mt-0.5">${escapeHtml(mInfo.reasonNote)}</p>
                                 </div>
                             </div>
-                        </div>
-                        <button type="button" onclick="openPunishmentFromAtrDetail(${Number(mpId)}, ${Number(year)}, ${Number(monthIdx)}, '${escapeJsString(mInfo.requiredCode)}')"
-                            class="w-full px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors">
-                            <i class="fa-solid fa-camera"></i>
-                            <span>Upload Eviden &amp; Catat ${escapeHtml(mInfo.requiredCode)}</span>
-                        </button>
+                        </div>${pendingActionBtn}
                     </div>
                 `;
     } else if (mInfo.status === 'GIVEN' && mInfo.givenAtrRecord) {
@@ -412,10 +427,14 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
                             <img src="${escapeHtml(gPhotoSrc)}" alt="Eviden" class="w-10 h-10 rounded object-cover border border-gray-200">
                             <span class="text-[10px] font-semibold text-teal-700">Lihat Eviden Foto</span>
                        </button>`
-            : `<button type="button" onclick="closeAtrDetailModal(); openPunishmentModal(${Number(g.id)})"
+            : (isSrj ? '' : `<button type="button" onclick="closeAtrDetailModal(); openPunishmentModal(${Number(g.id)})"
                             class="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-teal-700 hover:underline">
                             <i class="fa-solid fa-camera"></i><span>Tambah Eviden Foto</span>
-                       </button>`;
+                       </button>`);
+        const editBtnHtml = isSrj
+            ? ''
+            : `<button type="button" onclick="closeAtrDetailModal(); openPunishmentModal(${Number(g.id)})"
+                                class="text-[10px] font-semibold text-teal-700 hover:underline">Edit</button>`;
         html = `
                     <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
                         <div class="flex items-center justify-between gap-2">
@@ -423,8 +442,7 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
                                 <i class="fa-solid fa-circle-check text-emerald-600"></i>
                                 Punishment Sudah Diberikan (${escapeHtml(g.tingkat)})
                             </span>
-                            <button type="button" onclick="closeAtrDetailModal(); openPunishmentModal(${Number(g.id)})"
-                                class="text-[10px] font-semibold text-teal-700 hover:underline">Edit</button>
+                            ${editBtnHtml}
                         </div>
                         <p class="text-[10px] text-emerald-700">Tanggal: <strong>${escapeHtml(formatDateID(g.tanggal))}</strong>${g.noSurat ? ` • No: <span class="font-mono">${escapeHtml(g.noSurat)}</span>` : ''}</p>
                         ${g.keterangan ? `<p class="text-[10px] text-gray-600">${escapeHtml(g.keterangan)}</p>` : ''}
@@ -479,6 +497,10 @@ function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
 }
 
 function openPunishmentFromAtrDetail(mpId, year, monthIdx, tingkatCode) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        if (typeof showToast === 'function') showToast('Akses SRJ bersifat view-only pada Data ATR & Punishment.', 'warning');
+        return;
+    }
     closeAtrDetailModal();
     openPunishmentModal(null, {
         mpId,
@@ -866,6 +888,10 @@ function closePunishmentEvidenPreview() {
 }
 
 function openPunishmentModal(recordId = null, prefill = null) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        if (typeof showToast === 'function') showToast('Akses SRJ bersifat view-only pada Data ATR & Punishment.', 'warning');
+        return;
+    }
     seedInitialPunishmentHistory();
     const modal = document.getElementById('modal-punishment-manual');
     const form = document.getElementById('form-punishment-manual');

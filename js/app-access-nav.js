@@ -17,13 +17,34 @@ function getNormalizedAccessRole() {
         : null;
     if (actor && actor.type) {
         const t = String(actor.type).toLowerCase();
-        if (t === 'admin' || t === 'gl' || t === 'section') return t;
+        if (t === 'admin' || t === 'gl' || t === 'section' || t === 'srj') return t;
         return 'karyawan';
     }
     const prof = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
     const t = String(prof?.type || 'karyawan').toLowerCase();
-    if (t === 'admin' || t === 'gl' || t === 'section') return t;
+    if (t === 'admin' || t === 'gl' || t === 'section' || t === 'srj') return t;
     return 'karyawan';
+}
+
+function isSrjAdminRole() {
+    return getNormalizedAccessRole() === 'srj';
+}
+
+function isSrjCompanyManpower(mp) {
+    if (!mp || typeof mp !== 'object') return false;
+    return String(mp.perusahaan || '').trim().toUpperCase().includes('SRJ');
+}
+
+function getScopedManpowerList(list = null) {
+    const src = Array.isArray(list)
+        ? list
+        : (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState) ? manpowerState : []);
+    return isSrjAdminRole() ? src.filter(isSrjCompanyManpower) : src;
+}
+if (typeof window !== 'undefined') {
+    window.isSrjAdminRole = isSrjAdminRole;
+    window.isSrjCompanyManpower = isSrjCompanyManpower;
+    window.getScopedManpowerList = getScopedManpowerList;
 }
 
 function getAccessRoleMeta(role = getNormalizedAccessRole()) {
@@ -36,6 +57,15 @@ function getAccessRoleMeta(role = getNormalizedAccessRole()) {
                 badgeCls: 'bg-teal-50 text-teal-700 border-teal-200',
                 heroBadgeCls: 'bg-white/15 text-emerald-100 border-white/25',
                 icon: 'fa-shield-halved'
+            };
+        case 'srj':
+            return {
+                key: 'srj',
+                label: 'Admin SRJ',
+                fullLabel: 'Admin Perusahaan SRJ',
+                badgeCls: 'bg-amber-50 text-amber-700 border-amber-200',
+                heroBadgeCls: 'bg-amber-400/25 text-amber-100 border-amber-300/35',
+                icon: 'fa-building-shield'
             };
         case 'gl':
             return {
@@ -195,9 +225,25 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
     const sec = String(section || 'informasi');
     const sub = subSection ? String(subSection) : '';
 
-    // Menu Profil di desktop disembunyikan untuk Admin/GL/Section, tetapi dibuka untuk akun Manpower
+    // Menu Profil di desktop disembunyikan untuk Admin/GL/Section/SRJ, tetapi dibuka untuk akun Manpower
     if (sec === 'profil' && isDesktopViewport() && role !== 'karyawan') {
-        return { section: 'informasi', subSection: '', redirected: true, reason: '' };
+        return { section: 'dashboard', subSection: role === 'srj' ? 'dokumen-analisis' : '', redirected: true, reason: '' };
+    }
+
+    if (role === 'srj') {
+        if (sec === 'dashboard') {
+            return { section: 'dashboard', subSection: 'dokumen-analisis', redirected: Boolean(sub && sub !== 'dokumen-analisis'), reason: '' };
+        }
+        if (sec === 'manpower') {
+            return { section: 'manpower', subSection: 'dokumen', redirected: Boolean(sub && sub !== 'dokumen'), reason: '' };
+        }
+        if (sec === 'performa') {
+            return { section: 'performa', subSection: 'atr', redirected: Boolean(sub && sub !== 'atr'), reason: '' };
+        }
+        if (sec === 'profil' && !isDesktopViewport()) {
+            return { section: 'profil', subSection: '', redirected: false };
+        }
+        return { section: 'dashboard', subSection: 'dokumen-analisis', redirected: true, reason: '' };
     }
 
     if (role === 'admin') {
@@ -246,6 +292,7 @@ function resolveAllowedNavigationTarget(section, subSection = null) {
 }
 
 function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
+    if (role === 'srj') return [];
     const map = {
         dashboard: role === 'karyawan'
             ? []
@@ -304,6 +351,15 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
 }
 
 function getSectionDisplayMeta(section, role = getNormalizedAccessRole()) {
+    if (role === 'srj') {
+        const srjMeta = {
+            dashboard: { title: 'Dokumen Analisis', icon: 'fa-file-shield' },
+            manpower: { title: 'Dokumen Karyawan SRJ', icon: 'fa-id-card-clip' },
+            performa: { title: 'Data ATR SRJ', icon: 'fa-chart-line' },
+            profil: { title: 'Akun', icon: 'fa-user' }
+        };
+        return srjMeta[section] || { title: 'Dokumen Analisis', icon: 'fa-file-shield' };
+    }
     const meta = {
         informasi: { title: 'Beranda', icon: 'fa-house' },
         dashboard: { title: role === 'karyawan' ? 'KPI SE' : 'Dashboard', icon: 'fa-chart-pie' },
@@ -323,6 +379,10 @@ function getSectionDisplayMeta(section, role = getNormalizedAccessRole()) {
 
 function handleDesktopDashboardClick() {
     const role = getNormalizedAccessRole();
+    if (role === 'srj') {
+        navigateTo('dashboard', 'dokumen-analisis');
+        return;
+    }
     if (role === 'karyawan') {
         navigateTo('dashboard', 'kpi-se');
         return;
@@ -331,11 +391,12 @@ function handleDesktopDashboardClick() {
 }
 
 /* =====================================================================
- * 1. SINKRONISASI SIDEBAR DESKTOP & HEADER SESUAI 4 ROLE
+ * 1. SINKRONISASI SIDEBAR DESKTOP & HEADER SESUAI ROLE
  * ===================================================================== */
 
 function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
     const isAdmin = role === 'admin';
+    const isSrj = role === 'srj';
     const isManpower = role === 'karyawan';
     const teamInfo = getManpowerTeamInfo();
     const isDriver = isManpower && !teamInfo.canAccessKpi;
@@ -345,21 +406,24 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
         if (el) el.classList.toggle('hidden', !show);
     };
 
-    // Menu utama desktop (Driver Elf hanya Beranda, Roster, & Profil; LTWT/Lifting tambah KPI SE & Tema)
-    setVis('sidebar-btn-informasi', true);
-    setVis('sidebar-group-dashboard', !isDriver);
-    setVis('sidebar-btn-manpower', !isManpower);
-    setVis('sidebar-group-performa', !isManpower);
-    setVis('sidebar-group-utilitas', !isManpower);
-    setVis('sidebar-group-operasional', !isManpower);
+    // Menu utama desktop (SRJ hanya 3 menu: Dokumen Analisis, Dokumen Karyawan SRJ, Data ATR SRJ)
+    setVis('sidebar-btn-informasi', !isSrj);
+    setVis('sidebar-group-dashboard', isSrj || !isDriver);
+    setVis('sidebar-group-manpower', isSrj || !isManpower);
+    setVis('sidebar-btn-manpower', isSrj || !isManpower);
+    setVis('sidebar-group-performa', isSrj || !isManpower);
+    setVis('sidebar-group-utilitas', !isSrj && !isManpower);
+    setVis('sidebar-group-operasional', !isSrj && !isManpower);
     if (typeof ensureFormSeSidebarMenuDom === 'function') ensureFormSeSidebarMenuDom();
-    setVis('sidebar-group-roster', true);
+    setVis('sidebar-group-roster', !isSrj);
     setVis('sidebar-btn-form-se', isAdmin);
     setVis('sidebar-btn-master', isAdmin);
     setVis('sidebar-btn-recycle', isAdmin);
     if (typeof updateRecycleBinSidebarBadge === 'function') updateRecycleBinSidebarBadge();
     setVis('sidebar-btn-profil', isManpower);
-    setVis('sidebar-group-tema', !isDriver);
+    setVis('sidebar-group-tema', !isSrj && !isDriver);
+    setVis('desktop-sidebar-search-wrap', !isSrj);
+    setVis('btn-mobile-notif-bell', !isSrj);
     if (typeof updateFormSeSidebarBadge === 'function') updateFormSeSidebarBadge();
 
     const footerCard = document.getElementById('sidebar-footer-card');
@@ -369,13 +433,34 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
         footerCard.title = isManpower ? 'Buka Profil Akun (Foto, Kontak, Email & Tema)' : '';
     }
 
-    // Dashboard pada akses Manpower langsung menjadi KPI SE tanpa submenu
+    // Dashboard pada akses Manpower langsung menjadi KPI SE, pada SRJ langsung Dokumen Analisis tanpa submenu
     const dashLabel = document.getElementById('sidebar-dashboard-label');
     const dashChev = document.getElementById('dashboard-chevron');
     const dashSub = document.getElementById('dashboard-submenu');
-    if (dashLabel) dashLabel.textContent = isManpower ? 'KPI SE' : 'Dashboard';
-    if (dashChev) dashChev.classList.toggle('hidden', isManpower);
-    if (dashSub && isManpower) dashSub.classList.add('hidden');
+    if (dashLabel) dashLabel.textContent = isSrj ? 'Dokumen Analisis' : (isManpower ? 'KPI SE' : 'Dashboard');
+    if (dashChev) dashChev.classList.toggle('hidden', isSrj || isManpower);
+    if (dashSub && (isSrj || isManpower)) dashSub.classList.add('hidden');
+
+    const mpLabel = document.querySelector('#sidebar-btn-manpower span.truncate');
+    const mpChev = document.getElementById('manpower-chevron');
+    const mpSub = document.getElementById('manpower-submenu');
+    if (mpLabel) mpLabel.textContent = isSrj ? 'Dokumen Karyawan SRJ' : 'Data Manpower';
+    if (mpChev) mpChev.classList.toggle('hidden', isSrj);
+    if (mpSub && isSrj) mpSub.classList.add('hidden');
+
+    const perfLabel = document.querySelector('#sidebar-btn-performa span.truncate');
+    const perfChev = document.getElementById('performa-chevron');
+    const perfSub = document.getElementById('performa-submenu');
+    if (perfLabel) perfLabel.textContent = isSrj ? 'Data ATR SRJ' : 'Performa Manpower';
+    if (perfChev) perfChev.classList.toggle('hidden', isSrj);
+    if (perfSub && isSrj) perfSub.classList.add('hidden');
+
+    if (isSrj && typeof setSidebarDropdown === 'function') {
+        setSidebarDropdown('dashboard', false);
+        setSidebarDropdown('manpower', false);
+        setSidebarDropdown('performa', false);
+    }
+
     if (typeof updateP2hApprovalBadges === 'function') updateP2hApprovalBadges();
     if (typeof trackPantauRealtimePresence === 'function') trackPantauRealtimePresence();
     if (typeof syncPureAdminOnlineUsersUi === 'function') syncPureAdminOnlineUsersUi();
@@ -386,6 +471,14 @@ function syncDesktopSidebarForRole(role = getNormalizedAccessRole()) {
  * ===================================================================== */
 
 function getMobileDockItemsForRole(role = getNormalizedAccessRole()) {
+    if (role === 'srj') {
+        return [
+            { id: 'dashboard', label: 'Analisis', icon: 'fa-file-shield', section: 'dashboard', sub: 'dokumen-analisis' },
+            { id: 'manpower', label: 'Dokumen', icon: 'fa-id-card-clip', section: 'manpower', sub: 'dokumen' },
+            { id: 'performa', label: 'ATR SRJ', icon: 'fa-chart-line', section: 'performa', sub: 'atr' },
+            { id: 'profil', label: 'Akun', icon: 'fa-user', section: 'profil', sub: '' }
+        ];
+    }
     if (role === 'karyawan') {
         const teamInfo = getManpowerTeamInfo();
         if (!teamInfo.canAccessKpi) {
@@ -458,6 +551,9 @@ function positionMobileNavActivePill(animate = true) {
 }
 
 function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAccessRole()) {
+    if (role === 'srj') {
+        return false;
+    }
     if (activeSection === 'informasi' && typeof activeInfoChatId !== 'undefined' && activeInfoChatId !== null) {
         return true;
     }
@@ -590,7 +686,7 @@ function updateMobileNavigationUi(activeSection = currentSection, activeSub = cu
         const items = getMobileDockItemsForRole(role);
         const teamInfo = getManpowerTeamInfo();
         const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master', 'form-se'];
-        const highlightedTab = (role !== 'karyawan' && overflowSections.includes(activeSection))
+        const highlightedTab = (role !== 'karyawan' && role !== 'srj' && overflowSections.includes(activeSection))
             ? 'profil'
             : activeSection;
 
@@ -776,6 +872,14 @@ function closeMobileSubmenuDrawer() {
  * ===================================================================== */
 
 function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
+    if (role === 'srj') {
+        return [
+            { title: 'Dokumen Analisis', parent: 'Dashboard SRJ', keywords: 'dashboard dokumen analisis srj expired permit bib tia mcu', icon: 'fa-file-shield', action: () => navigateTo('dashboard', 'dokumen-analisis') },
+            { title: 'Dokumen Karyawan SRJ', parent: 'Data Manpower SRJ', keywords: 'data manpower dokumen karyawan srj permit mcu', icon: 'fa-id-card-clip', action: () => navigateTo('manpower', 'dokumen') },
+            { title: 'ATR Weekly SRJ', parent: 'Data ATR SRJ', keywords: 'atr weekly mingguan srj', icon: 'fa-calendar-week', action: () => { navigateTo('performa', 'atr'); if (typeof switchAtrSubView === 'function') switchAtrSubView('weekly'); } },
+            { title: 'ATR Monthly SRJ', parent: 'Data ATR SRJ', keywords: 'atr monthly bulanan srj', icon: 'fa-calendar-days', action: () => { navigateTo('performa', 'atr'); if (typeof switchAtrSubView === 'function') switchAtrSubView('monthly'); } }
+        ];
+    }
     const teamInfo = getManpowerTeamInfo();
     const items = [
         { title: 'Beranda', parent: 'Menu Utama', keywords: 'beranda informasi pengumuman safety alert obrolan chat', icon: 'fa-house', action: () => navigateTo('informasi') }
@@ -1338,7 +1442,7 @@ function toggleProfilMenuDropdown(menuKey) {
 }
 
 function getProfilOverflowMenuGroups(role = getNormalizedAccessRole()) {
-    if (role === 'karyawan') return [];
+    if (role === 'karyawan' || role === 'srj') return [];
 
     const groups = [
         {
@@ -1881,6 +1985,7 @@ function renderProfilSection() {
         : '';
 
     const isManpowerOnly = role === 'karyawan';
+    const isSrjRole = role === 'srj';
     const heroThemeMenuItemHtml = isManpowerOnly
         ? `
                         <button type="button" onclick="closeProfilHeroMenu(); openPantauThemeModal();"
@@ -1890,6 +1995,18 @@ function renderProfilSection() {
                         </button>
         `
         : '';
+
+    const heroEditMenuItemHtml = isSrjRole
+        ? ''
+        : `
+                        <button type="button" onclick="closeProfilHeroMenu(); openProfilEditContactModal();"
+                            class="w-full px-3.5 py-2.5 text-left text-[13px] lg:text-xs font-semibold text-gray-700 hover:bg-gray-100 flex items-center gap-2.5 transition-colors">
+                            <i class="fa-solid fa-pen text-[12px] text-teal-600 w-4 text-center shrink-0"></i>
+                            <span>Edit Profil</span>
+                        </button>
+                        ${heroThemeMenuItemHtml}
+                        <div class="my-1 border-t border-gray-100"></div>
+        `;
 
     // 1. Kartu Hero Akun Pengguna (Bersih tanpa role badge + Menu Garis 3 Simetris di pojok kanan atas)
     const heroHtml = `
@@ -1906,13 +2023,7 @@ function renderProfilSection() {
                     </button>
                     <div id="profil-hero-action-menu"
                         class="hidden absolute right-0 top-full mt-1.5 w-44 rounded-xl bg-white text-gray-800 border border-gray-200/90 shadow-xl py-1.5 z-40">
-                        <button type="button" onclick="closeProfilHeroMenu(); openProfilEditContactModal();"
-                            class="w-full px-3.5 py-2.5 text-left text-[13px] lg:text-xs font-semibold text-gray-700 hover:bg-gray-100 flex items-center gap-2.5 transition-colors">
-                            <i class="fa-solid fa-pen text-[12px] text-teal-600 w-4 text-center shrink-0"></i>
-                            <span>Edit Profil</span>
-                        </button>
-                        ${heroThemeMenuItemHtml}
-                        <div class="my-1 border-t border-gray-100"></div>
+                        ${heroEditMenuItemHtml}
                         <button type="button" onclick="closeProfilHeroMenu(); confirmPantauLogout();"
                             class="w-full px-3.5 py-2.5 text-left text-[13px] lg:text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition-colors">
                             <i class="fa-solid fa-right-from-bracket text-[12px] w-4 text-center shrink-0"></i>
@@ -2014,14 +2125,26 @@ function renderProfilSection() {
         `;
     }).join('');
 
-    const overflowMenuHtml = isManpowerOnly
-        ? ''
-        : `
+    const overflowMenuHtml = isSrjRole
+        ? `
+        <div class="space-y-2">
+            <div class="rounded-xl bg-white border border-red-200/90 p-2 shadow-2xs">
+                <button type="button" onclick="confirmPantauLogout()"
+                    class="w-full flex items-center justify-center gap-2.5 px-3 py-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-[14px] font-bold transition-colors focus:outline-none">
+                    <i class="fa-solid fa-right-from-bracket text-[13px]"></i>
+                    <span>Keluar dari Akun SRJ</span>
+                </button>
+            </div>
+        </div>
+        `
+        : (isManpowerOnly
+            ? ''
+            : `
         <div class="space-y-2">
             ${cardsHtml}
             ${themeItemCardHtml}
         </div>
-    `;
+    `);
 
     // 3. Info Legalitas Pribadi & Pintasan Roster Personal (jika akun terdaftar di Data Manpower)
     let personalCardHtml = '';
