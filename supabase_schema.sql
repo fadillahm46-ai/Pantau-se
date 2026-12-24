@@ -127,6 +127,8 @@ CREATE TABLE IF NOT EXISTS public.komisioning_unit (
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.komisioning_unit ADD COLUMN IF NOT EXISTS hm_tambahan NUMERIC(12,2) NOT NULL DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS idx_komisioning_kategori ON public.komisioning_unit (kategori_unit);
 
 -- ============================================================================
@@ -353,6 +355,10 @@ CREATE TABLE IF NOT EXISTS public.ua_weekly_upload (
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.ua_weekly_upload
+    ADD COLUMN IF NOT EXISTS day_hm NUMERIC(10,2),
+    ADD COLUMN IF NOT EXISTS night_hm NUMERIC(10,2);
 
 CREATE INDEX IF NOT EXISTS idx_ua_weekly_week ON public.ua_weekly_upload (week_key);
 

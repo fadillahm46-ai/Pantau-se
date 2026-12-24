@@ -382,9 +382,168 @@ function isRosterRowInMonth(row, ymKey) {
         typeof row.scheduleByMonth[ymKey] === 'object';
 }
 
+function isManpowerRosterRestricted() {
+    if (typeof isManpowerViewOnlyUser === 'function') {
+        return Boolean(isManpowerViewOnlyUser());
+    }
+    if (typeof getNormalizedAccessRole === 'function') {
+        return getNormalizedAccessRole() === 'karyawan';
+    }
+    if (typeof getCurrentRosterActor === 'function') {
+        return getCurrentRosterActor()?.type === 'karyawan';
+    }
+    return false;
+}
+
+function getManpowerRosterVisibilityPolicy(refDate = new Date()) {
+    const dt = (refDate instanceof Date && !isNaN(refDate.getTime())) ? refDate : new Date();
+    const nowYear = dt.getFullYear();
+    const nowMonth = dt.getMonth();
+    const nowDay = dt.getDate();
+    const daysInCurMonth = new Date(nowYear, nowMonth + 1, 0).getDate();
+    const unlockDay = daysInCurMonth - 3;
+    const canViewNextMonth = nowDay >= unlockDay;
+    const curMonthOrd = nowYear * 12 + nowMonth;
+    const maxMonthOrd = canViewNextMonth ? (curMonthOrd + 1) : curMonthOrd;
+    const maxYear = Math.floor(maxMonthOrd / 12);
+    const maxMonthIdx = maxMonthOrd % 12;
+    const maxMonthDays = new Date(maxYear, maxMonthIdx + 1, 0).getDate();
+    const maxDateISO = `${maxYear}-${String(maxMonthIdx + 1).padStart(2, '0')}-${String(maxMonthDays).padStart(2, '0')}`;
+    const nextMonthOrd = curMonthOrd + 1;
+    const nextYear = Math.floor(nextMonthOrd / 12);
+    const nextMonthIdx = nextMonthOrd % 12;
+    const curMonthName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[nowMonth]) ? MONTH_NAMES_ID[nowMonth] : '';
+    const unlockDateLabel = `${unlockDay} ${curMonthName} ${nowYear}`.trim();
+    return {
+        nowYear,
+        nowMonth,
+        nowDay,
+        daysInCurMonth,
+        unlockDay,
+        canViewNextMonth,
+        curMonthOrd,
+        maxMonthOrd,
+        maxYear,
+        maxMonthIdx,
+        maxDateISO,
+        nextMonthOrd,
+        nextYear,
+        nextMonthIdx,
+        unlockDateLabel
+    };
+}
+
+function isRosterMonthAllowedForCurrentUser(year, monthIdx, refDate = new Date()) {
+    const policy = getManpowerRosterVisibilityPolicy(refDate);
+    if (!isManpowerRosterRestricted()) {
+        return { allowed: true, restricted: false, policy };
+    }
+    const targetOrd = Number(year) * 12 + Number(monthIdx);
+    return { allowed: targetOrd <= policy.maxMonthOrd, restricted: true, policy, targetOrd };
+}
+
+function getManpowerLockedRosterMessage(year, monthIdx, refDate = new Date()) {
+    const policy = getManpowerRosterVisibilityPolicy(refDate);
+    const targetOrd = Number(year) * 12 + Number(monthIdx);
+    const targetMonthName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[Number(monthIdx)]) ? MONTH_NAMES_ID[Number(monthIdx)] : '';
+    const targetLabel = `${targetMonthName} ${year}`.trim();
+    if (targetOrd === policy.curMonthOrd + 1) {
+        return `Roster ${targetLabel} otomatis terbuka untuk manpower mulai ${policy.unlockDateLabel} (H-4 akhir bulan).`;
+    }
+    const maxMonthName = (typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[policy.maxMonthIdx]) ? MONTH_NAMES_ID[policy.maxMonthIdx] : '';
+    return `Akses manpower hanya dapat melihat roster hingga ${maxMonthName} ${policy.maxYear}. Roster bulan berikutnya otomatis terbuka H-4 sebelum akhir bulan.`;
+}
+
+function syncRosterMonthYearControlsForUser(monthSelId, yearSelId, opts = {}) {
+    const monthSel = document.getElementById(monthSelId);
+    const yearSel = document.getElementById(yearSelId);
+    const policy = getManpowerRosterVisibilityPolicy();
+    const restricted = isManpowerRosterRestricted();
+
+    if (!monthSel || !yearSel) {
+        return { clamped: false, year: policy.maxYear, monthIdx: policy.maxMonthIdx, policy };
+    }
+
+    if (!restricted) {
+        Array.from(yearSel.options).forEach(opt => { opt.disabled = false; });
+        Array.from(monthSel.options).forEach(opt => { opt.disabled = false; });
+        return {
+            clamped: false,
+            year: parseInt(yearSel.value, 10),
+            monthIdx: parseInt(monthSel.value, 10),
+            policy
+        };
+    }
+
+    let curY = parseInt(yearSel.value, 10);
+    let curM = parseInt(monthSel.value, 10);
+    if (isNaN(curY)) curY = policy.nowYear;
+    if (isNaN(curM)) curM = policy.nowMonth;
+
+    let clamped = false;
+    if ((curY * 12 + curM) > policy.maxMonthOrd) {
+        if (!Array.from(yearSel.options).some(o => Number(o.value) === policy.maxYear)) {
+            const opt = document.createElement('option');
+            opt.value = String(policy.maxYear);
+            opt.textContent = String(policy.maxYear);
+            yearSel.appendChild(opt);
+        }
+        yearSel.value = String(policy.maxYear);
+        monthSel.value = String(policy.maxMonthIdx);
+        clamped = true;
+        if (opts && opts.notifyOnClamp && typeof showToast === 'function') {
+            showToast(getManpowerLockedRosterMessage(curY, curM), 'info');
+        }
+    }
+
+    Array.from(yearSel.options).forEach(opt => {
+        opt.disabled = Number(opt.value) > policy.maxYear;
+    });
+    const activeY = parseInt(yearSel.value, 10);
+    Array.from(monthSel.options).forEach(opt => {
+        const mVal = Number(opt.value);
+        opt.disabled = (activeY > policy.maxYear) || (activeY === policy.maxYear && mVal > policy.maxMonthIdx);
+    });
+
+    return {
+        clamped,
+        year: activeY,
+        monthIdx: parseInt(monthSel.value, 10),
+        policy
+    };
+}
+
+function syncAllRosterDateControlsForCurrentUser() {
+    syncRosterMonthYearControlsForUser('roster-filter-month', 'roster-filter-year');
+    syncRosterMonthYearControlsForUser('roster-personal-month', 'roster-personal-year');
+    const dailyEl = document.getElementById('roster-daily-date');
+    if (dailyEl) {
+        if (isManpowerRosterRestricted()) {
+            const policy = getManpowerRosterVisibilityPolicy();
+            dailyEl.max = policy.maxDateISO;
+            if (dailyEl.value && dailyEl.value > policy.maxDateISO) {
+                const todayIso = (typeof getTodayISO === 'function') ? getTodayISO() : policy.maxDateISO;
+                dailyEl.value = todayIso <= policy.maxDateISO ? todayIso : policy.maxDateISO;
+            }
+        } else {
+            dailyEl.removeAttribute('max');
+        }
+    }
+}
+
 function getLatestRosterMonthForRow(row) {
-    const keys = getRosterRowMonthKeys(row);
+    let keys = getRosterRowMonthKeys(row);
     if (!keys.length) return null;
+    if (isManpowerRosterRestricted()) {
+        const policy = getManpowerRosterVisibilityPolicy();
+        keys = keys.filter(k => {
+            const [ky, km] = k.split('-').map(Number);
+            return isRosterMonthAllowedForCurrentUser(ky, km).allowed;
+        });
+        if (!keys.length) {
+            return { year: policy.maxYear, monthIdx: policy.maxMonthIdx, ymKey: `${policy.maxYear}-${policy.maxMonthIdx}` };
+        }
+    }
     keys.sort((a, b) => {
         const [ya, ma] = a.split('-').map(Number);
         const [yb, mb] = b.split('-').map(Number);

@@ -913,16 +913,27 @@ function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
         return assignedKeys.has(uKey) || (typeof cfg.unitMatch === 'function' && cfg.unitMatch(u));
     });
 
-    if (normKey === 'oilman') {
-        const existingKeys = new Set(matched.map(u => normalizeUnitKey(u.no_unit)));
+    if (normKey === 'oilman' || normKey === 'washingman') {
+        const existingKeys = new Set(matched.map(u => canonicalizeRosterUnitKey(u.no_unit, normKey)));
         const withAreas = [...matched];
-        OILMAN_REQUIRED_AREA_UNITS.forEach(area => {
-            const aKey = normalizeUnitKey(area.no_unit);
-            if (!existingKeys.has(aKey)) {
-                existingKeys.add(aKey);
-                withAreas.push(area);
-            }
-        });
+        if (normKey === 'oilman') {
+            OILMAN_REQUIRED_AREA_UNITS.forEach(area => {
+                const aKey = canonicalizeRosterUnitKey(area.no_unit, 'oilman');
+                if (!existingKeys.has(aKey)) {
+                    existingKeys.add(aKey);
+                    withAreas.push(area);
+                }
+            });
+        }
+        if (typeof getRosterDailyDynamicAreasForRole === 'function') {
+            getRosterDailyDynamicAreasForRole(normKey).forEach(area => {
+                const aKey = canonicalizeRosterUnitKey(area.no_unit, normKey);
+                if (aKey && !existingKeys.has(aKey)) {
+                    existingKeys.add(aKey);
+                    withAreas.push(area);
+                }
+            });
+        }
         return withAreas;
     }
 
@@ -1264,7 +1275,12 @@ function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows =
     const items = Array.from(itemMap.values());
     items.forEach(it => {
         let qBase = 1;
-        if (quotaRole === 'operator') {
+        const dynSlot = (typeof getRosterDailyTemplateSlotCount === 'function')
+            ? getRosterDailyTemplateSlotCount(it.uKey, quotaRole)
+            : null;
+        if (dynSlot !== null) {
+            qBase = dynSlot.count === 0 ? 0 : (dynSlot.isWorkshop && dynSlot.count > 2 ? 2 : dynSlot.count);
+        } else if (quotaRole === 'operator') {
             qBase = 1;
         } else if (quotaRole === 'oilman') {
             if (it.kind === 'ls') {
@@ -2312,6 +2328,37 @@ function buildContinuedStandardMonthSchedule(row, prevYear, prevMonthIdx, prevYm
     return buildScheduleFromCycleAnchor(anchorUtcMs, targetYear, targetMonthIdx, dwsDays, prevLastDayShift);
 }
 
+function getRosterUnitAutoGenTargetQuota(uKey, uObj, catKey) {
+    const roleKey = String(catKey || '').trim().toLowerCase();
+    const isOilman = roleKey === 'oilman';
+    const isWashman = roleKey === 'washingman';
+    const isRigger = roleKey === 'rigger' || roleKey === 'rigger-lowboy';
+    let isWorkshop = Boolean(uObj?.isArea) || (isOilman && !/^LT\d+/i.test(uKey)) || (isWashman && !/^WT\d+/i.test(uKey));
+    const dynSlot = (typeof getRosterDailyTemplateSlotCount === 'function')
+        ? getRosterDailyTemplateSlotCount(uKey, roleKey)
+        : null;
+    if (dynSlot !== null) {
+        isWorkshop = isWorkshop || Boolean(dynSlot.isWorkshop);
+        const maxQuota = Math.max(0, Number(dynSlot.count) || 0);
+        const minRequired = maxQuota === 0 ? 0 : (isWorkshop && maxQuota > 2 ? 2 : maxQuota);
+        return { minRequired, targetQuota: maxQuota, maxQuota, isWorkshop };
+    }
+    let rawMin = Number(uObj?.minMp) || 0;
+    if (isOilman && rawMin <= 0 && typeof OILMAN_REQUIRED_AREA_UNITS !== 'undefined' && Array.isArray(OILMAN_REQUIRED_AREA_UNITS)) {
+        const hit = OILMAN_REQUIRED_AREA_UNITS.find(a => canonicalizeRosterUnitKey(a.no_unit, 'oilman') === uKey);
+        if (hit) rawMin = Number(hit.minMp) || 0;
+    }
+    const rawMax = typeof getRosterUnitShiftQuota === 'function' ? (Number(getRosterUnitShiftQuota(uKey, roleKey)) || 0) : 1;
+    if (!isWorkshop) {
+        const maxQuota = Math.max(0, rawMax);
+        const targetQuota = (isOilman || isWashman || isRigger) ? maxQuota : Math.max(1, maxQuota);
+        return { minRequired: targetQuota, targetQuota, maxQuota, isWorkshop: false };
+    }
+    const maxQuota = Math.max(1, rawMax);
+    const minRequired = (isOilman && rawMin > 0) ? Math.min(maxQuota, rawMin) : Math.min(2, maxQuota);
+    return { minRequired, targetQuota: maxQuota, maxQuota, isWorkshop: true };
+}
+
 function optimizeBatanganShiftPatternsForMonth(year, monthIdx, ymKey, daysInMonth, touchedRows, anchorMetaByRowId) {
     const emptyRes = { adjustedRowsCount: 0, resolvedDoubleSlots: 0, remainingDoubleSlots: 0 };
     if (!Array.isArray(touchedRows) || touchedRows.length === 0) return emptyRes;
@@ -2395,10 +2442,14 @@ function optimizeBatanganShiftPatternsForMonth(year, monthIdx, ymKey, daysInMont
             return arr;
         });
 
+        const { targetQuota: targetQ } = getRosterUnitAutoGenTargetQuota(grp.uKey, null, grp.roleKey);
+
         const evaluateModes = (modes) => {
             let excessSlots = 0;
             let excessDays = 0;
-            let shortageSlots = 0;
+            let s1ShortageSlots = 0;
+            let s2ShortageSlots = 0;
+            let s2OverWhileS1Short = 0;
             let switchedCount = 0;
             for (let i = 0; i < modes.length; i++) {
                 if (modes[i] === 1) switchedCount += 1;
@@ -2414,20 +2465,23 @@ function optimizeBatanganShiftPatternsForMonth(year, monthIdx, ymKey, daysInMont
                 if (s1 > maxQuota) {
                     excessSlots += (s1 - maxQuota);
                     excessDays += 1;
-                } else if (s1 < maxQuota) {
-                    shortageSlots += (maxQuota - s1);
+                } else if (s1 < targetQ) {
+                    s1ShortageSlots += (targetQ - s1);
                 }
                 if (!skipShift2) {
                     if (s2 > maxQuota) {
                         excessSlots += (s2 - maxQuota);
                         excessDays += 1;
-                    } else if (s2 < maxQuota) {
-                        shortageSlots += (maxQuota - s2);
+                    } else if (s2 < targetQ) {
+                        s2ShortageSlots += (targetQ - s2);
+                    }
+                    if (s1 < targetQ && s2 > s1) {
+                        s2OverWhileS1Short += Math.min(targetQ - s1, s2 - s1);
                     }
                 }
             }
-            const score = excessSlots * 10000 + excessDays * 1000 + shortageSlots * 10 + switchedCount;
-            return { score, excessSlots, excessDays, shortageSlots, switchedCount };
+            const score = excessSlots * 100000 + excessDays * 10000 + s2OverWhileS1Short * 500 + s1ShortageSlots * 300 + s2ShortageSlots * 80 + switchedCount;
+            return { score, excessSlots, excessDays, s1ShortageSlots, s2ShortageSlots, s2OverWhileS1Short, switchedCount };
         };
 
         const zeroModes = new Array(editableRows.length).fill(0);
@@ -2544,6 +2598,314 @@ function optimizeBatanganShiftPatternsForMonth(year, monthIdx, ymKey, daysInMont
     });
 
     return { adjustedRowsCount, resolvedDoubleSlots, remainingDoubleSlots };
+}
+
+function balanceShift1FirstPatternsForMonth(year, monthIdx, ymKey, daysInMonth, subMenuKey, touchedRows, anchorMetaByRowId) {
+    const emptyRes = { balancedRowsCount: 0, switchedTo76Count: 0, boundaryAdjustedDays: 0 };
+    if (!Array.isArray(touchedRows) || touchedRows.length === 0) return emptyRes;
+
+    const normScope = ROSTER_SUBMENU_CONFIG[subMenuKey] ? subMenuKey : 'all';
+    const targetCategories = normScope === 'all'
+        ? Object.keys(ROSTER_SUBMENU_CONFIG).filter(k => k !== 'all')
+        : [normScope];
+    if (!targetCategories.length) return emptyRes;
+
+    const touchedIds = new Set(touchedRows.map(r => r?.id).filter(id => id !== undefined && id !== null));
+    const monthRoster = rosterState.filter(r =>
+        r && (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true)
+    );
+
+    const isSwappableStdCode = (raw) => {
+        const up = String(raw || '').trim().toUpperCase();
+        return up === 'DWS' || up === 'NWS' || up === 'OFF' || up === 'OOFF' || up === '' || up === '-';
+    };
+
+    const overlayLockedCodes = (baseSched, curSched) => {
+        const out = {};
+        for (let d = 1; d <= daysInMonth; d++) {
+            const cur = curSched?.[d];
+            if (cur && !isSwappableStdCode(cur)) out[d] = cur;
+            else out[d] = baseSched[d];
+        }
+        return out;
+    };
+
+    const toShiftArr = (sched) => {
+        const arr = new Uint8Array(daysInMonth + 1);
+        for (let d = 1; d <= daysInMonth; d++) arr[d] = getRosterCodeShiftNumber(sched[d]);
+        return arr;
+    };
+
+    let balancedRowsCount = 0;
+    let switchedTo76Count = 0;
+    let boundaryAdjustedDays = 0;
+
+    targetCategories.forEach(catKey => {
+        const cfg = ROSTER_SUBMENU_CONFIG[catKey];
+        if (!cfg) return;
+        const catRows = monthRoster.filter(r => matchesRosterSubMenu(r.jabatan, catKey));
+        if (!catRows.length) return;
+
+        const totalS1 = new Array(daysInMonth + 1).fill(0);
+        const totalS2 = new Array(daysInMonth + 1).fill(0);
+        const unitS1 = new Map();
+        const unitS2 = new Map();
+        const unitMaxQuota = new Map();
+        const rowUnitKeyMap = new Map();
+
+        const ensureUnitBuckets = (uKey, roleKey) => {
+            if (!unitS1.has(uKey)) {
+                unitS1.set(uKey, new Array(daysInMonth + 1).fill(0));
+                unitS2.set(uKey, new Array(daysInMonth + 1).fill(0));
+                unitMaxQuota.set(uKey, getRosterUnitAutoGenTargetQuota(uKey, null, roleKey).maxQuota);
+            }
+        };
+
+        catRows.forEach(r => {
+            const sc = r.scheduleByMonth?.[ymKey] || {};
+            const isSpare = isExplicitRosterSpareUnit(r.unit)
+                || (typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(r.unit) : (!String(r.unit || '').trim() || String(r.unit).trim() === '-'));
+            const rg = cfg.usesUnit ? getRosterConflictRoleGroup(r.jabatan) : null;
+            const roleKey = rg ? rg.key : catKey;
+            const uKey = (!isSpare && cfg.usesUnit) ? canonicalizeRosterUnitKey(r.unit, roleKey) : '';
+            if (uKey) {
+                rowUnitKeyMap.set(r.id, uKey);
+                ensureUnitBuckets(uKey, roleKey);
+            }
+            for (let d = 1; d <= daysInMonth; d++) {
+                const sh = getRosterCodeShiftNumber(sc[d]);
+                if (sh === 1) {
+                    totalS1[d] += 1;
+                    if (uKey) unitS1.get(uKey)[d] += 1;
+                } else if (sh === 2) {
+                    totalS2[d] += 1;
+                    if (uKey) unitS2.get(uKey)[d] += 1;
+                }
+            }
+        });
+
+        const targetS1 = new Array(daysInMonth + 1).fill(0);
+        const targetS2 = new Array(daysInMonth + 1).fill(0);
+        if (cfg.usesUnit && typeof computeSingleRosterScopeRequirement === 'function') {
+            const req = computeSingleRosterScopeRequirement(catKey, catRows, monthRoster);
+            if (req && req.needS1 > 0) {
+                for (let d = 1; d <= daysInMonth; d++) {
+                    targetS1[d] = req.needS1;
+                    targetS2[d] = req.needS2;
+                }
+            } else {
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const activeD = totalS1[d] + totalS2[d];
+                    targetS1[d] = Math.ceil(activeD / 2);
+                    targetS2[d] = Math.floor(activeD / 2);
+                }
+            }
+        } else {
+            for (let d = 1; d <= daysInMonth; d++) {
+                const activeD = totalS1[d] + totalS2[d];
+                targetS1[d] = Math.ceil(activeD / 2);
+                targetS2[d] = Math.floor(activeD / 2);
+            }
+        }
+
+        const adjustableItems = [];
+        catRows.forEach(r => {
+            if (!touchedIds.has(r.id)) return;
+            const meta = anchorMetaByRowId?.get(r.id);
+            if (!meta || meta.anchorUtcMs === null || meta.anchorUtcMs === undefined) return;
+            const isSpare = isExplicitRosterSpareUnit(r.unit);
+            const uKey = rowUnitKeyMap.get(r.id) || '';
+            if (!isSpare && !uKey) return;
+
+            const curSched = r.scheduleByMonth?.[ymKey] || {};
+            const cand6 = overlayLockedCodes(buildScheduleFromCycleAnchor(meta.anchorUtcMs, year, monthIdx, 6, meta.prevLastDayShift), curSched);
+            const cand7 = overlayLockedCodes(buildScheduleFromCycleAnchor(meta.anchorUtcMs, year, monthIdx, 7, meta.prevLastDayShift), curSched);
+
+            let matches6 = true;
+            let matches7 = true;
+            for (let d = 1; d <= daysInMonth; d++) {
+                const cur = String(curSched[d] || '').trim().toUpperCase();
+                if (!cur || !isSwappableStdCode(cur)) continue;
+                if (cur !== String(cand6[d] || '').trim().toUpperCase()) matches6 = false;
+                if (cur !== String(cand7[d] || '').trim().toUpperCase()) matches7 = false;
+            }
+            if (!isSpare && !matches6 && !matches7) return;
+
+            const cand6Sh = toShiftArr(cand6);
+            const cand7Sh = toShiftArr(cand7);
+            const curMode = matches7 && !matches6 ? 1 : 0;
+            adjustableItems.push({
+                row: r,
+                isSpare,
+                uKey,
+                cand6,
+                cand7,
+                cand6Sh,
+                cand7Sh,
+                initMode: curMode,
+                mode: curMode
+            });
+        });
+
+        adjustableItems.sort((a, b) => (a.isSpare === b.isSpare ? 0 : (a.isSpare ? -1 : 1)));
+
+        const computeCategoryShiftScore = () => {
+            let score = 0;
+            for (let d = 1; d <= daysInMonth; d++) {
+                const t1 = targetS1[d];
+                const t2 = targetS2[d];
+                const c1 = totalS1[d];
+                const c2 = totalS2[d];
+                const s1Short = Math.max(0, t1 - c1);
+                const s2Short = t2 > 0 ? Math.max(0, t2 - c2) : 0;
+                const s2OverWhileS1Short = (s1Short > 0 && c2 > t2) ? Math.min(s1Short, c2 - t2) : 0;
+                const s2Over = t2 > 0 ? Math.max(0, c2 - t2) : 0;
+                const s1Over = Math.max(0, c1 - t1);
+                score += (s1Short * s1Short * 2000) + (s1Short * 4000)
+                    + (s2OverWhileS1Short * 3000)
+                    + (s2Short * s2Short * 400) + (s2Short * 800)
+                    + (s2Over * 5) + (s1Over * 2);
+            }
+            return score;
+        };
+
+        const applyDelta = (item, fromMode, toMode, sign) => {
+            const oldSh = fromMode === 1 ? item.cand7Sh : item.cand6Sh;
+            const newSh = toMode === 1 ? item.cand7Sh : item.cand6Sh;
+            const u1 = item.uKey ? unitS1.get(item.uKey) : null;
+            const u2 = item.uKey ? unitS2.get(item.uKey) : null;
+            for (let d = 1; d <= daysInMonth; d++) {
+                const o = oldSh[d];
+                const n = newSh[d];
+                if (o === n) continue;
+                if (o === 1) { totalS1[d] -= sign; if (u1) u1[d] -= sign; }
+                else if (o === 2) { totalS2[d] -= sign; if (u2) u2[d] -= sign; }
+                if (n === 1) { totalS1[d] += sign; if (u1) u1[d] += sign; }
+                else if (n === 2) { totalS2[d] += sign; if (u2) u2[d] += sign; }
+            }
+        };
+
+        const violatesUnitMaxQuota = (item) => {
+            if (item.isSpare || !item.uKey) return false;
+            const maxQ = unitMaxQuota.get(item.uKey) || 1;
+            const u1 = unitS1.get(item.uKey);
+            const u2 = unitS2.get(item.uKey);
+            for (let d = 1; d <= daysInMonth; d++) {
+                if (u1[d] > maxQ || u2[d] > maxQ) return true;
+            }
+            return false;
+        };
+
+        const changedRowIds = new Set();
+
+        // Tahap 1: Coordinate Descent standar {6-7, 7-6} (SPARE lebih dulu, lalu batangan aman)
+        if (adjustableItems.length > 0) {
+            let bestScore = computeCategoryShiftScore();
+            let improved = true;
+            let guard = 0;
+            while (improved && guard < 8) {
+                improved = false;
+                guard += 1;
+                for (let i = 0; i < adjustableItems.length; i++) {
+                    const item = adjustableItems[i];
+                    const oldMode = item.mode;
+                    const newMode = oldMode === 1 ? 0 : 1;
+                    applyDelta(item, oldMode, newMode, 1);
+                    if (violatesUnitMaxQuota(item)) {
+                        applyDelta(item, oldMode, newMode, -1);
+                        continue;
+                    }
+                    const newScore = computeCategoryShiftScore();
+                    if (newScore < bestScore) {
+                        bestScore = newScore;
+                        item.mode = newMode;
+                        improved = true;
+                    } else {
+                        applyDelta(item, oldMode, newMode, -1);
+                    }
+                }
+            }
+
+            adjustableItems.forEach(item => {
+                if (item.mode !== item.initMode) {
+                    if (!item.row.scheduleByMonth) item.row.scheduleByMonth = {};
+                    item.row.scheduleByMonth[ymKey] = item.mode === 1 ? { ...item.cand7 } : { ...item.cand6 };
+                    changedRowIds.add(item.row.id);
+                    if (item.mode === 1) switchedTo76Count += 1;
+                }
+            });
+        }
+
+        // Tahap 2: Safeguard perbatasan bersih khusus baris SPARE
+        const spareEditableRows = catRows.filter(r => touchedIds.has(r.id) && isExplicitRosterSpareUnit(r.unit));
+        if (spareEditableRows.length > 0) {
+            const countBackwardDwsRun = (sc, day) => {
+                let run = 0;
+                for (let k = day - 1; k >= 1; k--) {
+                    if (String(sc[k] || '').trim().toUpperCase() === 'DWS') run += 1;
+                    else break;
+                }
+                return run;
+            };
+            const countFullDwsRun = (sc, day) => {
+                let run = 1;
+                for (let k = day - 1; k >= 1; k--) {
+                    if (String(sc[k] || '').trim().toUpperCase() === 'DWS') run += 1;
+                    else break;
+                }
+                for (let k = day + 1; k <= daysInMonth; k++) {
+                    if (String(sc[k] || '').trim().toUpperCase() === 'DWS') run += 1;
+                    else break;
+                }
+                return run;
+            };
+
+            for (let d = 1; d <= daysInMonth; d++) {
+                let dayAdjusted = false;
+                while (totalS1[d] < targetS1[d] && totalS2[d] > targetS2[d]) {
+                    const cands = [];
+                    spareEditableRows.forEach(r => {
+                        const sc = r.scheduleByMonth?.[ymKey] || {};
+                        if (d > 1 && String(sc[d] || '').trim().toUpperCase() === 'NWS' && String(sc[d - 1] || '').trim().toUpperCase() === 'DWS') {
+                            const runLen = countBackwardDwsRun(sc, d);
+                            if (runLen <= 7) cands.push({ row: r, runLen });
+                        }
+                    });
+                    if (!cands.length) break;
+                    cands.sort((a, b) => a.runLen - b.runLen);
+                    const pick = cands[0].row;
+                    pick.scheduleByMonth[ymKey][d] = 'DWS';
+                    totalS1[d] += 1;
+                    totalS2[d] -= 1;
+                    changedRowIds.add(pick.id);
+                    dayAdjusted = true;
+                }
+                while (targetS2[d] > 0 && totalS2[d] < targetS2[d] && totalS1[d] > targetS1[d]) {
+                    const cands = [];
+                    spareEditableRows.forEach(r => {
+                        const sc = r.scheduleByMonth?.[ymKey] || {};
+                        if (d < daysInMonth && String(sc[d] || '').trim().toUpperCase() === 'DWS' && String(sc[d + 1] || '').trim().toUpperCase() === 'NWS') {
+                            const runLen = countFullDwsRun(sc, d);
+                            if (runLen >= 6) cands.push({ row: r, runLen });
+                        }
+                    });
+                    if (!cands.length) break;
+                    cands.sort((a, b) => b.runLen - a.runLen);
+                    const pick = cands[0].row;
+                    pick.scheduleByMonth[ymKey][d] = 'NWS';
+                    totalS1[d] -= 1;
+                    totalS2[d] += 1;
+                    changedRowIds.add(pick.id);
+                    dayAdjusted = true;
+                }
+                if (dayAdjusted) boundaryAdjustedDays += 1;
+            }
+        }
+
+        balancedRowsCount += changedRowIds.size;
+    });
+
+    return { balancedRowsCount, switchedTo76Count, boundaryAdjustedDays };
 }
 
 function isExplicitRosterSpareUnit(rawUnit) {
@@ -2846,84 +3208,104 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                 continue;
             }
 
+            const mobileUnits = [];
+            const workshopUnits = [];
+            let maxUnitSlots = 1;
+            let maxWsSlots = 0;
             orderedUnits.forEach(u => {
-                const uKey = canonicalizeRosterUnitKey(u.no_unit, catKey);
-                if (!uKey) return;
-                const unitCluster = useTiaClusterPriority ? (unitClusterByKey.get(uKey)?.cluster || 'OTHER') : 'OTHER';
-
-                const skipShift2 = catKey === 'operator-exca-dozer'
-                    || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
-                    || (catKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
-                    || (catKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
-                const quotaNum = typeof getRosterUnitShiftQuota === 'function' ? (Number(getRosterUnitShiftQuota(uKey, catKey)) || 1) : 1;
-                const minRequired = Math.max(1, Number(u.minMp) || 1, quotaNum);
-                const shiftsToFill = skipShift2 ? [1] : [1, 2];
-
-                shiftsToFill.forEach(shiftNum => {
-                    let curCount = coverageCount[uKey]?.[shiftNum] || 0;
-                    while (curCount < minRequired) {
-                        const candidates = availableSparesByShift[shiftNum].filter(sp =>
-                            !usedSpareIdsToday.has(sp.id) && isSpareCompatibleWithVacantUnit(sp, u, catKey)
-                        );
-                        if (candidates.length === 0) break;
-
-                        candidates.sort((a, b) => {
-                            if (useTiaClusterPriority) {
-                                const tiaA = spareTiaRankById.get(a.id) ?? 2;
-                                const tiaB = spareTiaRankById.get(b.id) ?? 2;
-                                if (unitCluster === 'SELATAN') {
-                                    // Kluster Selatan: utamakan TIA reguler (0) -> TIA ELF (1) -> Non-TIA (2)
-                                    if (tiaA !== tiaB) return tiaA - tiaB;
-                                }
-                            }
-
-                            const lastA = lastAssignedByRowId.get(a.id);
-                            const lastB = lastAssignedByRowId.get(b.id);
-                            const contA = (lastA && lastA.day === d - 1 && lastA.shiftNum === shiftNum && lastA.uKey === uKey) ? 0 : 1;
-                            const contB = (lastB && lastB.day === d - 1 && lastB.shiftNum === shiftNum && lastB.uKey === uKey) ? 0 : 1;
-                            if (contA !== contB) return contA - contB;
-
-                            const loadA = assignCountByRowId.get(a.id) || 0;
-                            const loadB = assignCountByRowId.get(b.id) || 0;
-                            if (loadA !== loadB) return loadA - loadB;
-
-                            if (useTiaClusterPriority && unitCluster !== 'SELATAN') {
-                                // Di luar Selatan, jika beban sama sedikit dahulukan Non-TIA agar TIA terjaga untuk Selatan
-                                const tiaA = spareTiaRankById.get(a.id) ?? 2;
-                                const tiaB = spareTiaRankById.get(b.id) ?? 2;
-                                if (tiaA !== tiaB) return tiaB - tiaA;
-                            }
-
-                            return (rowIndexMap.get(a.id) || 0) - (rowIndexMap.get(b.id) || 0);
-                        });
-
-                        const chosen = candidates[0];
-                        if (!chosen.scheduleByMonth) chosen.scheduleByMonth = {};
-                        if (!chosen.scheduleByMonth[ymKey]) chosen.scheduleByMonth[ymKey] = {};
-
-                        const resolvedCode = resolveRosterCodeForUnitAndShift(u.no_unit, shiftNum, chosen.jabatan, catKey);
-                        if (resolvedCode) {
-                            chosen.scheduleByMonth[ymKey][d] = resolvedCode;
-                            if (chosen.unitByMonth?.[ymKey]?.[d] !== undefined) {
-                                delete chosen.unitByMonth[ymKey][d];
-                            }
-                        } else if (typeof setRosterUnitForDate === 'function') {
-                            setRosterUnitForDate(chosen, ymKey, d, u.no_unit);
-                        }
-
-                        usedSpareIdsToday.add(chosen.id);
-                        if (!coverageCount[uKey]) coverageCount[uKey] = { 1: 0, 2: 0 };
-                        coverageCount[uKey][shiftNum] += 1;
-                        curCount += 1;
-
-                        assignCountByRowId.set(chosen.id, (assignCountByRowId.get(chosen.id) || 0) + 1);
-                        lastAssignedByRowId.set(chosen.id, { day: d, shiftNum, uKey });
-                        totalFilledSlots += 1;
-                        filledUnitNames.add(String(u.no_unit || uKey).trim().toUpperCase());
-                        touchedSpareIds.add(chosen.id);
-                    }
-                });
+                const uk = canonicalizeRosterUnitKey(u.no_unit, catKey);
+                if (!uk) return;
+                const q = getRosterUnitAutoGenTargetQuota(uk, u, catKey);
+                if (q.targetQuota <= 0) return;
+                if (q.isWorkshop) {
+                    workshopUnits.push({ u, uk, q });
+                    if (q.targetQuota > maxWsSlots) maxWsSlots = q.targetQuota;
+                } else {
+                    mobileUnits.push({ u, uk, q });
+                    if (q.targetQuota > maxUnitSlots) maxUnitSlots = q.targetQuota;
+                }
             });
+
+            const fillBucketToLevel = (entries, levelFn) => {
+                if (!entries.length) return;
+                // Prioritas Shift 1 di semua entri terlebih dahulu, baru Shift 2
+                [1, 2].forEach(shiftNum => {
+                    entries.forEach(({ u, uk: uKey, q }) => {
+                        const skipShift2 = catKey === 'operator-exca-dozer'
+                            || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
+                            || (catKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
+                            || (catKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
+                        if (shiftNum === 2 && skipShift2) return;
+
+                        const unitCluster = useTiaClusterPriority ? (unitClusterByKey.get(uKey)?.cluster || 'OTHER') : 'OTHER';
+                        const needed = levelFn(q);
+                        if (needed <= 0) return;
+
+                        let curCount = coverageCount[uKey]?.[shiftNum] || 0;
+                        while (curCount < needed) {
+                            const candidates = availableSparesByShift[shiftNum].filter(sp =>
+                                !usedSpareIdsToday.has(sp.id) && isSpareCompatibleWithVacantUnit(sp, u, catKey)
+                            );
+                            if (candidates.length === 0) break;
+
+                            candidates.sort((a, b) => {
+                                if (useTiaClusterPriority) {
+                                    const tiaA = spareTiaRankById.get(a.id) ?? 2;
+                                    const tiaB = spareTiaRankById.get(b.id) ?? 2;
+                                    if (unitCluster === 'SELATAN' && tiaA !== tiaB) return tiaA - tiaB;
+                                }
+                                const lastA = lastAssignedByRowId.get(a.id);
+                                const lastB = lastAssignedByRowId.get(b.id);
+                                const contA = (lastA && lastA.day === d - 1 && lastA.shiftNum === shiftNum && lastA.uKey === uKey) ? 0 : 1;
+                                const contB = (lastB && lastB.day === d - 1 && lastB.shiftNum === shiftNum && lastB.uKey === uKey) ? 0 : 1;
+                                if (contA !== contB) return contA - contB;
+                                const loadA = assignCountByRowId.get(a.id) || 0;
+                                const loadB = assignCountByRowId.get(b.id) || 0;
+                                if (loadA !== loadB) return loadA - loadB;
+                                if (useTiaClusterPriority && unitCluster !== 'SELATAN') {
+                                    const tiaA = spareTiaRankById.get(a.id) ?? 2;
+                                    const tiaB = spareTiaRankById.get(b.id) ?? 2;
+                                    if (tiaA !== tiaB) return tiaB - tiaA;
+                                }
+                                return (rowIndexMap.get(a.id) || 0) - (rowIndexMap.get(b.id) || 0);
+                            });
+
+                            const chosen = candidates[0];
+                            if (!chosen.scheduleByMonth) chosen.scheduleByMonth = {};
+                            if (!chosen.scheduleByMonth[ymKey]) chosen.scheduleByMonth[ymKey] = {};
+
+                            const resolvedCode = resolveRosterCodeForUnitAndShift(u.no_unit, shiftNum, chosen.jabatan, catKey);
+                            if (resolvedCode) {
+                                chosen.scheduleByMonth[ymKey][d] = resolvedCode;
+                                if (chosen.unitByMonth?.[ymKey]?.[d] !== undefined) delete chosen.unitByMonth[ymKey][d];
+                            } else if (typeof setRosterUnitForDate === 'function') {
+                                setRosterUnitForDate(chosen, ymKey, d, u.no_unit);
+                            }
+
+                            usedSpareIdsToday.add(chosen.id);
+                            if (!coverageCount[uKey]) coverageCount[uKey] = { 1: 0, 2: 0 };
+                            coverageCount[uKey][shiftNum] += 1;
+                            curCount += 1;
+                            assignCountByRowId.set(chosen.id, (assignCountByRowId.get(chosen.id) || 0) + 1);
+                            lastAssignedByRowId.set(chosen.id, { day: d, shiftNum, uKey });
+                            totalFilledSlots += 1;
+                            filledUnitNames.add(String(u.no_unit || uKey).trim().toUpperCase());
+                            touchedSpareIds.add(chosen.id);
+                        }
+                    });
+                });
+            };
+
+            // Tahap 1: penuhi UNIT bergerak minimal 1 MP terlebih dahulu
+            fillBucketToLevel(mobileUnits, (q) => Math.min(1, q.targetQuota));
+            // Tahap 2: penuhi UNIT bergerak sampai seluruh slot template terpenuhi (OM1+OM2 / WM1+WM2 / RIG1+RIG2)
+            for (let lvl = 2; lvl <= maxUnitSlots; lvl++) {
+                fillBucketToLevel(mobileUnits, (q) => Math.min(lvl, q.targetQuota));
+            }
+            // Tahap 3: setelah UNIT penuh, baru penuhi WORKSHOP/AREA bertahap level demi level
+            for (let lvl = 1; lvl <= maxWsSlots; lvl++) {
+                fillBucketToLevel(workshopUnits, (q) => Math.min(lvl, q.targetQuota));
+            }
         }
     });
 
@@ -3249,8 +3631,8 @@ function ensureRosterAutoGenModalDom() {
             <div class="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
                 <div class="rounded-xl border border-teal-100 bg-teal-50/50 p-3.5 space-y-1.5 text-[11px] text-gray-700 leading-relaxed">
                     <p id="roster-autogen-info-line1">-</p>
-                    <p>&bull; Pola otomatis: <strong>6 hari DWS + 7 hari NWS</strong> atau <strong>7 hari DWS + 6 hari NWS</strong> + OFF agar tidak terjadi double setting batangan.</p>
-                    <p>&bull; Otomatis isi unit kosong: <strong>SPARE / STB</strong> yang masuk shift akan mengisi kekosongan unit akibat OFF, Cuti, atau Induksi.</p>
+                    <p>&bull; Pola fleksibel otomatis: <strong>6 DWS + 7 NWS</strong> atau <strong>7 DWS + 6 NWS</strong> + OFF dengan <strong>prioritas pemenuhan Shift 1 terlebih dahulu sebelum Shift 2</strong> agar Shift 2 tidak over saat Shift 1 kekurangan.</p>
+                    <p>&bull; Otomatis isi unit kosong: <strong>SPARE / STB</strong> memprioritaskan <strong>seluruh UNIT bergerak dulu</strong> sesuai slot template Roster Daily (<code>OM</code>/<code>WM</code>/<code>RIG</code>/<code>OPT</code>/<code>DRV</code>), baru kemudian memenuhi <strong>WORKSHOP / AREA</strong> bertahap.</p>
                     <p>&bull; Prioritas Permit TIA (LT &amp; WT, Oilman, Washingman): SPARE ber-Permit <strong>TIA</strong> (bukan TIA ELF) diprioritaskan ke <strong>Kluster Selatan</strong>, lalu sisanya ke Tengah &amp; Utara.</p>
                 </div>
 
@@ -3523,7 +3905,7 @@ async function confirmExecuteRosterAutoGen() {
             return;
         }
 
-        // Urutan pipeline wajib: Optimasi Batangan -> Overlay Cuti/Induksi -> Auto-Isi SPARE/STB
+        // Urutan pipeline wajib: Optimasi Batangan -> Overlay Cuti/Induksi -> Penyeimbangan Shift 1 Dulu -> Auto-Isi SPARE/STB (2-Pass)
         const optRes = optimizeBatanganShiftPatternsForMonth(
             year,
             monthIdx,
@@ -3540,6 +3922,16 @@ async function confirmExecuteRosterAutoGen() {
             daysInMonth,
             touchedRows,
             cutiEntries || []
+        );
+
+        const balRes = balanceShift1FirstPatternsForMonth(
+            year,
+            monthIdx,
+            ymKey,
+            daysInMonth,
+            subMenuKey,
+            touchedRows,
+            anchorMetaByRowId
         );
 
         const autoFillRes = autoFillVacantUnitsWithSparesForMonth(
@@ -3574,8 +3966,8 @@ async function confirmExecuteRosterAutoGen() {
                 actionType: 'cells',
                 targetNrp: '',
                 targetNama: `${touchedRows.length} personil`,
-                summary: `Buat Roster Otomatis · ${targetPeriodLabel}: ${touchedRows.length} personil, ${cutiRes.totalCutiDays} hr cuti, ${autoFillRes.totalFilledSlots} slot SPARE`,
-                details: { count: touchedRows.length, cutiDays: cutiRes.totalCutiDays, filledSlots: autoFillRes.totalFilledSlots }
+                summary: `Buat Roster Otomatis · ${targetPeriodLabel}: ${touchedRows.length} personil, ${cutiRes.totalCutiDays} hr cuti, ${balRes.balancedRowsCount} baris seimbang S1, ${autoFillRes.totalFilledSlots} slot SPARE`,
+                details: { count: touchedRows.length, cutiDays: cutiRes.totalCutiDays, balancedRows: balRes.balancedRowsCount, filledSlots: autoFillRes.totalFilledSlots }
             });
         }
 
@@ -3585,10 +3977,13 @@ async function confirmExecuteRosterAutoGen() {
         const optSuffix = optRes.resolvedDoubleSlots > 0
             ? ` · ${optRes.resolvedDoubleSlots} bentrok double setting dihindari (${optRes.adjustedRowsCount} pola disesuaikan 7-6)`
             : '';
+        const balSuffix = balRes.balancedRowsCount > 0
+            ? ` · ${balRes.balancedRowsCount} baris diseimbangkan ke Shift 1 (${balRes.switchedTo76Count} pola 7-6)`
+            : '';
         const fillSuffix = autoFillRes.totalFilledSlots > 0
             ? ` · ${autoFillRes.totalFilledSlots} slot unit kosong (${autoFillRes.filledUnitCount} unit) otomatis diisi oleh ${autoFillRes.touchedSpareCount} SPARE/STB`
             : '';
-        showToast(`Roster ${targetPeriodLabel} (${touchedRows.length} personil) berhasil dibuat otomatis${cutiSuffix}${optSuffix}${fillSuffix}.`, 'success');
+        showToast(`Roster ${targetPeriodLabel} (${touchedRows.length} personil) berhasil dibuat otomatis${cutiSuffix}${optSuffix}${balSuffix}${fillSuffix}.`, 'success');
     } finally {
         if (btn) btn.disabled = false;
     }
@@ -3603,6 +3998,10 @@ async function promptAutoGenerateRosterForActiveMonth() {
     }
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
+    if (typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(year, monthIdx).allowed) {
+        showToast(getManpowerLockedRosterMessage(year, monthIdx), 'info');
+        return;
+    }
     const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
     const targetPeriodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
     const sourceInfo = findRosterAutoGenSourceMonth(year, monthIdx, activeRosterSubMenu);
@@ -3704,17 +4103,16 @@ function analyzeRosterSpareStatusForMonth(year, monthIdx, ymKey, daysInMonth, su
                     || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
                     || (catKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
                     || (catKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
-                const quotaNum = typeof getRosterUnitShiftQuota === 'function' ? (Number(getRosterUnitShiftQuota(uKey, catKey)) || 1) : 1;
-                const minRequired = Math.max(1, Number(u.minMp) || 1, quotaNum);
+                const { minRequired, maxQuota } = getRosterUnitAutoGenTargetQuota(uKey, u, catKey);
                 const shiftsToCheck = skipShift2 ? [1] : [1, 2];
 
                 shiftsToCheck.forEach(shiftNum => {
                     const curCount = coverageCount[uKey]?.[shiftNum] || 0;
-                    if (curCount < minRequired) {
+                    if (minRequired > 0 && curCount < minRequired) {
                         vacantSlots += (minRequired - curCount);
                         vacantUnitKeys.add(String(u.no_unit || uKey).trim().toUpperCase());
-                    } else if (curCount > minRequired && spareAssignedUnitKeys.has(`${uKey}::${shiftNum}`)) {
-                        spareDoubleSlots += (curCount - minRequired);
+                    } else if (curCount > maxQuota && spareAssignedUnitKeys.has(`${uKey}::${shiftNum}`)) {
+                        spareDoubleSlots += (curCount - maxQuota);
                     }
                 });
             });
@@ -4037,6 +4435,9 @@ function renderRosterTable() {
     if (!thead || !tbody) return;
     if (tableEl) tableEl.dataset.manualPagination = 'true';
 
+    if (typeof syncRosterMonthYearControlsForUser === 'function') {
+        syncRosterMonthYearControlsForUser('roster-filter-month', 'roster-filter-year', { notifyOnClamp: true });
+    }
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     ensureRosterDayFilterSelect(daysInMonth, monthIdx, year);
     const days = getRosterVisibleDays(daysInMonth);
@@ -4204,7 +4605,7 @@ function renderRosterTable() {
                                     Roster <strong>${escapeHtml(subLabel)}</strong> bulan <strong>${escapeHtml(periodLabel)}</strong> masih kosong.
                                 </p>
                                 <p class="text-[11px] text-gray-500">
-                                    Lanjutkan siklus kerja standar (<strong>6 DWS + 7 NWS + OFF</strong>) dari <strong>${escapeHtml(prevPeriodLabel)}</strong> (${autoGenSource.sourceRows.length} personil). Cuti &amp; kode lain dapat diedit manual.
+                                    Lanjutkan siklus kerja standar (<strong>6 DWS + 7 NWS / 7 DWS + 6 NWS + OFF</strong>) dari <strong>${escapeHtml(prevPeriodLabel)}</strong> (${autoGenSource.sourceRows.length} personil). Cuti &amp; kode lain dapat diedit manual.
                                 </p>
                             </div>
                             <button type="button" onclick="promptAutoGenerateRosterForActiveMonth()"
@@ -4716,9 +5117,12 @@ function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
  */
 function getRosterUnitShiftQuota(unitKey, roleGroupKey) {
     const role = normalizeRosterQuotaRole(roleGroupKey);
-    if (role === 'operator') return 1;
-
     const uKey = canonicalizeRosterUnitKey(unitKey, role);
+    if (uKey && typeof getRosterDailyTemplateSlotCount === 'function') {
+        const dyn = getRosterDailyTemplateSlotCount(uKey, role);
+        if (dyn !== null) return Math.max(0, Number(dyn.count) || 0);
+    }
+    if (role === 'operator') return 1;
     if (!uKey) return 1;
 
     if (role === 'oilman') {
@@ -5167,7 +5571,9 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                     || ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)
                     || (scopeKey === 'washingman' && haulingWtKeysForWashman.has(uKey))
                     || (scopeKey === 'rigger-lowboy' && isHelperLowboyUnitForRosterAlert(u, uKey, monthRoster));
-                const minRequired = (scopeKey === 'oilman' && Number(u.minMp) > 1) ? Number(u.minMp) : 1;
+                const quotaRoleForAlert = isAll ? 'operator' : scopeKey;
+                const { minRequired } = getRosterUnitAutoGenTargetQuota(uKey, u, quotaRoleForAlert);
+                if (minRequired <= 0) return;
                 const s1List = unitCoverageByShift[uKey]?.['Shift 1'] || [];
                 const s2List = unitCoverageByShift[uKey]?.['Shift 2'] || [];
                 const countS1 = s1List.length;
@@ -9266,6 +9672,10 @@ function downloadRosterAllExcel() {
     }
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
+    if (typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(year, monthIdx).allowed) {
+        showToast(getManpowerLockedRosterMessage(year, monthIdx), 'info');
+        return;
+    }
     const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
 
     if (!_rosterCustomOrderBootApplied && Array.isArray(rosterState) && rosterState.length > 1) {

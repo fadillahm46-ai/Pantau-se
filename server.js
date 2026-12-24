@@ -90,11 +90,15 @@ function isBlockedPath(relPath) {
   const segments = normalized.split('/');
   for (const seg of segments) {
     if (seg.startsWith('.')) return true;
+    // Tutup bypass Windows NTFS trailing dot / spasi (mis. GET /server.js. atau /code.gs )
+    if (/[.\s]+$/.test(seg)) return true;
   }
   const base = path.basename(normalized).toLowerCase();
   if (BLOCKED_BASENAMES.has(base)) return true;
   const ext = path.extname(base).toLowerCase();
   if (BLOCKED_EXTENSIONS.has(ext)) return true;
+  // Blokir file PDF dokumen internal di root direktori
+  if (!normalized.includes('/') && ext === '.pdf') return true;
   return false;
 }
 
@@ -157,13 +161,14 @@ const server = http.createServer((req, res) => {
     relativePath += 'index.html';
   }
 
-  if (isBlockedPath(relativePath)) {
+  const resolvedPath = path.resolve(ROOT_DIR, '.' + relativePath);
+  if (!resolvedPath.startsWith(ROOT_DIR + path.sep) && resolvedPath !== ROOT_DIR) {
     sendError(res, 403, 'Forbidden');
     return;
   }
 
-  const resolvedPath = path.resolve(ROOT_DIR, '.' + relativePath);
-  if (!resolvedPath.startsWith(ROOT_DIR + path.sep) && resolvedPath !== ROOT_DIR) {
+  const finalRel = path.relative(ROOT_DIR, resolvedPath);
+  if (isBlockedPath(relativePath) || isBlockedPath(finalRel)) {
     sendError(res, 403, 'Forbidden');
     return;
   }

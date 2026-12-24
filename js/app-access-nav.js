@@ -3822,6 +3822,9 @@ function applyRoleAccessAndNavigationUi() {
     if (typeof syncRosterCategoryBarForUser === 'function') {
         syncRosterCategoryBarForUser();
     }
+    if (typeof syncAllRosterDateControlsForCurrentUser === 'function') {
+        syncAllRosterDateControlsForCurrentUser();
+    }
     if (isUserChanged && typeof syncRosterDailyFormatsForUser === 'function') {
         syncRosterDailyFormatsForUser(true);
     }

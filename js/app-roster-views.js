@@ -732,6 +732,9 @@ function populateRosterPersonalSelect(triggerRender = false) {
     const query = (document.getElementById('roster-personal-search')?.value || '').trim().toLowerCase();
     const monthSel = document.getElementById('roster-personal-month');
     const yearSel = document.getElementById('roster-personal-year');
+    if (typeof syncRosterMonthYearControlsForUser === 'function') {
+        syncRosterMonthYearControlsForUser('roster-personal-month', 'roster-personal-year');
+    }
 
     const ownRow = getOwnRosterRowByActor();
     if (_rosterPersonalForceSelf && ownRow && monthSel && yearSel && typeof isRosterRowInMonth === 'function' && typeof getLatestRosterMonthForRow === 'function') {
@@ -749,6 +752,9 @@ function populateRosterPersonalSelect(triggerRender = false) {
                 yearSel.value = String(latest.year);
             }
         }
+    }
+    if (typeof syncRosterMonthYearControlsForUser === 'function') {
+        syncRosterMonthYearControlsForUser('roster-personal-month', 'roster-personal-year');
     }
 
     const monthIdx = parseInt(monthSel?.value ?? '10', 10);
@@ -802,6 +808,30 @@ function populateRosterPersonalSelect(triggerRender = false) {
     if (triggerRender) renderRosterPersonalCalendar();
 }
 
+function syncRosterPersonalNextButtonsForUser(year, monthIdx) {
+    let nextM = Number(monthIdx) + 1;
+    let nextY = Number(year);
+    if (nextM > 11) { nextM = 0; nextY += 1; }
+    const check = (typeof isRosterMonthAllowedForCurrentUser === 'function')
+        ? isRosterMonthAllowedForCurrentUser(nextY, nextM)
+        : { allowed: true };
+    const titleText = check.allowed
+        ? 'Bulan Berikutnya'
+        : (typeof getManpowerLockedRosterMessage === 'function'
+            ? getManpowerLockedRosterMessage(nextY, nextM)
+            : 'Bulan berikutnya belum dibuka untuk akses manpower.');
+    document.querySelectorAll('button[onclick="changeRosterPersonalMonth(1)"]').forEach(btn => {
+        btn.classList.toggle('opacity-40', !check.allowed);
+        btn.classList.toggle('cursor-not-allowed', !check.allowed);
+        if (!check.allowed) {
+            btn.setAttribute('aria-disabled', 'true');
+        } else {
+            btn.removeAttribute('aria-disabled');
+        }
+        btn.title = titleText;
+    });
+}
+
 function changeRosterPersonalMonth(delta) {
     const monthSel = document.getElementById('roster-personal-month');
     const yearSel = document.getElementById('roster-personal-year');
@@ -811,6 +841,13 @@ function changeRosterPersonalMonth(delta) {
     let y = parseInt(yearSel.value, 10);
     if (m < 0) { m = 11; y -= 1; }
     if (m > 11) { m = 0; y += 1; }
+
+    if (delta > 0 && typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(y, m).allowed) {
+        if (typeof showToast === 'function') {
+            showToast(getManpowerLockedRosterMessage(y, m), 'info');
+        }
+        return;
+    }
 
     if (!Array.from(yearSel.options).some(o => Number(o.value) === y)) {
         const opt = document.createElement('option');
@@ -1086,6 +1123,12 @@ function resolveManpowerContactForRosterRow(row) {
 }
 
 function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
+    if (typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(year, monthIdx).allowed) {
+        if (typeof showToast === 'function') {
+            showToast(getManpowerLockedRosterMessage(year, monthIdx), 'info');
+        }
+        return;
+    }
     const allRows = (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) ? rosterState : [];
     const targetRow = allRows.find(r => String(r.nrp || r.id || '') === String(rowKey));
     if (!targetRow || !isPersonalRosterTeamLtWtOrLifting(targetRow)) return;
@@ -1361,10 +1404,14 @@ function renderRosterPersonalCalendar() {
     const footerNotesEl = document.getElementById('roster-personal-footer-notes');
     if (!gridEl || !profileEl) return;
 
+    if (typeof syncRosterMonthYearControlsForUser === 'function') {
+        syncRosterMonthYearControlsForUser('roster-personal-month', 'roster-personal-year', { notifyOnClamp: true });
+    }
     populateRosterPersonalSelect(false);
 
     const monthIdx = parseInt(document.getElementById('roster-personal-month')?.value ?? '10', 10);
     const year = parseInt(document.getElementById('roster-personal-year')?.value || '2026', 10);
+    syncRosterPersonalNextButtonsForUser(year, monthIdx);
     const ymKey = `${year}-${monthIdx}`;
     const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
     const periodLabel = `${(typeof MONTH_NAMES_ID !== 'undefined' && MONTH_NAMES_ID[monthIdx]) ? MONTH_NAMES_ID[monthIdx] : ''} ${year}`.trim();
@@ -2255,6 +2302,206 @@ const rosterDailyState = {
     activeMatchIndex: -1
 };
 
+let _rosterDailyDynamicSlotCache = { key: null, data: null };
+
+function invalidateRosterDailySlotCache() {
+    _rosterDailyDynamicSlotCache = { key: null, data: null };
+}
+
+function getActiveRosterDailyTemplateSourceText(fmt) {
+    if (rosterDailyState?.customized?.[fmt] && String(rosterDailyState?.templates?.[fmt] || '').trim()) {
+        return String(rosterDailyState.templates[fmt]);
+    }
+    if (String(rosterDailyState?.customDefaults?.[fmt] || '').trim()) {
+        return String(rosterDailyState.customDefaults[fmt]);
+    }
+    return '';
+}
+
+function parseRosterDailyTemplateSlots(formatKey, templateText, outMap) {
+    if (!templateText || !String(templateText).trim()) return;
+    const rawLines = String(templateText).split(/\r?\n/);
+    let section = 'units';
+    let currentUnitKey = null;
+    let currentRawCode = '';
+    let currentRawDesc = '';
+    const canon = (raw, role) => {
+        if (typeof canonicalizeRosterUnitKey === 'function') return canonicalizeRosterUnitKey(raw, role);
+        return typeof normalizeHullKey === 'function' ? normalizeHullKey(raw) : String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    };
+    const ensureBucket = (role, rawCode, desc, isWorkshop) => {
+        const uKey = canon(rawCode, role);
+        if (!uKey) return '';
+        if (!outMap[role][uKey]) {
+            outMap[role][uKey] = { count: 0, isWorkshop: Boolean(isWorkshop), code: String(rawCode || '').trim().toUpperCase().replace(/\.+$/, ''), desc: String(desc || '').trim() };
+        } else {
+            outMap[role][uKey].isWorkshop = outMap[role][uKey].isWorkshop || Boolean(isWorkshop);
+            if (!outMap[role][uKey].desc && desc) outMap[role][uKey].desc = String(desc || '').trim();
+        }
+        return uKey;
+    };
+
+    for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        if (/OIL\s+STORAGE/i.test(line) && /---/.test(line)) { section = 'oil'; currentUnitKey = null; continue; }
+        if (/WASHPAD/i.test(line) && /---/.test(line)) { section = 'wash'; currentUnitKey = null; continue; }
+        if (/KETERANGAN/i.test(line) && /---/.test(line)) { section = 'keterangan'; currentUnitKey = null; continue; }
+        if (/^\s*\*?NOTE\s*:\*?/i.test(line)) { section = 'note'; currentUnitKey = null; continue; }
+        if (section === 'keterangan' || section === 'note') continue;
+
+        const unitMatch = line.match(/^\s*(?:▪️|▪|•|-\s+)\s*[*_]*([A-Za-z0-9][A-Za-z0-9._-]*)[*_]*(.*)$/);
+        if (unitMatch) {
+            currentRawCode = unitMatch[1];
+            currentRawDesc = String(unitMatch[2] || '').replace(/[{}*]/g, '').trim();
+            if (section === 'oil') {
+                currentUnitKey = ensureBucket('oilman', currentRawCode, currentRawDesc, true);
+                if (currentUnitKey && !outMap.areas.oilman.some(a => canon(a.no_unit, 'oilman') === currentUnitKey)) {
+                    outMap.areas.oilman.push({ no_unit: outMap.oilman[currentUnitKey].code, model_tipe: currentRawDesc || 'Workshop / Oil Storage', minMp: 1, isArea: true });
+                }
+            } else if (section === 'wash') {
+                currentUnitKey = ensureBucket('washingman', currentRawCode, currentRawDesc, true);
+                if (currentUnitKey && !outMap.areas.washingman.some(a => canon(a.no_unit, 'washingman') === currentUnitKey)) {
+                    outMap.areas.washingman.push({ no_unit: outMap.washingman[currentUnitKey].code, model_tipe: currentRawDesc || 'Washpad / Area', minMp: 1, isArea: true });
+                }
+            } else {
+                currentUnitKey = ensureBucket('operator', currentRawCode, currentRawDesc, false);
+                if (formatKey === 'ltwt') {
+                    if (/^LT/i.test(currentUnitKey)) ensureBucket('oilman', currentRawCode, currentRawDesc, false);
+                    else if (/^WT/i.test(currentUnitKey)) ensureBucket('washingman', currentRawCode, currentRawDesc, false);
+                } else if (formatKey === 'lifting') {
+                    ensureBucket('rigger', currentRawCode, currentRawDesc, false);
+                }
+            }
+            continue;
+        }
+
+        if (/^-{5,}/.test(line.trim())) { currentUnitKey = null; continue; }
+        if (!currentUnitKey) continue;
+
+        const optMatch = line.match(/^\s*OPT\d*\s*:(.*)$/i);
+        if (optMatch && section === 'units') {
+            const val = String(optMatch[1] || '');
+            const opKey = canon(currentRawCode, 'operator');
+            if (/OPT\s+FMC/i.test(val)) {
+                if (outMap.operator[opKey]) outMap.operator[opKey].count = 0;
+            } else {
+                ensureBucket('operator', currentRawCode, currentRawDesc, false);
+                outMap.operator[opKey].count += 1;
+            }
+            continue;
+        }
+
+        const drvMatch = line.match(/^\s*DRV\d*\s*:(.*)$/i);
+        if (drvMatch && section === 'units') {
+            const opKey = canon(currentRawCode, 'operator');
+            ensureBucket('operator', currentRawCode, currentRawDesc, false);
+            outMap.operator[opKey].count += 1;
+            continue;
+        }
+
+        const helperMatch = line.match(/^\s*(OM|WM|RIG|RGR|HLP|HELPER)\d*\s*:(.*)$/i);
+        if (helperMatch) {
+            const tag = helperMatch[1].toUpperCase();
+            const val = String(helperMatch[2] || '');
+            if (section === 'oil') {
+                if (!/NO\s+OILMAN/i.test(val)) {
+                    const ok = ensureBucket('oilman', currentRawCode, currentRawDesc, true);
+                    if (ok) outMap.oilman[ok].count += 1;
+                }
+            } else if (section === 'wash') {
+                if (!/NO\s+WASHINGMAN/i.test(val)) {
+                    const wk = ensureBucket('washingman', currentRawCode, currentRawDesc, true);
+                    if (wk) outMap.washingman[wk].count += 1;
+                }
+            } else if (section === 'units' && formatKey === 'ltwt') {
+                if ((tag === 'OM' || /^LT/i.test(currentUnitKey)) && !/^WT/i.test(currentUnitKey)) {
+                    if (!/NO\s+OILMAN/i.test(val)) {
+                        const ok = ensureBucket('oilman', currentRawCode, currentRawDesc, false);
+                        if (ok) outMap.oilman[ok].count += 1;
+                    }
+                } else if (tag === 'WM' || /^WT/i.test(currentUnitKey)) {
+                    if (!/NO\s+WASHINGMAN/i.test(val)) {
+                        const wk = ensureBucket('washingman', currentRawCode, currentRawDesc, false);
+                        if (wk) outMap.washingman[wk].count += 1;
+                    }
+                }
+            } else if (section === 'units' && formatKey === 'lifting') {
+                if (!/NO\s+(?:RIGGER|HELPER)/i.test(val)) {
+                    const rk = ensureBucket('rigger', currentRawCode, currentRawDesc, false);
+                    if (rk) outMap.rigger[rk].count += 1;
+                }
+            }
+        }
+    }
+
+    // Sinkronkan minMp area dinamis dari jumlah slot yang terbaca
+    outMap.areas.oilman.forEach(a => {
+        const uk = canon(a.no_unit, 'oilman');
+        const cnt = outMap.oilman[uk]?.count || 0;
+        a.minMp = cnt === 0 ? 0 : (cnt > 2 ? 2 : cnt);
+    });
+    outMap.areas.washingman.forEach(a => {
+        const uk = canon(a.no_unit, 'washingman');
+        const cnt = outMap.washingman[uk]?.count || 0;
+        a.minMp = cnt === 0 ? 0 : (cnt > 2 ? 2 : cnt);
+    });
+}
+
+function getRosterDailyDynamicSlotMap() {
+    const srcLtwt = getActiveRosterDailyTemplateSourceText('ltwt');
+    const srcLift = getActiveRosterDailyTemplateSourceText('lifting');
+    const srcDrv = getActiveRosterDailyTemplateSourceText('driver');
+    const key = `${srcLtwt.length}:${srcLift.length}:${srcDrv.length}|${srcLtwt.slice(0, 64)}|${srcLtwt.slice(-64)}|${srcLift.slice(0, 48)}|${srcDrv.slice(0, 48)}|${srcLtwt.split('\n').length}:${srcLift.split('\n').length}:${srcDrv.split('\n').length}`;
+    if (_rosterDailyDynamicSlotCache.key === key && _rosterDailyDynamicSlotCache.data) {
+        return _rosterDailyDynamicSlotCache.data;
+    }
+    const outMap = { operator: {}, oilman: {}, washingman: {}, rigger: {}, areas: { oilman: [], washingman: [] } };
+    if (srcLtwt) parseRosterDailyTemplateSlots('ltwt', srcLtwt, outMap);
+    if (srcLift) parseRosterDailyTemplateSlots('lifting', srcLift, outMap);
+    if (srcDrv) parseRosterDailyTemplateSlots('driver', srcDrv, outMap);
+    _rosterDailyDynamicSlotCache = { key, data: outMap };
+    return outMap;
+}
+
+function getRosterDailyTemplateSlotCount(unitKey, roleGroupKey) {
+    const roleRaw = String(roleGroupKey || '').trim().toLowerCase();
+    const role = (roleRaw === 'oilman') ? 'oilman'
+        : (roleRaw === 'washingman') ? 'washingman'
+            : (roleRaw === 'rigger' || roleRaw === 'rigger-lowboy') ? 'rigger'
+                : 'operator';
+    const uKey = typeof canonicalizeRosterUnitKey === 'function'
+        ? canonicalizeRosterUnitKey(unitKey, role)
+        : String(unitKey || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!uKey) return null;
+    const entry = getRosterDailyDynamicSlotMap()[role]?.[uKey];
+    if (!entry) return null;
+    return {
+        count: Math.max(0, Number(entry.count) || 0),
+        isWorkshop: Boolean(entry.isWorkshop),
+        fromCustomTemplate: true
+    };
+}
+
+function getRosterDailyDynamicAreasForRole(roleGroupKey) {
+    const role = String(roleGroupKey || '').trim().toLowerCase();
+    if (role !== 'oilman' && role !== 'washingman') return [];
+    const list = getRosterDailyDynamicSlotMap().areas?.[role];
+    return Array.isArray(list) ? list : [];
+}
+
+function refreshRosterViewsAfterDailySlotChange() {
+    invalidateRosterDailySlotCache();
+    if (typeof renderRosterTable === 'function' && document.getElementById('roster-table-body')) {
+        try { renderRosterTable(); } catch (_) { }
+    } else if (typeof renderRosterInfoPanel === 'function') {
+        try { renderRosterInfoPanel(); } catch (_) { }
+    }
+}
+
+window.getRosterDailyTemplateSlotCount = getRosterDailyTemplateSlotCount;
+window.getRosterDailyDynamicAreasForRole = getRosterDailyDynamicAreasForRole;
+window.invalidateRosterDailySlotCache = invalidateRosterDailySlotCache;
+
 function getRosterDailyActiveContext(formatOverride = null) {
     const fmt = (formatOverride && ROSTER_DAILY_FORMAT_META[formatOverride])
         ? formatOverride
@@ -2354,6 +2601,7 @@ function ensureRosterDailyCloudHydrated(forceRefresh = false) {
         }
 
         if (changed) {
+            invalidateRosterDailySlotCache();
             persistRosterDailyDefaultsLocal();
             persistRosterDailySavedLogsLocal();
             const { logKey } = getRosterDailyActiveContext();
@@ -2386,6 +2634,7 @@ function applyRealtimeRosterDailyLogEvent(op, record) {
         if (isDefaultRow) {
             if (rosterDailyState.customDefaults[fmt]) {
                 rosterDailyState.customDefaults[fmt] = '';
+                invalidateRosterDailySlotCache();
                 persistRosterDailyDefaultsLocal();
                 changed = true;
             }
@@ -2403,6 +2652,7 @@ function applyRealtimeRosterDailyLogEvent(op, record) {
         if (isDefaultRow) {
             if (rosterDailyState.customDefaults[fmt] !== text) {
                 rosterDailyState.customDefaults[fmt] = text;
+                invalidateRosterDailySlotCache();
                 persistRosterDailyDefaultsLocal();
                 changed = true;
             }
@@ -2427,20 +2677,27 @@ function applyRealtimeRosterDailyLogEvent(op, record) {
 
 function getRosterDailyTargetDate() {
     const el = document.getElementById('roster-daily-date');
+    const restricted = typeof isManpowerRosterRestricted === 'function' && isManpowerRosterRestricted();
+    const policy = restricted && typeof getManpowerRosterVisibilityPolicy === 'function'
+        ? getManpowerRosterVisibilityPolicy()
+        : null;
+    if (el) {
+        if (policy) el.max = policy.maxDateISO;
+        else el.removeAttribute('max');
+    }
     let iso = el?.value || getTodayISO();
     if (el && !el.value) el.value = iso;
-    const dObj = new Date(iso + 'T00:00:00');
+    let dObj = new Date(iso + 'T00:00:00');
     if (isNaN(dObj.getTime())) {
         const now = new Date();
-        const dd = String(now.getDate()).padStart(2, '0');
-        return {
-            iso: getTodayISO(),
-            year: now.getFullYear(),
-            monthIdx: now.getMonth(),
-            dayNum: now.getDate(),
-            ymKey: `${now.getFullYear()}-${now.getMonth()}`,
-            formatted: `${DAYS_FULL_ID[now.getDay()]}, ${dd} ${MONTH_NAMES_ID[now.getMonth()]} ${now.getFullYear()}`
-        };
+        iso = getTodayISO();
+        dObj = now;
+    }
+    if (policy && typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(dObj.getFullYear(), dObj.getMonth()).allowed) {
+        const todayIso = getTodayISO();
+        iso = todayIso <= policy.maxDateISO ? todayIso : policy.maxDateISO;
+        if (el) el.value = iso;
+        dObj = new Date(iso + 'T00:00:00');
     }
     const dd = String(dObj.getDate()).padStart(2, '0');
     return {
@@ -3683,6 +3940,9 @@ function syncRosterDailyFormatsForUser(applyDefaultFormat = false) {
         textarea.readOnly = isViewOnly;
     }
 
+    if (typeof syncAllRosterDateControlsForCurrentUser === 'function') {
+        syncAllRosterDateControlsForCurrentUser();
+    }
     syncRosterDailySaveButtonsVisibility();
 }
 
@@ -3740,6 +4000,18 @@ function switchRosterDailyFormat(formatKey) {
 
 function onRosterDailyControlChange() {
     flushRosterDailyLiveUnitSync(true);
+    const dailyEl = document.getElementById('roster-daily-date');
+    if (dailyEl && dailyEl.value && typeof isManpowerRosterRestricted === 'function' && isManpowerRosterRestricted()) {
+        const dObj = new Date(dailyEl.value + 'T00:00:00');
+        if (!isNaN(dObj.getTime()) && typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(dObj.getFullYear(), dObj.getMonth()).allowed) {
+            if (typeof showToast === 'function') {
+                showToast(getManpowerLockedRosterMessage(dObj.getFullYear(), dObj.getMonth()), 'info');
+            }
+            const policy = getManpowerRosterVisibilityPolicy();
+            const todayIso = getTodayISO();
+            dailyEl.value = todayIso <= policy.maxDateISO ? todayIso : policy.maxDateISO;
+        }
+    }
     renderRosterDailyView();
 }
 
@@ -3795,6 +4067,7 @@ function onRosterDailyPreviewManualEdit() {
     }
 
     updateRosterDailyUiMeta(isRevertedToBaseline ? (rosterDailyBaselineSourceByKey[logKey] || 'system_default') : 'unsaved');
+    invalidateRosterDailySlotCache();
     renderRosterDailyHighlightBackdrop();
     refreshRosterDailySearch(false);
 }
@@ -3828,6 +4101,7 @@ function saveRosterDailyAsDefault() {
     rosterDailyBaselineTextByKey[logKey] = text;
     rosterDailyBaselineSourceByKey[logKey] = 'custom_default';
     updateRosterDailyUiMeta('custom_default');
+    refreshRosterViewsAfterDailySlotChange();
 
     if (typeof supabaseUpsert === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
         const payloadRow = {
@@ -3863,7 +4137,7 @@ function saveRosterDailyAsDefault() {
         }
     }
 
-    showToast(`Format ${label} disimpan sebagai Default permanen (berlaku untuk semua tanggal & shift).`, 'success');
+    showToast(`Format ${label} disimpan sebagai Default permanen & kuota slot manpower ikut disinkronkan ke seluruh roster.`, 'success');
 }
 
 function saveRosterDailyNonDefault() {
@@ -3891,6 +4165,7 @@ function saveRosterDailyNonDefault() {
     rosterDailyBaselineTextByKey[logKey] = text;
     rosterDailyBaselineSourceByKey[logKey] = 'saved_daily';
     updateRosterDailyUiMeta('saved_daily');
+    refreshRosterViewsAfterDailySlotChange();
 
     if (typeof supabaseUpsert === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
         const payloadRow = {
@@ -3988,6 +4263,7 @@ function resetRosterDailyTemplate() {
             }
         }
         renderRosterDailyView();
+        refreshRosterViewsAfterDailySlotChange();
         showToast(toastMsg, 'info');
     };
 

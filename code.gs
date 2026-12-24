@@ -100,17 +100,12 @@ function doGet(e) {
 
     const action = String(params.action || 'ping').toLowerCase();
     if (action === 'ping') {
-      const rootFolder = getOrCreateRootFolder_();
-      const ss = getOrCreateSpreadsheet_(rootFolder);
       return jsonResponse_({
         ok: true,
-        version: '2.1',
-        service: 'PANTAU SE Media Gateway (Google Drive + Spreadsheet)',
+        version: '2.2',
+        service: 'PANTAU SE Media Gateway',
         supportedModules: ['PUNISHMENT', 'MANPOWER_DOCS', 'KOMISIONING', 'INFORMASI', 'KPI_PENGAWAS_PHOTO', 'GENERAL'],
-        timestamp: new Date().toISOString(),
-        folderId: rootFolder.getId(),
-        spreadsheetId: ss.getId(),
-        spreadsheetUrl: ss.getUrl()
+        timestamp: new Date().toISOString()
       });
     }
 
@@ -186,15 +181,42 @@ function doPost(e) {
   }
 }
 
+const ALLOWED_UPLOAD_MIMES_ = {
+  'image/jpeg': true,
+  'image/jpg': true,
+  'image/png': true,
+  'image/webp': true,
+  'image/gif': true,
+  'application/pdf': true
+};
+
+function sanitizeSheetCell_(val) {
+  const s = String(val === null || val === undefined ? '' : val);
+  if (/^[=+\-@\t\r]/.test(s)) return "'" + s;
+  return s;
+}
+
+function isFileManagedByPantau_(fileId, sheet) {
+  const fid = String(fileId || '').trim();
+  if (!fid || !sheet) return false;
+  try {
+    const data = sheet.getDataRange().getValues();
+    for (let r = 1; r < data.length; r++) {
+      if (String(data[r][9] || '').trim() === fid) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 function handleUploadMedia_(payload) {
   let base64Str = String(payload.base64Data || '').trim();
-  let mimeType = String(payload.mimeType || '').trim();
+  let mimeType = String(payload.mimeType || '').trim().toLowerCase();
 
   if (!base64Str && payload.dataUrl) {
     const dataUrl = String(payload.dataUrl);
     const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
     if (match) {
-      mimeType = mimeType || match[1];
+      mimeType = mimeType || String(match[1] || '').trim().toLowerCase();
       base64Str = match[2];
     } else {
       base64Str = dataUrl;
@@ -206,10 +228,19 @@ function handleUploadMedia_(payload) {
   }
 
   mimeType = mimeType || 'image/jpeg';
+  if (!ALLOWED_UPLOAD_MIMES_[mimeType]) {
+    return jsonResponse_({ ok: false, error: 'Tipe file tidak diizinkan. Hanya gambar (JPG/PNG/WEBP/GIF) dan PDF.' });
+  }
   const bytes = Utilities.base64Decode(base64Str);
   if (bytes.length > GAS_CONFIG.MAX_FILE_BYTES) {
     return jsonResponse_({ ok: false, error: 'Ukuran file melebihi batas maksimal 15 MB.' });
   }
+
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(15000); } catch (_) {
+    return jsonResponse_({ ok: false, error: 'Server sibuk memproses upload lain. Silakan coba lagi.' });
+  }
+  try {
 
   const moduleName = sanitizeSlug_(payload.module || 'GENERAL').toUpperCase();
   const refId = String(payload.refId || '').trim();
@@ -247,13 +278,8 @@ function handleUploadMedia_(payload) {
     Logger.log('Warning setSharing: ' + shareErr);
   }
 
-  // Jika ada oldFileId saat mengganti foto, pindahkan file lama ke Trash & tandai REPLACED di Spreadsheet
+  // Jika ada oldFileId saat mengganti foto, hanya pindahkan ke Trash bila file benar-benar dikelola di MEDIA_LINKS
   const oldFileIdClean = String(payload.oldFileId || '').trim();
-  if (oldFileIdClean) {
-    try {
-      DriveApp.getFileById(oldFileIdClean).setTrashed(true);
-    } catch (_) {}
-  }
 
   const fileId = file.getId();
   const sizeBytes = file.getSize();
@@ -267,17 +293,24 @@ function handleUploadMedia_(payload) {
   const ss = getOrCreateSpreadsheet_(rootFolder);
   const sheet = getOrCreateLinkSheet_(ss);
 
-  // Tandai baris oldFileId sebagai REPLACED agar histori di MEDIA_LINKS tetap rapi (berlaku untuk INFORMASI, PUNISHMENT, dll.)
+  // Tandai baris oldFileId sebagai REPLACED & pindahkan file lama ke Trash hanya bila tercatat di MEDIA_LINKS
   if (oldFileIdClean && !isFlatPortraitModule) {
     try {
       const existingRows = sheet.getDataRange().getValues();
+      let foundManaged = false;
       for (let r = existingRows.length - 1; r >= 1; r--) {
         const rowOldId = String(existingRows[r][9] || '').trim();
         const rowStat = String(existingRows[r][16] || '').trim().toUpperCase();
-        if (rowOldId === oldFileIdClean && rowStat === 'ACTIVE') {
-          sheet.getRange(r + 1, 17).setValue('REPLACED');
-          break;
+        if (rowOldId === oldFileIdClean) {
+          foundManaged = true;
+          if (rowStat === 'ACTIVE') {
+            sheet.getRange(r + 1, 17).setValue('REPLACED');
+            break;
+          }
         }
+      }
+      if (foundManaged) {
+        try { DriveApp.getFileById(oldFileIdClean).setTrashed(true); } catch (_) {}
       }
     } catch (repErr) {
       Logger.log('Warning mark REPLACED oldFileId: ' + repErr);
@@ -312,10 +345,10 @@ function handleUploadMedia_(payload) {
     tsText,
     mediaCode,
     moduleName,
-    refId,
-    nrp,
-    label,
-    finalFileName,
+    sanitizeSheetCell_(refId),
+    sanitizeSheetCell_(nrp),
+    sanitizeSheetCell_(label),
+    sanitizeSheetCell_(finalFileName),
     mimeType,
     sizeKb,
     fileId,
@@ -323,8 +356,8 @@ function handleUploadMedia_(payload) {
     viewUrl,
     thumbnailUrl,
     downloadUrl,
-    folderPath,
-    uploadedBy,
+    sanitizeSheetCell_(folderPath),
+    sanitizeSheetCell_(uploadedBy),
     'ACTIVE'
   ]);
   const sheetRow = sheet.getLastRow();
@@ -347,6 +380,9 @@ function handleUploadMedia_(payload) {
     spreadsheetId: ss.getId(),
     sheetRow: sheetRow
   });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 function handleDeleteMedia_(payload) {
@@ -356,40 +392,48 @@ function handleDeleteMedia_(payload) {
     return jsonResponse_({ ok: false, error: 'fileId atau mediaCode wajib diisi.' });
   }
 
-  const rootFolder = getOrCreateRootFolder_();
-  const ss = getOrCreateSpreadsheet_(rootFolder);
-  const sheet = getOrCreateLinkSheet_(ss);
-  const data = sheet.getDataRange().getValues();
-
-  let targetFileId = fileId;
-  let updatedRow = -1;
-
-  for (let r = 1; r < data.length; r++) {
-    const rowCode = String(data[r][1] || '').trim().toUpperCase();
-    const rowFileId = String(data[r][9] || '').trim();
-    if ((mediaCode && rowCode === mediaCode) || (fileId && rowFileId === fileId)) {
-      targetFileId = targetFileId || rowFileId;
-      sheet.getRange(r + 1, 17).setValue('DELETED');
-      updatedRow = r + 1;
-      break;
-    }
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(15000); } catch (_) {
+    return jsonResponse_({ ok: false, error: 'Server sibuk. Silakan coba lagi.' });
   }
+  try {
+    const rootFolder = getOrCreateRootFolder_();
+    const ss = getOrCreateSpreadsheet_(rootFolder);
+    const sheet = getOrCreateLinkSheet_(ss);
+    const data = sheet.getDataRange().getValues();
 
-  if (targetFileId) {
-    try {
-      DriveApp.getFileById(targetFileId).setTrashed(true);
-    } catch (err) {
-      Logger.log('Warning trash file: ' + err);
+    let targetFileId = '';
+    let updatedRow = -1;
+
+    for (let r = 1; r < data.length; r++) {
+      const rowCode = String(data[r][1] || '').trim().toUpperCase();
+      const rowFileId = String(data[r][9] || '').trim();
+      if ((mediaCode && rowCode === mediaCode) || (fileId && rowFileId === fileId)) {
+        targetFileId = rowFileId;
+        sheet.getRange(r + 1, 17).setValue('DELETED');
+        updatedRow = r + 1;
+        break;
+      }
     }
-  }
 
-  return jsonResponse_({
-    ok: true,
-    deleted: true,
-    fileId: targetFileId,
-    mediaCode: mediaCode,
-    sheetRow: updatedRow
-  });
+    if (targetFileId && isFileManagedByPantau_(targetFileId, sheet)) {
+      try {
+        DriveApp.getFileById(targetFileId).setTrashed(true);
+      } catch (err) {
+        Logger.log('Warning trash file: ' + err);
+      }
+    }
+
+    return jsonResponse_({
+      ok: true,
+      deleted: updatedRow > 0,
+      fileId: targetFileId,
+      mediaCode: mediaCode,
+      sheetRow: updatedRow
+    });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 function handleDeleteBatchMedia_(payload) {
@@ -398,49 +442,50 @@ function handleDeleteBatchMedia_(payload) {
     return jsonResponse_({ ok: false, error: 'Daftar items wajib diisi.' });
   }
 
-  const rootFolder = getOrCreateRootFolder_();
-  const ss = getOrCreateSpreadsheet_(rootFolder);
-  const sheet = getOrCreateLinkSheet_(ss);
-  const data = sheet.getDataRange().getValues();
-
-  const codeMap = {};
-  const fileIdMap = {};
-  items.forEach(function(it) {
-    const c = String(it && it.mediaCode || '').trim().toUpperCase();
-    const f = String(it && it.fileId || '').trim();
-    if (c) codeMap[c] = true;
-    if (f) fileIdMap[f] = true;
-  });
-
-  const trashedIds = {};
-  let deletedCount = 0;
-
-  for (let r = 1; r < data.length; r++) {
-    const rowCode = String(data[r][1] || '').trim().toUpperCase();
-    const rowFileId = String(data[r][9] || '').trim();
-    if ((rowCode && codeMap[rowCode]) || (rowFileId && fileIdMap[rowFileId])) {
-      sheet.getRange(r + 1, 17).setValue('DELETED');
-      if (rowFileId && !trashedIds[rowFileId]) {
-        trashedIds[rowFileId] = true;
-        try { DriveApp.getFileById(rowFileId).setTrashed(true); } catch (_) {}
-      }
-      deletedCount++;
-    }
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(15000); } catch (_) {
+    return jsonResponse_({ ok: false, error: 'Server sibuk. Silakan coba lagi.' });
   }
+  try {
+    const rootFolder = getOrCreateRootFolder_();
+    const ss = getOrCreateSpreadsheet_(rootFolder);
+    const sheet = getOrCreateLinkSheet_(ss);
+    const data = sheet.getDataRange().getValues();
 
-  Object.keys(fileIdMap).forEach(function(fid) {
-    if (!trashedIds[fid]) {
-      trashedIds[fid] = true;
-      try { DriveApp.getFileById(fid).setTrashed(true); } catch (_) {}
+    const codeMap = {};
+    const fileIdMap = {};
+    items.forEach(function(it) {
+      const c = String(it && it.mediaCode || '').trim().toUpperCase();
+      const f = String(it && it.fileId || '').trim();
+      if (c) codeMap[c] = true;
+      if (f) fileIdMap[f] = true;
+    });
+
+    const trashedIds = {};
+    let deletedCount = 0;
+
+    for (let r = 1; r < data.length; r++) {
+      const rowCode = String(data[r][1] || '').trim().toUpperCase();
+      const rowFileId = String(data[r][9] || '').trim();
+      if ((rowCode && codeMap[rowCode]) || (rowFileId && fileIdMap[rowFileId])) {
+        sheet.getRange(r + 1, 17).setValue('DELETED');
+        if (rowFileId && !trashedIds[rowFileId]) {
+          trashedIds[rowFileId] = true;
+          try { DriveApp.getFileById(rowFileId).setTrashed(true); } catch (_) {}
+        }
+        deletedCount++;
+      }
     }
-  });
 
-  return jsonResponse_({
-    ok: true,
-    deleted: true,
-    deletedCount: deletedCount,
-    trashedFileIds: Object.keys(trashedIds)
-  });
+    return jsonResponse_({
+      ok: true,
+      deleted: true,
+      deletedCount: deletedCount,
+      trashedFileIds: Object.keys(trashedIds)
+    });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 /* ============================================================================
