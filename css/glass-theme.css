@@ -232,8 +232,8 @@ body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-brand-heade
 }
 
 body.theme-glass #desktop-sidebar .sidebar-brand-compact {
-    width: 38px;
-    height: 38px;
+    width: 24px;
+    height: 24px;
     border-radius: 9999px;
     background: rgba(255, 255, 255, 0.94);
     border: 1px solid rgba(24, 24, 27, 0.06);
@@ -931,7 +931,7 @@ body.theme-glass #section-informasi #informasi-chat-view {
 
 @media (min-width: 1024px) {
     body.theme-glass #section-informasi #informasi-chat-view {
-        height: calc(100vh - 3rem) !important;
+        height: calc(100vh - 2rem) !important;
     }
 }
 
@@ -1807,6 +1807,29 @@ body.theme-glass #mobile-bottom-nav #mobile-nav-active-pill[data-pill-ready="1"]
     contain: layout style;
 }
 
+/* Seragamkan jarak atas semua menu & sub-menu (hilangkan phantom margin-top dari Tailwind space-y-* saat sibling sebelumnya .hidden / lg:hidden) */
+body.theme-glass main .spa-section.space-y-3:not(.hidden),
+body.theme-glass main .spa-section .flex-col.space-y-3:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.75rem;
+}
+
+body.theme-glass main .spa-section.space-y-3:not(.hidden) > :not([hidden]) ~ :not([hidden]):not([class*="mt-"]),
+body.theme-glass main .spa-section .flex-col.space-y-3:not(.hidden) > :not([hidden]) ~ :not([hidden]):not([class*="mt-"]) {
+    margin-top: 0 !important;
+}
+
+body.theme-glass main .spa-section .flex-col.space-y-3\.5:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    row-gap: 0.875rem;
+}
+
+body.theme-glass main .spa-section .flex-col.space-y-3\.5:not(.hidden) > :not([hidden]) ~ :not([hidden]):not([class*="mt-"]) {
+    margin-top: 0 !important;
+}
+
 @media (max-width: 1023px) {
     :root {
         --glass-blur-sm: blur(6px) saturate(120%);
@@ -2181,7 +2204,7 @@ body.theme-glass #pantau-auth-screen #auth-form-col {
     body.theme-glass header {
         background: var(--glass-header-bg);
         padding-top: env(safe-area-inset-top, 0px);
-        min-height: calc(3rem + env(safe-area-inset-top, 0px));
+        min-height: calc(2.25rem + env(safe-area-inset-top, 0px));
         height: auto;
         border-bottom: 1px solid var(--glass-divider);
     }
@@ -6033,17 +6056,17 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #btn-mobile-notif-bell
 
 #mobile-notif-badge {
     position: absolute;
-    top: -3px;
+    top: -2px;
     right: -3px;
-    min-width: 17px;
-    height: 17px;
-    padding: 0 4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
     border-radius: 9999px;
     background: linear-gradient(135deg, #EF4444, #DC2626);
     color: #FFFFFF;
-    font-size: 9.5px;
+    font-size: 8.5px;
     font-weight: 800;
-    line-height: 17px;
+    line-height: 14px;
     text-align: center;
     box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
     pointer-events: none;
@@ -7016,8 +7039,9 @@ body.theme-glass #app-main-shell > header > div:has(#btn-mobile-notif-bell) {
 body.theme-glass #app-main-shell > header button[onclick*="fetchManpowerData"],
 body.theme-glass #app-main-shell > header #btn-mobile-notif-bell,
 body.theme-glass #app-main-shell > header #btn-mobile-submenu-drawer {
-    width: 26px !important;
-    min-width: 26px !important;
+    width: 24px !important;
+    min-width: 24px !important;
+    height: 24px !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
 }
@@ -7687,6 +7711,10 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.ro
 #table-roster input.roster-grid-input[data-day].roster-cell-editing {
     cursor: text !important;
     caret-color: currentColor !important;
+}
+
+#roster-table-body td[id^="roster-day-cell-"] {
+    contain: layout style;
 }
 
 #table-roster td.roster-cell-selected {

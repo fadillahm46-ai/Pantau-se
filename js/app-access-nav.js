@@ -2323,7 +2323,6 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'komisioning-actions', selectors: ['#utilitas-tab-komisioning button[onclick="downloadKomisioningExcel()"]', '#utilitas-tab-komisioning button[onclick="openKomisioningModal()"]'] },
     { key: 'ops-ltwt-actions', selectors: ['#operasional-tab-lt-wt button[onclick="exportOpsLtWtExcel()"]', '#operasional-tab-lt-wt button[onclick="openOpsLtWtUploadModal()"]'] },
     { key: 'ops-lifting-actions', selectors: ['#operasional-tab-lifting button[onclick="exportOpsLiftingExcel()"]', '#operasional-tab-lifting button[onclick="openOpsLiftingUploadModal()"]'] },
-    { key: 'roster-all-actions', selectors: ['#roster-view-all button[onclick="downloadRosterAllExcel()"]', '#btn-roster-upload', '#btn-roster-add-person', '#btn-toggle-roster-info'] },
     { key: 'roster-daily-actions', mobileToggleHostSelector: '#roster-daily-mob-tools-host', selectors: ['#btn-roster-daily-save-default', '#btn-roster-daily-save-daily', '#roster-view-daily button[onclick="resetRosterDailyTemplate()"]', '#btn-copy-roster-daily'] },
     { key: 'master-mp-actions', selectors: ['#master-tab-manpower button[onclick="openManpowerModal()"]'] },
     { key: 'master-jab-actions', selectors: ['#master-tab-jabatan button[onclick="openMasterItemModal(\'jabatan\')"]'] },
@@ -2847,10 +2846,6 @@ function closeMobileFilterDrawer(immediate = false) {
 function initMobileMinimalToolbars() {
     if (mobileMinimalToolbarsInitialized || typeof document === 'undefined') return;
     mobileMinimalToolbarsInitialized = true;
-
-    // Tandai badge angka pada Info Settingan agar tetap tampak mungil di pojok ikon pada mode HP
-    const rosterInfoBadge = document.getElementById('roster-info-toggle-badge');
-    if (rosterInfoBadge) rosterInfoBadge.setAttribute('data-mob-keep-badge', '1');
 
     // 2. Bangun Grup Tombol Pill Titik 3 (Menu Ngambang Icon-Only di HP)
     MOBILE_ACTION_GROUP_SPECS.forEach(spec => {
@@ -5007,8 +5002,8 @@ function ensureMobileNotifBellButton() {
         btn.id = 'btn-mobile-notif-bell';
         btn.title = 'Notifikasi Informasi & Masa Berlaku Dokumen';
         btn.setAttribute('onclick', 'togglePantauNotifDrawer()');
-        btn.className = 'w-8 h-8 rounded-xl bg-transparent border-0 text-gray-700 inline-flex items-center justify-center transition-colors shrink-0';
-        btn.innerHTML = '<i class="fa-regular fa-bell text-xs"></i><span id="mobile-notif-badge" class="hidden">0</span>';
+        btn.className = 'w-6 h-6 rounded-lg bg-transparent border-0 text-gray-700 inline-flex items-center justify-center transition-colors shrink-0';
+        btn.innerHTML = '<i class="fa-regular fa-bell text-[11px]"></i><span id="mobile-notif-badge" class="hidden">0</span>';
     }
 
     // Pastikan tombol lonceng selalu berada tepat sebelum tombol garis 3 (#btn-mobile-submenu-drawer)
@@ -5046,8 +5041,8 @@ function ensurePureAdminOnlineButton() {
         btn.id = 'btn-pure-admin-online';
         btn.title = 'Pengguna yang sedang membuka aplikasi';
         btn.setAttribute('onclick', 'togglePureAdminOnlineDropdown(event)');
-        btn.className = 'h-8 px-2.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 inline-flex items-center gap-1.5 text-[11px] font-bold transition-colors shrink-0 cursor-pointer';
-        btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span><span id="pure-admin-online-count" class="font-mono leading-none">0</span>';
+        btn.className = 'h-[22px] px-2 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 inline-flex items-center gap-1 text-[10px] font-bold transition-colors shrink-0 cursor-pointer';
+        btn.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span><span id="pure-admin-online-count" class="font-mono leading-none">0</span>';
     }
 
     if (bellBtn && bellBtn.parentNode === rightActions) {

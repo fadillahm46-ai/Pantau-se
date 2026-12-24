@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.385';
+const CACHE_VERSION = 'v1.0.390';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -31,6 +31,7 @@ const APP_SHELL_ASSETS = [
   './js/app-manpower-performa.js',
   './js/app-atr-punishment.js',
   './js/app-roster-info-master.js',
+  './js/app-info-master.js',
   './js/app-roster-views.js',
   './js/app-operasional-se.js',
   './js/app-kpi-dashboards.js',
