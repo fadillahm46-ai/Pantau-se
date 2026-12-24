@@ -519,7 +519,8 @@ function mapSupabaseToManpower(r) {
         mcu_awal: r.mcu_awal || '', mcu_ulang: r.mcu_ulang || '',
         atr: Number(r.atr ?? 100),
         docs: (docs && typeof docs === 'object' && !Array.isArray(docs)) ? docs : {},
-        media_links: mediaLinks
+        media_links: mediaLinks,
+        updated_at: String(r.updated_at || '')
     };
 }
 
@@ -1623,8 +1624,12 @@ async function pushManpowerRowsToSupabase(rows = null) {
     let bulkMarked = false;
     try {
         const src = Array.isArray(rows) ? rows : (rows ? [rows] : (typeof manpowerState !== 'undefined' ? manpowerState : []));
+        const nowIso = new Date().toISOString();
+        src.forEach((mp) => {
+            if (mp && typeof mp === 'object') mp.updated_at = nowIso;
+        });
         const payload = dedupSupabaseRowsByKey(
-            src.map(mapManpowerRowToSupabase).filter(x => x.nrp),
+            src.map(mapManpowerRowToSupabase).filter(x => x.nrp).map(x => ({ ...x, updated_at: nowIso })),
             'nrp'
         );
         if (!payload.length) return [];
@@ -1632,22 +1637,30 @@ async function pushManpowerRowsToSupabase(rows = null) {
             markLocalBulkWriteActive('manpower', true);
             bulkMarked = true;
         }
-        const idByNrp = new Map();
+        const metaByNrp = new Map();
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
-            const saved = await supabaseUpsert('manpower', batch, 'nrp', { returnData: true, returnCols: 'id,nrp' });
+            const saved = await supabaseUpsert('manpower', batch, 'nrp', { returnData: true, returnCols: 'id,nrp,updated_at' });
             if (Array.isArray(saved)) {
                 saved.forEach((r) => {
-                    if (r && r.nrp && r.id) idByNrp.set(String(r.nrp).trim().toLowerCase(), Number(r.id));
+                    if (r && r.nrp && r.id) {
+                        metaByNrp.set(String(r.nrp).trim().toLowerCase(), {
+                            id: Number(r.id),
+                            updated_at: String(r.updated_at || nowIso)
+                        });
+                    }
                 });
             }
             const doneCount = Math.min(payload.length, i + batch.length);
             reportUploadProgress(Math.round(5 + (doneCount / payload.length) * 90), `Menyimpan Manpower (${doneCount}/${payload.length} orang)...`);
         }
-        if (idByNrp.size > 0 && typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
+        if (metaByNrp.size > 0 && typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
             manpowerState.forEach((mp) => {
-                const dbId = idByNrp.get(String(mp.nrp || '').trim().toLowerCase());
-                if (dbId) mp.id = dbId;
+                const meta = metaByNrp.get(String(mp.nrp || '').trim().toLowerCase());
+                if (meta) {
+                    mp.id = meta.id;
+                    mp.updated_at = meta.updated_at;
+                }
             });
         }
         if (payload.length <= 15) {
@@ -1693,11 +1706,18 @@ async function deleteManpowerRowsFromSupabase(nrpList = []) {
 async function patchManpowerMediaLinksToSupabase(nrp, mediaLinks) {
     if (!isSupabaseConfigured() || !nrp) return null;
     try {
+        const cleanNrp = String(nrp).trim();
         const cleanLinks = sanitizeMediaLinksMap(mediaLinks || {});
-        await supabasePatch('manpower', `nrp=eq.${encodeURIComponent(String(nrp).trim())}`, {
-            media_links: cleanLinks
+        const nowIso = new Date().toISOString();
+        if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) {
+            const localMp = manpowerState.find(m => String(m.nrp || '').trim() === cleanNrp);
+            if (localMp) localMp.updated_at = nowIso;
+        }
+        await supabasePatch('manpower', `nrp=eq.${encodeURIComponent(cleanNrp)}`, {
+            media_links: cleanLinks,
+            updated_at: nowIso
         });
-        emitPantauRealtimeBroadcast('manpower', 'PATCH_MEDIA', { nrp: String(nrp).trim(), media_links: cleanLinks });
+        emitPantauRealtimeBroadcast('manpower', 'PATCH_MEDIA', { nrp: cleanNrp, media_links: cleanLinks, updated_at: nowIso });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
@@ -1719,6 +1739,7 @@ async function patchManpowerDetailsToSupabase(mpObj, matchNrp = '') {
         const cleanNama = typeof stripLegacyTiaSuffix === 'function'
             ? stripLegacyTiaSuffix(mpObj.nama)
             : String(mpObj.nama || '').trim();
+        const nowIso = new Date().toISOString();
         const patchPayload = {
             nrp: String(mpObj.nrp || targetNrp).trim(),
             nama: cleanNama,
@@ -1731,8 +1752,9 @@ async function patchManpowerDetailsToSupabase(mpObj, matchNrp = '') {
             mcu_ulang: effectiveMcu || null,
             docs: docsCopy,
             media_links: sanitizeMediaLinksMap(mpObj.media_links || {}),
-            updated_at: new Date().toISOString()
+            updated_at: nowIso
         };
+        mpObj.updated_at = nowIso;
         await supabasePatch('manpower', `nrp=eq.${encodeURIComponent(targetNrp)}`, patchPayload);
         emitPantauRealtimeBroadcast('manpower', 'UPSERT', patchPayload);
         schedulePersistLocalCache();
@@ -3485,8 +3507,8 @@ const TABLE_SELECT_QUERIES = {
     pusat_informasi_fallback: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at,created_at_label,edited_by,updated_at&order=id.desc&limit=120',
     pusat_informasi_komentar: 'select=id,informasi_id,author_key,author_name,author_role,author_type,text,time_label,media_code,media_url&order=id.asc&limit=500',
     // Core (Semua role)
-    manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc&limit=2000',
-    manpower_public: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=id.asc&limit=2000',
+    manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=updated_at.desc,id.desc&limit=2000',
+    manpower_public: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=updated_at.desc,id.desc&limit=2000',
     roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
     roster_pic: 'select=id,submenu_key,pic_nrp,pic_nama,updated_by,updated_at&order=id.asc',
@@ -4172,7 +4194,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             if (tbl === 'master_kode_roster') return Array.isArray(masterKodeRosterState) && masterKodeRosterState.length > 0;
             if (tbl === 'master_kode_spi') return Array.isArray(masterKodeSpiState) && masterKodeSpiState.length > 0;
             if (tbl === 'master_tgl_merah') return Array.isArray(masterTglMerahState) && masterTglMerahState.length > 0;
-            if (tbl === 'manpower') return Array.isArray(manpowerState) && manpowerState.length > 0;
+            if (tbl === 'manpower') return Array.isArray(manpowerState) && manpowerState.length > 0 && manpowerState.some(m => Boolean(m && m.updated_at));
             if (tbl === 'roster_bulanan') return Array.isArray(rosterState) && rosterState.length > 0;
             if (tbl === 'roster_pic') return typeof rosterPicState !== 'undefined' && Object.keys(rosterPicState || {}).length > 0;
             if (tbl === 'master_link_dokumen') return typeof docLinksConfigState !== 'undefined' && Object.keys(docLinksConfigState || {}).length > 0;
@@ -5254,6 +5276,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const mp = manpowerState.find(m => String(m.nrp || '').trim() === String(record.nrp).trim());
             if (mp) {
                 mp.media_links = sanitizeMediaLinksMap(record.media_links || {});
+                mp.updated_at = String(record.updated_at || new Date().toISOString());
                 safeCallView('renderManpowerTable');
                 safeCallView('refreshOpenManpowerDetailModal');
                 safeCallView('renderDokumenAnalisis');

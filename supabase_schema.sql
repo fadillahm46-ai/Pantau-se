@@ -646,10 +646,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authen
 -- ============================================================================
 
 INSERT INTO public.master_jabatan (nama) VALUES
-    ('Section'), ('Group Leader'), ('Admin'), ('Operator Crane'),
-    ('Operator Telehandler'), ('Operator Forklift'), ('Operator Exca & Dozer'),
-    ('Operator LT & WT'), ('Driver Elf'), ('Rigger & Helper Lowboy'),
-    ('Oilman'), ('Washingman')
+    ('SECTION HEAD'), ('GROUP LEADER'), ('ADMINISTRASI'), ('OPERATOR CRANE'),
+    ('OPERATOR TELEHANDLER'), ('OPERATOR FORKLIFT'), ('OPERATOR DZ85'),
+    ('OPERATOR LT WT'), ('DRIVER ELF'), ('HELPER LOWBOY'),
+    ('OILMAN'), ('WASHINGMAN'), ('OPERATOR PC200'), ('RIGGER'),
+    ('TOOL KEEPER'), ('DRIVER LV')
 ON CONFLICT (nama) DO NOTHING;
 
 INSERT INTO public.master_perusahaan (kode, keterangan) VALUES

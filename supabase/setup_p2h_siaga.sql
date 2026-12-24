@@ -54,6 +54,7 @@ DROP POLICY IF EXISTS "p2h_siaga_update_all" ON public.p2h_siaga;
 DROP POLICY IF EXISTS "p2h_siaga_delete_all" ON public.p2h_siaga;
 
 ALTER TABLE public.p2h_siaga DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.p2h_siaga REPLICA IDENTITY FULL;
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL PRIVILEGES ON TABLE public.p2h_siaga TO anon, authenticated, service_role;
 

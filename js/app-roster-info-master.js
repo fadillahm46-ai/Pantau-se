@@ -7,7 +7,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'all': {
         label: 'Semua Jabatan',
         roleWord: 'operator',
-        defaultJabatan: 'Operator Crane',
+        defaultJabatan: 'OPERATOR CRANE',
         usesUnit: true,
         match: () => true,
         unitMatch: () => true
@@ -15,7 +15,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'gl': {
         label: 'GL',
         roleWord: 'GL',
-        defaultJabatan: 'Group Leader',
+        defaultJabatan: 'GROUP LEADER',
         usesUnit: false,
         match: (j) => j.includes('group leader') || /\bgl\b/.test(j) || j.includes('pengawas') || j.includes('section') || /\bsec\.?\s*head\b/.test(j),
         unitMatch: () => false
@@ -23,7 +23,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'admin': {
         label: 'Admin',
         roleWord: 'Admin',
-        defaultJabatan: 'Admin',
+        defaultJabatan: 'ADMINISTRASI',
         usesUnit: false,
         match: (j) => j.includes('admin'),
         unitMatch: () => false
@@ -31,7 +31,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'operator-crane': {
         label: 'Operator Crane',
         roleWord: 'Operator Crane',
-        defaultJabatan: 'Operator Crane',
+        defaultJabatan: 'OPERATOR CRANE',
         usesUnit: true,
         match: (j) => j.includes('crane'),
         unitMatch: (u) => {
@@ -42,9 +42,9 @@ const ROSTER_SUBMENU_CONFIG = {
     'operator-telehandler': {
         label: 'Operator Telehandler',
         roleWord: 'Operator Telehandler',
-        defaultJabatan: 'Operator Telehandler',
+        defaultJabatan: 'OPERATOR TELEHANDLER',
         usesUnit: true,
-        match: (j) => j.includes('telehandler'),
+        match: (j) => j.includes('telehandler') || j.includes('telehanlder'),
         unitMatch: (u) => {
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
             return /telehandler|jcb|manitou|merlo/.test(txt) || /^th[\s\-0-9]/i.test(String(u.no_unit || '').trim());
@@ -53,7 +53,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'operator-forklift': {
         label: 'Operator Forklift',
         roleWord: 'Operator Forklift',
-        defaultJabatan: 'Operator Forklift',
+        defaultJabatan: 'OPERATOR FORKLIFT',
         usesUnit: true,
         match: (j) => j.includes('forklift'),
         unitMatch: (u) => {
@@ -64,7 +64,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'operator-lt-wt': {
         label: 'Operator LT & WT',
         roleWord: 'Operator LT & WT',
-        defaultJabatan: 'Operator LT & WT',
+        defaultJabatan: 'OPERATOR LT WT',
         usesUnit: true,
         match: (j) => /\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck|lt\s*&\s*wt|lt\/wt/.test(j),
         unitMatch: (u) => {
@@ -75,9 +75,9 @@ const ROSTER_SUBMENU_CONFIG = {
     'operator-exca-dozer': {
         label: 'Operator Exca & Dozer',
         roleWord: 'Operator Exca & Dozer',
-        defaultJabatan: 'Operator Exca & Dozer',
+        defaultJabatan: 'OPERATOR PC200',
         usesUnit: true,
-        match: (j) => j.includes('exca') || j.includes('dozer'),
+        match: (j) => j.includes('exca') || j.includes('dozer') || /\bpc\s*\d+|\bdz\s*\d+/.test(j),
         unitMatch: (u) => {
             const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
             return /\b(exca|excavator|dozer|bulldozer)\b|\bpc\s?\d+/.test(txt) || /^(ex|dz|pc)[\s\-0-9]/i.test(String(u.no_unit || '').trim());
@@ -86,9 +86,9 @@ const ROSTER_SUBMENU_CONFIG = {
     'driver-elf': {
         label: 'Driver Elf',
         roleWord: 'Driver Elf',
-        defaultJabatan: 'Driver Elf',
+        defaultJabatan: 'DRIVER ELF',
         usesUnit: true,
-        match: (j) => (j.includes('driver') || /\belf\b/.test(j)) && !/\bcrane\b|\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(j),
+        match: (j) => (j.includes('driver') || /\belf\b/.test(j)) && !/\bdriver\s*lv\b|\bcrane\b|\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(j),
         unitMatch: (u) => {
             const cat = (typeof getUnitCategoryGroup === 'function')
                 ? getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit)
@@ -100,7 +100,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'rigger-lowboy': {
         label: 'Rigger & Helper Lowboy',
         roleWord: 'Rigger & Helper Lowboy',
-        defaultJabatan: 'Rigger & Helper Lowboy',
+        defaultJabatan: 'RIGGER',
         usesUnit: true,
         match: (j) => j.includes('rigger') || j.includes('lowboy') || j.includes('helper'),
         unitMatch: (u) => {
@@ -111,7 +111,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'oilman': {
         label: 'Oilman',
         roleWord: 'Oilman',
-        defaultJabatan: 'Oilman',
+        defaultJabatan: 'OILMAN',
         usesUnit: true,
         match: (j) => /\boil\s*man\b/.test(j) || j.includes('oilman'),
         unitMatch: (u) => {
@@ -122,7 +122,7 @@ const ROSTER_SUBMENU_CONFIG = {
     'washingman': {
         label: 'Washingman',
         roleWord: 'Washingman',
-        defaultJabatan: 'Washingman',
+        defaultJabatan: 'WASHINGMAN',
         usesUnit: true,
         match: (j) => /\bwash(?:ing)?\s*man\b/.test(j) || j.includes('washing') || j.includes('washman'),
         unitMatch: (u) => {
@@ -9727,7 +9727,7 @@ function downloadRosterAllExcel() {
             idx + 1,
             String(r.nrp || ''),
             cleanExportNama.toUpperCase(),
-            String(r.jabatan || '-'),
+            String(typeof normalizeMasterJabatanName === 'function' ? normalizeMasterJabatanName(r.jabatan || '-') : (r.jabatan || '-')).toUpperCase(),
             String(r.unit || '-').toUpperCase(),
             String(r.lokasi || '-'),
             String(offDisplay || '-').toUpperCase()
@@ -9859,8 +9859,8 @@ function downloadRosterAllExcel() {
     const safeSheetName = `Roster ${MONTH_NAMES_ID[monthIdx]} ${year}`.slice(0, 31);
     XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
     const safeSub = subLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    XLSX.writeFile(wb, `Roster_ALL_${safeSub}_${MONTH_NAMES_ID[monthIdx]}_${year}.xlsx`);
-    showToast(`Berhasil mengunduh Roster ${subLabel} berwarna (${rows.length} personil • ${MONTH_NAMES_ID[monthIdx]} ${year}).`, 'success');
+    XLSX.writeFile(wb, `Roster_Kerja_${safeSub}_${MONTH_NAMES_ID[monthIdx]}_${year}.xlsx`);
+    showToast(`Berhasil mengunduh Roster Kerja ${subLabel} (${rows.length} personil · ${MONTH_NAMES_ID[monthIdx]} ${year}).`, 'success');
 }
 
 let pendingRosterExcelUpload = null;

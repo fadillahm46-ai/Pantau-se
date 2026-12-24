@@ -200,10 +200,10 @@ function getFormSeMasterJabatanList(extraList = []) {
         masterJabatanState.forEach(j => addName(j?.nama || j));
     } else {
         [
-            'Section', 'Group Leader', 'Admin', 'Operator Crane',
-            'Operator Telehandler', 'Operator Forklift', 'Operator Exca & Dozer',
-            'Operator LT & WT', 'Driver Elf', 'Rigger & Helper Lowboy',
-            'Oilman', 'Washingman'
+            'ADMINISTRASI', 'GROUP LEADER', 'SECTION HEAD', 'DRIVER ELF',
+            'OPERATOR LT WT', 'OPERATOR CRANE', 'OPERATOR TELEHANDLER', 'OPERATOR FORKLIFT',
+            'OPERATOR DZ85', 'OPERATOR PC200', 'OILMAN', 'WASHINGMAN',
+            'RIGGER', 'HELPER LOWBOY', 'TOOL KEEPER', 'DRIVER LV'
         ].forEach(addName);
     }
     if (Array.isArray(extraList)) {

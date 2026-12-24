@@ -525,6 +525,18 @@ function renderManpowerTable(skipDependentViews = false) {
             }
             return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
         });
+    } else {
+        const getUpdatedMs = (mp) => {
+            const raw = mp?.updated_at || mp?.updatedAt || '';
+            if (!raw) return 0;
+            const ms = Date.parse(raw);
+            return isNaN(ms) ? 0 : ms;
+        };
+        rows = [...rows].sort((a, b) => {
+            const diff = getUpdatedMs(b) - getUpdatedMs(a);
+            if (diff !== 0) return diff;
+            return (Number(b.id) || 0) - (Number(a.id) || 0);
+        });
     }
 
     window.manpowerFilteredIds = rows.map(mp => String(mp.id));
@@ -563,7 +575,7 @@ function renderManpowerTable(skipDependentViews = false) {
                                 </button>
                             </td>
                             <td class="py-3 px-3 whitespace-nowrap">
-                                <p class="text-gray-700">${escapeHtml(mp.jabatan || '-')}</p>
+                                <p class="text-gray-700">${escapeHtml(String(mp.jabatan || '-').toUpperCase())}</p>
                                 <p class="text-[9px] text-gray-400 mt-0.5">${escapeHtml(mp.perusahaan || '-')}${mp.domisili ? ` (${escapeHtml(mp.domisili)})` : ''}</p>
                             </td>
                             <td class="py-3 px-3 whitespace-nowrap">
@@ -5463,6 +5475,7 @@ async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
             ...uploadedPhotos[0],
             photos: uploadedPhotos
         };
+        mp.updated_at = new Date().toISOString();
 
         if (typeof patchManpowerMediaLinksToSupabase === 'function') {
             await patchManpowerMediaLinksToSupabase(mp.nrp, mp.media_links);
@@ -5756,7 +5769,8 @@ function handleManpowerSubmit(event) {
     const nrp = getVal('mp-nrp');
     const rawNama = getVal('mp-nama');
     const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : rawNama;
-    const jabatan = getVal('mp-jabatan');
+    const rawJabatan = getVal('mp-jabatan');
+    const jabatan = (typeof normalizeMasterJabatanName === 'function' ? normalizeMasterJabatanName(rawJabatan) : rawJabatan.toUpperCase());
 
     if (!nrp || !nama || !jabatan) {
         showToast('NRP, Nama Lengkap, dan Jabatan wajib diisi.', 'error');
@@ -5816,7 +5830,8 @@ function handleManpowerSubmit(event) {
                 ...payload,
                 perusahaan: finalPerusahaan,
                 password: finalPassword,
-                docs: { ...(manpowerState[idx].docs || {}), ...payload.docs }
+                docs: { ...(manpowerState[idx].docs || {}), ...payload.docs },
+                updated_at: new Date().toISOString()
             };
             if (!isAdmin && typeof patchManpowerDetailsToSupabase === 'function') {
                 patchManpowerDetailsToSupabase(manpowerState[idx], oldNrp);
@@ -5841,7 +5856,7 @@ function handleManpowerSubmit(event) {
             return;
         }
         const nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
-        const created = { id: nextId, atr: 100.0, ...payload };
+        const created = { id: nextId, atr: 100.0, updated_at: new Date().toISOString(), ...payload };
         manpowerState.push(created);
         if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([created]);
         closeManpowerModal();
@@ -5930,6 +5945,18 @@ function downloadManpowerExcel() {
                 return (dA - dB) * dir;
             }
             return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+        });
+    } else {
+        const getUpdatedMs = (mp) => {
+            const raw = mp?.updated_at || mp?.updatedAt || '';
+            if (!raw) return 0;
+            const ms = Date.parse(raw);
+            return isNaN(ms) ? 0 : ms;
+        };
+        rows = [...rows].sort((a, b) => {
+            const diff = getUpdatedMs(b) - getUpdatedMs(a);
+            if (diff !== 0) return diff;
+            return (Number(b.id) || 0) - (Number(a.id) || 0);
         });
     }
 

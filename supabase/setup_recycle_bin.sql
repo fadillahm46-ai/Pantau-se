@@ -26,7 +26,7 @@ ALTER TABLE public.recycle_bin ADD COLUMN IF NOT EXISTS search_text TEXT DEFAULT
 ALTER TABLE public.recycle_bin ADD COLUMN IF NOT EXISTS payload JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.recycle_bin ADD COLUMN IF NOT EXISTS deleted_by TEXT DEFAULT '';
 ALTER TABLE public.recycle_bin ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-ALTER TABLE public.recycle_bin ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NOT NULL;
+ALTER TABLE public.recycle_bin ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '15 days');
 
 CREATE INDEX IF NOT EXISTS idx_recycle_bin_deleted_at ON public.recycle_bin (deleted_at DESC);
 CREATE INDEX IF NOT EXISTS idx_recycle_bin_expires_at ON public.recycle_bin (expires_at ASC);

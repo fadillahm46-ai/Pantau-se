@@ -4616,6 +4616,278 @@ function copyRosterDailyBroadcast() {
     }
 }
 
+function mapRosterCodeToSs6(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code || code === '-') return '';
+    const rule = (typeof resolveRosterCodeRule === 'function') ? resolveRosterCodeRule(code) : null;
+    const arti = rule?.artiSistem || '';
+    if (arti === 'LIBUR' || /^O+FF/.test(code)) return 'OOFF';
+    if (arti === 'CUTI' || /^(?:C+UTI|CT\b)/.test(code)) return 'CCUTI';
+    if (arti === 'SHIFT_2' || code === 'S2' || /^NMC/.test(code) || code.startsWith('N')) return 'NWS';
+    return 'DWS';
+}
+
+function getSortedFilteredRosterRowsForExport() {
+    if (typeof _rosterCustomOrderBootApplied !== 'undefined' && !_rosterCustomOrderBootApplied && Array.isArray(rosterState) && rosterState.length > 1) {
+        _rosterCustomOrderBootApplied = true;
+        if (typeof applySavedRosterCustomOrder === 'function') applySavedRosterCustomOrder(rosterState);
+    }
+    let rows = (typeof getFilteredRosterRows === 'function') ? getFilteredRosterRows() : [];
+    if (typeof rosterSortState !== 'undefined' && rosterSortState && rosterSortState.column && rosterSortState.direction !== 'none') {
+        const col = rosterSortState.column;
+        const dir = rosterSortState.direction === 'asc' ? 1 : -1;
+        rows = [...rows].sort((a, b) => {
+            if (col === 'off' && typeof ROSTER_OFF_DAY_OPTIONS !== 'undefined') {
+                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (a.offDay || ''));
+                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (b.offDay || ''));
+                const vA = idxA >= 0 ? idxA : 999;
+                const vB = idxB >= 0 ? idxB : 999;
+                return (vA - vB) * dir;
+            }
+            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+        });
+    }
+    return rows;
+}
+
+function downloadRosterSs6Excel() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+
+    const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
+    if (typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(year, monthIdx).allowed) {
+        showToast(getManpowerLockedRosterMessage(year, monthIdx), 'info');
+        return;
+    }
+    const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
+    const rows = getSortedFilteredRosterRowsForExport();
+
+    if (!rows.length) {
+        showToast(`Belum ada data Roster ${subLabel} untuk diunduh.`, 'info');
+        return;
+    }
+
+    const row1 = ['NO', 'JABATAN', 'NRP', 'NAMA'];
+    const row2 = ['', '', '', ''];
+    for (let d = 1; d <= daysInMonth; d++) {
+        row1.push(d);
+        row2.push(DAYS_SHORT_ID[new Date(year, monthIdx, d).getDay()]);
+    }
+
+    const dataRows = rows.map((r, idx) => {
+        const sched = r.scheduleByMonth?.[ymKey] || {};
+        const linkedMp = (typeof findManpowerForRosterRow === 'function') ? findManpowerForRosterRow(r) : null;
+        const rawJab = String(linkedMp?.jabatan || r.jabatan || '-').trim() || '-';
+        const jabatan = (rawJab !== '-' && typeof normalizeMasterJabatanName === 'function')
+            ? normalizeMasterJabatanName(rawJab)
+            : rawJab.toUpperCase();
+        const cleanNama = (typeof stripLegacyTiaSuffix === 'function') ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
+        const line = [
+            idx + 1,
+            jabatan,
+            String(r.nrp || ''),
+            cleanNama.toUpperCase()
+        ];
+        for (let d = 1; d <= daysInMonth; d++) {
+            line.push(mapRosterCodeToSs6(sched[d]));
+        }
+        return line;
+    });
+
+    const aoa = [row1, row2, ...dataRows];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const totalCols = 4 + daysInMonth;
+    const totalRows = aoa.length;
+
+    const thinBorder = {
+        top: { style: 'thin', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left: { style: 'thin', color: { rgb: '000000' } },
+        right: { style: 'thin', color: { rgb: '000000' } }
+    };
+
+    const ensureCellStyle = (rIdx, cIdx, styleObj) => {
+        const ref = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+        if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+        ws[ref].s = styleObj;
+    };
+
+    for (let c = 0; c < totalCols; c++) {
+        const isDayCol = c >= 4;
+        const dNum = c - 3;
+        const dow = isDayCol ? new Date(year, monthIdx, dNum).getDay() : -1;
+        const isWeekend = dow === 0 || dow === 6;
+        const hdrStyle = {
+            font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: isWeekend ? 'B91C1C' : '111827' } },
+            fill: { patternType: 'solid', fgColor: { rgb: isWeekend ? 'FEE2E2' : 'E5E7EB' } },
+            alignment: { horizontal: 'center', vertical: 'center', wrapText: false },
+            border: thinBorder
+        };
+        ensureCellStyle(0, c, hdrStyle);
+        ensureCellStyle(1, c, hdrStyle);
+    }
+
+    for (let i = 0; i < dataRows.length; i++) {
+        const rIdx = 2 + i;
+        for (let c = 0; c < totalCols; c++) {
+            if (c < 4) {
+                const isLeft = (c === 1 || c === 3);
+                ensureCellStyle(rIdx, c, {
+                    font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '000000' } },
+                    fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFF' } },
+                    alignment: { horizontal: isLeft ? 'left' : 'center', vertical: 'center' },
+                    border: thinBorder
+                });
+            } else {
+                const code = String(dataRows[i][c] || '').trim().toUpperCase();
+                const pal = (typeof getRosterCodePalette === 'function')
+                    ? getRosterCodePalette(code)
+                    : { bold: true, fontHex: '000000', fillHex: 'FFFFFF' };
+                ensureCellStyle(rIdx, c, {
+                    font: { name: 'Calibri', sz: 10, bold: pal.bold, color: { rgb: pal.fontHex } },
+                    fill: { patternType: 'solid', fgColor: { rgb: pal.fillHex } },
+                    alignment: { horizontal: 'center', vertical: 'center' },
+                    border: thinBorder
+                });
+            }
+        }
+    }
+
+    ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+        { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+        { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } }
+    ];
+    ws['!cols'] = [
+        { wch: 5 }, { wch: 22 }, { wch: 13 }, { wch: 26 },
+        ...Array.from({ length: daysInMonth }, () => ({ wch: 7 }))
+    ];
+    ws['!rows'] = Array.from({ length: totalRows }, (_, idx) => ({ hpt: idx < 2 ? 20 : 19 }));
+
+    const wb = XLSX.utils.book_new();
+    const safeSheetName = `Roster SS6 ${MONTH_NAMES_ID[monthIdx]} ${year}`.slice(0, 31);
+    XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+    const safeSub = subLabel.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    XLSX.writeFile(wb, `Roster_SS6_${safeSub}_${MONTH_NAMES_ID[monthIdx]}_${year}.xlsx`);
+    showToast(`Berhasil mengunduh Roster SS6 ${subLabel} (${rows.length} personil · ${MONTH_NAMES_ID[monthIdx]} ${year}).`, 'success');
+}
+
+function ensureRosterDownloadOptionsModalDom() {
+    let modal = document.getElementById('modal-roster-download-options');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'modal-roster-download-options';
+    modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
+    modal.innerHTML = `
+        <div role="dialog" aria-modal="true" class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden" onclick="event.stopPropagation()">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-file-arrow-down text-sm"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="text-sm font-bold text-gray-900 truncate">Pilih Format Download Roster</h3>
+                        <p id="roster-download-options-subtitle" class="text-[11px] text-gray-500 truncate mt-0.5">-</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeRosterDownloadOptionsModal()"
+                    class="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-2.5">
+                <button type="button" onclick="executeRosterDownloadOption('kerja')"
+                    class="w-full text-left p-3.5 rounded-xl border border-gray-200 hover:border-teal-400 hover:bg-teal-50/40 transition-all flex items-center gap-3 cursor-pointer">
+                    <div class="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-file-excel text-sm"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-bold text-gray-900">Roster Kerja</div>
+                    </div>
+                    <i class="fa-solid fa-chevron-right text-[10px] text-gray-400 shrink-0"></i>
+                </button>
+                <button type="button" onclick="executeRosterDownloadOption('ss6')"
+                    class="w-full text-left p-3.5 rounded-xl border border-gray-200 hover:border-sky-400 hover:bg-sky-50/40 transition-all flex items-center gap-3 cursor-pointer">
+                    <div class="w-9 h-9 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-table-cells text-sm"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-bold text-gray-900">Roster SS6</div>
+                    </div>
+                    <i class="fa-solid fa-chevron-right text-[10px] text-gray-400 shrink-0"></i>
+                </button>
+            </div>
+            <div class="px-4 py-3 border-t border-gray-100 bg-gray-50/70 flex justify-end">
+                <button type="button" onclick="closeRosterDownloadOptionsModal()"
+                    class="px-4 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer">
+                    Batal
+                </button>
+            </div>
+        </div>
+    `;
+    modal.addEventListener('click', () => closeRosterDownloadOptionsModal());
+    document.body.appendChild(modal);
+    return modal;
+}
+
+function openRosterDownloadOptionsModal() {
+    const { monthIdx, year } = getRosterActiveMonthYear();
+    if (typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(year, monthIdx).allowed) {
+        showToast(getManpowerLockedRosterMessage(year, monthIdx), 'info');
+        return;
+    }
+    const subLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
+    const rows = getSortedFilteredRosterRowsForExport();
+    if (!rows.length) {
+        showToast(`Belum ada data Roster ${subLabel} untuk diunduh.`, 'info');
+        return;
+    }
+
+    const modal = ensureRosterDownloadOptionsModalDom();
+    const subEl = document.getElementById('roster-download-options-subtitle');
+    if (subEl) subEl.textContent = `${subLabel} · ${MONTH_NAMES_ID[monthIdx]} ${year} · ${rows.length} personil`;
+
+    if (modal._escHandler) document.removeEventListener('keydown', modal._escHandler);
+    modal._escHandler = (e) => {
+        if (e.key === 'Escape') closeRosterDownloadOptionsModal();
+    };
+    document.addEventListener('keydown', modal._escHandler);
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeRosterDownloadOptionsModal() {
+    const modal = document.getElementById('modal-roster-download-options');
+    if (modal) {
+        if (modal._escHandler) {
+            document.removeEventListener('keydown', modal._escHandler);
+            modal._escHandler = null;
+        }
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+function executeRosterDownloadOption(mode) {
+    closeRosterDownloadOptionsModal();
+    if (mode === 'ss6') {
+        downloadRosterSs6Excel();
+    } else if (typeof downloadRosterAllExcel === 'function') {
+        downloadRosterAllExcel();
+    }
+}
+
+window.mapRosterCodeToSs6 = mapRosterCodeToSs6;
+window.downloadRosterSs6Excel = downloadRosterSs6Excel;
+window.openRosterDownloadOptionsModal = openRosterDownloadOptionsModal;
+window.closeRosterDownloadOptionsModal = closeRosterDownloadOptionsModal;
+window.executeRosterDownloadOption = executeRosterDownloadOption;
+
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);
     renderRosterPersonalCalendar();

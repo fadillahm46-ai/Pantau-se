@@ -780,25 +780,58 @@ function scheduleDebouncedSearch(key, callback, inputOrDelay, delayMs = 140) {
 let komisioningState = [];
 
 let masterJabatanState = [
-    { id: 1, nama: 'Section' },
-    { id: 2, nama: 'Group Leader' },
-    { id: 3, nama: 'Admin' },
-    { id: 4, nama: 'Operator Crane' },
-    { id: 5, nama: 'Operator Telehandler' },
-    { id: 6, nama: 'Operator Forklift' },
-    { id: 7, nama: 'Operator Exca & Dozer' },
-    { id: 8, nama: 'Operator LT & WT' },
-    { id: 9, nama: 'Driver Elf' },
-    { id: 10, nama: 'Rigger & Helper Lowboy' },
-    { id: 11, nama: 'Oilman' },
-    { id: 12, nama: 'Washingman' }
+    { id: 1, nama: 'SECTION HEAD' },
+    { id: 2, nama: 'GROUP LEADER' },
+    { id: 3, nama: 'ADMINISTRASI' },
+    { id: 4, nama: 'OPERATOR CRANE' },
+    { id: 5, nama: 'OPERATOR TELEHANDLER' },
+    { id: 6, nama: 'OPERATOR FORKLIFT' },
+    { id: 7, nama: 'OPERATOR DZ85' },
+    { id: 8, nama: 'OPERATOR LT WT' },
+    { id: 9, nama: 'DRIVER ELF' },
+    { id: 10, nama: 'HELPER LOWBOY' },
+    { id: 11, nama: 'OILMAN' },
+    { id: 12, nama: 'WASHINGMAN' },
+    { id: 13, nama: 'OPERATOR PC200' },
+    { id: 14, nama: 'RIGGER' },
+    { id: 15, nama: 'TOOL KEEPER' },
+    { id: 16, nama: 'DRIVER LV' }
 ];
 
 function normalizeMasterJabatanName(rawNama) {
-    const clean = String(rawNama || '').trim();
+    const clean = String(rawNama || '').trim().replace(/\s+/g, ' ');
     if (!clean) return '';
-    if (clean.toLowerCase().replace(/[\s_-]+/g, ' ') === 'driver truck') return 'Driver Elf';
-    return clean;
+    const key = clean.toLowerCase();
+    const map = {
+        'admin': 'ADMINISTRASI',
+        'administrasi': 'ADMINISTRASI',
+        'group leader': 'GROUP LEADER',
+        'group leader lifting': 'GROUP LEADER',
+        'section': 'SECTION HEAD',
+        'section head': 'SECTION HEAD',
+        'driver elf': 'DRIVER ELF',
+        'driver truck': 'DRIVER ELF',
+        'driver lv': 'DRIVER LV',
+        'operator lt/wt': 'OPERATOR LT WT',
+        'operator lt & wt': 'OPERATOR LT WT',
+        'operator lt wt': 'OPERATOR LT WT',
+        'operator crane': 'OPERATOR CRANE',
+        'operator crane truck': 'OPERATOR CRANE',
+        'operator telehandler': 'OPERATOR TELEHANDLER',
+        'operator telehanlder': 'OPERATOR TELEHANDLER',
+        'operator forklift': 'OPERATOR FORKLIFT',
+        'operator dozer': 'OPERATOR DZ85',
+        'operator dz85': 'OPERATOR DZ85',
+        'operator pc200': 'OPERATOR PC200',
+        'operator exca': 'OPERATOR PC200',
+        'oilman': 'OILMAN',
+        'washingman': 'WASHINGMAN',
+        'rigger': 'RIGGER',
+        'helper lowboy': 'HELPER LOWBOY',
+        'rigger & helper lowboy': 'HELPER LOWBOY',
+        'tool keeper': 'TOOL KEEPER'
+    };
+    return map[key] || clean.toUpperCase();
 }
 
 function normalizeMasterJabatanList(rows) {
@@ -812,7 +845,7 @@ function normalizeMasterJabatanList(rows) {
         const idNum = (typeof item === 'object' && item?.id != null && !isNaN(Number(item.id)))
             ? Number(item.id)
             : (idx + 1);
-        const isExact = rawName.toLowerCase() === key;
+        const isExact = rawName === nama;
         const prev = byKey.get(key);
         if (!prev || (!prev.isExact && isExact)) {
             byKey.set(key, { item: { id: idNum, nama }, isExact });
@@ -830,11 +863,13 @@ function normalizeJabatanCanonicalKey(rawJabatan) {
     if (/\bsection\b|\bsec\s*head\b/.test(clean)) return 'section';
     if (/\bgroup\s*leader\b|\bgl\b/.test(clean)) return 'group_leader';
     if (/\badmin/.test(clean)) return 'admin';
+    if (/\btool\s*keeper\b|\btoolkeeper\b/.test(clean)) return 'tool_keeper';
     if (/\bcrane\b/.test(clean)) return 'operator_crane';
-    if (/\btelehandler\b/.test(clean)) return 'operator_telehandler';
+    if (/\btelehandler\b|\btelehanlder\b/.test(clean)) return 'operator_telehandler';
     if (/\bforklift\b/.test(clean)) return 'operator_forklift';
     if (/\bexca|\bexcavator|\bdozer|\bpc\s*\d|\bdz\s*\d|\bd\d{2,3}\b/.test(clean)) return 'operator_exca_dozer';
     if (/\bltwt\b|\blt\s*wt\b|\blt\b|\bwt\b|lube\s*truck|water\s*truck/.test(clean)) return 'operator_lt_wt';
+    if (/\bdriver\s*lv\b/.test(clean)) return 'driver_lv';
     if ((/\bdriver\b|\btruck\b|\belf\b/.test(clean)) && !/\bcrane\b/.test(clean)) return 'driver_elf';
     if (/\brigger\b|\blowboy\b|\bhelper\b/.test(clean)) return 'rigger_helper_lowboy';
     if (/\boil\s*man\b|\boilman\b/.test(clean)) return 'oilman';
@@ -852,6 +887,24 @@ function matchesMasterJabatan(actualJabatan, filterJabatan) {
     if (aNorm === fNorm) return true;
     const aCat = normalizeJabatanCanonicalKey(aRaw);
     const fCat = normalizeJabatanCanonicalKey(fRaw);
+    if (aCat === 'rigger_helper_lowboy' && fCat === 'rigger_helper_lowboy') {
+        const fHasRigger = /\brigger\b/.test(fNorm);
+        const fHasHelper = /\bhelper\b|\blowboy\b/.test(fNorm);
+        const aHasRigger = /\brigger\b/.test(aNorm);
+        const aHasHelper = /\bhelper\b|\blowboy\b/.test(aNorm);
+        if (fHasRigger && !fHasHelper) return aHasRigger;
+        if (fHasHelper && !fHasRigger) return aHasHelper;
+        return true;
+    }
+    if (aCat === 'operator_exca_dozer' && fCat === 'operator_exca_dozer') {
+        const fHasDozer = /\bdozer\b|\bdz\s*\d/.test(fNorm);
+        const fHasExca = /\bexca|\bexcavator\b|\bpc\s*\d/.test(fNorm);
+        const aHasDozer = /\bdozer\b|\bdz\s*\d/.test(aNorm);
+        const aHasExca = /\bexca|\bexcavator\b|\bpc\s*\d/.test(aNorm);
+        if (fHasDozer && !fHasExca) return aHasDozer;
+        if (fHasExca && !fHasDozer) return aHasExca;
+        return true;
+    }
     if (aCat && fCat && aCat === fCat) return true;
     if (fNorm.length >= 4 && aNorm.includes(fNorm)) return true;
     return false;
