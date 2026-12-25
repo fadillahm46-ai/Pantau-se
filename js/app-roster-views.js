@@ -4888,6 +4888,255 @@ window.openRosterDownloadOptionsModal = openRosterDownloadOptionsModal;
 window.closeRosterDownloadOptionsModal = closeRosterDownloadOptionsModal;
 window.executeRosterDownloadOption = executeRosterDownloadOption;
 
+function downloadRosterTrainingExcelTemplate() {
+    if (typeof XLSX === 'undefined') {
+        showToast('Library Excel (SheetJS) belum termuat.', 'error');
+        return;
+    }
+    const headers = ['NRP', 'Nama', 'Tgl Mulai', 'Tgl Selesai'];
+    const ws = XLSX.utils.aoa_to_sheet([headers]);
+    ws['!cols'] = [{ wch: 14 }, { wch: 28 }, { wch: 15 }, { wch: 15 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Template Training');
+    XLSX.writeFile(wb, 'Template_Training_Roster_PANTAU_SE.xlsx');
+    showToast('Template Excel Training (NRP, Nama, Tgl Mulai, Tgl Selesai) berhasil diunduh.', 'success');
+}
+
+function parseRosterTrainingExcelArrayBuffer(arrayBuffer) {
+    if (typeof XLSX === 'undefined') {
+        throw new Error('Library Excel (SheetJS) belum termuat.');
+    }
+    const wb = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+    const firstSheetName = wb.SheetNames?.[0];
+    if (!firstSheetName) return [];
+    const ws = wb.Sheets[firstSheetName];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+    if (!Array.isArray(aoa) || aoa.length === 0) return [];
+
+    let headerIdx = -1;
+    let colMap = { nrp: 0, nama: 1, mulai: 2, akhir: 3 };
+    for (let r = 0; r < Math.min(aoa.length, 10); r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+        const normCells = row.map(c => String(c || '').trim().toLowerCase().replace(/[\s_\-\.]+/g, ' '));
+        const nrpIdx = normCells.findIndex(c => c === 'nrp' || c.includes('nrp'));
+        const mulaiIdx = normCells.findIndex(c => c.includes('mulai') || c.includes('start') || c === 'tgl awal');
+        const akhirIdx = normCells.findIndex(c => c.includes('akhir') || c.includes('selesai') || c.includes('end'));
+        if (nrpIdx >= 0 && (mulaiIdx >= 0 || akhirIdx >= 0)) {
+            headerIdx = r;
+            colMap = {
+                nrp: nrpIdx,
+                nama: normCells.findIndex(c => c.includes('nama') || c.includes('name')),
+                mulai: mulaiIdx >= 0 ? mulaiIdx : 2,
+                akhir: akhirIdx >= 0 ? akhirIdx : 3
+            };
+            break;
+        }
+    }
+
+    const normNrp = (v) => (typeof normalizeRosterCutiNrp === 'function' ? normalizeRosterCutiNrp(v) : String(v ?? '').trim().replace(/\.0+$/, ''));
+    const parseDate = (v) => (typeof parseRosterCutiDateCell === 'function' ? parseRosterCutiDateCell(v) : null);
+
+    const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+    const entries = [];
+    for (let r = startRow; r < aoa.length; r++) {
+        const row = Array.isArray(aoa[r]) ? aoa[r] : [];
+        const nrp = normNrp(row[colMap.nrp]);
+        if (!nrp || nrp.toLowerCase() === 'nrp') continue;
+        const nama = colMap.nama >= 0 ? String(row[colMap.nama] || '').trim() : '';
+        let startDate = parseDate(row[colMap.mulai]);
+        let endDate = parseDate(row[colMap.akhir]);
+        if (startDate && !endDate) endDate = startDate;
+        if (!startDate && endDate) startDate = endDate;
+        if (startDate && endDate && endDate.utcMs < startDate.utcMs) {
+            const tmp = startDate;
+            startDate = endDate;
+            endDate = tmp;
+        }
+        if (!startDate || !endDate) continue;
+        entries.push({ nrp, nrpKey: nrp.toLowerCase(), nama, startDate, endDate });
+    }
+    return entries;
+}
+
+function applyRosterTrainingEntriesToMonth(year, monthIdx, ymKey, daysInMonth, touchedRows, trainingEntries) {
+    const emptyRes = { matchedEmployeesCount: 0, totalTrainingDays: 0 };
+    if (!Array.isArray(touchedRows) || !touchedRows.length) return emptyRes;
+    if (!Array.isArray(trainingEntries) || !trainingEntries.length) return emptyRes;
+
+    const normNrp = (v) => (typeof normalizeRosterCutiNrp === 'function' ? normalizeRosterCutiNrp(v) : String(v ?? '').trim().replace(/\.0+$/, ''));
+    const rowsByNrp = new Map();
+    touchedRows.forEach(row => {
+        const key = normNrp(row?.nrp).toLowerCase();
+        if (!key || key === '-') return;
+        if (!rowsByNrp.has(key)) rowsByNrp.set(key, []);
+        rowsByNrp.get(key).push(row);
+    });
+
+    const matchedIds = new Set();
+    let totalTrainingDays = 0;
+
+    trainingEntries.forEach(entry => {
+        const targetRows = rowsByNrp.get(entry.nrpKey);
+        if (!targetRows || !targetRows.length) return;
+        targetRows.forEach(row => {
+            if (!row.scheduleByMonth) row.scheduleByMonth = {};
+            if (!row.scheduleByMonth[ymKey]) row.scheduleByMonth[ymKey] = {};
+            let touchedThisEntry = false;
+            if (entry.startDate && entry.endDate) {
+                for (let ms = entry.startDate.utcMs; ms <= entry.endDate.utcMs; ms += 86400000) {
+                    const dt = new Date(ms);
+                    if (dt.getUTCFullYear() === year && dt.getUTCMonth() === monthIdx) {
+                        const day = dt.getUTCDate();
+                        if (day >= 1 && day <= daysInMonth) {
+                            row.scheduleByMonth[ymKey][day] = 'TR';
+                            if (row.unitByMonth?.[ymKey]?.[day] !== undefined) delete row.unitByMonth[ymKey][day];
+                            totalTrainingDays += 1;
+                            touchedThisEntry = true;
+                        }
+                    }
+                }
+            }
+            if (touchedThisEntry) matchedIds.add(row.id);
+        });
+    });
+
+    return { matchedEmployeesCount: matchedIds.size, totalTrainingDays };
+}
+
+function renderRosterAutoGenTrainingPreview() {
+    const previewEl = document.getElementById('roster-autogen-training-preview');
+    const fileNameEl = document.getElementById('roster-autogen-training-filename');
+    const btnLabelEl = document.getElementById('roster-autogen-training-btn-label');
+    const clearBtn = document.getElementById('btn-roster-autogen-training-clear');
+    if (!previewEl) return;
+
+    const ctx = (typeof _pendingRosterAutoGenCtx !== 'undefined') ? _pendingRosterAutoGenCtx : null;
+    const entries = ctx?.trainingEntries || [];
+    const hasFile = Boolean(ctx && ctx.trainingFileName);
+
+    if (fileNameEl) fileNameEl.textContent = hasFile ? ctx.trainingFileName : 'Belum ada file dipilih (lewati jika tanpa training)';
+    if (btnLabelEl) btnLabelEl.textContent = hasFile ? 'Ganti File Excel Training' : 'Pilih File Excel Training';
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', !hasFile);
+        clearBtn.classList.toggle('inline-flex', hasFile);
+    }
+
+    if (!entries.length) {
+        previewEl.classList.add('hidden');
+        previewEl.innerHTML = '';
+        return;
+    }
+
+    const normNrp = (v) => (typeof normalizeRosterCutiNrp === 'function' ? normalizeRosterCutiNrp(v) : String(v ?? '').trim().replace(/\.0+$/, ''));
+    const sourceNrpSet = new Set(
+        (ctx.sourceInfo?.sourceRows || []).map(r => normNrp(r?.nrp).toLowerCase()).filter(Boolean)
+    );
+    const fmtIsoShort = (dObj) => dObj ? `${String(dObj.d).padStart(2, '0')}/${String(dObj.m + 1).padStart(2, '0')}/${dObj.y}` : '-';
+
+    let matchedCount = 0;
+    let totalMonthTrDays = 0;
+    const previewRowsHtml = entries.map(e => {
+        const isMatched = sourceNrpSet.has(e.nrpKey);
+        if (isMatched) {
+            matchedCount += 1;
+            if (e.startDate && e.endDate) {
+                for (let ms = e.startDate.utcMs; ms <= e.endDate.utcMs; ms += 86400000) {
+                    const dt = new Date(ms);
+                    if (dt.getUTCFullYear() === ctx.year && dt.getUTCMonth() === ctx.monthIdx) totalMonthTrDays += 1;
+                }
+            }
+        }
+        const statusBadge = isMatched
+            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[9.5px] font-bold">Cocok</span>'
+            : '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[9.5px] font-semibold">NRP tdk ditemukan</span>';
+        return `
+            <tr class="border-t border-gray-100 ${isMatched ? '' : 'bg-amber-50/30'}">
+                <td class="py-1.5 px-2 font-mono text-[10px] text-gray-800 whitespace-nowrap">${escapeHtml(e.nrp)}</td>
+                <td class="py-1.5 px-2 text-[10px] text-gray-700 truncate max-w-[140px]">${escapeHtml(e.nama || '-')}</td>
+                <td class="py-1.5 px-2 font-mono text-[10px] text-gray-600 whitespace-nowrap">${fmtIsoShort(e.startDate)}</td>
+                <td class="py-1.5 px-2 font-mono text-[10px] text-gray-600 whitespace-nowrap">${fmtIsoShort(e.endDate)}</td>
+                <td class="py-1.5 px-2 text-right whitespace-nowrap">${statusBadge}</td>
+            </tr>
+        `;
+    }).join('');
+
+    previewEl.classList.remove('hidden');
+    previewEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-bold">${entries.length} baris dibaca</span>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">${matchedCount} NRP cocok</span>
+            <span class="px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-900 font-bold">${totalMonthTrDays} hari TR</span>
+        </div>
+        <div class="rounded-lg border border-gray-200 overflow-x-auto max-h-40 overflow-y-auto">
+            <table class="w-full text-left border-collapse min-w-[420px]">
+                <thead class="bg-gray-50 text-[9.5px] font-semibold text-gray-500 sticky top-0">
+                    <tr>
+                        <th class="py-1.5 px-2">NRP</th>
+                        <th class="py-1.5 px-2">Nama</th>
+                        <th class="py-1.5 px-2">Mulai</th>
+                        <th class="py-1.5 px-2">Selesai</th>
+                        <th class="py-1.5 px-2 text-right">Status</th>
+                    </tr>
+                </thead>
+                <tbody>${previewRowsHtml}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function handleRosterTrainingFileChange(event) {
+    const file = event?.target?.files?.[0];
+    if (!file || typeof _pendingRosterAutoGenCtx === 'undefined' || !_pendingRosterAutoGenCtx) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        try {
+            const entries = parseRosterTrainingExcelArrayBuffer(e.target.result);
+            if (!entries.length) {
+                showToast('Tidak ada data training valid di file Excel tersebut. Pastikan kolom NRP, Tgl Mulai, dan Tgl Selesai terisi.', 'warning');
+                return;
+            }
+            _pendingRosterAutoGenCtx.trainingEntries = entries;
+            _pendingRosterAutoGenCtx.trainingFileName = file.name;
+            renderRosterAutoGenTrainingPreview();
+            showToast(`Berhasil membaca ${entries.length} baris data training dari ${file.name}.`, 'success');
+        } catch (err) {
+            console.error('Gagal membaca Excel training:', err);
+            showToast('File Excel training gagal dibaca. Gunakan template yang tersedia.', 'error');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+function confirmClearRosterAutoGenTrainingFile() {
+    if (typeof _pendingRosterAutoGenCtx === 'undefined' || !_pendingRosterAutoGenCtx || !_pendingRosterAutoGenCtx.trainingFileName) return;
+    const clearFn = () => {
+        if (!_pendingRosterAutoGenCtx) return;
+        _pendingRosterAutoGenCtx.trainingEntries = [];
+        _pendingRosterAutoGenCtx.trainingFileName = '';
+        const inp = document.getElementById('roster-autogen-training-file');
+        if (inp) inp.value = '';
+        renderRosterAutoGenTrainingPreview();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus File Training?',
+            message: `Hapus file training <strong>${escapeHtml(_pendingRosterAutoGenCtx.trainingFileName)}</strong> dari daftar generate roster?`,
+            confirmText: 'Ya, Hapus',
+            onConfirm: clearFn
+        });
+    } else {
+        clearFn();
+    }
+}
+
+window.downloadRosterTrainingExcelTemplate = downloadRosterTrainingExcelTemplate;
+window.parseRosterTrainingExcelArrayBuffer = parseRosterTrainingExcelArrayBuffer;
+window.applyRosterTrainingEntriesToMonth = applyRosterTrainingEntriesToMonth;
+window.renderRosterAutoGenTrainingPreview = renderRosterAutoGenTrainingPreview;
+window.handleRosterTrainingFileChange = handleRosterTrainingFileChange;
+window.confirmClearRosterAutoGenTrainingFile = confirmClearRosterAutoGenTrainingFile;
+
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);
     renderRosterPersonalCalendar();

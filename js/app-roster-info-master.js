@@ -3670,6 +3670,35 @@ function ensureRosterAutoGenModalDom() {
 
                     <div id="roster-autogen-cuti-preview" class="hidden space-y-2"></div>
                 </div>
+
+                <div class="rounded-xl border border-gray-200 bg-white p-3.5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h4 class="text-xs font-bold text-gray-800">Upload Data Training (Opsional)</h4>
+                            <p class="text-[10.5px] text-gray-500 mt-0.5">Format kolom: <span class="font-mono font-semibold text-gray-700">NRP, Nama, Tgl Mulai, Tgl Selesai</span></p>
+                        </div>
+                        <button type="button" onclick="downloadRosterTrainingExcelTemplate()"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-[10.5px] font-semibold transition-colors">
+                            <i class="fa-solid fa-download text-teal-600 text-[10px]"></i>
+                            <span>Download Template</span>
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label for="roster-autogen-training-file"
+                            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-[11px] font-semibold cursor-pointer transition-colors">
+                            <i class="fa-solid fa-file-excel text-yellow-400"></i>
+                            <span id="roster-autogen-training-btn-label">Pilih File Excel Training</span>
+                        </label>
+                        <input id="roster-autogen-training-file" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleRosterTrainingFileChange(event)">
+                        <span id="roster-autogen-training-filename" class="text-[11px] text-gray-500 truncate max-w-[230px]">Belum ada file dipilih (lewati jika tanpa training)</span>
+                        <button type="button" id="btn-roster-autogen-training-clear" onclick="confirmClearRosterAutoGenTrainingFile()"
+                            class="hidden items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[10.5px] font-semibold transition-colors">
+                            <i class="fa-solid fa-trash-can text-[10px]"></i>
+                            <span>Hapus</span>
+                        </button>
+                    </div>
+                    <div id="roster-autogen-training-preview" class="hidden space-y-2"></div>
+                </div>
             </div>
 
             <div class="px-5 py-3.5 border-t border-gray-100 bg-gray-50/70 flex items-center justify-end gap-2 shrink-0">
@@ -3837,11 +3866,14 @@ function openRosterAutoGenModal(ctx) {
     const line1El = document.getElementById('roster-autogen-info-line1');
     const inp = document.getElementById('roster-autogen-cuti-file');
     if (inp) inp.value = '';
+    const trInp = document.getElementById('roster-autogen-training-file');
+    if (trInp) trInp.value = '';
     if (subEl) subEl.textContent = `${ctx.targetPeriodLabel} (${ctx.subLabel})`;
     if (line1El) {
         line1El.innerHTML = `&bull; Acuan siklus: <strong>${ctx.sourceInfo.sourceRows.length} personil</strong> dari ${escapeHtml(ctx.prevPeriodLabel)}.`;
     }
     renderRosterAutoGenCutiPreview();
+    if (typeof renderRosterAutoGenTrainingPreview === 'function') renderRosterAutoGenTrainingPreview();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
 }
@@ -3864,7 +3896,7 @@ async function confirmExecuteRosterAutoGen() {
     if (btn) btn.disabled = true;
 
     try {
-        const { year, monthIdx, ymKey, daysInMonth, subMenuKey, targetPeriodLabel, sourceInfo, cutiEntries } = ctx;
+        const { year, monthIdx, ymKey, daysInMonth, subMenuKey, targetPeriodLabel, sourceInfo, cutiEntries, trainingEntries } = ctx;
         const touchedRows = [];
         const anchorMetaByRowId = new Map();
 
@@ -3924,6 +3956,10 @@ async function confirmExecuteRosterAutoGen() {
             cutiEntries || []
         );
 
+        const trainingRes = (typeof applyRosterTrainingEntriesToMonth === 'function')
+            ? applyRosterTrainingEntriesToMonth(year, monthIdx, ymKey, daysInMonth, touchedRows, trainingEntries || [])
+            : { matchedEmployeesCount: 0, totalTrainingDays: 0 };
+
         const balRes = balanceShift1FirstPatternsForMonth(
             year,
             monthIdx,
@@ -3966,13 +4002,16 @@ async function confirmExecuteRosterAutoGen() {
                 actionType: 'cells',
                 targetNrp: '',
                 targetNama: `${touchedRows.length} personil`,
-                summary: `Buat Roster Otomatis · ${targetPeriodLabel}: ${touchedRows.length} personil, ${cutiRes.totalCutiDays} hr cuti, ${balRes.balancedRowsCount} baris seimbang S1, ${autoFillRes.totalFilledSlots} slot SPARE`,
-                details: { count: touchedRows.length, cutiDays: cutiRes.totalCutiDays, balancedRows: balRes.balancedRowsCount, filledSlots: autoFillRes.totalFilledSlots }
+                summary: `Buat Roster Otomatis · ${targetPeriodLabel}: ${touchedRows.length} personil, ${cutiRes.totalCutiDays} hr cuti, ${trainingRes.totalTrainingDays} hr TR, ${balRes.balancedRowsCount} baris seimbang S1, ${autoFillRes.totalFilledSlots} slot SPARE`,
+                details: { count: touchedRows.length, cutiDays: cutiRes.totalCutiDays, trainingDays: trainingRes.totalTrainingDays, balancedRows: balRes.balancedRowsCount, filledSlots: autoFillRes.totalFilledSlots }
             });
         }
 
         const cutiSuffix = (cutiRes.totalCutiDays > 0 || cutiRes.totalInduksiDays > 0)
             ? ` · Cuti ${cutiRes.totalCutiDays} hr & Induksi ${cutiRes.totalInduksiDays} hr (${cutiRes.matchedEmployeesCount} MP)`
+            : '';
+        const trSuffix = trainingRes.totalTrainingDays > 0
+            ? ` · Training ${trainingRes.totalTrainingDays} hr (${trainingRes.matchedEmployeesCount} MP)`
             : '';
         const optSuffix = optRes.resolvedDoubleSlots > 0
             ? ` · ${optRes.resolvedDoubleSlots} bentrok double setting dihindari (${optRes.adjustedRowsCount} pola disesuaikan 7-6)`
@@ -3983,7 +4022,7 @@ async function confirmExecuteRosterAutoGen() {
         const fillSuffix = autoFillRes.totalFilledSlots > 0
             ? ` · ${autoFillRes.totalFilledSlots} slot unit kosong (${autoFillRes.filledUnitCount} unit) otomatis diisi oleh ${autoFillRes.touchedSpareCount} SPARE/STB`
             : '';
-        showToast(`Roster ${targetPeriodLabel} (${touchedRows.length} personil) berhasil dibuat otomatis${cutiSuffix}${optSuffix}${balSuffix}${fillSuffix}.`, 'success');
+        showToast(`Roster ${targetPeriodLabel} (${touchedRows.length} personil) berhasil dibuat otomatis${cutiSuffix}${trSuffix}${optSuffix}${balSuffix}${fillSuffix}.`, 'success');
     } finally {
         if (btn) btn.disabled = false;
     }
@@ -4023,7 +4062,9 @@ async function promptAutoGenerateRosterForActiveMonth() {
         prevPeriodLabel,
         sourceInfo,
         cutiEntries: [],
-        fileName: ''
+        fileName: '',
+        trainingEntries: [],
+        trainingFileName: ''
     });
 }
 window.promptAutoGenerateRosterForActiveMonth = promptAutoGenerateRosterForActiveMonth;

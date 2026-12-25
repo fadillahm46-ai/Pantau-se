@@ -429,6 +429,8 @@ function applyAuthenticatedSessionToApp(sessionObj) {
 
     hidePantauLoginScreen();
     if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
+    if (typeof resetAllAppSearchInputsOnAccountSwitch === 'function') resetAllAppSearchInputsOnAccountSwitch();
+    if (typeof resetLastAppliedAccessUserSig === 'function') resetLastAppliedAccessUserSig();
     if (typeof applyRoleAccessAndNavigationUi === 'function') applyRoleAccessAndNavigationUi();
     if (typeof renderRosterTable === 'function') renderRosterTable();
     // Jalankan sync hemat egress + Realtime WebSocket segera setelah sesi aktif
@@ -1087,6 +1089,8 @@ async function executePantauLogout() {
     closePantauLogoutModal();
     if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
     if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
+    if (typeof resetAllAppSearchInputsOnAccountSwitch === 'function') resetAllAppSearchInputsOnAccountSwitch();
+    if (typeof resetLastAppliedAccessUserSig === 'function') resetLastAppliedAccessUserSig();
     try {
         localStorage.removeItem('pantau_se_cloud_cache_v3');
         localStorage.removeItem('pantau_se_cloud_wm_v2');

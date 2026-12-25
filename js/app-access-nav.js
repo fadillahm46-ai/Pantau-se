@@ -3795,16 +3795,72 @@ function initUniversalSearchClearButtons(root = document) {
 
 let _lastAppliedAccessUserSig = '';
 
+function resetLastAppliedAccessUserSig() {
+    _lastAppliedAccessUserSig = '';
+}
+window.resetLastAppliedAccessUserSig = resetLastAppliedAccessUserSig;
+
+function resetAllAppSearchInputsOnAccountSwitch() {
+    if (typeof window !== 'undefined' && window._pantauSearchDebounceTimers) {
+        Object.keys(window._pantauSearchDebounceTimers).forEach((k) => {
+            clearTimeout(window._pantauSearchDebounceTimers[k]);
+            delete window._pantauSearchDebounceTimers[k];
+        });
+    }
+
+    if (typeof document !== 'undefined') {
+        document.querySelectorAll('input[id*="search"], input[id*="cari"], input[type="search"]').forEach((el) => {
+            if (el && 'value' in el && el.value) el.value = '';
+        });
+        document.querySelectorAll('button[id*="search-clear"], button[id*="search_clear"], #btn-global-search-clear, #roster-daily-search-clear, #desktop-sidebar-search-clear').forEach((btn) => {
+            if (btn) btn.classList.add('hidden');
+        });
+        const dailyRes = document.getElementById('roster-daily-search-results');
+        if (dailyRes) {
+            dailyRes.innerHTML = '';
+            dailyRes.classList.add('hidden');
+        }
+        const dailyCtrl = document.getElementById('roster-daily-search-controls');
+        if (dailyCtrl) dailyCtrl.classList.add('hidden');
+        const dailyCnt = document.getElementById('roster-daily-search-count');
+        if (dailyCnt) dailyCnt.textContent = '';
+    }
+
+    try {
+        if (typeof rosterDailyState !== 'undefined' && rosterDailyState) {
+            rosterDailyState.searchQuery = '';
+            rosterDailyState.searchMatches = [];
+            rosterDailyState.activeMatchIndex = -1;
+        }
+    } catch (_) { /* ignore */ }
+    try { if (typeof _permitTabSearchQuery !== 'undefined') _permitTabSearchQuery = ''; } catch (_) { /* ignore */ }
+    try { if (typeof formSeListSearch !== 'undefined') formSeListSearch = ''; } catch (_) { /* ignore */ }
+    try { if (typeof formSeDetailSearch !== 'undefined') formSeDetailSearch = ''; } catch (_) { /* ignore */ }
+    try { if (typeof formSeDynDetailSearch !== 'undefined') formSeDynDetailSearch = ''; } catch (_) { /* ignore */ }
+    try { if (typeof formSeBuilderMpSearch !== 'undefined') formSeBuilderMpSearch = ''; } catch (_) { /* ignore */ }
+
+    if (typeof applyDesktopSidebarMenuSearch === 'function') {
+        try { applyDesktopSidebarMenuSearch(''); } catch (_) { /* ignore */ }
+    }
+    if (typeof document !== 'undefined') {
+        const gsRes = document.getElementById('global-search-results');
+        if (gsRes && gsRes.innerHTML) gsRes.innerHTML = '';
+    }
+}
+window.resetAllAppSearchInputsOnAccountSwitch = resetAllAppSearchInputsOnAccountSwitch;
+
 function applyRoleAccessAndNavigationUi() {
     const role = getNormalizedAccessRole();
     const teamInfo = getManpowerTeamInfo();
-    const userSig = `${role}|${teamInfo.team || 'staff'}|${teamInfo.jabatan}|${teamInfo.nrp}`;
+    const actor = (typeof getCurrentRosterActor === 'function') ? getCurrentRosterActor() : null;
+    const userSig = `${role}|${actor?.nrp || teamInfo.nrp || ''}|${actor?.nama || ''}|${teamInfo.team || 'staff'}|${teamInfo.jabatan}`;
     const isUserChanged = _lastAppliedAccessUserSig !== userSig;
     _lastAppliedAccessUserSig = userSig;
 
     syncDesktopSidebarForRole(role);
 
     if (isUserChanged) {
+        resetAllAppSearchInputsOnAccountSwitch();
         if (typeof window.invalidatePantauRenderCache === 'function') {
             window.invalidatePantauRenderCache();
         }
@@ -3843,6 +3899,10 @@ function applyRoleAccessAndNavigationUi() {
 
     updateMobileNavigationUi(currentSection, currentSubSection);
     syncMobileActionGroupVisibility();
+    if (isUserChanged && typeof navigateTo === 'function' && typeof currentSection !== 'undefined' && currentSection) {
+        navigateTo(currentSection, currentSubSection || null);
+        return;
+    }
     if (currentSection === 'profil') renderProfilSection();
     if (currentSection === 'searching') renderGlobalSearchResults();
 }
