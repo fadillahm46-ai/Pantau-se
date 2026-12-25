@@ -3666,6 +3666,25 @@
                                             <i class="fa-solid fa-rotate-left text-teal-600"></i>
                                             <span>Undo</span>
                                         </button>
+                                        <div id="roster-zoom-controls"
+                                            class="inline-flex items-center rounded-lg bg-white border border-gray-200 overflow-hidden shadow-2xs"
+                                            title="Zoom khusus tabel Roster ALL (Ctrl + Scroll / Ctrl + +/- / Ctrl + 0)">
+                                            <button type="button" id="btn-roster-zoom-out" onclick="adjustRosterTableZoom(-0.1)"
+                                                title="Perkecil tabel roster (Ctrl + -)"
+                                                class="px-1.5 py-0.5 text-[9px] text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+                                                <i class="fa-solid fa-magnifying-glass-minus"></i>
+                                            </button>
+                                            <button type="button" id="btn-roster-zoom-reset" onclick="resetRosterTableZoom()"
+                                                title="Klik untuk reset zoom ke 100% (Ctrl + 0)"
+                                                class="px-1.5 py-0.5 min-w-[38px] text-center text-[9px] font-bold text-gray-700 hover:bg-teal-50 hover:text-teal-700 border-x border-gray-200 tabular-nums transition-colors">
+                                                100%
+                                            </button>
+                                            <button type="button" id="btn-roster-zoom-in" onclick="adjustRosterTableZoom(0.1)"
+                                                title="Perbesar tabel roster (Ctrl + +)"
+                                                class="px-1.5 py-0.5 text-[9px] text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+                                                <i class="fa-solid fa-magnifying-glass-plus"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                                 <datalist id="roster-kode-datalist"></datalist>

@@ -7896,6 +7896,24 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfo
     background-color: #7F1D1D !important;
 }
 
+#table-roster tbody td.roster-cell-unregistered {
+    background-color: #FEE2E2 !important;
+    color: #B91C1C !important;
+    box-shadow: inset 0 0 0 1.5px #DC2626 !important;
+}
+#table-roster tbody td.roster-cell-unregistered input.roster-grid-input {
+    color: #B91C1C !important;
+    font-weight: 800 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster tbody td.roster-cell-unregistered {
+    background-color: rgba(185, 28, 28, 0.36) !important;
+    color: #FCA5A5 !important;
+    box-shadow: inset 0 0 0 1.5px #EF4444 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster tbody td.roster-cell-unregistered input.roster-grid-input {
+    color: #FCA5A5 !important;
+}
+
 /* =========================================================================
  * FORM SE — THEME ADAPTIVE (DARK GLASS)
  * ========================================================================= */

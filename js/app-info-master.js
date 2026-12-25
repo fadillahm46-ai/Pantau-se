@@ -3092,12 +3092,175 @@ function resolveRosterCodeRule(rawCode) {
     return null;
 }
 
+function resolveRosterScopeKeyForValidation(rowOrScope = null) {
+    const normFn = (k) => (typeof normalizeRosterSubMenuKey === 'function' ? normalizeRosterSubMenuKey(k) : (String(k || '').trim().toLowerCase() || 'all'));
+    if (typeof rowOrScope === 'string' && rowOrScope.trim()) {
+        return normFn(rowOrScope);
+    }
+    if (rowOrScope && typeof rowOrScope === 'object' && rowOrScope.jabatan && typeof getRosterSubMenuKeyForJabatan === 'function') {
+        const mapped = getRosterSubMenuKeyForJabatan(rowOrScope.jabatan);
+        if (mapped && mapped !== 'all') return normFn(mapped);
+    }
+    if (typeof activeRosterSubMenu === 'string' && activeRosterSubMenu.trim()) {
+        return normFn(activeRosterSubMenu);
+    }
+    return 'all';
+}
+
+function getMasterKodeRosterUnitTargets(item) {
+    if (!item || typeof item !== 'object') return [];
+    const rawExplicit = String(item.unitTarget || '').trim().toUpperCase();
+    const rawTarget = (rawExplicit && rawExplicit !== '-')
+        ? rawExplicit
+        : String(extractUnitTargetFromKeterangan(item.keterangan, item.kode) || '').trim().toUpperCase();
+    if (!rawTarget || rawTarget === '-') return [];
+    return rawTarget
+        .split(/[/,|]+/)
+        .map(s => s.trim().toUpperCase())
+        .filter(s => s && s !== '-');
+}
+
+function getStaticOilBayCodeSet() {
+    const set = new Set(['W1', 'W2', 'HL', 'PU', 'HU', 'PT', 'PR', 'PS', 'SP', 'TA']);
+    if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+        DEFAULT_OIL_STORAGE_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
+    }
+    if (typeof OILMAN_REQUIRED_AREA_UNITS !== 'undefined' && Array.isArray(OILMAN_REQUIRED_AREA_UNITS)) {
+        OILMAN_REQUIRED_AREA_UNITS.forEach(a => { if (a?.no_unit) set.add(String(a.no_unit).trim().toUpperCase()); });
+    }
+    return set;
+}
+
+function getStaticWashBayCodeSet() {
+    const set = new Set(['HS', 'PU', 'PT', 'PS', 'WB', 'TF']);
+    if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+        DEFAULT_WASHPAD_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
+    }
+    return set;
+}
+
+function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '') {
+    const u = String(unitTarget || '').trim().toUpperCase();
+    const scope = (typeof normalizeRosterSubMenuKey === 'function' ? normalizeRosterSubMenuKey(scopeKey) : String(scopeKey || 'all').trim().toLowerCase()) || 'all';
+    if (!u || scope === 'all') return true;
+    if (scope === 'gl' || scope === 'admin') return false;
+
+    const normKey = (val) => (typeof normalizeUnitKey === 'function' ? normalizeUnitKey(val) : String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, ''));
+    const uKey = normKey(u);
+
+    const cleanRowUnit = String(rowUnit || '').trim().toUpperCase();
+    const isRowUnitReal = Boolean(
+        cleanRowUnit &&
+        cleanRowUnit !== '-' &&
+        (typeof isRosterSpareUnit !== 'function' || !isRosterSpareUnit(cleanRowUnit))
+    );
+    if (isRowUnitReal && normKey(cleanRowUnit) === uKey) return true;
+
+    const unitObj = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState))
+        ? komisioningState.find(x => normKey(x.no_unit) === uKey)
+        : null;
+    const model = String(unitObj?.model_tipe || '');
+
+    if (scope === 'oilman') {
+        return /^LT[\s\-0-9]/i.test(u) || getStaticOilBayCodeSet().has(u) || /lube/i.test(model);
+    }
+    if (scope === 'washingman') {
+        return /^WT[\s\-0-9]/i.test(u) || getStaticWashBayCodeSet().has(u) || /water|wash/i.test(model);
+    }
+    if (scope === 'operator-lt-wt') {
+        return /^(LT|WT)[\s\-0-9]/i.test(u) || (unitObj && (unitObj.kategori_unit === 'lt_wt' || /lube|water/i.test(model)));
+    }
+    if (scope === 'operator-crane' || scope === 'rigger-lowboy') {
+        return /^(CT|MC|GR|CR|LB)[\s\-0-9]/i.test(u) || /crane|lowboy|tadano|kobelco|grove|kato|liebherr|sany|xcmg/i.test(model);
+    }
+    if (scope === 'operator-telehandler') {
+        return u !== 'TH02' && (/^(THD|FL|FKL)[\s\-0-9]?/i.test(u) || /telehandler|forklift|jcb|manitou|merlo/i.test(model));
+    }
+    if (scope === 'operator-forklift') {
+        return u !== 'TH02' && (/^(FL|FKL|THD)[\s\-0-9]?/i.test(u) || /forklift|telehandler|jcb|manitou|merlo/i.test(model));
+    }
+    if (scope === 'operator-exca-dozer') {
+        return /^(EX|DZ|PC)[\s\-0-9]/i.test(u) || /exca|dozer|bulldozer|\bpc\s?\d+/i.test(model);
+    }
+    if (scope === 'driver-elf') {
+        return u === 'TH02' || /^(TT|TF|TS|ELF|DT|FT)[\s\-0-9]/i.test(u) || (unitObj && (unitObj.kategori_unit === 'driver_elf' || /elf|manhaul|microbus|dump\s*truck|flatbed|hiab|prime\s*mover|trailer/i.test(model)));
+    }
+
+    if (typeof ROSTER_SUBMENU_CONFIG !== 'undefined' && typeof ROSTER_SUBMENU_CONFIG[scope]?.unitMatch === 'function') {
+        return Boolean(ROSTER_SUBMENU_CONFIG[scope].unitMatch(unitObj || { no_unit: u, model_tipe: '', kategori_unit: '' }));
+    }
+    return false;
+}
+
+function isMasterRosterItemAllowedForScope(item, rowOrScope = null) {
+    if (!item || typeof item !== 'object') return false;
+    const targets = getMasterKodeRosterUnitTargets(item);
+    if (!targets.length) return true;
+    const scope = resolveRosterScopeKeyForValidation(rowOrScope);
+    if (scope === 'all') return true;
+    const rowUnit = (rowOrScope && typeof rowOrScope === 'object') ? String(rowOrScope.unit || '') : '';
+    return targets.some(t => doesUnitTargetMatchRosterScope(t, scope, rowUnit));
+}
+
+function getAllowedMasterRosterItemsForScope(rowOrScope = null) {
+    const src = Array.isArray(masterKodeRosterState) ? masterKodeRosterState : [];
+    return src.filter(item => isMasterRosterItemAllowedForScope(item, rowOrScope));
+}
+
+function validateScopedMasterRosterCode(rawCode, rowOrScope = null) {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean || clean === '-') {
+        return { valid: true, normalized: '', rule: null, reason: '', scopeKey: '', scopeLabel: '', unitTargets: [] };
+    }
+    const scopeKey = resolveRosterScopeKeyForValidation(rowOrScope);
+    const scopeLabel = (typeof ROSTER_SUBMENU_CONFIG !== 'undefined' && ROSTER_SUBMENU_CONFIG[scopeKey]?.label)
+        ? ROSTER_SUBMENU_CONFIG[scopeKey].label
+        : scopeKey;
+    const exact = resolveRosterCodeExactRule(clean);
+    if (!exact) {
+        return { valid: false, normalized: clean, rule: null, reason: 'not_registered', scopeKey, scopeLabel, unitTargets: [] };
+    }
+    const unitTargets = getMasterKodeRosterUnitTargets(exact);
+    if (!isMasterRosterItemAllowedForScope(exact, rowOrScope)) {
+        return { valid: false, normalized: clean, rule: exact, reason: 'wrong_roster', scopeKey, scopeLabel, unitTargets };
+    }
+    return { valid: true, normalized: clean, rule: exact, reason: '', scopeKey, scopeLabel, unitTargets };
+}
+
+function isScopedMasterRosterPrefixValid(rawCode, rowOrScope = null) {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (!clean || clean === '-') return true;
+    const allowed = getAllowedMasterRosterItemsForScope(rowOrScope);
+    return allowed.some(item => String(item.kode || '').trim().toUpperCase().startsWith(clean));
+}
+
+function formatRosterCodeRejectionToast(rawCode, check) {
+    const clean = String(rawCode || '').trim().toUpperCase();
+    if (check?.reason === 'wrong_roster') {
+        const unitInfo = Array.isArray(check.unitTargets) && check.unitTargets.length
+            ? ` (untuk unit ${check.unitTargets.join('/')})`
+            : '';
+        return `Kode "${clean}" ditolak · tidak berlaku untuk roster ${check.scopeLabel || 'ini'}${unitInfo}.`;
+    }
+    return `Kode "${clean}" ditolak · belum terdaftar di Master Data Kode Roster.`;
+}
+
+window.resolveRosterScopeKeyForValidation = resolveRosterScopeKeyForValidation;
+window.getMasterKodeRosterUnitTargets = getMasterKodeRosterUnitTargets;
+window.doesUnitTargetMatchRosterScope = doesUnitTargetMatchRosterScope;
+window.isMasterRosterItemAllowedForScope = isMasterRosterItemAllowedForScope;
+window.getAllowedMasterRosterItemsForScope = getAllowedMasterRosterItemsForScope;
+window.validateScopedMasterRosterCode = validateScopedMasterRosterCode;
+window.isScopedMasterRosterPrefixValid = isScopedMasterRosterPrefixValid;
+window.formatRosterCodeRejectionToast = formatRosterCodeRejectionToast;
+
 function renderRosterLegend() {
     renderRosterPicBar();
 
     const datalist = document.getElementById('roster-kode-datalist');
     if (datalist) {
-        datalist.innerHTML = masterKodeRosterState
+        const allowedItems = getAllowedMasterRosterItemsForScope(typeof activeRosterSubMenu !== 'undefined' ? activeRosterSubMenu : 'all');
+        datalist.innerHTML = allowedItems
             .map(item => {
                 const ut = String(item.unitTarget || '').trim().toUpperCase();
                 const desc = ut ? `Unit ${ut} · ${item.keterangan || ''}` : (item.keterangan || '');

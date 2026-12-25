@@ -5137,8 +5137,233 @@ window.renderRosterAutoGenTrainingPreview = renderRosterAutoGenTrainingPreview;
 window.handleRosterTrainingFileChange = handleRosterTrainingFileChange;
 window.confirmClearRosterAutoGenTrainingFile = confirmClearRosterAutoGenTrainingFile;
 
+/* ----- ZOOM KHUSUS TABEL ROSTER ALL ----- */
+const ROSTER_TABLE_ZOOM_LS_KEY = 'pantau_se_roster_table_zoom_v1';
+const ROSTER_TABLE_ZOOM_MIN = 0.5;
+const ROSTER_TABLE_ZOOM_MAX = 1.6;
+const ROSTER_TABLE_ZOOM_BTN_STEP = 0.1;
+const ROSTER_TABLE_ZOOM_WHEEL_STEP = 0.05;
+let currentRosterTableZoom = 1;
+
+function clampRosterTableZoom(val) {
+    const parsed = Number(val);
+    const safe = Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+    const clamped = Math.min(ROSTER_TABLE_ZOOM_MAX, Math.max(ROSTER_TABLE_ZOOM_MIN, safe));
+    return Math.round(clamped * 100) / 100;
+}
+
+function isRosterAllZoomTargetActive() {
+    const sectionEl = document.getElementById('section-roster');
+    const viewAllEl = document.getElementById('roster-view-all');
+    const tableEl = document.getElementById('table-roster');
+    if (!sectionEl || sectionEl.classList.contains('hidden')) return false;
+    if (!viewAllEl || viewAllEl.classList.contains('hidden')) return false;
+    if (!tableEl) return false;
+    if (document.querySelector('div[id^="modal-"]:not(.hidden)')) return false;
+    return true;
+}
+
+function syncRosterTableZoomControlsUI(scale) {
+    const resetBtn = document.getElementById('btn-roster-zoom-reset');
+    const outBtn = document.getElementById('btn-roster-zoom-out');
+    const inBtn = document.getElementById('btn-roster-zoom-in');
+    if (resetBtn) {
+        resetBtn.textContent = `${Math.round(scale * 100)}%`;
+        const isDefault = Math.abs(scale - 1) < 0.001;
+        resetBtn.classList.toggle('text-teal-700', !isDefault);
+        resetBtn.classList.toggle('text-gray-700', isDefault);
+    }
+    if (outBtn) outBtn.disabled = scale <= ROSTER_TABLE_ZOOM_MIN + 0.001;
+    if (inBtn) inBtn.disabled = scale >= ROSTER_TABLE_ZOOM_MAX - 0.001;
+}
+
+function persistRosterTableZoom(scale) {
+    try {
+        localStorage.setItem(ROSTER_TABLE_ZOOM_LS_KEY, String(scale));
+    } catch (_) {
+        // Abaikan jika penyimpanan browser tidak tersedia
+    }
+}
+
+function applyRosterTableZoom(nextScale, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const persist = opts.persist !== false;
+    const anchorClientX = typeof opts.anchorClientX === 'number' ? opts.anchorClientX : null;
+    const anchorClientY = typeof opts.anchorClientY === 'number' ? opts.anchorClientY : null;
+
+    const scale = clampRosterTableZoom(nextScale);
+    const prevScale = currentRosterTableZoom || 1;
+    const tableEl = document.getElementById('table-roster');
+    const scrollWrap = document.getElementById('roster-table-scroll-wrap');
+
+    let hasFocal = false;
+    let relX = 0;
+    let relY = 0;
+    let contentX = 0;
+    let contentY = 0;
+
+    if (scrollWrap && Math.abs(scale - prevScale) > 0.0001) {
+        const rect = scrollWrap.getBoundingClientRect();
+        if (
+            anchorClientX !== null && anchorClientY !== null &&
+            anchorClientX >= rect.left && anchorClientX <= rect.right &&
+            anchorClientY >= rect.top && anchorClientY <= rect.bottom
+        ) {
+            relX = anchorClientX - rect.left;
+            relY = anchorClientY - rect.top;
+        } else {
+            relX = scrollWrap.clientWidth / 2;
+            relY = scrollWrap.clientHeight / 2;
+        }
+        contentX = (scrollWrap.scrollLeft + relX) / prevScale;
+        contentY = (scrollWrap.scrollTop + relY) / prevScale;
+        hasFocal = true;
+    }
+
+    currentRosterTableZoom = scale;
+    if (tableEl) {
+        tableEl.style.zoom = Math.abs(scale - 1) < 0.001 ? '' : String(scale);
+    }
+
+    if (hasFocal && scrollWrap) {
+        scrollWrap.scrollLeft = Math.max(0, Math.round(contentX * scale - relX));
+        scrollWrap.scrollTop = Math.max(0, Math.round(contentY * scale - relY));
+    }
+
+    syncRosterTableZoomControlsUI(scale);
+    if (persist) persistRosterTableZoom(scale);
+    if (typeof syncRosterStickyHeaderHeight === 'function') {
+        syncRosterStickyHeaderHeight();
+    }
+    return scale;
+}
+
+function adjustRosterTableZoom(delta, options = {}) {
+    return applyRosterTableZoom(currentRosterTableZoom + Number(delta || 0), options);
+}
+
+function resetRosterTableZoom() {
+    return applyRosterTableZoom(1, { persist: true });
+}
+
+function initRosterTableZoomControls() {
+    let saved = 1;
+    try {
+        const raw = localStorage.getItem(ROSTER_TABLE_ZOOM_LS_KEY);
+        if (raw !== null && raw !== '') saved = clampRosterTableZoom(raw);
+    } catch (_) {
+        saved = 1;
+    }
+    applyRosterTableZoom(saved, { persist: false });
+
+    if (window._rosterTableZoomListenersBound) return;
+    window._rosterTableZoomListenersBound = true;
+
+    // 1. Ctrl + Mouse Wheel / Trackpad Pinch
+    window.addEventListener('wheel', (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        if (!isRosterAllZoomTargetActive()) return;
+        e.preventDefault();
+        if (e.deltaY === 0) return;
+        const dir = e.deltaY < 0 ? 1 : -1;
+        adjustRosterTableZoom(dir * ROSTER_TABLE_ZOOM_WHEEL_STEP, {
+            persist: true,
+            anchorClientX: e.clientX,
+            anchorClientY: e.clientY
+        });
+    }, { passive: false });
+
+    // 2. Shortcut Keyboard: Ctrl + (+ / =), Ctrl + (- / _), Ctrl + 0
+    window.addEventListener('keydown', (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        if (!isRosterAllZoomTargetActive()) return;
+        const key = e.key;
+        const code = e.code;
+        if (key === '+' || key === '=' || code === 'NumpadAdd') {
+            e.preventDefault();
+            adjustRosterTableZoom(ROSTER_TABLE_ZOOM_BTN_STEP, { persist: true });
+        } else if (key === '-' || key === '_' || code === 'NumpadSubtract') {
+            e.preventDefault();
+            adjustRosterTableZoom(-ROSTER_TABLE_ZOOM_BTN_STEP, { persist: true });
+        } else if (key === '0' || code === 'Numpad0') {
+            e.preventDefault();
+            resetRosterTableZoom();
+        }
+    });
+
+    // 3. Pinch 2 jari pada area tabel Roster ALL (mobile/tablet)
+    let pinchActive = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+
+    const getTouchDistance = (t1, t2) => {
+        const dx = t2.clientX - t1.clientX;
+        const dy = t2.clientY - t1.clientY;
+        return Math.hypot(dx, dy);
+    };
+
+    const isTouchInsideRosterScroll = (target) => {
+        return Boolean(target && typeof target.closest === 'function' && target.closest('#roster-table-scroll-wrap'));
+    };
+
+    document.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length !== 2) return;
+        if (!isRosterAllZoomTargetActive()) return;
+        if (!isTouchInsideRosterScroll(e.target)) return;
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        if (dist <= 10) return;
+        pinchActive = true;
+        pinchStartDist = dist;
+        pinchStartZoom = currentRosterTableZoom;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (!pinchActive || !e.touches || e.touches.length !== 2) return;
+        if (!isRosterAllZoomTargetActive()) {
+            pinchActive = false;
+            return;
+        }
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = getTouchDistance(t1, t2);
+        if (pinchStartDist <= 0) return;
+        const ratio = dist / pinchStartDist;
+        const midX = (t1.clientX + t2.clientX) / 2;
+        const midY = (t1.clientY + t2.clientY) / 2;
+        applyRosterTableZoom(pinchStartZoom * ratio, {
+            persist: false,
+            anchorClientX: midX,
+            anchorClientY: midY
+        });
+    }, { passive: false });
+
+    const endRosterPinch = () => {
+        if (!pinchActive) return;
+        pinchActive = false;
+        pinchStartDist = 0;
+        persistRosterTableZoom(currentRosterTableZoom);
+    };
+    document.addEventListener('touchend', endRosterPinch, { passive: true });
+    document.addEventListener('touchcancel', endRosterPinch, { passive: true });
+}
+
+window.applyRosterTableZoom = applyRosterTableZoom;
+window.adjustRosterTableZoom = adjustRosterTableZoom;
+window.resetRosterTableZoom = resetRosterTableZoom;
+window.initRosterTableZoomControls = initRosterTableZoomControls;
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+        if (document.getElementById('table-roster')) initRosterTableZoomControls();
+    });
+} else if (document.getElementById('table-roster')) {
+    initRosterTableZoomControls();
+}
+
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);
     renderRosterPersonalCalendar();
     renderRosterDailyView();
+    initRosterTableZoomControls();
 }

@@ -972,7 +972,7 @@ function countRosterOffDays(scheduleMap, daysInMonth) {
  */
 const ROSTER_SHIFT2_HEX = '006740';
 
-function getRosterCodePalette(rawCode) {
+function getRosterCodePalette(rawCode, rowOrScope = null) {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code || code === '-') {
         return {
@@ -983,7 +983,23 @@ function getRosterCodePalette(rawCode) {
             tooltip: 'Klik untuk isi kode roster'
         };
     }
-    const rule = resolveRosterCodeRule(code);
+    const check = typeof validateMasterRosterCode === 'function' ? validateMasterRosterCode(code, rowOrScope) : { valid: true };
+    if (!check.valid) {
+        const unitInfo = check.unitTargets?.length ? ` (unit ${check.unitTargets.join('/')})` : '';
+        const tooltip = check.reason === 'wrong_roster'
+            ? `${code} · Tidak sesuai untuk roster ${check.scopeLabel || 'ini'}${unitInfo}`
+            : `${code} · Belum terdaftar di Master Data Kode Roster`;
+        return {
+            cellCls: 'roster-cell-unregistered bg-red-100 text-red-700 font-extrabold',
+            fillHex: 'FEE2E2',
+            fontHex: 'B91C1C',
+            bold: true,
+            invalid: true,
+            invalidReason: check.reason,
+            tooltip
+        };
+    }
+    const rule = check.rule || resolveRosterCodeRule(code);
     const arti = rule?.artiSistem || '';
     const tooltip = rule ? `${code} · ${rule.keterangan}` : code;
 
@@ -1014,8 +1030,8 @@ function getRosterCodePalette(rawCode) {
     return { cellCls: 'bg-gray-200 text-gray-900 font-semibold', fillHex: 'E5E7EB', fontHex: '111827', bold: true, tooltip };
 }
 
-function getRosterCodeCellStyle(rawCode) {
-    const p = getRosterCodePalette(rawCode);
+function getRosterCodeCellStyle(rawCode, rowOrScope = null) {
+    const p = getRosterCodePalette(rawCode, rowOrScope);
     return { cellCls: p.cellCls, tooltip: p.tooltip };
 }
 
@@ -2929,7 +2945,7 @@ function resolveRosterCodeForUnitAndShift(unitNo, shiftNum, jabatan = '', scopeK
             ? resolveRosterCodeTargetUnit(clean, jabatan)
             : '';
         if (!resolvedUnit) return false;
-        if (typeof validateMasterRosterCode === 'function' && !validateMasterRosterCode(clean).valid) return false;
+        if (typeof validateMasterRosterCode === 'function' && !validateMasterRosterCode(clean, scopeKey || getRosterSubMenuKeyForJabatan(jabatan)).valid) return false;
         return canonicalizeRosterUnitKey(resolvedUnit, scopeKey) === targetKey;
     };
 
@@ -4871,7 +4887,7 @@ function renderRosterTable() {
                         </td>
                         ${days.map(d => {
             const code = String(sched[d] || '').trim().toUpperCase();
-            const st = getRosterCodeCellStyle(code);
+            const st = getRosterCodeCellStyle(code, r);
             const assign = typeof getRosterUnitAssignmentForDate === 'function' ? getRosterUnitAssignmentForDate(r, ymKey, d) : null;
             const hasCustomUnit = Boolean(assign ? assign.isCustom : (typeof hasCustomRosterUnitForDate === 'function' && hasCustomRosterUnitForDate(r, ymKey, d)));
             const unitOnDay = assign ? assign.unit : (hasCustomUnit ? getRosterUnitForDate(r, ymKey, d) : '');
@@ -4954,7 +4970,7 @@ function syncRosterStickyHeaderHeight() {
     const dayTh = tableEl?.querySelector('thead#roster-table-head tr:first-child th[data-col-day]');
     if (!tableEl || !dayTh) return;
     requestAnimationFrame(() => {
-        const h = dayTh.getBoundingClientRect().height;
+        const h = dayTh.offsetHeight || dayTh.getBoundingClientRect().height;
         if (h > 0) {
             tableEl.style.setProperty('--roster-thead-r1-h', `${Math.floor(h)}px`);
         }
@@ -6376,16 +6392,21 @@ function commitRosterFillHandleDrag() {
     }
 
     const specs = [];
+    let rejectedCount = 0;
     for (let r = dst.rMin; r <= dst.rMax; r++) {
         for (let d = dst.dMin; d <= dst.dMax; d++) {
             const targetInp = getRosterGridInputByPos(r, d);
             if (!targetInp || targetInp.readOnly) continue;
-            // Modulo positif agar drag ke atas / kiri juga memola dengan rapi
             const rOff = (((r - src.rMin) % srcRows) + srcRows) % srcRows;
             const dOff = (((d - src.dMin) % srcCols) + srcCols) % srcCols;
             const val = srcMatrix[rOff][dOff];
-            const check = validateMasterRosterCode(val);
-            if (!check.valid) continue;
+            const dstRow = rosterState.find(rr => Number(rr.id) === Number(targetInp.dataset.rowId));
+            const check = validateMasterRosterCode(val, dstRow);
+            if (!check.valid) {
+                rejectedCount++;
+                flashRosterCellRejected(targetInp.closest('td'));
+                continue;
+            }
             specs.push({
                 inputEl: targetInp,
                 rowId: Number(targetInp.dataset.rowId),
@@ -6416,8 +6437,9 @@ function commitRosterFillHandleDrag() {
             firstEl.focus({ preventScroll: true });
             firstEl.select();
         }
-        showToast(`Auto-Fill: ${specs.length} sel berhasil diisi.`, 'success');
+        showToast(rejectedCount > 0 ? `Auto-Fill: ${specs.length} sel diisi, ${rejectedCount} sel ditolak (kode tidak valid/beda roster).` : `Auto-Fill: ${specs.length} sel berhasil diisi.`, rejectedCount > 0 ? 'warning' : 'success');
     } else {
+        if (rejectedCount > 0) showToast(`Auto-Fill ditolak: ${rejectedCount} sel berisi kode tidak valid/beda roster.`, 'error');
         refreshRosterSelectionStyles();
     }
 }
@@ -7279,10 +7301,11 @@ function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
             else row.scheduleByMonth[spec.ymKey][spec.dayNum] = after;
         }
 
-        let cachedStyle = styleCache.get(after);
+        const styleKey = `${getRosterSubMenuKeyForJabatan(row.jabatan)}|${after}`;
+        let cachedStyle = styleCache.get(styleKey);
         if (!cachedStyle) {
-            cachedStyle = getRosterCodeCellStyle(after);
-            styleCache.set(after, cachedStyle);
+            cachedStyle = getRosterCodeCellStyle(after, row);
+            styleCache.set(styleKey, cachedStyle);
         }
         let inp = spec.inputEl || document.getElementById(`roster-day-input-${row.id}-${spec.dayNum}`);
         if (inp && inp.dataset.ymKey !== String(spec.ymKey)) inp = null;
@@ -7665,51 +7688,32 @@ function redoRosterGridChange() {
     return ok;
 }
 
-function getValidMasterRosterCodesList() {
-    return masterKodeRosterState
-        .map(item => String(item.kode || '').trim().toUpperCase())
-        .filter(Boolean);
+function getValidMasterRosterCodesList(rowOrScope = null) {
+    const src = typeof getAllowedMasterRosterItemsForScope === 'function'
+        ? getAllowedMasterRosterItemsForScope(rowOrScope)
+        : masterKodeRosterState;
+    return src.map(item => String(item.kode || '').trim().toUpperCase()).filter(Boolean);
 }
 
-/**
- * Validasi ketat kode roster terhadap Master Data > Kode Roster:
- * - Kosong / '-' diizinkan (menghapus isi sel)
- * - Harus cocok persis dengan kode di Master Data Kode Roster
- * - Variasi angka pada awalan 1 huruf D / N (mis. D520, N520) diizinkan HANYA bila kode D / N ada di Master Data
- * - Selain itu DITOLAK.
- */
-function validateMasterRosterCode(rawCode) {
+function validateMasterRosterCode(rawCode, rowOrScope = null) {
+    if (typeof validateScopedMasterRosterCode === 'function') {
+        return validateScopedMasterRosterCode(rawCode, rowOrScope);
+    }
     const clean = String(rawCode || '').trim().toUpperCase();
-    if (!clean || clean === '-') {
-        return { valid: true, normalized: '', rule: null };
-    }
-
-    const exact = masterKodeRosterState.find(
-        item => String(item.kode || '').trim().toUpperCase() === clean
-    );
-    if (exact) {
-        return { valid: true, normalized: clean, rule: exact };
-    }
-
-    const codes = getValidMasterRosterCodesList();
-    if (codes.includes('D') && /^D\d+$/.test(clean)) {
-        return { valid: true, normalized: clean, rule: resolveRosterCodeRule(clean) };
-    }
-    if (codes.includes('N') && /^N\d+$/.test(clean)) {
-        return { valid: true, normalized: clean, rule: resolveRosterCodeRule(clean) };
-    }
-
-    return { valid: false, normalized: clean, rule: null };
+    if (!clean || clean === '-') return { valid: true, normalized: '', rule: null, reason: '' };
+    const exact = masterKodeRosterState.find(item => String(item.kode || '').trim().toUpperCase() === clean);
+    return exact
+        ? { valid: true, normalized: clean, rule: exact, reason: '' }
+        : { valid: false, normalized: clean, rule: null, reason: 'not_registered' };
 }
 
-function isValidMasterRosterPrefix(rawCode) {
+function isValidMasterRosterPrefix(rawCode, rowOrScope = null) {
+    if (typeof isScopedMasterRosterPrefixValid === 'function') {
+        return isScopedMasterRosterPrefixValid(rawCode, rowOrScope);
+    }
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean || clean === '-') return true;
-    const codes = getValidMasterRosterCodesList();
-    if (codes.some(k => k.startsWith(clean))) return true;
-    if (codes.includes('D') && /^D\d+$/.test(clean)) return true;
-    if (codes.includes('N') && /^N\d+$/.test(clean)) return true;
-    return false;
+    return getValidMasterRosterCodesList(rowOrScope).some(k => k.startsWith(clean));
 }
 
 function isRosterSpareUnit(rawUnit) {
@@ -8581,14 +8585,15 @@ function handleRosterGridFocus(inputEl) {
 function handleRosterGridInput(inputEl) {
     if (!inputEl) return;
     const val = String(inputEl.value || '').trim().toUpperCase();
-    const isPrefixOk = isValidMasterRosterPrefix(val);
+    const row = rosterState.find(r => Number(r.id) === Number(inputEl.dataset.rowId));
+    const isPrefixOk = isValidMasterRosterPrefix(val, row);
     inputEl.classList.toggle('!bg-red-50', !isPrefixOk);
     inputEl.classList.toggle('!text-red-700', !isPrefixOk);
     inputEl.classList.toggle('!ring-red-500', !isPrefixOk);
 }
 
 function updateRosterDayCellVisual(tdEl, inputEl, row, ymKey, dayNum, code, cachedStyle = null) {
-    const st = cachedStyle || getRosterCodeCellStyle(code);
+    const st = cachedStyle || getRosterCodeCellStyle(code, row);
     const assign = typeof getRosterUnitAssignmentForDate === 'function' ? getRosterUnitAssignmentForDate(row, ymKey, dayNum) : null;
     const hasCustomUnit = Boolean(assign ? assign.isCustom : (typeof hasCustomRosterUnitForDate === 'function' && hasCustomRosterUnitForDate(row, ymKey, dayNum)));
     const unitOnDay = assign ? assign.unit : (hasCustomUnit ? getRosterUnitForDate(row, ymKey, dayNum) : '');
@@ -8645,12 +8650,14 @@ function commitRosterGridInput(inputEl, keepFocusOnError = false) {
     const row = rosterState.find(r => Number(r.id) === rowId);
     if (!row) return { ok: false };
 
-    const check = validateMasterRosterCode(rawVal);
+    const check = validateMasterRosterCode(rawVal, row);
     if (!check.valid) {
         inputEl.value = prevVal;
         flashRosterCellRejected(inputEl.closest('td'));
-        const validList = getValidMasterRosterCodesList().join(', ');
-        showToast(`Kode "${rawVal}" ditolak · tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
+        const msg = typeof formatRosterCodeRejectionToast === 'function'
+            ? formatRosterCodeRejectionToast(rawVal, check)
+            : `Kode "${rawVal}" ditolak · belum terdaftar di Master Data Kode Roster.`;
+        showToast(msg, 'error');
         if (keepFocusOnError) {
             setTimeout(() => { inputEl.focus(); inputEl.select(); }, 0);
         }
@@ -8697,7 +8704,6 @@ function moveRosterGridFocus(currRowIdx, currDay, dRow, dDay, extendSelection = 
 }
 
 function fillSelectedRosterCellsWithCode(rawCode, sourceInputEl = null) {
-    const check = validateMasterRosterCode(rawCode);
     const selectedItems = getSelectedRosterInputsOrdered();
     if (!selectedItems.length && sourceInputEl) {
         selectedItems.push({
@@ -8708,26 +8714,43 @@ function fillSelectedRosterCellsWithCode(rawCode, sourceInputEl = null) {
     }
     if (!selectedItems.length) return { ok: false };
 
-    if (!check.valid) {
-        selectedItems.forEach(it => {
+    const specs = [];
+    const rejected = [];
+    selectedItems.forEach(it => {
+        const rowId = Number(it.inputEl.dataset.rowId);
+        const targetRow = rosterState.find(r => Number(r.id) === rowId);
+        const check = validateMasterRosterCode(rawCode, targetRow);
+        if (!check.valid) {
             it.inputEl.value = it.inputEl.dataset.prev || '';
             flashRosterCellRejected(it.inputEl.closest('td'));
+            rejected.push(check);
+            return;
+        }
+        specs.push({
+            inputEl: it.inputEl,
+            rowId,
+            ymKey: it.inputEl.dataset.ymKey,
+            dayNum: Number(it.inputEl.dataset.day),
+            newVal: check.normalized
         });
-        const validList = getValidMasterRosterCodesList().join(', ');
-        showToast(`Kode "${String(rawCode || '').trim().toUpperCase()}" ditolak · tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
+    });
+
+    if (!specs.length) {
+        const msg = typeof formatRosterCodeRejectionToast === 'function'
+            ? formatRosterCodeRejectionToast(rawCode, rejected[0])
+            : `Kode "${String(rawCode || '').trim().toUpperCase()}" ditolak.`;
+        showToast(msg, 'error');
         return { ok: false, rejected: true };
     }
 
-    const specs = selectedItems.map(it => ({
-        inputEl: it.inputEl,
-        rowId: Number(it.inputEl.dataset.rowId),
-        ymKey: it.inputEl.dataset.ymKey,
-        dayNum: Number(it.inputEl.dataset.day),
-        newVal: check.normalized
-    }));
     const changedCount = applyRosterBatchChanges(specs, true);
-    showToast(`${selectedItems.length} sel terblok diisi kode "${check.normalized || '-'}" (${changedCount} berubah).`, 'success');
-    return { ok: true, count: selectedItems.length, value: check.normalized };
+    const valShown = specs[0].newVal || '-';
+    if (rejected.length > 0) {
+        showToast(`${specs.length} sel diisi "${valShown}", ${rejected.length} sel ditolak (beda roster).`, 'warning');
+    } else {
+        showToast(`${selectedItems.length} sel terblok diisi kode "${valShown}" (${changedCount} berubah).`, 'success');
+    }
+    return { ok: true, count: specs.length, value: specs[0].newVal };
 }
 
 function fillRosterSelectionDown() {
@@ -8745,8 +8768,9 @@ function fillRosterSelectionDown() {
             const srcInp = getRosterGridInputByPos(targetRow - 1, d);
             const dstInp = getRosterGridInputByPos(targetRow, d);
             if (!srcInp || !dstInp || dstInp.readOnly) return;
-            const check = validateMasterRosterCode(srcInp.value);
-            if (!check.valid) return;
+            const dstRow = rosterState.find(rr => Number(rr.id) === Number(dstInp.dataset.rowId));
+            const check = validateMasterRosterCode(srcInp.value, dstRow);
+            if (!check.valid) { flashRosterCellRejected(dstInp.closest('td')); return; }
             specs.push({
                 inputEl: dstInp,
                 rowId: Number(dstInp.dataset.rowId),
@@ -8761,11 +8785,12 @@ function fillRosterSelectionDown() {
         selDays.forEach(d => {
             const srcInp = getRosterGridInputByPos(topRow, d);
             if (!srcInp) return;
-            const check = validateMasterRosterCode(srcInp.value);
-            if (!check.valid) return;
             for (let i = 1; i < selRows.length; i++) {
                 const dstInp = getRosterGridInputByPos(selRows[i], d);
                 if (!dstInp || dstInp.readOnly) continue;
+                const dstRow = rosterState.find(rr => Number(rr.id) === Number(dstInp.dataset.rowId));
+                const check = validateMasterRosterCode(srcInp.value, dstRow);
+                if (!check.valid) { flashRosterCellRejected(dstInp.closest('td')); continue; }
                 specs.push({
                     inputEl: dstInp,
                     rowId: Number(dstInp.dataset.rowId),
@@ -8800,8 +8825,9 @@ function fillRosterSelectionRight() {
             const srcInp = getRosterGridInputByPos(r, targetDay - 1);
             const dstInp = getRosterGridInputByPos(r, targetDay);
             if (!srcInp || !dstInp || dstInp.readOnly) return;
-            const check = validateMasterRosterCode(srcInp.value);
-            if (!check.valid) return;
+            const dstRow = rosterState.find(rr => Number(rr.id) === Number(dstInp.dataset.rowId));
+            const check = validateMasterRosterCode(srcInp.value, dstRow);
+            if (!check.valid) { flashRosterCellRejected(dstInp.closest('td')); return; }
             specs.push({
                 inputEl: dstInp,
                 rowId: Number(dstInp.dataset.rowId),
@@ -8816,11 +8842,12 @@ function fillRosterSelectionRight() {
         selRows.forEach(r => {
             const srcInp = getRosterGridInputByPos(r, leftDay);
             if (!srcInp) return;
-            const check = validateMasterRosterCode(srcInp.value);
-            if (!check.valid) return;
             for (let i = 1; i < selDays.length; i++) {
                 const dstInp = getRosterGridInputByPos(r, selDays[i]);
                 if (!dstInp || dstInp.readOnly) continue;
+                const dstRow = rosterState.find(rr => Number(rr.id) === Number(dstInp.dataset.rowId));
+                const check = validateMasterRosterCode(srcInp.value, dstRow);
+                if (!check.valid) { flashRosterCellRejected(dstInp.closest('td')); continue; }
                 specs.push({
                     inputEl: dstInp,
                     rowId: Number(dstInp.dataset.rowId),
@@ -9258,12 +9285,15 @@ function processRosterGridPasteText(pasted, startInputEl) {
             fillSelectedRosterCellsWithCode(rawVal, startInputEl);
             return;
         }
-        const check = validateMasterRosterCode(rawVal);
+        const targetRow = rosterState.find(r => Number(r.id) === Number(startInputEl.dataset.rowId));
+        const check = validateMasterRosterCode(rawVal, targetRow);
         if (!check.valid) {
             startInputEl.value = startInputEl.dataset.prev || '';
             flashRosterCellRejected(startInputEl.closest('td'));
-            const validList = getValidMasterRosterCodesList().join(', ');
-            showToast(`Paste ditolak: kode "${String(rawVal || '').trim().toUpperCase()}" tidak terdaftar di Master Data Kode Roster (${validList}).`, 'error');
+            const msg = typeof formatRosterCodeRejectionToast === 'function'
+                ? `Paste ditolak · ${formatRosterCodeRejectionToast(rawVal, check)}`
+                : `Paste ditolak: kode "${String(rawVal || '').trim().toUpperCase()}" tidak terdaftar di Master Data Kode Roster.`;
+            showToast(msg, 'error');
             return;
         }
         applyRosterBatchChanges([{
@@ -9381,7 +9411,8 @@ function processRosterGridPasteText(pasted, startInputEl) {
         if (!targetInput) return;
         pastedPositions.push({ rowIdx: tc.rowIdx, day: tc.day });
         if (targetInput.readOnly) return;
-        const check = validateMasterRosterCode(tc.rawVal);
+        const targetRow = rosterState.find(r => Number(r.id) === Number(targetInput.dataset.rowId));
+        const check = validateMasterRosterCode(tc.rawVal, targetRow);
         if (!check.valid) {
             rejectedCodes.push(String(tc.rawVal || '').trim().toUpperCase());
             flashRosterCellRejected(targetInput.closest('td'));
@@ -9418,7 +9449,7 @@ function processRosterGridPasteText(pasted, startInputEl) {
 
     if (rejectedCodes.length > 0) {
         const uniqRej = Array.from(new Set(rejectedCodes)).slice(0, 5).join(', ');
-        showToast(`Paste selesai: ${validSpecs.length} sel disimpan, ${rejectedCodes.length} kode ditolak (${uniqRej}) karena tidak ada di Master Data.`, 'error');
+        showToast(`Paste selesai: ${validSpecs.length} sel disimpan, ${rejectedCodes.length} kode ditolak (${uniqRej}) karena tidak terdaftar / bukan kode roster tersebut.`, 'error');
     } else if (validSpecs.length > 0) {
         showToast(`${validSpecs.length} sel jadwal berhasil ditempel sesuai Master Data Kode Roster.`, 'success');
     }
@@ -9516,7 +9547,7 @@ document.addEventListener('mousedown', (event) => {
     if (rosterGridSelection.size === 0 && rosterCopiedCells.size === 0) return;
     const t = event.target;
     if (!t || typeof t.closest !== 'function') return;
-    if (t.closest('#table-roster, #roster-selection-status, #btn-roster-undo, #roster-legend-wrap')) return;
+    if (t.closest('#table-roster, #roster-selection-status, #btn-roster-undo, #roster-legend-wrap, #roster-zoom-controls')) return;
     rosterCopiedCells.clear();
     clearRosterGridSelection(false);
 });
@@ -9848,7 +9879,7 @@ function downloadRosterAllExcel() {
                 });
             } else {
                 const code = String(dataRows[i][c] || '').trim().toUpperCase();
-                const pal = getRosterCodePalette(code);
+                const pal = getRosterCodePalette(code, { jabatan: dataRows[i][3], unit: dataRows[i][4] });
                 ensureCellStyle(rIdx, c, {
                     font: { name: 'Calibri', sz: 10, bold: pal.bold, color: { rgb: pal.fontHex } },
                     fill: { patternType: 'solid', fgColor: { rgb: pal.fillHex } },
@@ -9979,14 +10010,19 @@ function renderRosterUploadPreview() {
         });
     }
 
-    // Deteksi kode roster di Excel yang belum terdaftar di Master Kode Roster
+    // Deteksi kode roster di Excel yang belum terdaftar atau tidak sesuai kategori roster
     const unknownCodes = new Set();
+    const wrongRosterCodes = new Set();
     rows.forEach(item => {
         Object.values(item.monthSched || {}).forEach(code => {
             const c = String(code || '').trim().toUpperCase();
             if (!c || c === '-') return;
-            if (typeof validateMasterRosterCode === 'function' && !validateMasterRosterCode(c).valid) {
-                unknownCodes.add(c);
+            if (typeof validateMasterRosterCode === 'function') {
+                const chk = validateMasterRosterCode(c, item);
+                if (!chk.valid) {
+                    if (chk.reason === 'wrong_roster') wrongRosterCodes.add(c);
+                    else unknownCodes.add(c);
+                }
             }
         });
     });
@@ -10023,9 +10059,17 @@ function renderRosterUploadPreview() {
     }
 
     if (warnEl) {
+        const warnParts = [];
         if (unknownCodes.size > 0) {
             const listTxt = Array.from(unknownCodes).slice(0, 10).join(', ');
-            warnEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-amber-600"></i><strong>Info Kode Khusus:</strong> Ditemukan ${unknownCodes.size} kode belum terdaftar di Master Data Kode Roster (<strong>${escapeHtml(listTxt)}${unknownCodes.size > 10 ? ', ...' : ''}</strong>). Data tetap bisa diimport, lalu daftarkan kode tsb di <em>Master Data → Kode Roster</em> agar prioritas unitnya terbaca di Roster Daily.`;
+            warnParts.push(`<strong>${unknownCodes.size} kode belum terdaftar</strong> di Master Data Kode Roster (<strong>${escapeHtml(listTxt)}${unknownCodes.size > 10 ? ', ...' : ''}</strong>)`);
+        }
+        if (wrongRosterCodes.size > 0) {
+            const wrongTxt = Array.from(wrongRosterCodes).slice(0, 10).join(', ');
+            warnParts.push(`<strong>${wrongRosterCodes.size} kode beda roster</strong> (<strong>${escapeHtml(wrongTxt)}${wrongRosterCodes.size > 10 ? ', ...' : ''}</strong>)`);
+        }
+        if (warnParts.length > 0) {
+            warnEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1 text-red-600"></i><strong>Info Kode Khusus:</strong> Ditemukan ${warnParts.join(' dan ')}. Data Excel <strong>tetap bisa diimport</strong> dan sel tersebut akan <strong>ditandai merah</strong> sampai diperbaiki atau didaftarkan di <em>Master Data &rarr; Kode Roster</em>.`;
             warnEl.classList.remove('hidden');
         } else {
             warnEl.classList.add('hidden');
