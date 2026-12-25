@@ -5572,9 +5572,16 @@ function isSrjManpowerEditor() {
     return typeof isSrjAdminRole === 'function' && isSrjAdminRole();
 }
 
+function isGlOrSectionManpowerEditor() {
+    const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '';
+    return role === 'gl' || role === 'section';
+}
+
 function canEditManpowerModal(mp = null) {
     if (isManpowerModalAdmin()) return true;
-    if (!isSrjManpowerEditor() || _manpowerModalForceReadOnly) return false;
+    if (_manpowerModalForceReadOnly) return false;
+    if (isGlOrSectionManpowerEditor()) return true;
+    if (!isSrjManpowerEditor()) return false;
     const target = mp || manpowerState.find(m => Number(m.id) === Number(activeManpowerDetailId));
     return Boolean(target && typeof isSrjCompanyManpower === 'function' && isSrjCompanyManpower(target));
 }
@@ -5683,6 +5690,7 @@ function openManpowerDetailModal(id, initialTab = 'detail', opts = {}) {
     const headerDefault = document.getElementById('mp-header-default');
     const headerProfile = document.getElementById('mp-header-profile');
     const detailTabSwitcher = document.getElementById('mp-detail-tab-switcher');
+    const detailTabGrid = document.getElementById('mp-detail-tab-grid');
     const switcher = document.getElementById('mp-mode-switcher');
     const delBtn = document.getElementById('btn-delete-manpower');
     const submitTxt = document.getElementById('btn-submit-manpower-text');
@@ -5690,8 +5698,13 @@ function openManpowerDetailModal(id, initialTab = 'detail', opts = {}) {
     if (headerDefault) { headerDefault.classList.add('hidden'); headerDefault.classList.remove('flex'); }
     if (headerProfile) { headerProfile.classList.remove('hidden'); headerProfile.classList.add('flex'); }
     if (detailTabSwitcher) {
-        detailTabSwitcher.classList.toggle('hidden', !canEdit);
-        detailTabSwitcher.classList.toggle('flex', canEdit);
+        // Selalu tampilkan header tab agar tombol silang (tutup) tetap ada di semua role
+        detailTabSwitcher.classList.remove('hidden');
+        detailTabSwitcher.classList.add('flex');
+    }
+    if (detailTabGrid) {
+        detailTabGrid.classList.toggle('grid-cols-2', canEdit);
+        detailTabGrid.classList.toggle('grid-cols-1', !canEdit);
     }
     if (switcher) switcher.classList.add('hidden');
     if (delBtn) {
@@ -5759,10 +5772,11 @@ function autoFillMcuUlangFromAwal() {
 function handleManpowerSubmit(event) {
     event.preventDefault();
     const isAdmin = isManpowerModalAdmin();
+    const isGlOrSection = isGlOrSectionManpowerEditor();
     const isSrj = isSrjManpowerEditor();
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('mp-edit-id');
-    if (!isAdmin && !(isSrj && editId && !_manpowerModalForceReadOnly)) {
+    if (!isAdmin && !((isGlOrSection || isSrj) && editId && !_manpowerModalForceReadOnly)) {
         showToast('Hanya Admin yang dapat mengubah atau menambahkan data manpower.', 'error');
         return;
     }
@@ -5813,7 +5827,7 @@ function handleManpowerSubmit(event) {
     if (editId) {
         const idx = manpowerState.findIndex(m => Number(m.id) === Number(editId));
         if (idx !== -1) {
-            if (!isAdmin && isSrj && typeof isSrjCompanyManpower === 'function' && !isSrjCompanyManpower(manpowerState[idx])) {
+            if (!isAdmin && !isGlOrSection && isSrj && typeof isSrjCompanyManpower === 'function' && !isSrjCompanyManpower(manpowerState[idx])) {
                 showToast('Akses SRJ hanya dapat mengubah data karyawan perusahaan SRJ.', 'error');
                 return;
             }
@@ -5823,7 +5837,7 @@ function handleManpowerSubmit(event) {
                 showToast(`NRP ${nrp} sudah digunakan oleh ${duplicateOther.nama || 'personil lain'}.`, 'error');
                 return;
             }
-            const finalPerusahaan = isAdmin ? payload.perusahaan : (manpowerState[idx].perusahaan || 'SRJ');
+            const finalPerusahaan = (isAdmin || isGlOrSection) ? payload.perusahaan : (manpowerState[idx].perusahaan || 'SRJ');
             const finalPassword = isAdmin ? payload.password : (manpowerState[idx].password || '');
             manpowerState[idx] = {
                 ...manpowerState[idx],

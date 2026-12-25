@@ -1744,7 +1744,7 @@ async function patchManpowerDetailsToSupabase(mpObj, matchNrp = '') {
             nrp: String(mpObj.nrp || targetNrp).trim(),
             nama: cleanNama,
             jabatan: mpObj.jabatan || '',
-            perusahaan: mpObj.perusahaan || 'SRJ',
+            perusahaan: mpObj.perusahaan || 'PPA',
             domisili: mpObj.domisili || 'Mess',
             kontak: mpObj.kontak || '',
             email: mpObj.email || '',
@@ -5202,6 +5202,13 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     if (table === 'p2h_siaga') {
         if (typeof hydrateP2hRealtimeEvent === 'function') {
             hydrateP2hRealtimeEvent(cleanOp, record, oldRecord);
+        }
+        return;
+    }
+
+    if (table === 'recycle_bin') {
+        if (typeof hydrateRecycleBinRealtimeEvent === 'function') {
+            hydrateRecycleBinRealtimeEvent(cleanOp, record, oldRecord);
         }
         return;
     }

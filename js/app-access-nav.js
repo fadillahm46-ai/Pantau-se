@@ -3825,6 +3825,9 @@ function applyRoleAccessAndNavigationUi() {
     if (typeof syncAllRosterDateControlsForCurrentUser === 'function') {
         syncAllRosterDateControlsForCurrentUser();
     }
+    if (getNormalizedAccessRole() === 'admin' && typeof syncRecycleBinBadgeCountFromSupabase === 'function') {
+        syncRecycleBinBadgeCountFromSupabase();
+    }
     if (isUserChanged && typeof syncRosterDailyFormatsForUser === 'function') {
         syncRosterDailyFormatsForUser(true);
     }

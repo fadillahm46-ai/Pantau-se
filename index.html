@@ -4608,7 +4608,7 @@
     <!-- ===================================================================== -->
     <!-- 4. MODAL TAMBAH / DETAIL & EDIT DATA MANPOWER (ISI MANUAL & EXCEL)    -->
     <!-- ===================================================================== -->
-    <div id="modal-manpower"
+    <div id="modal-manpower" onclick="if (event.target === this) closeManpowerModal()"
         class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-[470px] max-h-[90vh] flex flex-col overflow-hidden">
@@ -4629,7 +4629,7 @@
             <!-- Tab Switcher 2 Pilihan (Paling Atas Modal): Detail Data vs Edit Data + Tombol Tutup -->
             <div id="mp-detail-tab-switcher"
                 class="hidden px-4 py-2.5 bg-[#F7F4EF] border-b border-[#E5DFD5] items-center justify-between gap-2.5 shrink-0">
-                <div class="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EAE5DC]/90">
+                <div id="mp-detail-tab-grid" class="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EAE5DC]/90">
                     <button type="button" id="btn-mp-tab-detail" onclick="switchManpowerDetailTab('detail')"
                         class="py-1.5 px-3 rounded-lg text-xs font-bold bg-white text-teal-700 shadow-sm transition-all flex items-center justify-center gap-1.5 focus:outline-none">
                         <i class="fa-regular fa-id-card"></i>
@@ -5006,7 +5006,7 @@
     <!-- ===================================================================== -->
     <!-- 4B. MODAL KONFIRMASI HAPUS DATA (REUSABLE UNTUK SEMUA FITUR HAPUS)    -->
     <!-- ===================================================================== -->
-    <div id="modal-confirm-delete"
+    <div id="modal-confirm-delete" onclick="if (event.target === this) closeConfirmDeleteModal()"
         class="fixed inset-0 z-[120] hidden items-center justify-center p-4 bg-gray-900/55 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden">
             <div class="p-5">
@@ -5039,7 +5039,7 @@
     <!-- ===================================================================== -->
     <!-- 4C. MODAL VALIDASI / EDIT STATUS ABSENSI (NC -> SAKIT / IZIN / ALPHA) -->
     <!-- ===================================================================== -->
-    <div id="modal-edit-absensi"
+    <div id="modal-edit-absensi" onclick="if (event.target === this) closeEditAbsensiModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-sm overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -5111,7 +5111,7 @@
     <!-- ===================================================================== -->
     <!-- 4D. MODAL DETAIL ALASAN ATR DI BAWAH 100% (NC, S, I, A)               -->
     <!-- ===================================================================== -->
-    <div id="modal-atr-detail"
+    <div id="modal-atr-detail" onclick="if (event.target === this) closeAtrDetailModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-sm overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -5181,7 +5181,7 @@
     <!-- ===================================================================== -->
     <!-- 4E. MODAL TAMBAH / DETAIL, EDIT & HAPUS DATA KOMISIONING UNIT         -->
     <!-- ===================================================================== -->
-    <div id="modal-komisioning"
+    <div id="modal-komisioning" onclick="if (event.target === this) closeKomisioningModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
@@ -5342,7 +5342,7 @@
     <!-- ===================================================================== -->
     <!-- 4F. MODAL TAMBAH / DETAIL, EDIT & HAPUS SCHEDULE BIG CRANE            -->
     <!-- ===================================================================== -->
-    <div id="modal-crane-schedule"
+    <div id="modal-crane-schedule" onclick="if (event.target === this) closeCraneScheduleModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -5479,7 +5479,7 @@
     <!-- ===================================================================== -->
     <!-- 4G. MODAL TAMBAH / DETAIL, EDIT & HAPUS RENTAL BIB                    -->
     <!-- ===================================================================== -->
-    <div id="modal-rental-bib"
+    <div id="modal-rental-bib" onclick="if (event.target === this) closeRentalModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
@@ -5622,7 +5622,7 @@
     <!-- ===================================================================== -->
     <!-- 4H. MODAL TAMBAH / EDIT INFORMASI & PEMBATASAN CHAT (ADMIN / GL)      -->
     <!-- ===================================================================== -->
-    <div id="modal-informasi"
+    <div id="modal-informasi" onclick="if (event.target === this) closeInformasiModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden">
@@ -6018,7 +6018,7 @@
     <!-- ===================================================================== -->
     <!-- 4I. MODAL TAMBAH / EDIT ITEM MASTER DATA (JABATAN/PERUSAHAAN/UNIT/KODE) -->
     <!-- ===================================================================== -->
-    <div id="modal-master-item"
+    <div id="modal-master-item" onclick="if (event.target === this) closeMasterItemModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
@@ -6300,7 +6300,7 @@
     <!-- ===================================================================== -->
     <!-- 4J. MODAL TAMBAH PERSONIL KE ROSTER SE (DARI MASTER DATA)             -->
     <!-- ===================================================================== -->
-    <div id="modal-roster-add-row"
+    <div id="modal-roster-add-row" onclick="if (event.target === this) closeAddRosterRowModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -6373,7 +6373,7 @@
     <!-- ===================================================================== -->
     <!-- 4K. MODAL UPLOAD ROSTER SE (3 TAHAP: TEMPLATE, FILE+REVIEW, MODE)     -->
     <!-- ===================================================================== -->
-    <div id="modal-roster-upload"
+    <div id="modal-roster-upload" onclick="if (event.target === this) closeRosterUploadModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
@@ -6475,7 +6475,7 @@
     <!-- ===================================================================== -->
     <!-- 4K-2. MODAL VERIFIKASI PASSWORD PIC UNTUK IZIN EDIT ROSTER            -->
     <!-- ===================================================================== -->
-    <div id="modal-roster-pic-password"
+    <div id="modal-roster-pic-password" onclick="if (event.target === this) closeRosterPicPasswordModal()"
         class="fixed inset-0 z-[65] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xs overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -6484,7 +6484,7 @@
                         class="w-7 h-7 rounded-xl bg-teal-50 border border-teal-200 text-teal-600 flex items-center justify-center shrink-0">
                         <i class="fa-solid fa-lock text-xs"></i>
                     </span>
-                    <span>Password PIC</span>
+                    <span>Izin ke PIC Roster</span>
                 </h3>
                 <button type="button" onclick="closeRosterPicPasswordModal()"
                     class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
@@ -6527,7 +6527,7 @@
     <!-- ===================================================================== -->
     <!-- 4K-3. MODAL ATUR PIC PER ROSTER (KHUSUS ADMIN)                        -->
     <!-- ===================================================================== -->
-    <div id="modal-roster-pic-manage"
+    <div id="modal-roster-pic-manage" onclick="if (event.target === this) closeRosterPicManageModal()"
         class="fixed inset-0 z-[65] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
             class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
@@ -6567,7 +6567,7 @@
     <!-- ===================================================================== -->
     <!-- 4L. MODAL TAMBAH / EDIT RIWAYAT PUNISHMENT (ATR & NON-ATR)            -->
     <!-- ===================================================================== -->
-    <div id="modal-punishment-manual"
+    <div id="modal-punishment-manual" onclick="if (event.target === this) closePunishmentModal()"
         class="fixed inset-0 z-[56] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-md overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">

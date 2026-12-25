@@ -50,9 +50,15 @@ function getRecycleSourceMeta(sourceType) {
 
 function getRecycleActorName() {
     try {
+        const actor = typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor() : null;
         const prof = typeof getActiveUserProfile === 'function' ? getActiveUserProfile() : null;
-        if (prof?.nama) return String(prof.nama).trim();
-        if (prof?.label) return String(prof.label).trim();
+        const roleType = String(actor?.type || prof?.type || '').toLowerCase();
+        const nama = String(actor?.nama || prof?.nama || prof?.label || '').trim();
+        const nrp = String(actor?.nrp || prof?.nrp || '').trim();
+        if (roleType === 'gl') return `${nama || 'GL'} (GL${nrp ? ' · ' + nrp : ''})`;
+        if (roleType === 'section') return `${nama || 'Section'} (Section${nrp ? ' · ' + nrp : ''})`;
+        if (roleType === 'admin') return `${nama || 'Admin SE'} (Admin)`;
+        if (nama) return `${nama}${nrp ? ' (' + nrp + ')' : ''}`;
     } catch (_) { /* abaikan */ }
     return 'Admin SE';
 }
@@ -332,12 +338,22 @@ function pushItemsToRecycleBin(sourceType, rawItems, extraMeta = {}) {
     updateRecycleBinSidebarBadge();
 
     if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseUpsert === 'function') {
-        supabaseUpsert('recycle_bin', rows, 'id', { returnData: false, keepalive: true }).catch((err) => {
-            if (!_recycleBinTableMissingWarned) {
-                _recycleBinTableMissingWarned = true;
-                console.warn('Sinkron recycle_bin ke Supabase gagal (jalankan supabase/setup_recycle_bin.sql):', err);
-            }
-        });
+        supabaseUpsert('recycle_bin', rows, 'id', { returnData: false, keepalive: true })
+            .then(() => {
+                if (typeof emitPantauRealtimeBroadcast === 'function') {
+                    if (rows.length <= 15) {
+                        rows.forEach((r) => emitPantauRealtimeBroadcast('recycle_bin', 'UPSERT', r));
+                    } else {
+                        emitPantauRealtimeBroadcast('recycle_bin', 'REFRESH', { count: rows.length });
+                    }
+                }
+            })
+            .catch((err) => {
+                if (!_recycleBinTableMissingWarned) {
+                    _recycleBinTableMissingWarned = true;
+                    console.warn('Sinkron recycle_bin ke Supabase gagal (jalankan supabase/setup_recycle_bin.sql):', err);
+                }
+            });
     }
 
     if (typeof currentSection !== 'undefined' && currentSection === 'recycle') {
@@ -399,10 +415,73 @@ async function deleteRecycleBinRowsCloud(ids) {
             const inExpr = cleanIds.map(id => `"${id.replace(/"/g, '')}"`).join(',');
             await supabaseDelete('recycle_bin', `id=in.(${inExpr})`);
         }
+        if (typeof emitPantauRealtimeBroadcast === 'function') {
+            emitPantauRealtimeBroadcast('recycle_bin', 'REFRESH', { ids: cleanIds });
+        }
     } catch (err) {
         console.warn('Hapus recycle_bin di Supabase gagal:', err);
     }
 }
+
+let _recycleBinBadgeSyncInFlight = false;
+async function syncRecycleBinBadgeCountFromSupabase() {
+    if (typeof getNormalizedAccessRole !== 'function' || getNormalizedAccessRole() !== 'admin') return;
+    if (typeof isSupabaseConfigured !== 'function' || !isSupabaseConfigured() || typeof supabaseSelect !== 'function') return;
+    if (_recycleBinBadgeSyncInFlight) return;
+    _recycleBinBadgeSyncInFlight = true;
+    try {
+        const nowIso = new Date().toISOString();
+        const rows = await supabaseSelect('recycle_bin', `select=id&expires_at=gt.${encodeURIComponent(nowIso)}&limit=${RECYCLE_BIN_MAX_ITEMS}`);
+        if (Array.isArray(rows) && typeof document !== 'undefined') {
+            const badge = document.getElementById('sidebar-recycle-badge');
+            if (badge) {
+                const count = rows.length;
+                badge.textContent = count > 99 ? '99+' : String(count);
+                badge.classList.toggle('hidden', count === 0);
+            }
+        }
+    } catch (_) { /* abaikan bila offline */ }
+    finally { _recycleBinBadgeSyncInFlight = false; }
+}
+window.syncRecycleBinBadgeCountFromSupabase = syncRecycleBinBadgeCountFromSupabase;
+
+function hydrateRecycleBinRealtimeEvent(op, record, oldRecord) {
+    if (typeof getNormalizedAccessRole !== 'function' || getNormalizedAccessRole() !== 'admin') return;
+    ensureRecycleBinLoaded();
+    const cleanOp = String(op || '').toUpperCase();
+    if (cleanOp === 'REFRESH') {
+        pullRecycleBinFromSupabase(true, true);
+        return;
+    }
+    if (cleanOp === 'DELETE') {
+        const delId = String(record?.id || oldRecord?.id || '').trim();
+        if (delId) {
+            recycleBinState = recycleBinState.filter(x => x.id !== delId);
+            saveRecycleBinLocal();
+            updateRecycleBinSidebarBadge();
+            if (typeof currentSection !== 'undefined' && currentSection === 'recycle') renderRecycleBinRowsOnly();
+        } else {
+            pullRecycleBinFromSupabase(true, true);
+        }
+        return;
+    }
+    if (record && record.id) {
+        const normalized = normalizeRecycleDbRow(record);
+        if (!normalized) return;
+        const mapById = new Map();
+        mapById.set(normalized.id, normalized);
+        recycleBinState.forEach(x => { if (x && x.id && !mapById.has(x.id)) mapById.set(x.id, x); });
+        recycleBinState = Array.from(mapById.values())
+            .sort((a, b) => (Date.parse(b.deleted_at) || 0) - (Date.parse(a.deleted_at) || 0))
+            .slice(0, RECYCLE_BIN_MAX_ITEMS);
+        saveRecycleBinLocal();
+        updateRecycleBinSidebarBadge();
+        if (typeof currentSection !== 'undefined' && currentSection === 'recycle') renderRecycleBinRowsOnly();
+    } else {
+        pullRecycleBinFromSupabase(true, true);
+    }
+}
+window.hydrateRecycleBinRealtimeEvent = hydrateRecycleBinRealtimeEvent;
 
 function restoreSingleRecyclePayload(item, opts = {}) {
     const deferSync = Boolean(opts && opts.deferSync);
@@ -896,7 +975,7 @@ window.renderRecycleBinRowsOnly = renderRecycleBinRowsOnly;
 function renderRecycleBinSection() {
     ensureRecycleBinLoaded();
     purgeExpiredRecycleBinItems({ syncCloud: true, rerender: false });
-    pullRecycleBinFromSupabase(true);
+    pullRecycleBinFromSupabase(true, true);
 
     const host = document.getElementById('recycle-bin-host');
     if (!host) return;

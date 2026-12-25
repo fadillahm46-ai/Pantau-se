@@ -10210,12 +10210,20 @@ async function applyPendingRosterExcelUpload() {
         };
 
         if (saveMode === 'replace_all') {
+            const replacedRemovedSnapshots = [];
             // Hapus hanya jadwal pada bulan aktif (ymKey) & hanya untuk baris di sub-menu aktif yang dapat diedit
             rosterState.forEach(r => {
                 if (!matchesRosterSubMenu(r.jabatan, activeRosterSubMenu)) return;
                 if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(r).allowed) return;
                 const wasInMonth = typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true;
                 if (wasInMonth) {
+                    if (!parsedRows.some(item => isSameRosterUploadPerson(r, item))) {
+                        replacedRemovedSnapshots.push({
+                            ...r,
+                            scheduleByMonth: r.scheduleByMonth?.[ymKey] ? { [ymKey]: { ...r.scheduleByMonth[ymKey] } } : {},
+                            unitByMonth: r.unitByMonth?.[ymKey] ? { [ymKey]: { ...r.unitByMonth[ymKey] } } : {}
+                        });
+                    }
                     updated++;
                     touchedSet.add(r);
                 }
@@ -10226,6 +10234,9 @@ async function applyPendingRosterExcelUpload() {
                     delete r.unitByMonth[ymKey];
                 }
             });
+            if (replacedRemovedSnapshots.length > 0 && typeof pushItemsToRecycleBin === 'function') {
+                pushItemsToRecycleBin('roster', replacedRemovedSnapshots, { ymKey });
+            }
 
             parsedRows.forEach(item => {
                 const existing = rosterState.find(r => isSameRosterUploadPerson(r, item));
