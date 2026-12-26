@@ -5137,13 +5137,27 @@ window.renderRosterAutoGenTrainingPreview = renderRosterAutoGenTrainingPreview;
 window.handleRosterTrainingFileChange = handleRosterTrainingFileChange;
 window.confirmClearRosterAutoGenTrainingFile = confirmClearRosterAutoGenTrainingFile;
 
-/* ----- ZOOM KHUSUS TABEL ROSTER ALL ----- */
+/* ----- ZOOM KHUSUS TABEL ROSTER ALL (GPU PREVIEW + INTEGER PIXEL COMMIT) ----- */
 const ROSTER_TABLE_ZOOM_LS_KEY = 'pantau_se_roster_table_zoom_v1';
 const ROSTER_TABLE_ZOOM_MIN = 0.5;
 const ROSTER_TABLE_ZOOM_MAX = 1.6;
 const ROSTER_TABLE_ZOOM_BTN_STEP = 0.1;
 const ROSTER_TABLE_ZOOM_WHEEL_STEP = 0.05;
+const ROSTER_ZOOM_VAR_NAMES = [
+    '--rz-bulk-w', '--rz-no-w', '--rz-nrp-w', '--rz-nama-w', '--rz-jab-w',
+    '--rz-unit-w', '--rz-lok-w', '--rz-off-w', '--rz-day-w',
+    '--rz-row-h', '--rz-head-r1-h', '--rz-head-r2-h',
+    '--rz-pad-x', '--rz-pad-y',
+    '--rz-font-base', '--rz-font-day', '--rz-font-head-day', '--rz-font-badge',
+    '--rz-cb-size', '--rz-left-no', '--rz-left-nrp', '--rz-left-nama'
+];
 let currentRosterTableZoom = 1;
+let committedRosterTableZoom = 1;
+let pendingRosterTableZoom = 1;
+let rosterZoomRafId = 0;
+let rosterZoomCommitTimer = 0;
+let rosterZoomAnchor = { x: null, y: null };
+let rosterZoomHeadObserver = null;
 
 function clampRosterTableZoom(val) {
     const parsed = Number(val);
@@ -5185,14 +5199,118 @@ function persistRosterTableZoom(scale) {
     }
 }
 
-function applyRosterTableZoom(nextScale, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {};
-    const persist = opts.persist !== false;
-    const anchorClientX = typeof opts.anchorClientX === 'number' ? opts.anchorClientX : null;
-    const anchorClientY = typeof opts.anchorClientY === 'number' ? opts.anchorClientY : null;
+function applyRosterTableLayoutVars(tableEl, scale) {
+    if (!tableEl) return;
+    // Pastikan tidak pernah memakai CSS zoom pecahan agar tidak muncul garis putih subpixel
+    tableEl.style.zoom = '';
+    if (Math.abs(scale - 1) < 0.001) {
+        tableEl.dataset.rosterZoomed = '0';
+        ROSTER_ZOOM_VAR_NAMES.forEach((name) => tableEl.style.removeProperty(name));
+        tableEl.style.removeProperty('--roster-thead-r1-h');
+        if (typeof syncRosterStickyHeaderHeight === 'function') {
+            syncRosterStickyHeaderHeight();
+        }
+        return;
+    }
 
-    const scale = clampRosterTableZoom(nextScale);
-    const prevScale = currentRosterTableZoom || 1;
+    const ipx = (base, min = 1) => Math.max(min, Math.round(base * scale));
+    const hasBulk = Boolean(tableEl.querySelector('thead th[data-bulk-col="1"]'));
+    const bulkW = hasBulk ? ipx(36, 22) : 0;
+    const noW = ipx(44, 26);
+    const nrpW = ipx(144, 82);
+    const namaW = ipx(196, 108);
+    const jabW = ipx(130, 74);
+    const unitW = ipx(88, 52);
+    const lokW = ipx(112, 66);
+    const offW = ipx(74, 42);
+    const dayW = ipx(48, 26);
+    const rowH = ipx(28, 16);
+    const headR1H = ipx(26, 16);
+    const headR2H = ipx(20, 13);
+    const padX = ipx(8, 2);
+    const padY = ipx(4, 1);
+    const fontBase = Math.max(6.5, Math.round(10 * scale * 2) / 2);
+    const fontDay = Math.max(6, Math.round(9.5 * scale * 2) / 2);
+    const fontHeadDay = Math.max(6, Math.round(8.5 * scale * 2) / 2);
+    const fontBadge = Math.max(5.5, Math.round(8.5 * scale * 2) / 2);
+    const cbSize = ipx(16, 11);
+
+    const st = tableEl.style;
+    st.setProperty('--rz-bulk-w', `${bulkW}px`);
+    st.setProperty('--rz-no-w', `${noW}px`);
+    st.setProperty('--rz-nrp-w', `${nrpW}px`);
+    st.setProperty('--rz-nama-w', `${namaW}px`);
+    st.setProperty('--rz-jab-w', `${jabW}px`);
+    st.setProperty('--rz-unit-w', `${unitW}px`);
+    st.setProperty('--rz-lok-w', `${lokW}px`);
+    st.setProperty('--rz-off-w', `${offW}px`);
+    st.setProperty('--rz-day-w', `${dayW}px`);
+    st.setProperty('--rz-row-h', `${rowH}px`);
+    st.setProperty('--rz-head-r1-h', `${headR1H}px`);
+    st.setProperty('--rz-head-r2-h', `${headR2H}px`);
+    st.setProperty('--rz-pad-x', `${padX}px`);
+    st.setProperty('--rz-pad-y', `${padY}px`);
+    st.setProperty('--rz-font-base', `${fontBase}px`);
+    st.setProperty('--rz-font-day', `${fontDay}px`);
+    st.setProperty('--rz-font-head-day', `${fontHeadDay}px`);
+    st.setProperty('--rz-font-badge', `${fontBadge}px`);
+    st.setProperty('--rz-cb-size', `${cbSize}px`);
+    st.setProperty('--rz-left-no', `${bulkW}px`);
+    st.setProperty('--rz-left-nrp', `${bulkW + noW}px`);
+    st.setProperty('--rz-left-nama', `${bulkW + noW + nrpW}px`);
+    st.setProperty('--roster-thead-r1-h', `${headR1H}px`);
+    tableEl.dataset.rosterZoomed = '1';
+}
+
+function renderRosterZoomGpuPreview() {
+    rosterZoomRafId = 0;
+    const tableEl = document.getElementById('table-roster');
+    const scrollWrap = document.getElementById('roster-table-scroll-wrap');
+    if (!tableEl) return;
+
+    const baseScale = committedRosterTableZoom || 1;
+    const ratio = pendingRosterTableZoom / baseScale;
+    if (Math.abs(ratio - 1) < 0.0005) {
+        tableEl.style.transform = '';
+        tableEl.style.transformOrigin = '';
+        tableEl.classList.remove('is-roster-zoom-preview');
+        return;
+    }
+
+    let originX = 0;
+    let originY = 0;
+    if (scrollWrap) {
+        originX = scrollWrap.scrollLeft + (scrollWrap.clientWidth / 2);
+        originY = scrollWrap.scrollTop + (scrollWrap.clientHeight / 2);
+        if (rosterZoomAnchor.x !== null && rosterZoomAnchor.y !== null) {
+            const rect = scrollWrap.getBoundingClientRect();
+            if (
+                rosterZoomAnchor.x >= rect.left && rosterZoomAnchor.x <= rect.right &&
+                rosterZoomAnchor.y >= rect.top && rosterZoomAnchor.y <= rect.bottom
+            ) {
+                originX = scrollWrap.scrollLeft + (rosterZoomAnchor.x - rect.left);
+                originY = scrollWrap.scrollTop + (rosterZoomAnchor.y - rect.top);
+            }
+        }
+    }
+
+    tableEl.classList.add('is-roster-zoom-preview');
+    tableEl.style.transformOrigin = `${Math.round(originX)}px ${Math.round(originY)}px`;
+    tableEl.style.transform = `scale(${ratio.toFixed(4)})`;
+}
+
+function commitRosterTableZoom(persist = true) {
+    if (rosterZoomRafId) {
+        cancelAnimationFrame(rosterZoomRafId);
+        rosterZoomRafId = 0;
+    }
+    if (rosterZoomCommitTimer) {
+        clearTimeout(rosterZoomCommitTimer);
+        rosterZoomCommitTimer = 0;
+    }
+
+    const scale = clampRosterTableZoom(pendingRosterTableZoom);
+    const prevScale = committedRosterTableZoom || 1;
     const tableEl = document.getElementById('table-roster');
     const scrollWrap = document.getElementById('roster-table-scroll-wrap');
 
@@ -5205,12 +5323,12 @@ function applyRosterTableZoom(nextScale, options = {}) {
     if (scrollWrap && Math.abs(scale - prevScale) > 0.0001) {
         const rect = scrollWrap.getBoundingClientRect();
         if (
-            anchorClientX !== null && anchorClientY !== null &&
-            anchorClientX >= rect.left && anchorClientX <= rect.right &&
-            anchorClientY >= rect.top && anchorClientY <= rect.bottom
+            rosterZoomAnchor.x !== null && rosterZoomAnchor.y !== null &&
+            rosterZoomAnchor.x >= rect.left && rosterZoomAnchor.x <= rect.right &&
+            rosterZoomAnchor.y >= rect.top && rosterZoomAnchor.y <= rect.bottom
         ) {
-            relX = anchorClientX - rect.left;
-            relY = anchorClientY - rect.top;
+            relX = rosterZoomAnchor.x - rect.left;
+            relY = rosterZoomAnchor.y - rect.top;
         } else {
             relX = scrollWrap.clientWidth / 2;
             relY = scrollWrap.clientHeight / 2;
@@ -5220,10 +5338,16 @@ function applyRosterTableZoom(nextScale, options = {}) {
         hasFocal = true;
     }
 
-    currentRosterTableZoom = scale;
     if (tableEl) {
-        tableEl.style.zoom = Math.abs(scale - 1) < 0.001 ? '' : String(scale);
+        tableEl.style.transform = '';
+        tableEl.style.transformOrigin = '';
+        tableEl.classList.remove('is-roster-zoom-preview');
+        applyRosterTableLayoutVars(tableEl, scale);
     }
+
+    committedRosterTableZoom = scale;
+    pendingRosterTableZoom = scale;
+    currentRosterTableZoom = scale;
 
     if (hasFocal && scrollWrap) {
         scrollWrap.scrollLeft = Math.max(0, Math.round(contentX * scale - relX));
@@ -5232,18 +5356,62 @@ function applyRosterTableZoom(nextScale, options = {}) {
 
     syncRosterTableZoomControlsUI(scale);
     if (persist) persistRosterTableZoom(scale);
-    if (typeof syncRosterStickyHeaderHeight === 'function') {
-        syncRosterStickyHeaderHeight();
-    }
     return scale;
 }
 
+function applyRosterTableZoom(nextScale, options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const persist = opts.persist !== false;
+    const immediate = opts.immediate === true;
+    const delayMs = Number.isFinite(opts.delayMs) ? opts.delayMs : 120;
+
+    if (typeof opts.anchorClientX === 'number' && typeof opts.anchorClientY === 'number') {
+        rosterZoomAnchor = { x: opts.anchorClientX, y: opts.anchorClientY };
+    } else if (!immediate) {
+        rosterZoomAnchor = { x: null, y: null };
+    }
+
+    pendingRosterTableZoom = clampRosterTableZoom(nextScale);
+    currentRosterTableZoom = pendingRosterTableZoom;
+    syncRosterTableZoomControlsUI(pendingRosterTableZoom);
+
+    if (immediate) {
+        return commitRosterTableZoom(persist);
+    }
+
+    if (!rosterZoomRafId) {
+        rosterZoomRafId = requestAnimationFrame(renderRosterZoomGpuPreview);
+    }
+    if (rosterZoomCommitTimer) {
+        clearTimeout(rosterZoomCommitTimer);
+        rosterZoomCommitTimer = 0;
+    }
+    if (delayMs > 0) {
+        rosterZoomCommitTimer = setTimeout(() => {
+            commitRosterTableZoom(persist);
+        }, delayMs);
+    }
+    return pendingRosterTableZoom;
+}
+
 function adjustRosterTableZoom(delta, options = {}) {
-    return applyRosterTableZoom(currentRosterTableZoom + Number(delta || 0), options);
+    return applyRosterTableZoom(pendingRosterTableZoom + Number(delta || 0), options);
 }
 
 function resetRosterTableZoom() {
-    return applyRosterTableZoom(1, { persist: true });
+    rosterZoomAnchor = { x: null, y: null };
+    return applyRosterTableZoom(1, { persist: true, immediate: true });
+}
+
+function bindRosterZoomHeaderObserver() {
+    const headEl = document.getElementById('roster-table-head');
+    if (!headEl || rosterZoomHeadObserver) return;
+    rosterZoomHeadObserver = new MutationObserver(() => {
+        if (Math.abs(committedRosterTableZoom - 1) < 0.001) return;
+        const tableEl = document.getElementById('table-roster');
+        if (tableEl) applyRosterTableLayoutVars(tableEl, committedRosterTableZoom);
+    });
+    rosterZoomHeadObserver.observe(headEl, { childList: true, subtree: true });
 }
 
 function initRosterTableZoomControls() {
@@ -5254,12 +5422,13 @@ function initRosterTableZoomControls() {
     } catch (_) {
         saved = 1;
     }
-    applyRosterTableZoom(saved, { persist: false });
+    applyRosterTableZoom(saved, { persist: false, immediate: true });
+    bindRosterZoomHeaderObserver();
 
     if (window._rosterTableZoomListenersBound) return;
     window._rosterTableZoomListenersBound = true;
 
-    // 1. Ctrl + Mouse Wheel / Trackpad Pinch
+    // 1. Ctrl + Mouse Wheel / Trackpad Pinch (GPU preview instan, 1x commit setelah idle 120ms)
     window.addEventListener('wheel', (e) => {
         if (!(e.ctrlKey || e.metaKey)) return;
         if (!isRosterAllZoomTargetActive()) return;
@@ -5268,6 +5437,7 @@ function initRosterTableZoomControls() {
         const dir = e.deltaY < 0 ? 1 : -1;
         adjustRosterTableZoom(dir * ROSTER_TABLE_ZOOM_WHEEL_STEP, {
             persist: true,
+            delayMs: 120,
             anchorClientX: e.clientX,
             anchorClientY: e.clientY
         });
@@ -5281,17 +5451,17 @@ function initRosterTableZoomControls() {
         const code = e.code;
         if (key === '+' || key === '=' || code === 'NumpadAdd') {
             e.preventDefault();
-            adjustRosterTableZoom(ROSTER_TABLE_ZOOM_BTN_STEP, { persist: true });
+            adjustRosterTableZoom(ROSTER_TABLE_ZOOM_BTN_STEP, { persist: true, delayMs: 120 });
         } else if (key === '-' || key === '_' || code === 'NumpadSubtract') {
             e.preventDefault();
-            adjustRosterTableZoom(-ROSTER_TABLE_ZOOM_BTN_STEP, { persist: true });
+            adjustRosterTableZoom(-ROSTER_TABLE_ZOOM_BTN_STEP, { persist: true, delayMs: 120 });
         } else if (key === '0' || code === 'Numpad0') {
             e.preventDefault();
             resetRosterTableZoom();
         }
     });
 
-    // 3. Pinch 2 jari pada area tabel Roster ALL (mobile/tablet)
+    // 3. Pinch 2 jari pada area tabel Roster ALL (mobile/tablet) — GPU preview mulus, commit saat jari dilepas
     let pinchActive = false;
     let pinchStartDist = 0;
     let pinchStartZoom = 1;
@@ -5314,13 +5484,14 @@ function initRosterTableZoomControls() {
         if (dist <= 10) return;
         pinchActive = true;
         pinchStartDist = dist;
-        pinchStartZoom = currentRosterTableZoom;
+        pinchStartZoom = pendingRosterTableZoom;
     }, { passive: true });
 
     document.addEventListener('touchmove', (e) => {
         if (!pinchActive || !e.touches || e.touches.length !== 2) return;
         if (!isRosterAllZoomTargetActive()) {
             pinchActive = false;
+            commitRosterTableZoom(true);
             return;
         }
         e.preventDefault();
@@ -5333,6 +5504,7 @@ function initRosterTableZoomControls() {
         const midY = (t1.clientY + t2.clientY) / 2;
         applyRosterTableZoom(pinchStartZoom * ratio, {
             persist: false,
+            delayMs: 0,
             anchorClientX: midX,
             anchorClientY: midY
         });
@@ -5342,7 +5514,7 @@ function initRosterTableZoomControls() {
         if (!pinchActive) return;
         pinchActive = false;
         pinchStartDist = 0;
-        persistRosterTableZoom(currentRosterTableZoom);
+        commitRosterTableZoom(true);
     };
     document.addEventListener('touchend', endRosterPinch, { passive: true });
     document.addEventListener('touchcancel', endRosterPinch, { passive: true });
