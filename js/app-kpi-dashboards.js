@@ -4632,18 +4632,18 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
                         </tbody>
                     </table>
                 </div>
-                <div class="px-4 py-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-gray-500 bg-gray-50/50">
-                    <span>Menampilkan <strong>${startIdx + 1}–${Math.min(startIdx + pageRows.length, filtered.length)}</strong> dari <strong>${filtered.length}</strong> dokumen</span>
+                <div class="doc-analisis-pagination-bar shrink-0 px-3 py-1 border-t border-gray-100 flex flex-wrap items-center justify-between gap-1.5 text-[9.5px] leading-none text-gray-500 bg-gray-50/70">
+                    <span>Menampilkan <strong class="text-gray-700 font-mono">${startIdx + 1}-${Math.min(startIdx + pageRows.length, filtered.length)}</strong> dari <strong class="text-gray-700 font-mono">${filtered.length}</strong> dokumen</span>
                     ${totalPages > 1 ? `
-                        <div class="inline-flex items-center gap-1.5">
+                        <div class="inline-flex items-center gap-1">
                             <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage - 1})" ${docAnalisisPage <= 1 ? 'disabled' : ''}
-                                class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
-                                <i class="fa-solid fa-chevron-left text-[9px]"></i>
+                                class="h-[20px] min-w-[20px] px-1.5 py-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
+                                <i class="fa-solid fa-chevron-left text-[8px]"></i>
                             </button>
-                            <span class="px-2 font-mono font-bold text-gray-700">${docAnalisisPage} / ${totalPages}</span>
+                            <span class="px-1.5 font-mono text-[9.5px] font-bold text-gray-700">${docAnalisisPage} / ${totalPages}</span>
                             <button type="button" onclick="setDocAnalisisPage(${docAnalisisPage + 1})" ${docAnalisisPage >= totalPages ? 'disabled' : ''}
-                                class="px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
-                                <i class="fa-solid fa-chevron-right text-[9px]"></i>
+                                class="h-[20px] min-w-[20px] px-1.5 py-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-gray-700">
+                                <i class="fa-solid fa-chevron-right text-[8px]"></i>
                             </button>
                         </div>
                     ` : ''}

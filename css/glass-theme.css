@@ -1115,10 +1115,13 @@ body.theme-glass main #table-roster tbody tr:nth-child(even) {
 body.theme-glass main .table-sticky-footer {
     position: static;
     flex-shrink: 0;
-    background: var(--glass-thead-bg);
-    border-top: 1px solid rgba(24, 24, 27, 0.08);
+    margin: 0;
+    padding: 0;
+    background: var(--glass-row-alt-bg);
+    border-top: 1px solid var(--glass-divider, rgba(24, 24, 27, 0.08));
     border-bottom-left-radius: inherit;
     border-bottom-right-radius: inherit;
+    box-shadow: none;
 }
 
 body.theme-glass main .table-sticky-footer.is-empty {
@@ -1150,13 +1153,11 @@ body.theme-glass main .table-sticky-footer>.table-pagination-bar.hidden+.table-f
         position: sticky;
         bottom: 0;
         z-index: 25;
-        background: var(--glass-thead-bg);
+        background: var(--glass-row-alt-bg);
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
-        border-top: 1px solid rgba(24, 24, 27, 0.09);
-        box-shadow:
-            0 -6px 18px -12px rgba(15, 23, 42, 0.14),
-            inset 0 1px 0 rgba(255, 255, 255, 0.96);
+        border-top: 1px solid var(--glass-divider, rgba(24, 24, 27, 0.08));
+        box-shadow: none;
     }
 }
 
@@ -1165,6 +1166,44 @@ body.theme-glass main .table-pagination-bar {
     border-top-color: var(--glass-divider);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+}
+
+/* Pagination Ramping & Menyatu di Bawah untuk Semua Tabel */
+body.theme-glass main .table-sticky-footer > .table-pagination-bar,
+body.theme-glass main .table-pagination-bar,
+body.theme-glass main .doc-analisis-pagination-bar {
+    padding: 0.25rem 0.75rem !important;
+    min-height: 26px !important;
+    gap: 0.375rem !important;
+    font-size: 9.5px !important;
+    line-height: 1.15 !important;
+    background: var(--glass-row-alt-bg) !important;
+    box-shadow: none !important;
+}
+
+body.theme-glass main .table-sticky-footer > .table-pagination-bar {
+    border-top: 0 !important;
+}
+
+body.theme-glass main .table-pagination-bar button[data-page-target],
+body.theme-glass main .doc-analisis-pagination-bar button {
+    height: 20px !important;
+    min-height: 20px !important;
+    min-width: 20px !important;
+    padding: 0 0.375rem !important;
+    font-size: 9.5px !important;
+    line-height: 1 !important;
+    border-radius: 0.375rem !important;
+}
+
+body.theme-glass main .table-pagination-bar select[data-page-size-select] {
+    height: 20px !important;
+    min-height: 20px !important;
+    padding: 0 0.45rem !important;
+    font-size: 9.5px !important;
+    line-height: 1 !important;
+    border-radius: 0.375rem !important;
+    box-shadow: none !important;
 }
 
 /* Universal Grab-to-Pan Horizontal Scroll pada Semua Tabel Lebar (Zero Full-DOM Recalc) */
@@ -4510,10 +4549,11 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main table tbody tr.\!
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main .table-sticky-footer,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass main .table-pagination-bar {
-    background: rgba(34, 33, 39, 0.86);
-    border-top-color: rgba(255, 255, 255, 0.11);
-    box-shadow: 0 -8px 24px -10px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .table-pagination-bar,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass main .doc-analisis-pagination-bar {
+    background: rgba(28, 28, 34, 0.94) !important;
+    border-top-color: rgba(255, 255, 255, 0.10);
+    box-shadow: none !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster thead#roster-table-head th {
@@ -5344,9 +5384,16 @@ html[data-pantau-theme="soft-pastel"] body.theme-glass #table-roster thead#roste
     background-color: #FBC2E0 !important;
 }
 
-html[data-pantau-theme="soft-pastel"] body.theme-glass main .table-sticky-footer {
-    box-shadow: none;
-    border-top: 1px solid #EAEAEF;
+html[data-pantau-theme="soft-pastel"] body.theme-glass main .table-sticky-footer,
+html[data-pantau-theme="soft-pastel"] body.theme-glass main .table-pagination-bar,
+html[data-pantau-theme="soft-pastel"] body.theme-glass main .doc-analisis-pagination-bar {
+    background: #FAFAFC !important;
+    box-shadow: none !important;
+    border-top-color: #EAEAEF;
+}
+
+html[data-pantau-theme="soft-pastel"] body.theme-glass main .table-sticky-footer > .table-pagination-bar {
+    border-top: 0 !important;
 }
 
 /* Roster Personal Calendar DWS Cells Flat Soft Mint-White */

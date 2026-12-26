@@ -1391,7 +1391,7 @@ function getOrCreatePaginationHost(tableEl) {
     let bar = footerWrap.querySelector(':scope > .table-pagination-bar');
     if (!bar) {
         bar = document.createElement('div');
-        bar.className = 'table-pagination-bar hidden px-4 py-2 bg-[#FAF8F4] border-t border-gray-200 flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 shrink-0';
+        bar.className = 'table-pagination-bar hidden px-3 py-1 bg-[#FAF8F4] border-t border-gray-200 flex-wrap items-center justify-between gap-1.5 text-[9.5px] leading-none text-gray-600 shrink-0';
         footerWrap.insertBefore(bar, footerWrap.firstChild);
     }
     return bar;
@@ -1449,16 +1449,16 @@ function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, o
     const endNum = Math.min(totalItems, safePage * effPageSize);
     const pageList = buildCompactPageList(safePage, totalPages);
 
-    const navBtnBase = 'px-2 py-1 rounded-lg border border-gray-200 bg-white text-[10.5px] font-semibold text-gray-700 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-gray-200 disabled:hover:text-gray-700 transition-colors';
+    const navBtnBase = 'h-[20px] px-1.5 py-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white text-[9.5px] leading-none font-semibold text-gray-700 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-gray-200 disabled:hover:text-gray-700 transition-colors';
 
     const pageButtonsHtml = pageList.map(p => {
         if (p === '...') {
-            return '<span class="px-1 text-gray-400 select-none">…</span>';
+            return '<span class="px-0.5 text-[9.5px] text-gray-400 select-none">…</span>';
         }
         const isAct = p === safePage;
         const cls = isAct
-            ? 'min-w-[26px] px-2 py-1 rounded-lg bg-teal-500 text-white text-[10.5px] font-bold shadow-sm'
-            : 'min-w-[26px] px-2 py-1 rounded-lg border border-gray-200 bg-white text-[10.5px] font-medium text-gray-700 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 transition-colors';
+            ? 'h-[20px] min-w-[20px] px-1.5 py-0 inline-flex items-center justify-center rounded-md bg-teal-500 text-white text-[9.5px] leading-none font-bold'
+            : 'h-[20px] min-w-[20px] px-1.5 py-0 inline-flex items-center justify-center rounded-md border border-gray-200 bg-white text-[9.5px] leading-none font-medium text-gray-700 hover:bg-teal-50 hover:border-teal-300 hover:text-teal-700 transition-colors';
         return `<button type="button" data-page-target="${p}" class="${cls}">${p}</button>`;
     }).join('');
 
@@ -1467,23 +1467,23 @@ function renderSharedPaginationBar(tableEl, totalItems, currentPage, pageSize, o
     const selectedSizeVal = sizeOpts.some(o => o.value === rawSizeStr) ? rawSizeStr : 'all';
 
     const pageSizeSelectHtml = typeof onPageSizeChange === 'function'
-        ? `<select data-page-size-select="1" aria-label="Jumlah baris ditampilkan" class="${totalPages > 1 ? 'ml-1 ' : ''}rounded-lg border border-gray-200 bg-white px-2 py-1 text-[10.5px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">${sizeOpts.map(o => `<option value="${o.value}"${o.value === selectedSizeVal ? ' selected' : ''}>${o.label}</option>`).join('')}</select>`
+        ? `<select data-page-size-select="1" aria-label="Jumlah baris ditampilkan" class="${totalPages > 1 ? 'ml-1 ' : ''}h-[20px] rounded-md border border-gray-200 bg-white px-1.5 py-0 text-[9.5px] leading-none font-medium text-gray-700 focus:outline-none focus:ring-1 focus:ring-teal-500">${sizeOpts.map(o => `<option value="${o.value}"${o.value === selectedSizeVal ? ' selected' : ''}>${o.label}</option>`).join('')}</select>`
         : '';
 
     const navControlsHtml = totalPages > 1
-        ? `<button type="button" data-page-target="1" ${safePage <= 1 ? 'disabled' : ''} title="Halaman Pertama" class="${navBtnBase}"><i class="fa-solid fa-angles-left text-[9px]"></i></button>
+        ? `<button type="button" data-page-target="1" ${safePage <= 1 ? 'disabled' : ''} title="Halaman Pertama" class="${navBtnBase}"><i class="fa-solid fa-angles-left text-[8px]"></i></button>
            <button type="button" data-page-target="${safePage - 1}" ${safePage <= 1 ? 'disabled' : ''} class="${navBtnBase}">Prev</button>
            ${pageButtonsHtml}
            <button type="button" data-page-target="${safePage + 1}" ${safePage >= totalPages ? 'disabled' : ''} class="${navBtnBase}">Next</button>
-           <button type="button" data-page-target="${totalPages}" ${safePage >= totalPages ? 'disabled' : ''} title="Halaman Terakhir" class="${navBtnBase}"><i class="fa-solid fa-angles-right text-[9px]"></i></button>`
+           <button type="button" data-page-target="${totalPages}" ${safePage >= totalPages ? 'disabled' : ''} title="Halaman Terakhir" class="${navBtnBase}"><i class="fa-solid fa-angles-right text-[8px]"></i></button>`
         : '';
 
     host.classList.remove('hidden');
     host.classList.add('flex');
     syncStickyTableFooterVisibility(host.parentElement);
     host.innerHTML = `
-        <div class="text-[10.5px] text-gray-600">
-            Menampilkan <strong class="text-gray-800 font-mono">${startNum.toLocaleString('id-ID')}–${endNum.toLocaleString('id-ID')}</strong> dari <strong class="text-gray-800 font-mono">${totalItems.toLocaleString('id-ID')}</strong> baris
+        <div class="text-[9.5px] leading-tight text-gray-500">
+            Menampilkan <strong class="text-gray-700 font-mono">${startNum.toLocaleString('id-ID')}–${endNum.toLocaleString('id-ID')}</strong> dari <strong class="text-gray-700 font-mono">${totalItems.toLocaleString('id-ID')}</strong> baris
         </div>
         <div class="flex flex-wrap items-center gap-1">
             ${navControlsHtml}
