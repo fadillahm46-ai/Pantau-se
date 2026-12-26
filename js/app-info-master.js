@@ -4670,6 +4670,7 @@ function renderManpowerPengajuanPermitTab() {
                             <th class="py-2.5 px-3 font-semibold">NRP</th>
                             <th class="py-2.5 px-3 font-semibold">Nama Karyawan</th>
                             <th class="py-2.5 px-3 font-semibold">Dokumen</th>
+                            <th class="py-2.5 px-3 font-semibold">Berlaku s/d</th>
                             <th class="py-2.5 px-3 font-semibold">Status Tahap</th>
                             <th class="py-2.5 px-3 font-semibold">Waktu / Timestamp</th>
                             <th class="py-2.5 px-3 font-semibold">Bukti Foto</th>
@@ -4714,12 +4715,34 @@ function renderManpowerPengajuanPermitTableBody() {
         .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
 
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Belum ada data pengajuan Permit BIB / TIA yang cocok.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Belum ada data pengajuan Permit BIB / TIA yang cocok.</td></tr>';
         return;
     }
 
+    const mpByNrp = new Map();
+    const mpByName = new Map();
+    (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState) ? manpowerState : []).forEach(mp => {
+        const nrpKey = String(mp?.nrp || '').trim().toLowerCase();
+        if (nrpKey && nrpKey !== '-') mpByNrp.set(nrpKey, mp);
+        const rawNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp?.nama) : String(mp?.nama || '');
+        const namaKey = rawNama.trim().toLowerCase();
+        if (namaKey && namaKey !== '-') mpByName.set(namaKey, mp);
+    });
+
     tbody.innerHTML = filtered.map(s => {
         const docLabel = s.docKey === 'PERMIT_BIB' ? 'Permit BIB' : (s.docKey === 'PERMIT_TIA' ? 'Permit TIA' : s.docKey);
+        const nrpLookup = String(s.nrp || '').trim().toLowerCase();
+        const rawNamaLookup = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(s.nama) : String(s.nama || '');
+        const mp = mpByNrp.get(nrpLookup) || mpByName.get(rawNamaLookup.trim().toLowerCase()) || null;
+        const expDate = String(mp?.docs?.[s.docKey] || '').trim();
+        let expCellHtml = '<td class="py-2.5 px-3 text-amber-500 text-[9.5px] whitespace-nowrap">Belum diisi</td>';
+        if (expDate) {
+            const ev = typeof evaluateDocumentStatus === 'function'
+                ? evaluateDocumentStatus(s.docKey, expDate)
+                : { dateColor: 'text-gray-700', subColor: 'text-gray-400', subText: '' };
+            const dateDisp = typeof formatDateID === 'function' ? formatDateID(expDate) : expDate;
+            expCellHtml = `<td class="py-2.5 px-3 whitespace-nowrap"><p class="font-mono text-[10.5px] ${ev.dateColor}">${escapeHtml(dateDisp)}</p>${ev.subText ? `<p class="text-[8.5px] mt-0.5 ${ev.subColor}">${escapeHtml(ev.subText)}</p>` : ''}</td>`;
+        }
         const stepNum = Number(s.step) || 1;
         const proofSrc = resolvePermitProofDisplayUrl(s);
         const stepBadge = stepNum >= 3
@@ -4740,6 +4763,7 @@ function renderManpowerPengajuanPermitTableBody() {
                 <td class="py-2.5 px-3 font-mono text-gray-600 whitespace-nowrap">${escapeHtml(s.nrp)}</td>
                 <td class="py-2.5 px-3 font-semibold text-gray-800 whitespace-nowrap">${escapeHtml(s.nama || '-')}</td>
                 <td class="py-2.5 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md bg-gray-100 text-gray-700 font-semibold text-[10px]">${escapeHtml(docLabel)}</span></td>
+                ${expCellHtml}
                 <td class="py-2.5 px-3 whitespace-nowrap">${stepBadge}</td>
                 <td class="py-2.5 px-3 text-gray-600 font-mono text-[10px] whitespace-nowrap">${escapeHtml(s.proofTimestampText || formatTs(s.linkClickedAt))}</td>
                 <td class="py-2.5 px-3 whitespace-nowrap">${proofBtn}</td>
