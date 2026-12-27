@@ -562,12 +562,16 @@ function isBuiltInAdminAccount() {
     return type === 'admin' || uname === 'admin' || nrp === 'ADMIN';
 }
 
+let _rosterPersonalComboRows = [];
+let _rosterPersonalComboActiveIdx = -1;
+
 function resetRosterPersonalForAdminEmpty() {
     _rosterPersonalAdminNeedsSearch = true;
     const searchEl = document.getElementById('roster-personal-search');
     const personSel = document.getElementById('roster-personal-person');
     if (searchEl) searchEl.value = '';
     if (personSel) personSel.value = '';
+    if (typeof syncRosterPersonalComboLabel === 'function') syncRosterPersonalComboLabel();
 }
 
 function markRosterPersonalAdminSelected() {
@@ -575,6 +579,10 @@ function markRosterPersonalAdminSelected() {
 }
 
 function focusRosterPersonalSearchInput() {
+    if (typeof openRosterPersonalDropdown === 'function') {
+        openRosterPersonalDropdown();
+        return;
+    }
     const searchEl = document.getElementById('roster-personal-search');
     if (searchEl) {
         searchEl.focus();
@@ -585,18 +593,21 @@ function focusRosterPersonalSearchInput() {
 function ensureRosterPersonalControlListeners() {
     if (_rosterPersonalListenersBound || typeof document === 'undefined') return;
     const personSel = document.getElementById('roster-personal-person');
-    const searchEl = document.getElementById('roster-personal-search');
-    if (personSel || searchEl) {
+    if (personSel) {
         _rosterPersonalListenersBound = true;
-        personSel?.addEventListener('change', () => {
+        personSel.addEventListener('change', () => {
             _rosterPersonalForceSelf = false;
             _rosterPersonalAdminNeedsSearch = !String(personSel.value || '').trim();
+            if (typeof syncRosterPersonalComboLabel === 'function') syncRosterPersonalComboLabel();
         });
-        searchEl?.addEventListener('input', () => {
-            _rosterPersonalForceSelf = false;
-            if (String(searchEl.value || '').trim()) {
-                _rosterPersonalAdminNeedsSearch = false;
-            }
+    }
+    if (!window._rosterPersonalComboDocBound) {
+        window._rosterPersonalComboDocBound = true;
+        document.addEventListener('click', (e) => {
+            const combo = document.getElementById('roster-personal-combo');
+            const panel = document.getElementById('roster-personal-combo-panel');
+            if (!combo || !panel || panel.classList.contains('hidden')) return;
+            if (!combo.contains(e.target)) closeRosterPersonalDropdown();
         });
     }
 }
@@ -611,8 +622,8 @@ function ensureRosterPersonalSelfButton() {
     if (typeof document === 'undefined') return null;
     let btn = document.getElementById('btn-roster-personal-self');
     if (btn) return btn;
-    const personSel = document.getElementById('roster-personal-person');
-    if (!personSel || !personSel.parentNode) return null;
+    const anchorEl = document.getElementById('roster-personal-combo') || document.getElementById('roster-personal-person');
+    if (!anchorEl || !anchorEl.parentNode) return null;
 
     btn = document.createElement('button');
     btn.id = 'btn-roster-personal-self';
@@ -621,7 +632,7 @@ function ensureRosterPersonalSelfButton() {
     btn.setAttribute('onclick', 'jumpToOwnRosterPersonal()');
     btn.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer';
     btn.innerHTML = '<i class="fa-solid fa-user-check text-[11px]"></i><span>Roster Saya</span>';
-    personSel.insertAdjacentElement('afterend', btn);
+    anchorEl.insertAdjacentElement('afterend', btn);
     return btn;
 }
 
@@ -651,10 +662,7 @@ function jumpToOwnRosterPersonal() {
         return;
     }
     const searchEl = document.getElementById('roster-personal-search');
-    if (searchEl) {
-        searchEl.value = '';
-        searchEl.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    if (searchEl) searchEl.value = '';
     _rosterPersonalForceSelf = true;
     _rosterPersonalAdminNeedsSearch = false;
     populateRosterPersonalSelect(false);
@@ -662,6 +670,8 @@ function jumpToOwnRosterPersonal() {
     if (personSel && Array.from(personSel.options).some(o => Number(o.value) === Number(ownRow.id))) {
         personSel.value = String(ownRow.id);
     }
+    syncRosterPersonalComboLabel();
+    closeRosterPersonalDropdown();
     renderRosterPersonalCalendar();
 }
 window.jumpToOwnRosterPersonal = jumpToOwnRosterPersonal;
@@ -723,13 +733,176 @@ function canViewPersonalRosterIndex(row) {
     return isViewingOwnRosterPersonalRow(row);
 }
 
+function getRosterPersonalComboFilteredRows() {
+    const query = (document.getElementById('roster-personal-search')?.value || '').trim().toLowerCase();
+    if (!query) return _rosterPersonalComboRows;
+    return _rosterPersonalComboRows.filter(r => {
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
+        return `${r.nrp || ''} ${cleanNama} ${r.jabatan || ''} ${r.unit || ''} ${r.lokasi || ''}`.toLowerCase().includes(query);
+    });
+}
+
+function syncRosterPersonalComboLabel() {
+    const labelEl = document.getElementById('roster-personal-combo-label');
+    const sel = document.getElementById('roster-personal-person');
+    if (!labelEl || !sel) return;
+    const selectedOpt = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+    const text = selectedOpt && selectedOpt.value ? String(selectedOpt.textContent || '').trim() : '';
+    labelEl.textContent = text || 'Pilih Manpower...';
+}
+
+function renderRosterPersonalComboList() {
+    const listEl = document.getElementById('roster-personal-combo-list');
+    const clearBtn = document.getElementById('btn-roster-personal-search-clear');
+    const searchEl = document.getElementById('roster-personal-search');
+    const sel = document.getElementById('roster-personal-person');
+    if (!listEl) return;
+
+    const hasQuery = Boolean(String(searchEl?.value || '').trim());
+    if (clearBtn) clearBtn.classList.toggle('hidden', !hasQuery);
+
+    const rows = getRosterPersonalComboFilteredRows();
+    if (!rows.length) {
+        _rosterPersonalComboActiveIdx = -1;
+        listEl.innerHTML = '<div class="px-3 py-5 text-center text-[11px] text-gray-400">Nama / NRP tidak ditemukan.</div>';
+        return;
+    }
+
+    const selectedId = String(sel?.value || '');
+    if (_rosterPersonalComboActiveIdx >= rows.length) _rosterPersonalComboActiveIdx = rows.length - 1;
+    if (_rosterPersonalComboActiveIdx < 0) {
+        const curIdx = rows.findIndex(r => String(r.id) === selectedId);
+        _rosterPersonalComboActiveIdx = curIdx >= 0 ? curIdx : 0;
+    }
+
+    listEl.innerHTML = rows.map((r, idx) => {
+        const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+        const isSelected = String(r.id) === selectedId;
+        const isActive = idx === _rosterPersonalComboActiveIdx;
+        const cls = isSelected
+            ? 'is-selected bg-teal-50 text-teal-800'
+            : (isActive ? 'is-active bg-gray-100 text-gray-900' : 'text-gray-700 hover:bg-gray-50');
+        return `
+            <button type="button" data-combo-idx="${idx}" data-row-id="${Number(r.id)}"
+                onclick="selectRosterPersonalFromCombo(${Number(r.id)})"
+                class="roster-personal-combo-item w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 transition-colors ${cls}">
+                <div class="min-w-0">
+                    <p class="text-[11px] font-bold truncate">${escapeHtml(cleanNama)}</p>
+                    <p class="text-[9.5px] text-gray-500 truncate"><span class="font-mono text-teal-700">${escapeHtml(r.nrp || '-')}</span> · ${escapeHtml(r.jabatan || '-')}</p>
+                </div>
+                ${isSelected ? '<i class="fa-solid fa-check text-[10px] text-teal-600 shrink-0"></i>' : ''}
+            </button>
+        `;
+    }).join('');
+
+    const activeBtn = listEl.querySelector(`button[data-combo-idx="${_rosterPersonalComboActiveIdx}"]`);
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+        activeBtn.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function openRosterPersonalDropdown() {
+    ensureRosterPersonalControlListeners();
+    const panel = document.getElementById('roster-personal-combo-panel');
+    const btn = document.getElementById('roster-personal-combo-btn');
+    const chev = document.getElementById('roster-personal-combo-chevron');
+    const searchEl = document.getElementById('roster-personal-search');
+    if (!panel) return;
+    panel.classList.remove('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    if (chev) chev.classList.add('rotate-180');
+    _rosterPersonalComboActiveIdx = -1;
+    renderRosterPersonalComboList();
+    if (searchEl) {
+        setTimeout(() => {
+            searchEl.focus();
+            searchEl.select();
+        }, 0);
+    }
+}
+
+function closeRosterPersonalDropdown() {
+    const panel = document.getElementById('roster-personal-combo-panel');
+    const btn = document.getElementById('roster-personal-combo-btn');
+    const chev = document.getElementById('roster-personal-combo-chevron');
+    if (!panel) return;
+    panel.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (chev) chev.classList.remove('rotate-180');
+}
+
+function toggleRosterPersonalDropdown() {
+    const panel = document.getElementById('roster-personal-combo-panel');
+    if (!panel) return;
+    if (panel.classList.contains('hidden')) openRosterPersonalDropdown();
+    else closeRosterPersonalDropdown();
+}
+
+function onRosterPersonalComboSearchInput() {
+    _rosterPersonalComboActiveIdx = 0;
+    renderRosterPersonalComboList();
+}
+
+function clearRosterPersonalComboSearch() {
+    const searchEl = document.getElementById('roster-personal-search');
+    if (searchEl) {
+        searchEl.value = '';
+        searchEl.focus();
+    }
+    onRosterPersonalComboSearchInput();
+}
+
+function selectRosterPersonalFromCombo(rowId) {
+    const sel = document.getElementById('roster-personal-person');
+    const searchEl = document.getElementById('roster-personal-search');
+    if (sel) sel.value = String(rowId);
+    _rosterPersonalForceSelf = false;
+    _rosterPersonalAdminNeedsSearch = false;
+    if (searchEl) searchEl.value = '';
+    syncRosterPersonalComboLabel();
+    closeRosterPersonalDropdown();
+    renderRosterPersonalCalendar();
+}
+
+function handleRosterPersonalSearchKeydown(event) {
+    const rows = getRosterPersonalComboFilteredRows();
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (!rows.length) return;
+        _rosterPersonalComboActiveIdx = (_rosterPersonalComboActiveIdx + 1) % rows.length;
+        renderRosterPersonalComboList();
+    } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!rows.length) return;
+        _rosterPersonalComboActiveIdx = (_rosterPersonalComboActiveIdx - 1 + rows.length) % rows.length;
+        renderRosterPersonalComboList();
+    } else if (event.key === 'Enter') {
+        event.preventDefault();
+        if (!rows.length) return;
+        const pick = rows[_rosterPersonalComboActiveIdx >= 0 ? _rosterPersonalComboActiveIdx : 0];
+        if (pick) selectRosterPersonalFromCombo(pick.id);
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRosterPersonalDropdown();
+        document.getElementById('roster-personal-combo-btn')?.focus();
+    }
+}
+
+window.toggleRosterPersonalDropdown = toggleRosterPersonalDropdown;
+window.openRosterPersonalDropdown = openRosterPersonalDropdown;
+window.closeRosterPersonalDropdown = closeRosterPersonalDropdown;
+window.onRosterPersonalComboSearchInput = onRosterPersonalComboSearchInput;
+window.clearRosterPersonalComboSearch = clearRosterPersonalComboSearch;
+window.selectRosterPersonalFromCombo = selectRosterPersonalFromCombo;
+window.handleRosterPersonalSearchKeydown = handleRosterPersonalSearchKeydown;
+window.syncRosterPersonalComboLabel = syncRosterPersonalComboLabel;
+
 function populateRosterPersonalSelect(triggerRender = false) {
     ensureRosterPersonalControlListeners();
     ensureRosterPersonalSelfButton();
     const sel = document.getElementById('roster-personal-person');
     if (!sel) return;
     const teamInfo = (typeof getManpowerTeamInfo === 'function') ? getManpowerTeamInfo() : null;
-    const query = (document.getElementById('roster-personal-search')?.value || '').trim().toLowerCase();
     const monthSel = document.getElementById('roster-personal-month');
     const yearSel = document.getElementById('roster-personal-year');
     if (typeof syncRosterMonthYearControlsForUser === 'function') {
@@ -765,9 +938,9 @@ function populateRosterPersonalSelect(triggerRender = false) {
     const filtered = rosterState.filter(r => {
         if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
         if (teamInfo?.isManpower && !isRosterRowAllowedForTeam(r, teamInfo)) return false;
-        if (!query) return true;
-        return `${r.nrp} ${r.nama} ${r.jabatan} ${r.unit} ${r.lokasi || ''}`.toLowerCase().includes(query);
+        return true;
     });
+    _rosterPersonalComboRows = filtered;
 
     const isDefaultAdmin = isBuiltInAdminAccount();
 
@@ -776,7 +949,7 @@ function populateRosterPersonalSelect(triggerRender = false) {
         sel.value = '';
     } else {
         const placeholderOpt = isDefaultAdmin
-            ? '<option value="">Cari / Pilih Manpower terlebih dahulu</option>'
+            ? '<option value="">Pilih Manpower...</option>'
             : '';
         sel.innerHTML = placeholderOpt + filtered.map(r => {
             const cleanOptNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
@@ -784,11 +957,7 @@ function populateRosterPersonalSelect(triggerRender = false) {
         }).join('');
         const ownInFiltered = ownRow ? filtered.find(r => Number(r.id) === Number(ownRow.id)) : null;
         if (isDefaultAdmin) {
-            if (query) {
-                // Admin mengetik pencarian -> langsung pilih hasil teratas agar kalender langsung tampil
-                sel.value = String(filtered[0].id);
-                _rosterPersonalAdminNeedsSearch = false;
-            } else if (!_rosterPersonalAdminNeedsSearch && prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
+            if (!_rosterPersonalAdminNeedsSearch && prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
                 sel.value = prevVal;
             } else {
                 sel.value = '';
@@ -803,6 +972,12 @@ function populateRosterPersonalSelect(triggerRender = false) {
         } else {
             sel.value = String(filtered[0].id);
         }
+    }
+
+    syncRosterPersonalComboLabel();
+    const panel = document.getElementById('roster-personal-combo-panel');
+    if (panel && !panel.classList.contains('hidden')) {
+        renderRosterPersonalComboList();
     }
 
     if (triggerRender) renderRosterPersonalCalendar();
@@ -1431,6 +1606,7 @@ function renderRosterPersonalCalendar() {
         : (monthRows.find(r => Number(r.id) === rowId) || (isDefaultAdmin ? null : (monthRows[0] || null)));
 
     syncRosterPersonalSelfButton(row);
+    syncRosterPersonalComboLabel();
 
     if (!row) {
         if (isDefaultAdmin && !rowId) {
@@ -1472,6 +1648,7 @@ function renderRosterPersonalCalendar() {
 
     if (personSel && String(personSel.value) !== String(row.id)) {
         personSel.value = String(row.id);
+        syncRosterPersonalComboLabel();
     }
 
     const mp = findManpowerForRosterRow(row);

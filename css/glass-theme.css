@@ -8411,3 +8411,74 @@ html[data-pantau-theme="obsidian-glass"] .ig-carousel-dot.is-active {
 .ig-carousel-dot.is-hidden-dot {
     display: none;
 }
+
+/* =========================================================================
+ * ROSTER PERSONAL: SEARCHABLE COMBOBOX DROPDOWN
+ * ========================================================================= */
+#mob-filter-sheet-body #roster-personal-combo-panel {
+    position: static !important;
+    width: 100% !important;
+    margin-top: 0.375rem;
+    box-shadow: none !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-btn {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #F4F4F5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-btn:hover {
+    background: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-panel {
+    background: #1C1C22 !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-panel > div:first-child {
+    background: rgba(255, 255, 255, 0.04) !important;
+    border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-list .roster-personal-combo-item {
+    color: #E4E4E7;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-list .roster-personal-combo-item:hover,
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-list .roster-personal-combo-item.is-active {
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: #FFFFFF;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-list .roster-personal-combo-item.is-selected {
+    background: rgba(20, 184, 166, 0.22) !important;
+    color: #5EEAD4 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-list .roster-personal-combo-item .text-gray-500 {
+    color: #A1A1AA !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-personal-combo-list .roster-personal-combo-item .text-teal-700 {
+    color: #2DD4BF !important;
+}
+
+html[data-pantau-theme="soft-pastel"] #roster-personal-combo-btn {
+    background: #FFFFFF !important;
+    border-color: #E4E5EC !important;
+    color: #121216 !important;
+    box-shadow: none !important;
+}
+
+html[data-pantau-theme="soft-pastel"] #roster-personal-combo-panel {
+    background: #FFFFFF !important;
+    border-color: #E4E5EC !important;
+    box-shadow: 0 14px 32px -12px rgba(17, 17, 24, 0.14) !important;
+}
+
+html[data-pantau-theme="soft-pastel"] #roster-personal-combo-list .roster-personal-combo-item.is-selected {
+    background: #E5F2EF !important;
+    color: #121216 !important;
+}

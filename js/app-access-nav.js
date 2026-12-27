@@ -2526,7 +2526,7 @@ const MOBILE_FILTER_GROUP_SPECS = [
         key: 'roster-personal-filter',
         title: 'Filter Roster Personal',
         items: [
-            { selector: '#roster-personal-person', label: 'Pilih Personil' },
+            { selector: '#roster-personal-combo', label: 'Pilih Personil' },
             { selector: '#roster-view-personal .inline-flex.items-center.gap-1.bg-gray-50', label: 'Bulan & Tahun', isPeriodBox: true }
         ]
     },
