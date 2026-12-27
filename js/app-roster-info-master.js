@@ -1061,11 +1061,14 @@ function getActiveScopeRosterRows() {
     const effectiveSubMenu = (teamInfo?.isManpower && Array.isArray(teamInfo.allowedRosterSubTabs) && !teamInfo.allowedRosterSubTabs.includes(activeRosterSubMenu))
         ? teamInfo.defaultRosterSubTab
         : activeRosterSubMenu;
-    return rosterState.filter(r => {
+    const filtered = rosterState.filter(r => {
         if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return false;
         if (!matchesRosterSubMenu(r.jabatan, effectiveSubMenu)) return false;
         return true;
     });
+    return typeof sortRosterRowsForMonth === 'function'
+        ? sortRosterRowsForMonth(filtered, ymKey)
+        : filtered;
 }
 
 function getFilteredRosterRows() {
@@ -1856,70 +1859,8 @@ function toggleRosterSort(column) {
 let rosterTablePage = 1;
 let rosterTablePageSize = (typeof TABLE_PAGE_SIZE !== 'undefined') ? TABLE_PAGE_SIZE : 50;
 let rosterTableLastSig = '';
-const PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY = 'pantau_se_roster_custom_order_v1';
 let _rosterCustomOrderBootApplied = false;
 let _rosterRowReorderDrag = null;
-
-function getRosterRowOrderKey(row) {
-    const nrp = String(row?.nrp || '').trim().toUpperCase();
-    if (nrp && nrp !== '-') return nrp;
-    return row?.id !== undefined && row?.id !== null ? `ID:${row.id}` : '';
-}
-
-function readRosterCustomOrderLocal() {
-    try {
-        const raw = localStorage.getItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed.map(x => String(x || '').trim()).filter(Boolean) : [];
-    } catch (_) {
-        return [];
-    }
-}
-
-function saveRosterCustomOrderLocal(list = rosterState) {
-    if (!Array.isArray(list)) return;
-    const seen = new Set();
-    const keys = [];
-    list.forEach((row) => {
-        const k = getRosterRowOrderKey(row);
-        if (k && !seen.has(k)) {
-            seen.add(k);
-            keys.push(k);
-        }
-    });
-    try {
-        localStorage.setItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY, JSON.stringify(keys));
-    } catch (_) { /* ignore quota */ }
-}
-
-function applySavedRosterCustomOrder(list) {
-    if (!Array.isArray(list) || list.length <= 1) return list;
-    const saved = readRosterCustomOrderLocal();
-    if (!saved.length) return list;
-    const rankMap = new Map();
-    saved.forEach((k, idx) => {
-        if (!rankMap.has(k)) rankMap.set(k, idx);
-    });
-    let matched = false;
-    for (let i = 0; i < list.length; i++) {
-        if (rankMap.has(getRosterRowOrderKey(list[i]))) {
-            matched = true;
-            break;
-        }
-    }
-    if (!matched) return list;
-
-    const indexed = list.map((row, origIdx) => {
-        const key = getRosterRowOrderKey(row);
-        const rank = rankMap.has(key) ? rankMap.get(key) : (1000000 + origIdx);
-        return { row, rank, origIdx };
-    });
-    indexed.sort((a, b) => (a.rank - b.rank) || (a.origIdx - b.origIdx));
-    for (let i = 0; i < indexed.length; i++) {
-        list[i] = indexed[i].row;
-    }
-    return list;
-}
 
 function syncRosterTbodyRowMetaAfterReorder() {
     const tbody = document.getElementById('roster-table-body');
@@ -1983,6 +1924,10 @@ function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr
         }
     }
 
+    if (!hadActiveSort && typeof syncRosterStateToMonthOrder === 'function') {
+        syncRosterStateToMonthOrder(getRosterActiveMonthYear().ymKey);
+    }
+
     const fromIdx = rosterState.findIndex(r => Number(r.id) === Number(sourceId));
     if (fromIdx < 0) return false;
     const [moved] = rosterState.splice(fromIdx, 1);
@@ -1994,7 +1939,11 @@ function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr
     const insertAt = dropPos === 'after' ? targetIdx + 1 : targetIdx;
     rosterState.splice(insertAt, 0, moved);
 
-    saveRosterCustomOrderLocal(rosterState);
+    if (typeof persistRosterMonthOrderForActiveMonth === 'function') {
+        persistRosterMonthOrderForActiveMonth();
+    } else if (typeof saveRosterCustomOrderLocal === 'function') {
+        saveRosterCustomOrderLocal(rosterState);
+    }
     if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
 
     const tbody = document.getElementById('roster-table-body');
@@ -2251,7 +2200,10 @@ function findRosterAutoGenSourceMonth(targetYear, targetMonthIdx, subMenuKey) {
             return true;
         });
         if (sourceRows.length > 0) {
-            return { prevYear, prevMonthIdx, prevYmKey, sourceRows };
+            const orderedSourceRows = typeof sortRosterRowsForMonth === 'function'
+                ? sortRosterRowsForMonth(sourceRows, prevYmKey)
+                : sourceRows;
+            return { prevYear, prevMonthIdx, prevYmKey, sourceRows: orderedSourceRows };
         }
     }
     return null;
@@ -3923,6 +3875,12 @@ async function confirmExecuteRosterAutoGen() {
             }
             if (row.unitByMonth && typeof row.unitByMonth === 'object' && row.unitByMonth[ymKey]) {
                 delete row.unitByMonth[ymKey];
+            }
+            const prevRowOrder = typeof getRosterRowMonthOrder === 'function'
+                ? getRosterRowMonthOrder(row, sourceInfo.prevYmKey)
+                : null;
+            if (prevRowOrder !== null && typeof setRosterRowMonthOrder === 'function') {
+                setRosterRowMonthOrder(row, ymKey, prevRowOrder);
             }
             const anchorMeta = resolveRowCycleAnchorUtcMs(
                 row,
@@ -10281,6 +10239,13 @@ async function applyPendingRosterExcelUpload() {
         let skipped = 0;
         let nextId = rosterState.reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
         const touchedSet = new Set();
+        const uploadedOrderedRows = [];
+        const uploadedOrderedSet = new Set();
+        const pushUploadedOrder = (rowRef) => {
+            if (!rowRef || uploadedOrderedSet.has(rowRef)) return;
+            uploadedOrderedSet.add(rowRef);
+            uploadedOrderedRows.push(rowRef);
+        };
         let removedNrps = [];
 
         const isSameRosterUploadPerson = (r, item) => {
@@ -10334,6 +10299,7 @@ async function applyPendingRosterExcelUpload() {
                     if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                     existing.scheduleByMonth[ymKey] = item.monthSched;
                     touchedSet.add(existing);
+                    pushUploadedOrder(existing);
                 } else {
                     const newRow = {
                         id: nextId++,
@@ -10347,6 +10313,7 @@ async function applyPendingRosterExcelUpload() {
                     };
                     rosterState.push(newRow);
                     touchedSet.add(newRow);
+                    pushUploadedOrder(newRow);
                 }
                 added++;
             });
@@ -10387,6 +10354,7 @@ async function applyPendingRosterExcelUpload() {
                         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                         existing.scheduleByMonth[ymKey] = item.monthSched;
                         touchedSet.add(existing);
+                        pushUploadedOrder(existing);
                         if (existsInThisMonth) updated++;
                         else added++;
                     }
@@ -10403,9 +10371,14 @@ async function applyPendingRosterExcelUpload() {
                     };
                     rosterState.push(newRow);
                     touchedSet.add(newRow);
+                    pushUploadedOrder(newRow);
                     added++;
                 }
             });
+        }
+
+        if (typeof applyUploadedRosterExcelLayout === 'function') {
+            applyUploadedRosterExcelLayout(uploadedOrderedRows, ymKey, activeRosterSubMenu, saveMode, touchedSet);
         }
 
         if (removedNrps.length > 0 && typeof deleteRosterRowsFromSupabase === 'function') {

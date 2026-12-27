@@ -87,51 +87,34 @@ let opsStateInitialized = false;
 function initOperasionalSeState() {
     if (opsStateInitialized) return;
     opsStateInitialized = true;
-    // Jangan timpa state di memori jika Supabase sudah lebih dulu memuat data
-    if (!Array.isArray(opsLtWtState) || opsLtWtState.length === 0) {
-        try {
-            const rawLt = localStorage.getItem(OPS_LTWT_STORAGE_KEY);
-            const parsedLt = rawLt ? JSON.parse(rawLt) : null;
-            const rawArr = Array.isArray(parsedLt)
-                ? parsedLt.filter(r => !String(r?.id || '').startsWith('seed-'))
-                : [];
-            opsLtWtState = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(rawArr) : rawArr;
-            if (Array.isArray(parsedLt) && opsLtWtState.length !== parsedLt.length) {
-                localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState));
-            }
-        } catch (_) {
-            opsLtWtState = [];
-        }
-    }
-    if (!Array.isArray(opsLiftingState) || opsLiftingState.length === 0) {
-        try {
-            const rawLift = localStorage.getItem(OPS_LIFTING_STORAGE_KEY);
-            const parsedLift = rawLift ? JSON.parse(rawLift) : null;
-            opsLiftingState = Array.isArray(parsedLift)
-                ? parsedLift.filter(r => !String(r?.id || '').startsWith('seed-'))
-                : [];
-            if (Array.isArray(parsedLift) && opsLiftingState.length !== parsedLift.length) {
-                localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState));
-            }
-        } catch (_) {
-            opsLiftingState = [];
-        }
-    }
+    try {
+        localStorage.removeItem(OPS_LTWT_STORAGE_KEY);
+        localStorage.removeItem(OPS_LIFTING_STORAGE_KEY);
+    } catch (_) { /* ignore */ }
     window.opsLtWtState = opsLtWtState;
     window.opsLiftingState = opsLiftingState;
+    if (typeof hydrateOpsCacheFromIdb === 'function') {
+        hydrateOpsCacheFromIdb().catch(() => { });
+    }
 }
 
-function persistOpsLtWtState() {
+function persistOpsLtWtState(rawCountOverride = null) {
     window.opsLtWtState = opsLtWtState;
     if (typeof window !== 'undefined') window._pantauDataRev = (Number(window._pantauDataRev) || 1) + 1;
-    try { localStorage.setItem(OPS_LTWT_STORAGE_KEY, JSON.stringify(opsLtWtState)); } catch (_) { }
+    try { localStorage.removeItem(OPS_LTWT_STORAGE_KEY); } catch (_) { }
+    return typeof persistOpsCacheToIdb === 'function'
+        ? persistOpsCacheToIdb('ltwt', opsLtWtState, rawCountOverride)
+        : Promise.resolve(false);
 }
 
-function persistOpsLiftingState() {
+function persistOpsLiftingState(rawCountOverride = null) {
     window.opsLiftingState = opsLiftingState;
     if (typeof window !== 'undefined') window._pantauDataRev = (Number(window._pantauDataRev) || 1) + 1;
-    try { localStorage.setItem(OPS_LIFTING_STORAGE_KEY, JSON.stringify(opsLiftingState)); } catch (_) { }
+    try { localStorage.removeItem(OPS_LIFTING_STORAGE_KEY); } catch (_) { }
     if (typeof renderRentalBibTable === 'function') renderRentalBibTable();
+    return typeof persistOpsCacheToIdb === 'function'
+        ? persistOpsCacheToIdb('lifting', opsLiftingState, rawCountOverride)
+        : Promise.resolve(false);
 }
 
 function normalizeOpsHeaderKey(str) {

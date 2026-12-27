@@ -219,6 +219,24 @@ async function supabaseSelect(table, query = 'select=*') {
     return res.json();
 }
 
+async function supabaseSelectExactCount(table) {
+    if (!isSupabaseConfigured() || !table) return null;
+    try {
+        const cfg = getPantauSeConfig();
+        const url = `${cfg.SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}?select=id&limit=1`;
+        const res = await fetch(url, {
+            method: 'GET',
+            headers: buildSupabaseHeaders({ Prefer: 'count=exact' })
+        });
+        if (!res.ok) return null;
+        const rangeHeader = String(res.headers.get('content-range') || '').trim();
+        const m = rangeHeader.match(/\/(\d+)$/);
+        return m ? parseInt(m[1], 10) : null;
+    } catch (_) {
+        return null;
+    }
+}
+
 /**
  * Default: Prefer `return=minimal` agar Supabase tidak mengirim balik payload penuh (hemat egress 50-90%).
  * Isi `{ returnData: true }` HANYA bila pemanggil membutuhkan `id` baru dari database.
@@ -2439,12 +2457,14 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
 
         reportUploadProgress(5, `Menyimpan LT/WT (0/${payload.length} data)...`);
         const idByDedup = new Map();
+        const savedMeta = [];
         for (let i = 0; i < payload.length; i += 200) {
             const batch = payload.slice(i, i + 200);
-            const saved = await supabaseUpsert('operasional_lt_wt', batch, 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
+            const saved = await supabaseUpsert('operasional_lt_wt', batch, 'dedup_key', { returnData: true, returnCols: 'id,dedup_key,updated_at' });
             if (Array.isArray(saved)) {
                 saved.forEach((s) => {
                     if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
+                    if (s) savedMeta.push(s);
                 });
             }
             const doneCount = Math.min(payload.length, i + batch.length);
@@ -2459,10 +2479,25 @@ async function pushOpsLtWtRowsToSupabase(rows = null, { replaceAll = false } = {
                     item.dedupKey = k;
                 }
             });
-            if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
+        }
+        const idbOk = typeof persistOpsLtWtState === 'function'
+            ? await persistOpsLtWtState(replaceAll ? payload.length : null)
+            : false;
+        if (!idbOk) {
+            delete _pantauWatermarks['operasional_lt_wt'];
+            saveSyncWatermarks();
+        } else if (replaceAll) {
+            advanceWatermarkFromRows('operasional_lt_wt', savedMeta);
+        } else {
+            if (_pantauSyncedGroups.has('operasional') && savedMeta.length > 0) {
+                advanceWatermarkFromRows('operasional_lt_wt', savedMeta);
+            }
+            const exactCnt = await supabaseSelectExactCount('operasional_lt_wt');
+            if (exactCnt !== null && typeof persistOpsLtWtState === 'function') {
+                await persistOpsLtWtState(exactCnt);
+            }
         }
         _pantauSyncedGroups.add('operasional');
-        updateTableWatermark('operasional_lt_wt', new Date().toISOString());
         emitPantauRealtimeBroadcast('operasional_lt_wt', 'REFRESH', { count: payload.length });
         schedulePersistLocalCache();
         return true;
@@ -2497,6 +2532,7 @@ async function deleteOpsLtWtFromSupabase(removedRows = []) {
             const inExpr = dedupKeys.slice(i, i + 40).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
             await supabaseDelete('operasional_lt_wt', `dedup_key=in.(${encodeURIComponent(inExpr)})`);
         }
+        _pantauOpsRawCounts.operasional_lt_wt = null;
         emitPantauRealtimeBroadcast('operasional_lt_wt', 'REFRESH', { count: numIds.length + dedupKeys.length });
         schedulePersistLocalCache();
         return true;
@@ -2584,12 +2620,14 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
 
         reportUploadProgress(5, `Menyimpan Lifting (0/${payload.length} data)...`);
         const idByDedup = new Map();
+        const savedMeta = [];
         for (let i = 0; i < payload.length; i += 200) {
             const batch = payload.slice(i, i + 200);
-            const saved = await supabaseUpsert('operasional_lifting', batch, 'dedup_key', { returnData: true, returnCols: 'id,dedup_key' });
+            const saved = await supabaseUpsert('operasional_lifting', batch, 'dedup_key', { returnData: true, returnCols: 'id,dedup_key,updated_at' });
             if (Array.isArray(saved)) {
                 saved.forEach((s) => {
                     if (s && s.dedup_key && s.id) idByDedup.set(String(s.dedup_key), Number(s.id));
+                    if (s) savedMeta.push(s);
                 });
             }
             const doneCount = Math.min(payload.length, i + batch.length);
@@ -2604,10 +2642,25 @@ async function pushOpsLiftingRowsToSupabase(rows = null, { replaceAll = false } 
                     item.dedupKey = k;
                 }
             });
-            if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState();
+        }
+        const idbOk = typeof persistOpsLiftingState === 'function'
+            ? await persistOpsLiftingState(replaceAll ? payload.length : null)
+            : false;
+        if (!idbOk) {
+            delete _pantauWatermarks['operasional_lifting'];
+            saveSyncWatermarks();
+        } else if (replaceAll) {
+            advanceWatermarkFromRows('operasional_lifting', savedMeta);
+        } else {
+            if (_pantauSyncedGroups.has('operasional') && savedMeta.length > 0) {
+                advanceWatermarkFromRows('operasional_lifting', savedMeta);
+            }
+            const exactCnt = await supabaseSelectExactCount('operasional_lifting');
+            if (exactCnt !== null && typeof persistOpsLiftingState === 'function') {
+                await persistOpsLiftingState(exactCnt);
+            }
         }
         _pantauSyncedGroups.add('operasional');
-        updateTableWatermark('operasional_lifting', new Date().toISOString());
         emitPantauRealtimeBroadcast('operasional_lifting', 'REFRESH', { count: payload.length });
         schedulePersistLocalCache();
         return true;
@@ -2642,6 +2695,7 @@ async function deleteOpsLiftingFromSupabase(removedRows = []) {
             const inExpr = dedupKeys.slice(i, i + 40).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
             await supabaseDelete('operasional_lifting', `dedup_key=in.(${encodeURIComponent(inExpr)})`);
         }
+        _pantauOpsRawCounts.operasional_lifting = null;
         emitPantauRealtimeBroadcast('operasional_lifting', 'REFRESH', { count: numIds.length + dedupKeys.length });
         schedulePersistLocalCache();
         return true;
@@ -3228,7 +3282,12 @@ function readBerandaCacheFromStorage() {
 const PANTAU_IDB_CACHE_NAME = 'pantau_se_cache_db';
 const PANTAU_IDB_CACHE_STORE = 'snapshots';
 const PANTAU_IDB_CACHE_KEY = 'main_snapshot_v1';
+const PANTAU_IDB_OPS_LTWT_KEY = 'ops_ltwt_v2';
+const PANTAU_IDB_OPS_LIFTING_KEY = 'ops_lifting_v2';
 let _pantauIdbHydratedOnce = false;
+let _pantauIdbHydratePromise = null;
+let _pantauOpsIdbHydratedOnce = false;
+let _pantauOpsRawCounts = { operasional_lt_wt: null, operasional_lifting: null };
 
 function openPantauCacheIdb() {
     return new Promise((resolve) => {
@@ -3389,18 +3448,89 @@ function applySnapshotToClientState(snap, { allowOverwriteCore = true } = {}) {
     return hydratedAny || lazyHydrated;
 }
 
-async function hydrateLazyCacheFromIdb() {
-    if (_pantauIdbHydratedOnce) return false;
-    _pantauIdbHydratedOnce = true;
-    const snap = await readPantauCacheIdb(PANTAU_IDB_CACHE_KEY);
-    if (!snap) return false;
-    const applied = applySnapshotToClientState(snap, { allowOverwriteCore: false });
-    if (applied) {
-        if (typeof syncMasterDropdownOptions === 'function') syncMasterDropdownOptions();
-        refreshViewsForGroup('beranda');
-        refreshViewsForGroup('core');
+async function persistOpsCacheToIdb(kind, rows, rawCountOverride = null) {
+    const isLt = kind === 'ltwt';
+    const idbKey = isLt ? PANTAU_IDB_OPS_LTWT_KEY : PANTAU_IDB_OPS_LIFTING_KEY;
+    const table = isLt ? 'operasional_lt_wt' : 'operasional_lifting';
+    const legacyKey = isLt ? 'pantau_se_ops_ltwt_v1' : 'pantau_se_ops_lifting_v1';
+    try { localStorage.removeItem(legacyKey); } catch (_) { /* ignore */ }
+    const safeRows = Array.isArray(rows) ? rows : [];
+    if (rawCountOverride !== null && rawCountOverride !== undefined && Number.isFinite(Number(rawCountOverride))) {
+        _pantauOpsRawCounts[table] = Math.max(0, Math.round(Number(rawCountOverride)));
+    } else if (safeRows.length === 0) {
+        _pantauOpsRawCounts[table] = 0;
     }
-    return applied;
+    const ok = await writePantauCacheIdb(idbKey, {
+        version: 2,
+        savedAt: Date.now(),
+        count: safeRows.length,
+        rawCount: _pantauOpsRawCounts[table],
+        rows: safeRows
+    });
+    if (!ok) {
+        delete _pantauWatermarks[table];
+        saveSyncWatermarks();
+    }
+    return ok;
+}
+
+async function hydrateOpsCacheFromIdb() {
+    if (_pantauOpsIdbHydratedOnce) return false;
+    _pantauOpsIdbHydratedOnce = true;
+    try {
+        localStorage.removeItem('pantau_se_ops_ltwt_v1');
+        localStorage.removeItem('pantau_se_ops_lifting_v1');
+    } catch (_) { /* ignore */ }
+    const [ltRec, lfRec] = await Promise.all([
+        readPantauCacheIdb(PANTAU_IDB_OPS_LTWT_KEY),
+        readPantauCacheIdb(PANTAU_IDB_OPS_LIFTING_KEY)
+    ]);
+    let hydrated = false;
+    if (ltRec && ltRec.version === 2 && Array.isArray(ltRec.rows) && ltRec.rows.length > 0 &&
+        typeof opsLtWtState !== 'undefined' && (!Array.isArray(opsLtWtState) || opsLtWtState.length === 0)) {
+        opsLtWtState = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(ltRec.rows) : ltRec.rows;
+        window.opsLtWtState = opsLtWtState;
+        _pantauOpsRawCounts.operasional_lt_wt = Number.isFinite(Number(ltRec.rawCount)) ? Number(ltRec.rawCount) : ltRec.rows.length;
+        if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
+        hydrated = true;
+    }
+    if (lfRec && lfRec.version === 2 && Array.isArray(lfRec.rows) && lfRec.rows.length > 0 &&
+        typeof opsLiftingState !== 'undefined' && (!Array.isArray(opsLiftingState) || opsLiftingState.length === 0)) {
+        opsLiftingState = lfRec.rows;
+        window.opsLiftingState = opsLiftingState;
+        _pantauOpsRawCounts.operasional_lifting = Number.isFinite(Number(lfRec.rawCount)) ? Number(lfRec.rawCount) : lfRec.rows.length;
+        if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
+        hydrated = true;
+    }
+    if (hydrated) {
+        refreshViewsForGroup('operasional');
+    }
+    return hydrated;
+}
+window.persistOpsCacheToIdb = persistOpsCacheToIdb;
+window.hydrateOpsCacheFromIdb = hydrateOpsCacheFromIdb;
+
+function hydrateLazyCacheFromIdb() {
+    if (_pantauIdbHydratePromise) return _pantauIdbHydratePromise;
+    _pantauIdbHydratedOnce = true;
+    _pantauIdbHydratePromise = (async () => {
+        const [snap, opsApplied] = await Promise.all([
+            readPantauCacheIdb(PANTAU_IDB_CACHE_KEY),
+            hydrateOpsCacheFromIdb()
+        ]);
+        let applied = Boolean(opsApplied);
+        if (snap) {
+            const snapApplied = applySnapshotToClientState(snap, { allowOverwriteCore: false });
+            if (snapApplied) {
+                applied = true;
+                if (typeof syncMasterDropdownOptions === 'function') syncMasterDropdownOptions();
+                refreshViewsForGroup('beranda');
+                refreshViewsForGroup('core');
+            }
+        }
+        return applied;
+    })();
+    return _pantauIdbHydratePromise;
 }
 
 function persistLocalCacheNow() {
@@ -3533,8 +3663,8 @@ const TABLE_SELECT_QUERIES = {
     rental_bib: 'select=id,tanggal,no_unit,shift,hm_awal,hm_akhir,total_hm,hm_charge,rental_rate,total,job,operator,pic_dept,updated_at&order=tanggal.desc,id.desc&limit=500',
     big_crane_timeframe: 'select=id,no_unit,user_dept,pekerjaan,lokasi,status,month_idx,year,planning,aktual,updated_at&order=id.asc&limit=400',
     // Lazy Group: Operasional
-    operasional_lt_wt: 'select=id,dedup_key,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=10000',
-    operasional_lifting: 'select=id,dedup_key,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=10000'
+    operasional_lt_wt: 'select=id,dedup_key,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=50000',
+    operasional_lifting: 'select=id,dedup_key,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=50000'
 };
 
 function getActiveRoleTypeForSync() {
@@ -3875,7 +4005,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 opsLtWtState = typeof dedupOpsLtWtRows === 'function' ? dedupOpsLtWtRows(mergedLtWt) : mergedLtWt;
                 window.opsLtWtState = opsLtWtState;
                 if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
-                if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState();
+                if (typeof persistOpsLtWtState === 'function') persistOpsLtWtState(isDelta ? null : rows.length);
             }
             return true;
         case 'operasional_lifting':
@@ -3899,7 +4029,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 opsLiftingState = isDelta ? mergeArrayByKey(opsLiftingState, mapped, x => x.id, true) : mapped;
                 window.opsLiftingState = opsLiftingState;
                 if (typeof opsStateInitialized !== 'undefined') opsStateInitialized = true;
-                if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState();
+                if (typeof persistOpsLiftingState === 'function') persistOpsLiftingState(isDelta ? null : rows.length);
             }
             return true;
         default:
@@ -4179,6 +4309,9 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
         if ((group === 'operasional' || group === 'utilitas') && typeof initOperasionalSeState === 'function') {
             initOperasionalSeState();
         }
+        if ((group === 'operasional' || group === 'utilitas') && typeof hydrateLazyCacheFromIdb === 'function') {
+            await hydrateLazyCacheFromIdb();
+        }
         if (group === 'core' && typeof ensureDocLinksAndPermitLoaded === 'function') {
             ensureDocLinksAndPermitLoaded();
         }
@@ -4217,11 +4350,23 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             return _pantauSyncedGroups.has(group);
         };
 
+        const forceFullOpsTables = {};
+        if (group === 'operasional' && deltaOnly) {
+            await Promise.all(tables.map(async (tbl) => {
+                if (!hasLocalDataForTable(tbl) || !_pantauWatermarks[tbl]) return;
+                const remoteCnt = await supabaseSelectExactCount(tbl);
+                const localRawCnt = _pantauOpsRawCounts[tbl];
+                if (remoteCnt !== null && (localRawCnt === null || remoteCnt !== localRawCnt)) {
+                    forceFullOpsTables[tbl] = true;
+                }
+            }));
+        }
+
         const jobs = tables.map((tbl) => {
             const isMaster = tbl.startsWith('master_');
             // True Delta Sync: selama snapshot lokal & watermark sudah ada (dan belum melewati 12 jam rekonsiliasi penuh),
             // hanya tarik baris yang berubah (updated_at > watermark) -> hemat Egress & Log Ingestion 80%+.
-            const forceFullTable = !deltaOnly || (isMaster ? forceMaster : needPeriodicFullCore);
+            const forceFullTable = !deltaOnly || Boolean(forceFullOpsTables[tbl]) || (isMaster ? forceMaster : needPeriodicFullCore);
             const useDelta = Boolean(!forceFullTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
             const isManpowerNonAdmin = tbl === 'manpower' && getActiveRoleTypeForSync() !== 'admin';
             const baseQuery = isManpowerNonAdmin
@@ -5512,9 +5657,15 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const delId = `${prefix}${record?.id || oldRecord?.id}`;
             if (table === 'operasional_lt_wt' && typeof opsLtWtState !== 'undefined') {
                 opsLtWtState = opsLtWtState.filter(r => r.id !== delId);
+                if (typeof persistOpsLtWtState === 'function') {
+                    persistOpsLtWtState(_pantauOpsRawCounts.operasional_lt_wt !== null ? Math.max(0, _pantauOpsRawCounts.operasional_lt_wt - 1) : null);
+                }
                 schedulePersistLocalCache();
             } else if (table === 'operasional_lifting' && typeof opsLiftingState !== 'undefined') {
                 opsLiftingState = opsLiftingState.filter(r => r.id !== delId);
+                if (typeof persistOpsLiftingState === 'function') {
+                    persistOpsLiftingState(_pantauOpsRawCounts.operasional_lifting !== null ? Math.max(0, _pantauOpsRawCounts.operasional_lifting - 1) : null);
+                }
                 schedulePersistLocalCache();
             }
             scheduleRealtimeViewRefresh('operasional');
