@@ -108,7 +108,8 @@ function sanitizeMediaLinksMap(rawMap) {
         const entry = rawMap[docKey];
         if (!entry || typeof entry !== 'object') return;
         const rawPhotos = Array.isArray(entry.photos) ? entry.photos : [];
-        const cleanPhotos = rawPhotos.map(sanitizeSingle).filter(Boolean).slice(0, 3);
+        const maxPhotos = docKey === 'FOTO_UNIT' ? 6 : 3;
+        const cleanPhotos = rawPhotos.map(sanitizeSingle).filter(Boolean).slice(0, maxPhotos);
         const primary = cleanPhotos[0] || sanitizeSingle(entry);
         if (!primary) return;
         clean[docKey] = {

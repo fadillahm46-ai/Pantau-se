@@ -4905,6 +4905,7 @@
                             </div>
                         </div>
                     </div>
+
                 </div>
 
                 <!-- Modal Footer -->
@@ -5204,6 +5205,7 @@
                             <p class="text-[8px] text-gray-500">Alpha</p>
                         </div>
                     </div>
+
                 </div>
 
                 <div id="atr-detail-summary-box"
@@ -5227,7 +5229,7 @@
     <div id="modal-komisioning" onclick="if (event.target === this) closeKomisioningModal()"
         class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
         <div
-            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
                 <div class="min-w-0">
                     <h3 id="modal-komisioning-title" class="text-sm font-bold text-gray-800 truncate">Tambah Unit
@@ -5300,6 +5302,9 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Foto Unit (Max 6) & Foto Dokumen Komisioning (BIB, TIA, TMA) -->
+                    <div id="kom-photos-section" class="pt-3 border-t border-gray-100 space-y-3"></div>
                 </div>
 
                 <div
@@ -5639,6 +5644,7 @@
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                     </div>
+
                 </div>
 
                 <div
@@ -6165,6 +6171,7 @@
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                     </div>
+
                 </div>
 
                 <!-- Fields: Kode Roster -->
@@ -6554,10 +6561,6 @@
                         </button>
                     </div>
                 </div>
-                <div class="pt-1 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeRosterPicPasswordModal()"
-                </div>
-                <div
                     class="px-5 py-3 border-t border-gray-100 bg-gray-50/70 flex items-center justify-end gap-2 shrink-0">
                     <button type="button" onclick="closeRosterPicManageModal()"
                         class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Batal</button>
@@ -7407,17 +7410,17 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js"></script>
-    <script src="js/app-manpower-performa.js"></script>
+    <script src="js/app-core.js?v=414"></script>
+    <script src="js/app-manpower-performa.js?v=414"></script>
     <script src="js/app-atr-punishment.js"></script>
     <script src="js/app-roster-info-master.js"></script>
     <script src="js/app-info-master.js?v=412"></script>
     <script src="js/app-roster-views.js?v=413"></script>
     <script src="js/app-operasional-se.js?v=410"></script>
-    <script src="js/app-kpi-dashboards.js?v=410"></script>
+    <script src="js/app-kpi-dashboards.js?v=416"></script>
     <script src="js/app-table-bulk-select.js"></script>
     <script src="js/app-recycle-bin.js"></script>
-    <script src="js/app-cloud-sync.js"></script>
+    <script src="js/app-cloud-sync.js?v=414"></script>
     <script src="js/app-access-nav.js?v=413"></script>
     <script src="js/app-auth.js"></script>
     <script>

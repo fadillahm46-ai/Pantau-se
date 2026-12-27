@@ -4743,7 +4743,7 @@ function formatWaHref(kontak) {
     return `https://wa.me/${digits}`;
 }
 
-function getDocMediaPhotosList(mediaObj) {
+function getDocMediaPhotosList(mediaObj, maxItems = 3) {
     if (!mediaObj || typeof mediaObj !== 'object') return [];
     const pickValid = (item) => {
         if (!item || typeof item !== 'object') return null;
@@ -4751,8 +4751,9 @@ function getDocMediaPhotosList(mediaObj) {
         if (!src) return null;
         return item;
     };
+    const limit = Math.max(1, Number(maxItems) || 3);
     if (Array.isArray(mediaObj.photos) && mediaObj.photos.length > 0) {
-        return mediaObj.photos.map(pickValid).filter(Boolean).slice(0, 3);
+        return mediaObj.photos.map(pickValid).filter(Boolean).slice(0, limit);
     }
     const single = pickValid(mediaObj);
     return single ? [single] : [];
@@ -5495,6 +5496,795 @@ async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
         clearUploadProgress();
     }
 }
+
+/* =====================================================================
+ * FOTO UNIT (MAKS 6) & FOTO DOKUMEN KOMISIONING (BIB, TIA, TMA)
+ * ===================================================================== */
+const KOMISIONING_MEDIA_CONFIG = {
+    FOTO_UNIT: { label: 'Foto Unit', maxPhotos: 6, allowPdf: false },
+    KOMISIONING_BIB: { label: 'Komisioning BIB', maxPhotos: 3, allowPdf: true },
+    KOMISIONING_TIA: { label: 'Komisioning TIA', maxPhotos: 3, allowPdf: true },
+    KOMISIONING_TMA: { label: 'Komisioning TMA', maxPhotos: 3, allowPdf: true }
+};
+let activeKomisioningDetailDocKey = null;
+let _komDocReviewState = null;
+
+function resetKomisioningPhotoAccordionState() {
+    activeKomisioningDetailDocKey = null;
+}
+window.resetKomisioningPhotoAccordionState = resetKomisioningPhotoAccordionState;
+
+function getKomisioningMediaConfig(mediaKey) {
+    return KOMISIONING_MEDIA_CONFIG[mediaKey] || { label: String(mediaKey || 'Dokumen Unit'), maxPhotos: 3, allowPdf: true };
+}
+
+function getKomisioningMediaLabel(mediaKey) {
+    return getKomisioningMediaConfig(mediaKey).label;
+}
+window.getKomisioningMediaLabel = getKomisioningMediaLabel;
+
+function isKomisioningPhotoReadOnly() {
+    if (typeof isSrjManpowerEditor === 'function' && isSrjManpowerEditor()) return true;
+    const actor = typeof getCurrentRosterActor === 'function' ? getCurrentRosterActor() : null;
+    return Boolean(actor && actor.type === 'karyawan');
+}
+
+function getKomisioningMediaPhotos(unit, mediaKey) {
+    const cfg = getKomisioningMediaConfig(mediaKey);
+    return getDocMediaPhotosList(unit?.media_links?.[mediaKey], cfg.maxPhotos);
+}
+
+function isValidKomisioningMediaFile(file, mediaKey) {
+    if (!file) return false;
+    const cfg = getKomisioningMediaConfig(mediaKey);
+    const isImg = /^image\//i.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
+    if (!cfg.allowPdf) return isImg;
+    const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+    return isImg || isPdf;
+}
+
+function buildKomisioningUploadBannerHtml(unitId, mediaKey) {
+    const uploadKey = `${Number(unitId)}::${mediaKey}`;
+    const prog = (window.__komDocUploadProgressMap && window.__komDocUploadProgressMap[uploadKey]) || null;
+    if (!prog || !prog.active) return '';
+    const pct = Math.max(5, Math.min(100, Number(prog.percent || 15)));
+    return `
+        <div class="rounded-xl border border-teal-300/70 bg-teal-50/75 px-3 py-2 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-teal-800">
+                <span class="inline-flex items-center gap-2 min-w-0">
+                    <i class="fa-solid fa-spinner fa-spin text-teal-600 shrink-0"></i>
+                    <span class="truncate">${escapeHtml(prog.label || 'Proses upload...')}</span>
+                </span>
+                <span class="font-mono text-[10px] font-bold shrink-0">${pct}%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-teal-200/70 overflow-hidden">
+                <div class="h-full rounded-full bg-teal-600 transition-all duration-300" style="width:${pct}%;"></div>
+            </div>
+        </div>
+    `;
+}
+
+function renderKomisioningPhotoSection(unit) {
+    const container = document.getElementById('kom-photos-section');
+    if (!container) return;
+
+    if (!unit) {
+        container.innerHTML = `
+            <div class="rounded-xl border border-dashed border-gray-200 bg-gray-50/70 px-3.5 py-3 flex items-start gap-2.5">
+                <i class="fa-regular fa-images text-teal-600 mt-0.5 text-sm shrink-0"></i>
+                <div class="text-[11px] text-gray-500 leading-relaxed">
+                    <p class="font-semibold text-gray-700">Foto Unit &amp; Dokumen Komisioning</p>
+                    <p>Simpan data unit terlebih dahulu untuk mengunggah <strong>Foto Unit (maks. 6 foto)</strong> dan foto <strong>Komisioning BIB, TIA, &amp; TMA</strong>.</p>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    const readOnly = isKomisioningPhotoReadOnly();
+    const unitPhotos = getKomisioningMediaPhotos(unit, 'FOTO_UNIT');
+    const unitUploadKey = `${Number(unit.id)}::FOTO_UNIT`;
+    const isUnitUploading = Boolean(window.__komDocUploadProgressMap?.[unitUploadKey]?.active);
+
+    const unitGalleryHtml = unitPhotos.length > 0
+        ? `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            ${unitPhotos.map((ph, idx) => {
+                const imgSrc = ph.viewUrl || ph.driveUrl || ph._localPreviewUrl || '';
+                const dlTarget = ph.driveUrl || imgSrc;
+                const fileId = ph.fileId || '';
+                const fileName = ph.fileName || `Foto_Unit_${unit.no_unit}_${idx + 1}.jpg`;
+                return `
+                    <div class="relative group rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
+                        <img src="${escapeHtml(imgSrc)}" alt="Foto Unit ${escapeHtml(unit.no_unit)} ${idx + 1}"
+                            referrerpolicy="no-referrer"
+                            onclick="if(typeof openPermitProofLightbox==='function') openPermitProofLightbox('${escapeJsString(imgSrc)}', '${escapeJsString(`Foto Unit ${unit.no_unit} (${idx + 1}/${unitPhotos.length})`)}')"
+                            class="w-full h-24 sm:h-28 object-cover cursor-zoom-in">
+                        <div class="absolute top-1.5 right-1.5 flex items-center gap-1">
+                            <button type="button"
+                                onclick="downloadManpowerDocPhoto(event, '${escapeJsString(dlTarget)}', '${escapeJsString(fileId)}', '${escapeJsString(fileName)}')"
+                                title="Download foto"
+                                class="w-6 h-6 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/25 inline-flex items-center justify-center shadow-xs cursor-pointer transition-colors">
+                                <i class="fa-solid fa-download text-[10px]"></i>
+                            </button>
+                            ${readOnly ? '' : `
+                            <button type="button"
+                                onclick="confirmDeleteKomisioningSinglePhoto(${Number(unit.id)}, 'FOTO_UNIT', ${idx})"
+                                title="Hapus foto ini"
+                                class="w-6 h-6 rounded-lg bg-red-600/85 hover:bg-red-700 text-white border border-white/25 inline-flex items-center justify-center shadow-xs cursor-pointer transition-colors">
+                                <i class="fa-solid fa-trash-can text-[9.5px]"></i>
+                            </button>`}
+                        </div>
+                        <span class="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/55 text-white font-mono text-[8.5px] font-bold">${idx + 1}/${KOMISIONING_MEDIA_CONFIG.FOTO_UNIT.maxPhotos}</span>
+                    </div>
+                `;
+            }).join('')}
+        </div>`
+        : `
+            <div class="py-4 px-3 rounded-xl border border-dashed border-gray-200 bg-white text-center">
+                <i class="fa-regular fa-images text-lg text-gray-300 mb-1"></i>
+                <p class="text-[11px] text-gray-400">Belum ada foto unit ${escapeHtml(unit.no_unit)}. Maksimal 6 foto.</p>
+            </div>
+        `;
+
+    const docKeys = ['KOMISIONING_BIB', 'KOMISIONING_TIA', 'KOMISIONING_TMA'];
+    const docRowsHtml = docKeys.map(docKey => {
+        const cfg = getKomisioningMediaConfig(docKey);
+        const photos = getKomisioningMediaPhotos(unit, docKey);
+        const hasAny = photos.length > 0;
+        const isOpen = activeKomisioningDetailDocKey === docKey;
+        const dateStr = String(unit[docKey] || '').trim();
+        const hasDate = Boolean(dateStr && dateStr !== '-');
+        const ev = (hasDate && typeof evaluateDocumentStatus === 'function')
+            ? evaluateDocumentStatus(docKey, dateStr)
+            : null;
+        const dateDisplay = hasDate && typeof formatDateID === 'function' ? formatDateID(dateStr) : (hasDate ? dateStr : 'Belum diisi');
+        const docUploadKey = `${Number(unit.id)}::${docKey}`;
+        const isDocUploading = Boolean(window.__komDocUploadProgressMap?.[docUploadKey]?.active);
+        const gridColsCls = photos.length === 1
+            ? 'grid-cols-1'
+            : (photos.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3');
+
+        const galleryHtml = hasAny
+            ? `<div class="grid ${gridColsCls} gap-2">
+                ${photos.map((ph, idx) => {
+                    const imgSrc = ph.viewUrl || ph.driveUrl || ph._localPreviewUrl || '';
+                    const dlTarget = ph.driveUrl || imgSrc;
+                    const fileId = ph.fileId || '';
+                    const fileName = ph.fileName || `${docKey}_${unit.no_unit}_${idx + 1}.jpg`;
+                    const isPdf = Boolean(imgSrc && (
+                        /pdf/i.test(String(ph.mimeType || ''))
+                        || /\.pdf$/i.test(fileName)
+                        || /^data:application\/pdf/i.test(imgSrc)
+                    ));
+                    if (isPdf) {
+                        return `
+                            <div class="py-2.5 px-3 rounded-xl border border-gray-200 bg-white flex items-center justify-between gap-2 col-span-full">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <div class="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                                        <i class="fa-solid fa-file-pdf text-sm"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-[11px] font-bold text-gray-800 truncate">${escapeHtml(fileName)}</p>
+                                        <p class="text-[9.5px] text-gray-500">Dokumen PDF tersimpan</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button type="button"
+                                        onclick="downloadManpowerDocPhoto(event, '${escapeJsString(dlTarget)}', '${escapeJsString(fileId)}', '${escapeJsString(fileName)}')"
+                                        title="Download dokumen"
+                                        class="w-7 h-7 rounded-lg bg-white border border-gray-200 hover:border-teal-300 text-teal-700 inline-flex items-center justify-center cursor-pointer transition-colors">
+                                        <i class="fa-solid fa-download text-[11px]"></i>
+                                    </button>
+                                    ${readOnly ? '' : `
+                                    <button type="button"
+                                        onclick="confirmDeleteKomisioningSinglePhoto(${Number(unit.id)}, '${docKey}', ${idx})"
+                                        title="Hapus dokumen ini"
+                                        class="w-7 h-7 rounded-lg bg-red-50 border border-red-200 hover:bg-red-600 text-red-600 hover:text-white inline-flex items-center justify-center cursor-pointer transition-colors">
+                                        <i class="fa-solid fa-trash-can text-[10.5px]"></i>
+                                    </button>`}
+                                </div>
+                            </div>
+                        `;
+                    }
+                    const heightCls = photos.length === 1 ? 'max-h-48' : 'h-28 sm:h-32';
+                    return `
+                        <div class="relative group rounded-xl overflow-hidden border border-gray-200 bg-white">
+                            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(cfg.label)} ${idx + 1}"
+                                referrerpolicy="no-referrer"
+                                onclick="if(typeof openPermitProofLightbox==='function') openPermitProofLightbox('${escapeJsString(imgSrc)}', '${escapeJsString(`${cfg.label} · ${unit.no_unit}${photos.length > 1 ? ` (${idx + 1}/${photos.length})` : ''}`)}')"
+                                class="w-full ${heightCls} object-contain bg-white cursor-zoom-in">
+                            <div class="absolute top-1.5 right-1.5 flex items-center gap-1">
+                                <button type="button"
+                                    onclick="downloadManpowerDocPhoto(event, '${escapeJsString(dlTarget)}', '${escapeJsString(fileId)}', '${escapeJsString(fileName)}')"
+                                    title="Download foto"
+                                    class="w-6 h-6 rounded-lg bg-black/65 hover:bg-black/85 text-white border border-white/25 inline-flex items-center justify-center shadow-xs cursor-pointer transition-colors">
+                                    <i class="fa-solid fa-download text-[10px]"></i>
+                                </button>
+                                ${readOnly ? '' : `
+                                <button type="button"
+                                    onclick="confirmDeleteKomisioningSinglePhoto(${Number(unit.id)}, '${docKey}', ${idx})"
+                                    title="Hapus foto ini"
+                                    class="w-6 h-6 rounded-lg bg-red-600/85 hover:bg-red-700 text-white border border-white/25 inline-flex items-center justify-center shadow-xs cursor-pointer transition-colors">
+                                    <i class="fa-solid fa-trash-can text-[9.5px]"></i>
+                                </button>`}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>`
+            : `
+                <div class="py-3.5 px-3 rounded-xl border border-dashed border-gray-200 bg-white text-center">
+                    <i class="fa-regular fa-image text-base text-gray-300 mb-0.5"></i>
+                    <p class="text-[10.5px] text-gray-400">Foto dokumen ${escapeHtml(cfg.label)} belum diunggah.</p>
+                </div>
+            `;
+
+        const eyeBtnCls = isOpen
+            ? 'bg-teal-600 border-teal-600 text-white'
+            : (hasAny ? 'bg-teal-100 border-teal-300 text-teal-800 hover:bg-teal-200' : 'bg-teal-50 hover:bg-teal-100 border-teal-200/90 text-teal-700');
+
+        return `
+            <div data-kom-detail-doc-row="${docKey}" class="rounded-xl border border-gray-100 bg-white px-3 py-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-xs font-bold text-gray-800">${escapeHtml(cfg.label)}</span>
+                            ${hasAny ? `<span class="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-700 text-[9px] font-bold font-mono">${photos.length}/${cfg.maxPhotos}</span>` : ''}
+                        </div>
+                        <p class="text-[10px] mt-0.5 ${ev ? ev.dateColor : 'text-gray-400'} font-mono">
+                            ${escapeHtml(dateDisplay)}${ev?.subText ? ` <span class="${ev.subColor} font-sans font-semibold">· ${escapeHtml(ev.subText)}</span>` : ''}
+                        </p>
+                    </div>
+                    <button type="button" data-kom-detail-eye="${docKey}"
+                        onclick="toggleKomisioningDocAccordion(${Number(unit.id)}, '${docKey}')"
+                        title="Lihat / Upload foto ${escapeHtml(cfg.label)}"
+                        class="w-8 h-8 rounded-lg ${eyeBtnCls} border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer">
+                        <i class="fa-regular fa-eye text-xs"></i>
+                    </button>
+                </div>
+                <div data-kom-detail-accordion="${docKey}" class="doc-photo-accordion-shell ${isOpen ? 'is-open' : ''}">
+                    <div class="doc-photo-accordion-inner">
+                        <div class="pt-2.5 mt-2 border-t border-gray-100 space-y-2">
+                            <div class="rounded-xl border border-teal-200/80 bg-gray-50/70 p-2.5 space-y-2">
+                                ${buildKomisioningUploadBannerHtml(unit.id, docKey)}
+                                ${galleryHtml}
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    ${readOnly ? '<span class="text-[10px] text-gray-500 font-medium">Mode lihat saja</span>' : `
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <button type="button" ${isDocUploading ? 'disabled' : ''}
+                                            onclick="triggerKomisioningPhotoUpload(event, ${Number(unit.id)}, '${docKey}', 'replace')"
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-65 disabled:cursor-wait text-white text-[10.5px] font-semibold cursor-pointer transition-colors">
+                                            <i class="fa-solid ${isDocUploading ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}"></i>
+                                            <span>${isDocUploading ? 'Proses upload...' : (hasAny ? 'Ganti Foto Dokumen' : 'Upload Foto Dokumen')}</span>
+                                        </button>
+                                        <span class="hidden lg:inline text-[9.5px] text-gray-400">atau <kbd class="px-1 py-0.5 rounded bg-gray-100 border border-gray-200 font-mono text-[9px] text-gray-600">Ctrl+V</kbd></span>
+                                        <input id="kom-photo-input-${docKey}" type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden"
+                                            onchange="handleKomisioningPhotoFileSelect(event, ${Number(unit.id)}, '${docKey}', 'replace')">
+                                    </div>`}
+                                    <span class="text-[9.5px] text-gray-400 font-medium">${hasAny ? `${photos.length}/${cfg.maxPhotos} file` : `Maks. ${cfg.maxPhotos} file`}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    container.innerHTML = `
+        <div class="space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <h4 class="text-xs font-bold text-gray-800">Foto Unit</h4>
+                    <span class="px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 font-mono text-[9.5px] font-bold">${unitPhotos.length}/${KOMISIONING_MEDIA_CONFIG.FOTO_UNIT.maxPhotos}</span>
+                </div>
+                ${readOnly ? '' : `
+                <div class="flex flex-wrap items-center gap-1.5">
+                    ${unitPhotos.length < KOMISIONING_MEDIA_CONFIG.FOTO_UNIT.maxPhotos ? `
+                    <button type="button" ${isUnitUploading ? 'disabled' : ''}
+                        onclick="triggerKomisioningPhotoUpload(event, ${Number(unit.id)}, 'FOTO_UNIT', 'append')"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-65 disabled:cursor-wait text-white text-[10.5px] font-semibold cursor-pointer transition-colors">
+                        <i class="fa-solid ${isUnitUploading ? 'fa-spinner fa-spin' : 'fa-plus'} text-[9.5px]"></i>
+                        <span>${unitPhotos.length > 0 ? 'Tambah Foto' : 'Upload Foto'}</span>
+                    </button>` : ''}
+                    ${unitPhotos.length > 0 ? `
+                    <button type="button" ${isUnitUploading ? 'disabled' : ''}
+                        onclick="triggerKomisioningPhotoUpload(event, ${Number(unit.id)}, 'FOTO_UNIT', 'replace')"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-65 text-gray-700 text-[10.5px] font-semibold cursor-pointer transition-colors">
+                        <i class="fa-solid fa-arrows-rotate text-[9px] text-teal-600"></i>
+                        <span>Ganti Semua</span>
+                    </button>` : ''}
+                    <span class="hidden lg:inline text-[9.5px] text-gray-400"><kbd class="px-1 py-0.5 rounded bg-gray-100 border border-gray-200 font-mono text-[9px] text-gray-600">Ctrl+V</kbd></span>
+                    <input id="kom-photo-input-FOTO_UNIT" type="file" accept="image/*" multiple class="hidden"
+                        onchange="handleKomisioningPhotoFileSelect(event, ${Number(unit.id)}, 'FOTO_UNIT', '${unitPhotos.length > 0 ? 'append' : 'replace'}')">
+                </div>`}
+            </div>
+            ${buildKomisioningUploadBannerHtml(unit.id, 'FOTO_UNIT')}
+            ${unitGalleryHtml}
+        </div>
+
+        <div class="pt-3 border-t border-gray-100 space-y-2">
+            <h4 class="text-xs font-bold text-gray-800">Foto Dokumen Komisioning (BIB, TIA, &amp; TMA)</h4>
+            <div class="space-y-1.5">
+                ${docRowsHtml}
+            </div>
+        </div>
+    `;
+}
+window.renderKomisioningPhotoSection = renderKomisioningPhotoSection;
+
+function toggleKomisioningDocAccordion(unitId, mediaKey) {
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    if (!unit) return;
+    activeKomisioningDetailDocKey = activeKomisioningDetailDocKey === mediaKey ? null : mediaKey;
+    const container = document.getElementById('kom-photos-section');
+    if (!container) return;
+    const accordions = container.querySelectorAll('[data-kom-detail-accordion]');
+    if (!accordions.length) {
+        renderKomisioningPhotoSection(unit);
+        return;
+    }
+    accordions.forEach(acc => {
+        const k = acc.getAttribute('data-kom-detail-accordion');
+        acc.classList.toggle('is-open', Boolean(activeKomisioningDetailDocKey && k === activeKomisioningDetailDocKey));
+    });
+    container.querySelectorAll('[data-kom-detail-eye]').forEach(btn => {
+        const k = btn.getAttribute('data-kom-detail-eye');
+        const hasPhoto = getKomisioningMediaPhotos(unit, k).length > 0;
+        const isActive = Boolean(activeKomisioningDetailDocKey && k === activeKomisioningDetailDocKey);
+        btn.className = `w-8 h-8 rounded-lg ${isActive ? 'bg-teal-600 border-teal-600 text-white' : (hasPhoto ? 'bg-teal-100 border-teal-300 text-teal-800 hover:bg-teal-200' : 'bg-teal-50 hover:bg-teal-100 border-teal-200/90 text-teal-700')} border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer`;
+    });
+}
+window.toggleKomisioningDocAccordion = toggleKomisioningDocAccordion;
+
+function openKomisioningDocSourceSheet(unitId, mediaKey, mode = 'replace') {
+    const sheet = document.getElementById('modal-mp-doc-source');
+    if (!sheet) return false;
+    const cfg = getKomisioningMediaConfig(mediaKey);
+    const labelEl = document.getElementById('mp-doc-source-label');
+    if (labelEl) labelEl.textContent = cfg.label;
+
+    const bindInput = (id, allowMultiple = false) => {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        inp.multiple = Boolean(allowMultiple);
+        inp.value = '';
+        inp.onchange = (ev) => {
+            closeManpowerDocSourceSheet();
+            handleKomisioningPhotoFileSelect(ev, unitId, mediaKey, mode);
+        };
+    };
+    bindInput('mp-doc-mobile-camera-input', false);
+    bindInput('mp-doc-mobile-doc-input', true);
+
+    sheet.classList.remove('hidden');
+    sheet.classList.add('flex');
+    return true;
+}
+window.openKomisioningDocSourceSheet = openKomisioningDocSourceSheet;
+
+function triggerKomisioningPhotoUpload(event, unitId, mediaKey, mode = 'replace') {
+    if (event) event.preventDefault();
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    if (!unit) return;
+    if (isKomisioningPhotoReadOnly()) {
+        showToast('Akun Anda hanya memiliki akses lihat saja untuk foto komisioning.', 'warning');
+        return;
+    }
+    const existingCount = getKomisioningMediaPhotos(unit, mediaKey).length;
+    if (isMobileUploadDevice() && openKomisioningDocSourceSheet(unitId, mediaKey, mode)) {
+        return;
+    }
+    if (mode === 'replace' && existingCount > 0) {
+        openKomisioningDocReviewModal(unitId, mediaKey, [], 'replace');
+        return;
+    }
+    const inputEl = document.getElementById(`kom-photo-input-${mediaKey}`);
+    if (inputEl) {
+        inputEl.value = '';
+        inputEl.click();
+    }
+}
+window.triggerKomisioningPhotoUpload = triggerKomisioningPhotoUpload;
+
+function closeKomisioningDocReviewModal() {
+    const el = document.getElementById('modal-kom-doc-review');
+    if (el) {
+        if (el._escHandler) document.removeEventListener('keydown', el._escHandler);
+        el.remove();
+    }
+    _komDocReviewState = null;
+}
+window.closeKomisioningDocReviewModal = closeKomisioningDocReviewModal;
+
+function renderKomisioningDocReviewModal() {
+    if (!_komDocReviewState) return;
+    const { unitId, mediaKey, docLabel, maxPhotos, allowPdf, mode, prevList, stagedItems } = _komDocReviewState;
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    const hasPrev = prevList.length > 0;
+    const isAppend = mode === 'append';
+    const maxCanStage = isAppend ? Math.max(0, maxPhotos - prevList.length) : maxPhotos;
+    const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
+    const cardBg = isDark ? 'linear-gradient(155deg, rgba(34, 34, 38, 0.98) 0%, rgba(22, 22, 26, 0.99) 100%)' : '#FFFFFF';
+    const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0';
+    const titleColor = isDark ? '#F5F5F7' : '#0F172A';
+    const subColor = isDark ? '#A1A1AA' : '#64748B';
+    const boxBg = isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC';
+    const acceptAttr = allowPdf ? 'image/*,application/pdf,.pdf' : 'image/*';
+
+    let overlay = document.getElementById('modal-kom-doc-review');
+    if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.id = 'modal-kom-doc-review';
+        overlay.style.cssText = `position:fixed;inset:0;z-index:96;display:flex;align-items:center;justify-content:center;padding:16px;background:${isDark ? 'rgba(8, 9, 12, 0.78)' : 'rgba(15, 23, 42, 0.55)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
+        const onKey = (e) => { if (e.key === 'Escape') closeKomisioningDocReviewModal(); };
+        overlay._escHandler = onKey;
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) closeKomisioningDocReviewModal(); });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(overlay);
+    }
+
+    const oldPreviewHtml = hasPrev ? `
+        <div class="rounded-xl p-2.5 space-y-1.5" style="background:${boxBg};border:1px solid ${cardBorder};">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[10.5px] font-bold" style="color:${subColor};">Foto Lama Saat Ini (${prevList.length}/${maxPhotos})</span>
+                <span class="text-[10px]" style="color:${subColor};">${isAppend ? 'Foto baru akan ditambahkan' : 'Akan diganti jika disetujui'}</span>
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto pb-0.5">
+                ${prevList.map((p, idx) => {
+                    const url = p._localPreviewUrl || p.viewUrl || p.driveUrl || '';
+                    const isPdf = /pdf/i.test(p.mimeType || '') || /\.pdf$/i.test(p.fileName || '');
+                    return isPdf
+                        ? `<div class="w-16 h-16 rounded-lg flex flex-col items-center justify-center shrink-0 border text-red-600 bg-red-50/70" style="border-color:${cardBorder};"><i class="fa-solid fa-file-pdf text-base"></i><span class="text-[8px] font-bold mt-0.5">PDF ${idx + 1}</span></div>`
+                        : `<img src="${escapeHtml(url)}" alt="Foto lama ${idx + 1}" referrerpolicy="no-referrer" class="w-16 h-16 rounded-lg object-cover shrink-0 border" style="border-color:${cardBorder};">`;
+                }).join('')}
+            </div>
+        </div>
+    ` : '';
+
+    const stagedHtml = stagedItems.length > 0 ? `
+        <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold" style="color:${titleColor};">Pratinjau Foto Baru (${stagedItems.length}/${maxCanStage})</span>
+                <div class="flex items-center gap-1.5">
+                    ${stagedItems.length < maxCanStage ? `
+                        <button type="button" onclick="triggerKomisioningDocReviewAddFile(false)"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-600/15 hover:bg-teal-600/25 text-teal-600 text-[10.5px] font-bold cursor-pointer transition-colors">
+                            <i class="fa-solid fa-plus text-[9px]"></i>
+                            <span>Tambah</span>
+                        </button>` : ''}
+                    <button type="button" onclick="triggerKomisioningDocReviewAddFile(true)"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-colors" style="background:rgba(148,163,184,0.16);color:${titleColor};">
+                        <span>Pilih Ulang</span>
+                    </button>
+                </div>
+            </div>
+            <div class="grid ${stagedItems.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'} gap-2">
+                ${stagedItems.map((it, idx) => `
+                    <div class="relative rounded-xl overflow-hidden border" style="background:${boxBg};border-color:${cardBorder};">
+                        ${it.isPdf
+                            ? `<div class="h-36 flex flex-col items-center justify-center p-3 text-center gap-1.5"><i class="fa-solid fa-file-pdf text-3xl text-red-500"></i><span class="text-[10px] font-semibold break-all line-clamp-2" style="color:${titleColor};">${escapeHtml(it.file.name || 'Dokumen.pdf')}</span></div>`
+                            : `<img src="${escapeHtml(it.dataUrl)}" alt="Preview foto baru ${idx + 1}" class="w-full ${stagedItems.length === 1 ? 'max-h-[280px] object-contain bg-black/5' : 'h-32 object-cover'} block mx-auto">`
+                        }
+                        <button type="button" onclick="removeKomisioningDocReviewItem(${idx})" title="Hapus pilihan ini"
+                            class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white inline-flex items-center justify-center shadow-sm cursor-pointer">
+                            <i class="fa-solid fa-xmark text-[10px]"></i>
+                        </button>
+                    </div>
+                `).join('')}
+            </div>
+            <p class="hidden lg:block text-[10px] text-center" style="color:${subColor};">Periksa foto di atas. Anda juga bisa menekan <kbd class="px-1 py-0.5 rounded border font-mono text-[9px]" style="border-color:${cardBorder};">Ctrl+V</kbd> untuk menambah screenshot lain.</p>
+        </div>
+    ` : `
+        <div class="rounded-xl p-6 text-center space-y-2.5 border border-dashed" style="background:${boxBg};border-color:${cardBorder};">
+            <div class="w-11 h-11 rounded-full bg-teal-500/15 text-teal-600 inline-flex items-center justify-center mx-auto">
+                <i class="fa-solid fa-cloud-arrow-up text-base"></i>
+            </div>
+            <div class="space-y-0.5">
+                <p class="text-xs font-bold" style="color:${titleColor};">Masukkan Foto Baru Terlebih Dahulu</p>
+                <p class="text-[10.5px]" style="color:${subColor};">${isAppend ? `Sisa slot tersedia: ${maxCanStage} foto.` : 'Foto lama belum akan berubah sebelum Anda me-review dan mengonfirmasi.'}</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button type="button" onclick="triggerKomisioningDocReviewAddFile(true)"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer transition-colors">
+                    <i class="fa-solid fa-image text-[11px]"></i>
+                    <span>${allowPdf ? 'Pilih Foto / PDF' : 'Pilih Foto'}</span>
+                </button>
+            </div>
+            <p class="hidden lg:block text-[10px]" style="color:${subColor};">atau tekan <kbd class="px-1.5 py-0.5 rounded border font-mono text-[9.5px] font-bold" style="border-color:${cardBorder};">Ctrl+V</kbd> untuk tempel screenshot langsung</p>
+        </div>
+    `;
+
+    const headingTxt = isAppend ? 'Tambah Foto Unit' : (hasPrev ? 'Review & Ganti Foto' : 'Review Foto');
+    const primaryLabel = isAppend ? 'Tambahkan & Upload' : (hasPrev ? 'Ganti Foto Lama' : 'Simpan & Upload');
+    overlay.innerHTML = `
+        <div role="dialog" aria-modal="true" class="w-full max-w-[540px] max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden" style="background:${cardBg};border:1px solid ${cardBorder};">
+            <div class="px-4 py-3.5 flex items-start justify-between gap-2.5 shrink-0" style="border-bottom:1px solid ${cardBorder};">
+                <div class="min-w-0">
+                    <h3 class="text-[14px] font-extrabold truncate" style="color:${titleColor};">${headingTxt}</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color:${subColor};">${escapeHtml(docLabel)}${unit?.no_unit ? ' · ' + escapeHtml(unit.no_unit) : ''}</p>
+                </div>
+                <button type="button" onclick="closeKomisioningDocReviewModal()"
+                    class="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer shrink-0" style="background:rgba(148,163,184,0.18);color:${titleColor};">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-4 space-y-3 overflow-y-auto flex-1">
+                ${oldPreviewHtml}
+                ${stagedHtml}
+                <input id="kom-doc-review-file-input" type="file" accept="${acceptAttr}" multiple class="hidden">
+            </div>
+            <div class="px-4 py-3 flex items-center justify-end gap-2 shrink-0" style="border-top:1px solid ${cardBorder};">
+                <button type="button" onclick="closeKomisioningDocReviewModal()"
+                    class="px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-colors" style="background:rgba(148,163,184,0.16);color:${titleColor};">
+                    Batal
+                </button>
+                <button type="button" onclick="confirmKomisioningDocReviewUpload()" ${stagedItems.length === 0 ? 'disabled' : ''}
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors cursor-pointer">
+                    <i class="fa-solid fa-check text-[11px]"></i>
+                    <span>${primaryLabel}</span>
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+async function appendFilesToKomisioningDocReviewModal(rawFiles, replaceStaged = false) {
+    if (!_komDocReviewState) return;
+    const { mediaKey, maxPhotos, allowPdf, mode, prevList } = _komDocReviewState;
+    const valid = Array.from(rawFiles || []).filter(f => isValidKomisioningMediaFile(f, mediaKey));
+    if (!valid.length) {
+        showToast(allowPdf ? 'Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.' : 'Harap pilih file foto (JPG, PNG, WEBP).', 'error');
+        return;
+    }
+    const maxCanStage = mode === 'append' ? Math.max(0, maxPhotos - prevList.length) : maxPhotos;
+    const baseList = replaceStaged ? [] : _komDocReviewState.stagedItems;
+    const remain = Math.max(0, maxCanStage - baseList.length);
+    if (remain <= 0) {
+        showToast(`Maksimal ${maxPhotos} foto untuk ${getKomisioningMediaLabel(mediaKey)}.`, 'info');
+        return;
+    }
+    if (valid.length > remain) {
+        showToast(`Maksimal ${maxPhotos} foto · ${remain} file pertama yang ditambahkan.`, 'info');
+    }
+    const toRead = valid.slice(0, remain);
+    const added = [];
+    for (let i = 0; i < toRead.length; i++) {
+        const file = toRead[i];
+        const isPdf = /^application\/pdf$/i.test(file.type || '') || /\.pdf$/i.test(file.name || '');
+        const mimeType = file.type || (isPdf ? 'application/pdf' : 'image/png');
+        const dataUrl = await readDocFileAsDataUrl(file);
+        if (dataUrl) added.push({ file, isPdf, mimeType, dataUrl });
+    }
+    if (!_komDocReviewState) return;
+    _komDocReviewState.stagedItems = [...baseList, ...added].slice(0, maxCanStage);
+    renderKomisioningDocReviewModal();
+}
+window.appendFilesToKomisioningDocReviewModal = appendFilesToKomisioningDocReviewModal;
+
+function triggerKomisioningDocReviewAddFile(replaceStaged = false) {
+    if (!_komDocReviewState) return;
+    const { unitId, mediaKey, mode } = _komDocReviewState;
+    if (isMobileUploadDevice() && openKomisioningDocSourceSheet(unitId, mediaKey, mode)) {
+        return;
+    }
+    const inp = document.getElementById('kom-doc-review-file-input');
+    if (!inp) return;
+    inp.value = '';
+    inp.onchange = (ev) => {
+        const files = Array.from(ev.target?.files || []);
+        ev.target.value = '';
+        if (files.length) appendFilesToKomisioningDocReviewModal(files, replaceStaged);
+    };
+    inp.click();
+}
+window.triggerKomisioningDocReviewAddFile = triggerKomisioningDocReviewAddFile;
+
+function removeKomisioningDocReviewItem(idx) {
+    if (!_komDocReviewState) return;
+    const doRemove = () => {
+        if (!_komDocReviewState) return;
+        _komDocReviewState.stagedItems.splice(idx, 1);
+        renderKomisioningDocReviewModal();
+    };
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Hapus Foto dari Pratinjau?',
+            message: 'Foto yang dihapus dari pratinjau tidak akan ikut diunggah saat Anda menyimpan.',
+            confirmText: 'Ya, Hapus',
+            confirmIcon: 'fa-trash-can',
+            onConfirm: doRemove
+        });
+    } else {
+        doRemove();
+    }
+}
+window.removeKomisioningDocReviewItem = removeKomisioningDocReviewItem;
+
+async function openKomisioningDocReviewModal(unitId, mediaKey, initialFiles = [], mode = 'replace') {
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    if (!unit) return;
+    const cfg = getKomisioningMediaConfig(mediaKey);
+    const prevList = getKomisioningMediaPhotos(unit, mediaKey);
+    const effMode = (mode === 'append' && prevList.length > 0 && prevList.length < cfg.maxPhotos) ? 'append' : 'replace';
+    _komDocReviewState = {
+        unitId: Number(unit.id),
+        mediaKey,
+        docLabel: cfg.label,
+        maxPhotos: cfg.maxPhotos,
+        allowPdf: cfg.allowPdf,
+        mode: effMode,
+        prevList,
+        stagedItems: []
+    };
+    renderKomisioningDocReviewModal();
+    if (initialFiles && initialFiles.length) {
+        await appendFilesToKomisioningDocReviewModal(initialFiles, true);
+    }
+}
+window.openKomisioningDocReviewModal = openKomisioningDocReviewModal;
+
+async function confirmKomisioningDocReviewUpload() {
+    if (!_komDocReviewState || !_komDocReviewState.stagedItems.length) return;
+    const { unitId, mediaKey, mode, stagedItems } = _komDocReviewState;
+    const copy = [...stagedItems];
+    closeKomisioningDocReviewModal();
+    await executeKomisioningPhotoUpload(unitId, mediaKey, copy, mode);
+}
+window.confirmKomisioningDocReviewUpload = confirmKomisioningDocReviewUpload;
+
+async function handleKomisioningPhotoFileSelect(event, unitId, mediaKey, mode = 'replace') {
+    const rawFiles = Array.from(event?.target?.files || []);
+    if (event?.target) event.target.value = '';
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    if (!rawFiles.length || !unit) return;
+
+    const validFiles = rawFiles.filter(f => isValidKomisioningMediaFile(f, mediaKey));
+    if (!validFiles.length) {
+        const cfg = getKomisioningMediaConfig(mediaKey);
+        showToast(cfg.allowPdf ? 'Harap pilih file foto (JPG, PNG, WEBP) atau dokumen PDF.' : 'Harap pilih file foto (JPG, PNG, WEBP).', 'error');
+        return;
+    }
+
+    if (_komDocReviewState && Number(_komDocReviewState.unitId) === Number(unitId) && _komDocReviewState.mediaKey === mediaKey) {
+        await appendFilesToKomisioningDocReviewModal(validFiles, false);
+        return;
+    }
+
+    await openKomisioningDocReviewModal(unitId, mediaKey, validFiles, mode);
+}
+window.handleKomisioningPhotoFileSelect = handleKomisioningPhotoFileSelect;
+
+async function executeKomisioningPhotoUpload(unitId, mediaKey, prepared, mode = 'replace') {
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    if (!unit || !Array.isArray(prepared) || !prepared.length) return;
+    if (!unit.media_links || typeof unit.media_links !== 'object') unit.media_links = {};
+
+    const cfg = getKomisioningMediaConfig(mediaKey);
+    const prevList = getKomisioningMediaPhotos(unit, mediaKey);
+    const isAppend = mode === 'append';
+    const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
+    const uploadKey = `${Number(unit.id)}::${mediaKey}`;
+
+    const setProg = (label, percent) => {
+        if (!window.__komDocUploadProgressMap) window.__komDocUploadProgressMap = {};
+        window.__komDocUploadProgressMap[uploadKey] = { active: true, label, percent };
+        if (mediaKey !== 'FOTO_UNIT') activeKomisioningDetailDocKey = mediaKey;
+        renderKomisioningPhotoSection(unit);
+    };
+    const clearProg = () => {
+        if (window.__komDocUploadProgressMap) delete window.__komDocUploadProgressMap[uploadKey];
+    };
+
+    try {
+        if (typeof isGasConfigured !== 'function' || !isGasConfigured() || typeof uploadMediaToGas !== 'function') {
+            const localPhotos = prepared.map(p => ({
+                _localPreviewUrl: p.dataUrl,
+                fileName: p.file.name,
+                mimeType: p.mimeType
+            }));
+            const finalLocal = (isAppend ? [...prevList, ...localPhotos] : localPhotos).slice(0, cfg.maxPhotos);
+            unit.media_links[mediaKey] = { ...finalLocal[0], photos: finalLocal };
+            clearProg();
+            if (mediaKey !== 'FOTO_UNIT') activeKomisioningDetailDocKey = mediaKey;
+            renderKomisioningPhotoSection(unit);
+            showToast('GAS Drive belum aktif · foto hanya tampil lokal sementara & TIDAK dikirim ke Supabase.', 'error');
+            return;
+        }
+
+        const uploadedPhotos = [];
+        for (let i = 0; i < prepared.length; i++) {
+            const p = prepared[i];
+            const slotIdx = isAppend ? (prevList.length + i + 1) : (i + 1);
+            const pct = Math.round(18 + (i / prepared.length) * 68);
+            setProg(`Proses upload foto ${i + 1}/${prepared.length}...`, pct);
+            const gasRes = await uploadMediaToGas({
+                dataUrl: p.dataUrl,
+                mimeType: p.mimeType,
+                fileName: `${mediaKey}_${unit.no_unit}_${slotIdx}_${p.file.name}`,
+                module: 'KOMISIONING',
+                refId: `${unit.no_unit}_${mediaKey}_${slotIdx}`,
+                nrp: unit.no_unit,
+                label: `${cfg.label} (${slotIdx}/${cfg.maxPhotos}) - ${unit.no_unit}`,
+                oldFileId: isAppend ? '' : (prevList[i]?.fileId || '')
+            });
+            const safeView = cleanUrl(gasRes?.viewUrl || gasRes?.driveUrl || '');
+            const safeDrive = cleanUrl(gasRes?.driveUrl || '');
+            if (!gasRes || !gasRes.ok || (!safeView && !safeDrive)) {
+                throw new Error(gasRes?.error || 'Link Google Drive tidak diterima dari GAS.');
+            }
+            uploadedPhotos.push({
+                mediaCode: String(gasRes.mediaCode || ''),
+                fileId: String(gasRes.fileId || ''),
+                viewUrl: p.isPdf ? (safeDrive || safeView) : (safeView || safeDrive),
+                driveUrl: safeDrive || safeView,
+                fileName: String(gasRes.fileName || p.file.name),
+                mimeType: p.mimeType
+            });
+        }
+
+        setProg('Menyimpan & menyinkronkan ke Supabase...', 92);
+        const finalPhotos = (isAppend ? [...prevList, ...uploadedPhotos] : uploadedPhotos).slice(0, cfg.maxPhotos);
+        unit.media_links[mediaKey] = {
+            ...finalPhotos[0],
+            photos: finalPhotos
+        };
+        if (typeof pushKomisioningRowsToSupabase === 'function') {
+            await pushKomisioningRowsToSupabase([unit]);
+        }
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+
+        clearProg();
+        if (mediaKey !== 'FOTO_UNIT') activeKomisioningDetailDocKey = mediaKey;
+        renderKomisioningPhotoSection(unit);
+        showToast(`${uploadedPhotos.length} foto ${cfg.label} unit ${unit.no_unit} tersimpan & tersinkron.`, 'success');
+    } catch (err) {
+        console.warn('Upload foto komisioning ke GAS Drive gagal:', err);
+        clearProg();
+        renderKomisioningPhotoSection(unit);
+        showToast('Upload foto ke Google Drive gagal · coba lagi beberapa saat.', 'error');
+    } finally {
+        clearProg();
+    }
+}
+window.executeKomisioningPhotoUpload = executeKomisioningPhotoUpload;
+
+function confirmDeleteKomisioningSinglePhoto(unitId, mediaKey, photoIdx) {
+    const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
+    if (!unit) return;
+    if (isKomisioningPhotoReadOnly()) return;
+    const cfg = getKomisioningMediaConfig(mediaKey);
+    const list = getKomisioningMediaPhotos(unit, mediaKey);
+    const target = list[photoIdx];
+    if (!target) return;
+
+    openConfirmDeleteModal({
+        title: `Hapus ${cfg.label}?`,
+        message: `Hapus foto ke-<strong>${photoIdx + 1}</strong> dari <strong>${escapeHtml(cfg.label)}</strong> untuk unit <strong>${escapeHtml(unit.no_unit)}</strong>?`,
+        confirmText: 'Ya, Hapus Foto',
+        confirmIcon: 'fa-trash-can',
+        onConfirm: async () => {
+            const curList = getKomisioningMediaPhotos(unit, mediaKey);
+            const [removed] = curList.splice(photoIdx, 1);
+            if (!unit.media_links || typeof unit.media_links !== 'object') unit.media_links = {};
+            if (curList.length > 0) {
+                unit.media_links[mediaKey] = { ...curList[0], photos: curList };
+            } else {
+                delete unit.media_links[mediaKey];
+            }
+            if (removed?.fileId && typeof deleteMediaFromGas === 'function') {
+                Promise.resolve(deleteMediaFromGas(removed.fileId)).catch(() => { });
+            }
+            if (typeof pushKomisioningRowsToSupabase === 'function') {
+                await pushKomisioningRowsToSupabase([unit]);
+            }
+            if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+            renderKomisioningPhotoSection(unit);
+            showToast(`Foto ${cfg.label} unit ${unit.no_unit} dihapus.`, 'info');
+        }
+    });
+}
+window.confirmDeleteKomisioningSinglePhoto = confirmDeleteKomisioningSinglePhoto;
 
 function setManpowerSelectValueSmart(elId, rawVal) {
     const sel = document.getElementById(elId);

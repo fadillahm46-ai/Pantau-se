@@ -726,12 +726,12 @@ function renderKpiSeLiftingDashboard() {
             <!-- Header Ringkas Merah -->
             <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
                 <div class="flex items-center gap-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard Lifting</span>
-                    <span class="text-[11px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[12px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard Lifting</span>
+                    <span class="text-[14px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE &bull; Lifting (${weekRows.length} Order${allRows.length > weekRows.length ? ` • Total ${allRows.length}` : ''})</span>
-                    ${latestDataWeek && latestDataWeek.key !== selectedWeek.key ? `<button type="button" onclick="kpiJumpToWeekKey('${escapeHtml(latestDataWeek.key)}')" class="px-2 py-0.5 rounded-full bg-red-50 hover:bg-red-100 text-[#B91C1C] border border-red-200 text-[9.5px] font-bold transition-colors">Lihat Data Terbaru (${escapeHtml(latestDataWeek.label)})</button>` : ''}
+                    <span class="text-[12.5px] text-gray-500 font-medium">Sumber: Operasional SE &bull; Lifting (${weekRows.length} Order${allRows.length > weekRows.length ? ` • Total ${allRows.length}` : ''})</span>
+                    ${latestDataWeek && latestDataWeek.key !== selectedWeek.key ? `<button type="button" onclick="kpiJumpToWeekKey('${escapeHtml(latestDataWeek.key)}')" class="px-2 py-0.5 rounded-full bg-red-50 hover:bg-red-100 text-[#B91C1C] border border-red-200 text-[11.5px] font-bold transition-colors">Lihat Data Terbaru (${escapeHtml(latestDataWeek.label)})</button>` : ''}
                 </div>
             </div>
 
@@ -742,18 +742,18 @@ function renderKpiSeLiftingDashboard() {
                     <!-- Baris 1: 3 Kartu Status Order (Total Order, Completed, Canceled) -->
                     <div class="grid grid-cols-3 gap-2.5">
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3 shadow-2xs relative overflow-hidden">
-                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-gray-500">Total Order</p>
-                            <p class="text-2xl font-black text-gray-900 mt-1 leading-none">${stCounts.total}</p>
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-gray-500">Total Order</p>
+                            <p class="text-4xl font-black text-gray-900 mt-1 leading-none">${stCounts.total}</p>
                             <i class="fa-regular fa-file-lines absolute right-2.5 bottom-2 text-xl text-gray-200/80"></i>
                         </div>
                         <div class="rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 shadow-2xs relative overflow-hidden">
-                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-emerald-600">Completed</p>
-                            <p class="text-2xl font-black text-emerald-700 mt-1 leading-none">${stCounts.completed}</p>
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-600">Completed</p>
+                            <p class="text-4xl font-black text-emerald-700 mt-1 leading-none">${stCounts.completed}</p>
                             <i class="fa-regular fa-circle-check absolute right-2.5 bottom-2 text-xl text-emerald-200/80"></i>
                         </div>
                         <div class="rounded-xl bg-rose-50/80 border border-rose-200/80 p-3 shadow-2xs relative overflow-hidden">
-                            <p class="text-[8.5px] font-extrabold uppercase tracking-wider text-rose-600">Canceled</p>
-                            <p class="text-2xl font-black text-rose-700 mt-1 leading-none">${stCounts.canceled}</p>
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-rose-600">Canceled</p>
+                            <p class="text-4xl font-black text-rose-700 mt-1 leading-none">${stCounts.canceled}</p>
                             <i class="fa-solid fa-xmark absolute right-2.5 bottom-2 text-xl text-rose-200/80"></i>
                         </div>
                     </div>
@@ -762,15 +762,15 @@ function renderKpiSeLiftingDashboard() {
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
                             <div class="lg:col-span-3 flex flex-col items-center">
-                                <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#991B1B] self-start mb-2">Data Perusahaan</p>
+                                <p class="text-[12px] font-extrabold uppercase tracking-wider text-[#991B1B] self-start mb-2">Data Perusahaan</p>
                                 <div class="relative w-32 h-32">
                                     <canvas id="kpi-lift-company-donut"></canvas>
                                 </div>
                             </div>
                             <div class="lg:col-span-5 overflow-x-auto rounded-lg border border-red-100">
-                                <table class="kpi-red-table w-full text-left border-collapse text-[9.5px]">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[12px]">
                                     <thead>
-                                        <tr class="text-[8.5px] uppercase">
+                                        <tr class="text-[11px] uppercase">
                                             <th class="py-1.5 px-2">Perusahaan</th>
                                             <th class="py-1.5 px-1.5 text-right">%</th>
                                             <th class="py-1.5 px-1.5 text-right">Total Jam</th>
@@ -786,18 +786,18 @@ function renderKpiSeLiftingDashboard() {
                                                         <span>${escapeHtml(c.name)}</span>
                                                     </span>
                                                 </td>
-                                                <td class="py-1.5 px-1.5 text-right font-semibold text-gray-600">${Math.round((c.count / totalCompOrders) * 100)}%</td>
-                                                <td class="py-1.5 px-1.5 text-right font-mono font-bold text-gray-800">${(c.mins / 60).toFixed(1)}J</td>
-                                                <td class="py-1.5 px-2 text-right font-bold text-gray-900 whitespace-nowrap">${c.count} Job</td>
+                                                <td class="py-1.5 px-1.5 text-right text-[13.5px] font-semibold text-gray-600">${Math.round((c.count / totalCompOrders) * 100)}%</td>
+                                                <td class="py-1.5 px-1.5 text-right text-[13.5px] font-mono font-bold text-gray-800">${(c.mins / 60).toFixed(1)}J</td>
+                                                <td class="py-1.5 px-2 text-right text-[13.5px] font-bold text-gray-900 whitespace-nowrap">${c.count} Job</td>
                                             </tr>
                                         `).join('') : '<tr><td colspan="4" class="py-5 text-center text-gray-400">Belum ada data order minggu ini.</td></tr>'}
                                     </tbody>
                                 </table>
                             </div>
                             <div class="lg:col-span-4 overflow-x-auto rounded-lg border border-red-100">
-                                <table class="kpi-red-table w-full text-left border-collapse text-[9.5px]">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[12px]">
                                     <thead>
-                                        <tr class="text-[8.5px] uppercase">
+                                        <tr class="text-[11px] uppercase">
                                             <th class="py-1.5 px-2">Dept Plant</th>
                                             <th class="py-1.5 px-1.5 text-right">%</th>
                                             <th class="py-1.5 px-1.5 text-right">Jam</th>
@@ -808,9 +808,9 @@ function renderKpiSeLiftingDashboard() {
                                         ${deptList.length ? deptList.map(d => `
                                             <tr>
                                                 <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">${escapeHtml(d.name)}</td>
-                                                <td class="py-1.5 px-1.5 text-right font-semibold text-gray-600">${Math.round((d.count / totalDeptOrders) * 100)}%</td>
-                                                <td class="py-1.5 px-1.5 text-right font-mono font-bold text-gray-800">${(d.mins / 60).toFixed(1)}J</td>
-                                                <td class="py-1.5 px-2 text-right font-bold text-gray-900 whitespace-nowrap">${d.count} Job</td>
+                                                <td class="py-1.5 px-1.5 text-right text-[13.5px] font-semibold text-gray-600">${Math.round((d.count / totalDeptOrders) * 100)}%</td>
+                                                <td class="py-1.5 px-1.5 text-right text-[13.5px] font-mono font-bold text-gray-800">${(d.mins / 60).toFixed(1)}J</td>
+                                                <td class="py-1.5 px-2 text-right text-[13.5px] font-bold text-gray-900 whitespace-nowrap">${d.count} Job</td>
                                             </tr>
                                         `).join('') : '<tr><td colspan="4" class="py-5 text-center text-gray-400">-</td></tr>'}
                                     </tbody>
@@ -822,13 +822,13 @@ function renderKpiSeLiftingDashboard() {
                     <!-- Baris 3: Weekly Trend Order & Departement Order -->
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Weekly Trend Order (vs Minggu Lalu)</p>
+                            <p class="text-[12px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Weekly Trend Order (vs Minggu Lalu)</p>
                             <div class="relative h-44 w-full">
                                 <canvas id="kpi-lift-trend-line"></canvas>
                             </div>
                         </div>
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Departement Order</p>
+                            <p class="text-[12px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Departement Order</p>
                             <div class="relative h-44 w-full">
                                 <canvas id="kpi-lift-dept-stacked"></canvas>
                             </div>
@@ -838,7 +838,7 @@ function renderKpiSeLiftingDashboard() {
                     <!-- Baris 4: Distribusi & Total Unit + Scheduled vs Unscheduled -->
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between">
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2.5">Distribusi &amp; Total Unit</p>
+                            <p class="text-[12px] font-extrabold uppercase tracking-wider text-gray-800 mb-2.5">Distribusi &amp; Total Unit</p>
                             <div class="flex flex-col sm:flex-row items-center gap-3.5 flex-1">
                                 <div class="relative w-28 h-28 shrink-0">
                                     <canvas id="kpi-lift-unit-pie"></canvas>
@@ -847,12 +847,12 @@ function renderKpiSeLiftingDashboard() {
                                     ${unitTypes.map(([uName, cnt], i) => {
         const pct = weekRows.length ? Math.round((cnt / weekRows.length) * 100) : 0;
         return `
-                                            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-gray-50/90 border border-gray-100 text-[10px]">
+                                            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-gray-50/90 border border-gray-100 text-[12.5px]">
                                                 <span class="flex items-center gap-1.5 font-bold text-gray-700">
                                                     <span class="w-2.5 h-2.5 rounded-xs shrink-0" style="background:${unitColors[i % unitColors.length]}"></span>
                                                     <span>${escapeHtml(uName)}</span>
                                                 </span>
-                                                <span class="font-extrabold text-gray-900">${pct}% <span class="text-[9px] font-medium text-gray-500">(${cnt} Order)</span></span>
+                                                <span class="text-[14.5px] font-extrabold text-gray-900">${pct}% <span class="text-[12.5px] font-medium text-gray-500">(${cnt} Order)</span></span>
                                             </div>
                                         `;
     }).join('')}
@@ -860,7 +860,7 @@ function renderKpiSeLiftingDashboard() {
                             </div>
                         </div>
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between">
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&ge; 4 Jam) vs Unscheduled (&lt; 4 Jam)</p>
+                            <p class="text-[12px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Scheduled (&ge; 4 Jam) vs Unscheduled (&lt; 4 Jam)</p>
                             <div class="relative h-32 w-full flex-1">
                                 <canvas id="kpi-lift-sch-bar"></canvas>
                             </div>
@@ -873,7 +873,7 @@ function renderKpiSeLiftingDashboard() {
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between gap-3.5">
                         <!-- Atas: Event by Planning Accuracy -->
                         <div class="flex-1 flex flex-col">
-                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Event by Planning Accuracy</p>
+                            <p class="text-[12.5px] font-extrabold uppercase tracking-wider text-gray-800 mb-2">Event by Planning Accuracy</p>
                             <div class="relative flex-1 min-h-[245px] w-full">
                                 <canvas id="kpi-lift-planning-stacked"></canvas>
                             </div>
@@ -881,11 +881,11 @@ function renderKpiSeLiftingDashboard() {
 
                         <!-- Tengah: Event by Delay Time (Judul Tabel Merah) -->
                         <div>
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#991B1B] mb-1.5">Event by Delay Time</p>
+                            <p class="text-[12px] font-extrabold uppercase tracking-wider text-[#991B1B] mb-1.5">Event by Delay Time</p>
                             <div class="overflow-x-auto rounded-lg border border-red-100">
-                                <table class="kpi-red-table w-full text-left border-collapse text-[10px]">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[12.5px]">
                                     <thead>
-                                        <tr class="text-[8.5px] uppercase">
+                                        <tr class="text-[11px] uppercase">
                                             <th class="py-1.5 px-2">Category</th>
                                             <th class="py-1.5 px-1.5 text-center">Weekly</th>
                                             <th class="py-1.5 px-1.5 text-center">MTD</th>
@@ -896,26 +896,26 @@ function renderKpiSeLiftingDashboard() {
                                     <tbody class="divide-y divide-gray-100">
                                         <tr>
                                             <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#16A34A] shrink-0"></span><span>NO DELAY</span></span></td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.nodelay.count}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.nodelay.count}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${wkDelay.pctNoDelay.toFixed(1)}%</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-emerald-700">${mtdDelay.pctNoDelay.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${wkDelay.nodelay.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${mtdDelay.nodelay.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-emerald-700">${wkDelay.pctNoDelay.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-emerald-700">${mtdDelay.pctNoDelay.toFixed(1)}%</td>
                                         </tr>
                                         <tr>
                                             <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-xs bg-[#EF4444] shrink-0"></span><span>DELAY BY CT</span></span></td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${wkDelay.delayct.count}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${mtdDelay.delayct.count}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-red-600">${wkDelay.pctDelayCt.toFixed(1)}%</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-red-600">${mtdDelay.pctDelayCt.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${wkDelay.delayct.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${mtdDelay.delayct.count}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-red-600">${wkDelay.pctDelayCt.toFixed(1)}%</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-red-600">${mtdDelay.pctDelayCt.toFixed(1)}%</td>
                                         </tr>
                                     </tbody>
                                     <tfoot>
                                         <tr class="border-t border-red-200 bg-red-50/50 font-extrabold text-gray-900">
                                             <td class="py-1.5 px-2">TOTAL</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono">${wkDelay.total}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono">${mtdDelay.total}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono">${wkDelay.total ? '100.0%' : '0.0%'}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono">${mtdDelay.total ? '100.0%' : '0.0%'}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono">${wkDelay.total}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono">${mtdDelay.total}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono">${wkDelay.total ? '100.0%' : '0.0%'}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono">${mtdDelay.total ? '100.0%' : '0.0%'}</td>
                                         </tr>
                                     </tfoot>
                                 </table>
@@ -924,11 +924,11 @@ function renderKpiSeLiftingDashboard() {
 
                         <!-- Bawah: Duration by Delay Time (Judul Tabel Merah) -->
                         <div>
-                            <p class="text-[9.5px] font-extrabold uppercase tracking-wider text-[#991B1B] mb-1.5">Duration by Delay Time</p>
+                            <p class="text-[12px] font-extrabold uppercase tracking-wider text-[#991B1B] mb-1.5">Duration by Delay Time</p>
                             <div class="overflow-x-auto rounded-lg border border-red-100">
-                                <table class="kpi-red-table w-full text-left border-collapse text-[10px]">
+                                <table class="kpi-red-table w-full text-left border-collapse text-[12.5px]">
                                     <thead>
-                                        <tr class="text-[8.5px] uppercase">
+                                        <tr class="text-[11px] uppercase">
                                             <th class="py-1.5 px-2">Category</th>
                                             <th class="py-1.5 px-1.5 text-center">Weekly</th>
                                             <th class="py-1.5 px-1.5 text-center">MTD</th>
@@ -938,22 +938,22 @@ function renderKpiSeLiftingDashboard() {
                                     <tbody class="divide-y divide-gray-100">
                                         <tr>
                                             <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">NO DELAY</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.nodelay.mins)}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.nodelay.mins)}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-extrabold text-emerald-700">(-)</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.nodelay.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.nodelay.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-extrabold text-emerald-700">(-)</td>
                                         </tr>
                                         <tr>
                                             <td class="py-1.5 px-2 font-bold text-gray-800 whitespace-nowrap">DELAY BY CT</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.delayct.mins)}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.delayct.mins)}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-extrabold text-red-600">(+)</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(wkDelay.delayct.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono font-bold text-gray-800">${kpiFormatMinutesToHHMM(mtdDelay.delayct.mins)}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-extrabold text-red-600">(+)</td>
                                         </tr>
                                     </tbody>
                                     <tfoot>
                                         <tr class="border-t border-red-200 bg-red-50/50 font-extrabold text-gray-900">
                                             <td class="py-1.5 px-2">TOTAL</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono">${wkDelay.avgDelayLabel}</td>
-                                            <td class="py-1.5 px-1.5 text-center font-mono">${mtdDelay.avgDelayLabel}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono">${wkDelay.avgDelayLabel}</td>
+                                            <td class="py-1.5 px-1.5 text-center text-[14px] font-mono">${mtdDelay.avgDelayLabel}</td>
                                             <td class="py-1.5 px-1.5 text-center"></td>
                                         </tr>
                                     </tfoot>
@@ -1023,10 +1023,10 @@ function renderKpiSeLiftingDashboard() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 9.5 } } } },
+                plugins: { legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 12 } } } },
                 scales: {
-                    y: { beginAtZero: true, grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { font: { size: 9 } } },
-                    x: { grid: { display: false }, ticks: { font: { size: 8.5 } } }
+                    y: { beginAtZero: true, grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { font: { size: 13 } } },
+                    x: { grid: { display: false }, ticks: { font: { size: 12 } } }
                 }
             }
         });
@@ -1050,10 +1050,10 @@ function renderKpiSeLiftingDashboard() {
                 indexAxis: 'y',
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 9.5 } } } },
+                plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 12 } } } },
                 scales: {
-                    x: { stacked: true, max: 100, ticks: { callback: v => `${v}%`, font: { size: 8.5 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } },
-                    y: { stacked: true, grid: { display: false }, ticks: { font: { size: 9.5, weight: '600' } } }
+                    x: { stacked: true, max: 100, ticks: { callback: v => `${v}%`, font: { size: 12.5 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } },
+                    y: { stacked: true, grid: { display: false }, ticks: { font: { size: 12, weight: '600' } } }
                 }
             }
         });
@@ -1099,8 +1099,8 @@ function renderKpiSeLiftingDashboard() {
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
                 scales: {
-                    x: { beginAtZero: true, grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { font: { size: 8.5 } } },
-                    y: { grid: { display: false }, ticks: { font: { size: 9, weight: '600' } } }
+                    x: { beginAtZero: true, grid: { color: 'rgba(15, 23, 42, 0.06)' }, ticks: { font: { size: 12.5 } } },
+                    y: { grid: { display: false }, ticks: { font: { size: 11.5, weight: '600' } } }
                 }
             }
         });
@@ -1115,7 +1115,7 @@ function renderKpiSeLiftingDashboard() {
             afterDatasetsDraw(chart) {
                 const { ctx } = chart;
                 ctx.save();
-                ctx.font = '700 10px Inter, sans-serif';
+                ctx.font = '800 15px Inter, sans-serif';
                 ctx.fillStyle = '#FFFFFF';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
@@ -1145,11 +1145,11 @@ function renderKpiSeLiftingDashboard() {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: { position: 'right', labels: { usePointStyle: true, boxWidth: 7, font: { size: 9 } } }
+                    legend: { position: 'right', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11.5 } } }
                 },
                 scales: {
-                    x: { stacked: true, grid: { display: false }, ticks: { font: { size: 9.5, weight: '700' } } },
-                    y: { stacked: true, max: 100, ticks: { callback: v => `${v}%`, font: { size: 8.5 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } }
+                    x: { stacked: true, grid: { display: false }, ticks: { font: { size: 12, weight: '700' } } },
+                    y: { stacked: true, max: 100, ticks: { callback: v => `${v}%`, font: { size: 12.5 } }, grid: { color: 'rgba(15, 23, 42, 0.06)' } }
                 }
             },
             plugins: [segmentLabelPlugin]
@@ -1548,12 +1548,12 @@ function renderKpiSeLtWtDashboard() {
             <!-- Header Ringkas Merah -->
             <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
                 <div class="flex items-center gap-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard LT / WT</span>
-                    <span class="text-[11px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[12px] font-extrabold uppercase tracking-wider shadow-xs">Dashboard LT / WT</span>
+                    <span class="text-[14px] font-bold text-gray-700">${escapeHtml(selectedWeek.label || 'Weekly')}${selectedWeek.shortRange ? ` (${escapeHtml(selectedWeek.shortRange)})` : ''}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-[10px] text-gray-500 font-medium">Sumber: Operasional SE &bull; LT/WT (${weekRows.length} Event${allRows.length > weekRows.length ? ` • Total ${allRows.length}` : ''})</span>
-                    ${latestDataWeek && latestDataWeek.key !== selectedWeek.key ? `<button type="button" onclick="kpiJumpToWeekKey('${escapeHtml(latestDataWeek.key)}')" class="px-2 py-0.5 rounded-full bg-red-50 hover:bg-red-100 text-[#B91C1C] border border-red-200 text-[9.5px] font-bold transition-colors">Lihat Data Terbaru (${escapeHtml(latestDataWeek.label)})</button>` : ''}
+                    <span class="text-[12.5px] text-gray-500 font-medium">Sumber: Operasional SE &bull; LT/WT (${weekRows.length} Event${allRows.length > weekRows.length ? ` • Total ${allRows.length}` : ''})</span>
+                    ${latestDataWeek && latestDataWeek.key !== selectedWeek.key ? `<button type="button" onclick="kpiJumpToWeekKey('${escapeHtml(latestDataWeek.key)}')" class="px-2 py-0.5 rounded-full bg-red-50 hover:bg-red-100 text-[#B91C1C] border border-red-200 text-[11.5px] font-bold transition-colors">Lihat Data Terbaru (${escapeHtml(latestDataWeek.label)})</button>` : ''}
                 </div>
             </div>
 
@@ -1613,10 +1613,10 @@ function renderKpiSeLtWtDashboard() {
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between min-w-0">
                             <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
                                 <div class="min-w-0">
-                                    <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-800">ACH. KPI SCHEDULE</p>
-                                    <p class="text-[9px] text-gray-500">Realisasi persentase ketercapaian per kategori jadwal</p>
+                                    <p class="text-[13.5px] font-extrabold uppercase tracking-wide text-gray-800">ACH. KPI SCHEDULE</p>
+                                    <p class="text-[11.5px] text-gray-500">Realisasi persentase ketercapaian per kategori jadwal</p>
                                 </div>
-                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[9px] font-bold text-red-600 shrink-0">
+                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[11.5px] font-bold text-red-600 shrink-0">
                                     <span class="w-2.5 border-t-2 border-dashed border-red-500"></span>
                                     Target 95%
                                 </span>
@@ -1624,7 +1624,7 @@ function renderKpiSeLtWtDashboard() {
                             <div class="relative flex-1 min-h-[210px] w-full">
                                 <canvas id="kpi-ltwt-schedule-bar"></canvas>
                             </div>
-                            <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-1.5 text-[9px]">
+                            <div class="mt-2 pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-1.5 text-[11.5px]">
                                 <span class="text-gray-500">*Merah = belum capai target 95%</span>
                                 <span class="font-bold ${anyBelowTarget ? 'text-red-600' : 'text-emerald-700'}">
                                     Status: ${weekRows.length === 0 ? 'Belum Ada Data' : (anyBelowTarget ? 'Di Bawah Target' : 'Tercapai (≥ 95%)')}
@@ -1636,51 +1636,51 @@ function renderKpiSeLtWtDashboard() {
                         <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex flex-col justify-between min-w-0">
                             <div class="flex flex-wrap items-center justify-between gap-1.5 mb-2">
                                 <div class="min-w-0">
-                                    <p class="text-[11px] font-extrabold uppercase tracking-wide text-gray-800">PICA PARETO</p>
-                                    <p class="text-[9px] text-gray-500">Kendala tertinggi ke terendah (kiri ke kanan)</p>
+                                    <p class="text-[13.5px] font-extrabold uppercase tracking-wide text-gray-800">PICA PARETO</p>
+                                    <p class="text-[11.5px] text-gray-500">Kendala tertinggi ke terendah (kiri ke kanan)</p>
                                 </div>
-                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[9px] font-bold text-red-600 shrink-0">
-                                    <i class="fa-solid fa-arrow-down-wide-short text-[8.5px]"></i>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 border border-red-200 text-[11.5px] font-bold text-red-600 shrink-0">
+                                    <i class="fa-solid fa-arrow-down-wide-short text-[10px]"></i>
                                     Tertinggi &rarr; Terkecil
                                 </span>
                             </div>
                             <div class="overflow-x-auto flex-1 flex flex-col justify-end">
-                                <div class="min-w-[360px] w-full">
+                                <div class="min-w-[420px] w-full">
                                     <div class="relative h-40 w-full">
                                         <canvas id="kpi-ltwt-pica-pareto"></canvas>
                                     </div>
-                                    <table class="pica-pareto-table w-full table-fixed border-collapse text-[8.5px]">
+                                    <table class="pica-pareto-table w-full table-fixed border-collapse text-[12.5px]">
                                         <colgroup>
-                                            <col style="width: 132px;">
+                                            <col style="width: 158px;">
                                             ${paretoEntries.map(() => '<col>').join('')}
                                         </colgroup>
                                         <thead>
-                                            <tr class="bg-gray-50/80 text-[7.5px] font-extrabold uppercase text-gray-800">
+                                            <tr class="bg-gray-50/80 text-[9.5px] font-extrabold uppercase text-gray-800">
                                                 <th class="pica-pareto-corner py-1 px-1.5 border border-gray-200/90 text-left"></th>
                                                 ${paretoEntries.map(e => `<th class="py-1 px-0.5 border border-gray-200/90 text-center leading-tight break-words">${escapeHtml(e.key)}</th>`).join('')}
                                             </tr>
                                         </thead>
                                         <tbody>
                                             <tr>
-                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[10.5px]">
                                                     <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.bd};"></span>LT/WT BD/SERVICE (Qty)
                                                 </td>
                                                 ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.bdPct > 0 ? 'text-red-600' : 'text-gray-500'}">${e.bdPct.toFixed(1)}%</td>`).join('')}
                                             </tr>
                                             <tr>
-                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[10.5px]">
                                                     <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.crowded};"></span>CROWDED
                                                 </td>
                                                 ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.crowdedPct > 0 ? 'text-red-600' : 'text-gray-500'}">${e.crowdedPct.toFixed(1)}%</td>`).join('')}
                                             </tr>
                                             <tr>
-                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[10.5px]">
                                                     <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.unsafe};"></span>UNSAFE ACCESS
                                                 </td>
                                                 ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.unsafePct > 0 ? 'text-red-700' : 'text-gray-500'}">${e.unsafePct.toFixed(1)}%</td>`).join('')}
                                             </tr>
                                             <tr>
-                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[8px]">
+                                                <td class="py-1 px-1.5 border border-gray-200/90 font-bold text-gray-700 whitespace-nowrap text-[10.5px]">
                                                     <span class="inline-block w-2 h-2 rounded-[2px] mr-1 align-middle" style="background:${paretoColors.rain};"></span>RAIN
                                                 </td>
                                                 ${paretoEntries.map(e => `<td class="py-1 px-0.5 border border-gray-200/90 text-center font-mono font-bold ${e.rainPct > 0 ? 'text-red-800' : 'text-gray-500'}">${e.rainPct.toFixed(1)}%</td>`).join('')}
@@ -1698,31 +1698,31 @@ function renderKpiSeLtWtDashboard() {
                     <!-- Kartu 1: EVENT JOB LT/WT -->
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
                         <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-[10px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
+                            <span class="text-[12.5px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-red-600"></span>Event Job LT/WT
                             </span>
-                            <span class="text-[9.5px] font-semibold text-gray-500">Total Event: ${totalEvents.toLocaleString('id-ID')}</span>
+                            <span class="text-[12px] font-semibold text-gray-500">Total Event: ${totalEvents.toLocaleString('id-ID')}</span>
                         </div>
                         <div class="flex items-center gap-3 my-auto">
-                            <div class="relative w-24 h-24 shrink-0">
+                            <div class="relative w-28 h-28 shrink-0">
                                 <canvas id="kpi-ltwt-event-donut"></canvas>
                                 <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                                    <span class="text-sm font-black text-[#1E3A8A] leading-none">${schEventPct}%</span>
-                                    <span class="text-[7px] font-bold uppercase text-gray-500 mt-0.5">Schedule</span>
+                                    <span class="text-xl font-black text-[#1E3A8A] leading-none">${schEventPct}%</span>
+                                    <span class="text-[9px] font-bold uppercase text-gray-500 mt-0.5">Schedule</span>
                                 </div>
                             </div>
                             <div class="flex-1 min-w-0 rounded-lg overflow-hidden border border-red-100">
-                                <table class="kpi-red-table w-full text-[9.5px] border-collapse">
+                                <table class="kpi-red-table w-full text-[12px] border-collapse">
                                     <thead>
-                                        <tr class="text-[8.5px] uppercase">
+                                        <tr class="text-[11px] uppercase">
                                             <th class="py-1.5 px-2 text-left">Category | Event</th>
                                             <th class="py-1.5 px-2 text-right"></th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-gray-100">
-                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">SCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-red-700">${schEvent.toLocaleString('id-ID')}</td></tr>
-                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">UNSCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-orange-600">${unschEvent.toLocaleString('id-ID')}</td></tr>
-                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1.5 px-2 text-gray-800">TOTAL EVENT</td><td class="py-1.5 px-2 text-right font-mono text-gray-900">${totalEvents.toLocaleString('id-ID')} Event</td></tr>
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">SCHEDULE</td><td class="py-1.5 px-2 text-right text-[13.5px] font-mono font-extrabold text-red-700">${schEvent.toLocaleString('id-ID')}</td></tr>
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">UNSCHEDULE</td><td class="py-1.5 px-2 text-right text-[13.5px] font-mono font-extrabold text-orange-600">${unschEvent.toLocaleString('id-ID')}</td></tr>
+                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1.5 px-2 text-gray-800">TOTAL EVENT</td><td class="py-1.5 px-2 text-right text-[13.5px] font-mono text-gray-900">${totalEvents.toLocaleString('id-ID')} Event</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -1732,31 +1732,31 @@ function renderKpiSeLtWtDashboard() {
                     <!-- Kartu 2: DURATION JOB (HRS) -->
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
                         <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-[10px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
+                            <span class="text-[12.5px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-red-600"></span>Duration Job (Hrs)
                             </span>
-                            <span class="text-[9.5px] font-semibold text-gray-500">Total: ${kpiFormatMinutesToJm(totalMins)}</span>
+                            <span class="text-[12px] font-semibold text-gray-500">Total: ${kpiFormatMinutesToJm(totalMins)}</span>
                         </div>
                         <div class="flex items-center gap-3 my-auto">
-                            <div class="relative w-24 h-24 shrink-0">
+                            <div class="relative w-28 h-28 shrink-0">
                                 <canvas id="kpi-ltwt-duration-donut"></canvas>
                                 <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                                    <span class="text-sm font-black text-[#1E3A8A] leading-none">${schDurPct}%</span>
-                                    <span class="text-[7px] font-bold uppercase text-gray-500 mt-0.5">Schedule</span>
+                                    <span class="text-xl font-black text-[#1E3A8A] leading-none">${schDurPct}%</span>
+                                    <span class="text-[9px] font-bold uppercase text-gray-500 mt-0.5">Schedule</span>
                                 </div>
                             </div>
                             <div class="flex-1 min-w-0 rounded-lg overflow-hidden border border-red-100">
-                                <table class="kpi-red-table w-full text-[9.5px] border-collapse">
+                                <table class="kpi-red-table w-full text-[12px] border-collapse">
                                     <thead>
-                                        <tr class="text-[8.5px] uppercase">
+                                        <tr class="text-[11px] uppercase">
                                             <th class="py-1.5 px-2 text-left">Category | Duration (Hrs)</th>
                                             <th class="py-1.5 px-2 text-right"></th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-gray-100">
-                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">SCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-red-700">${kpiFormatMinutesToJm(schMins)}</td></tr>
-                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">UNSCHEDULE</td><td class="py-1.5 px-2 text-right font-mono font-extrabold text-orange-600">${kpiFormatMinutesToJm(unschMins)}</td></tr>
-                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1.5 px-2 text-gray-800">TOTAL DURASI</td><td class="py-1.5 px-2 text-right font-mono text-gray-900">${kpiFormatMinutesToJm(totalMins)}</td></tr>
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">SCHEDULE</td><td class="py-1.5 px-2 text-right text-[13.5px] font-mono font-extrabold text-red-700">${kpiFormatMinutesToJm(schMins)}</td></tr>
+                                        <tr><td class="py-1.5 px-2 font-bold text-gray-700">UNSCHEDULE</td><td class="py-1.5 px-2 text-right text-[13.5px] font-mono font-extrabold text-orange-600">${kpiFormatMinutesToJm(unschMins)}</td></tr>
+                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1.5 px-2 text-gray-800">TOTAL DURASI</td><td class="py-1.5 px-2 text-right text-[13.5px] font-mono text-gray-900">${kpiFormatMinutesToJm(totalMins)}</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -1766,33 +1766,33 @@ function renderKpiSeLtWtDashboard() {
                     <!-- Kartu 3: DURASI UNSCHEDULE LT/WT -->
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs flex-1 flex flex-col justify-between">
                         <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-[10px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
+                            <span class="text-[12.5px] font-extrabold uppercase text-gray-800 flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-red-600"></span>Durasi Unschedule LT/WT
                             </span>
-                            <span class="text-[9.5px] font-semibold text-gray-500">Total: ${kpiFormatMinutesToJamMenit(unschTotalBreak)}</span>
+                            <span class="text-[12px] font-semibold text-gray-500">Total: ${kpiFormatMinutesToJamMenit(unschTotalBreak)}</span>
                         </div>
                         <div class="flex items-center gap-3 my-auto">
-                            <div class="relative w-24 h-24 shrink-0">
+                            <div class="relative w-28 h-28 shrink-0">
                                 <canvas id="kpi-ltwt-unsch-donut"></canvas>
                                 <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-1">
-                                    <span class="text-sm font-black text-orange-600 leading-none">${dominantUnschPct}%</span>
-                                    <span class="text-[6.5px] font-bold uppercase text-gray-500 mt-0.5 truncate max-w-full">${escapeHtml(dominantUnsch.label)}</span>
+                                    <span class="text-xl font-black text-orange-600 leading-none">${dominantUnschPct}%</span>
+                                    <span class="text-[9px] font-bold uppercase text-gray-500 mt-0.5 truncate max-w-full">${escapeHtml(dominantUnsch.label)}</span>
                                 </div>
                             </div>
                             <div class="flex-1 min-w-0 rounded-lg overflow-hidden border border-red-100">
-                                <table class="kpi-red-table w-full text-[9px] border-collapse">
+                                <table class="kpi-red-table w-full text-[11.5px] border-collapse">
                                     <thead>
-                                        <tr class="text-[8px] uppercase">
+                                        <tr class="text-[10.5px] uppercase">
                                             <th class="py-1.5 px-2 text-left">Job | Durasi</th>
                                             <th class="py-1.5 px-2 text-right"></th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-gray-100">
-                                        <tr><td class="py-1 px-2 font-bold text-gray-700">GREASING</td><td class="py-1 px-2 text-right font-mono font-bold text-red-700">${kpiFormatMinutesToJamMenit(unschBreak.greasing)}</td></tr>
-                                        <tr><td class="py-1 px-2 font-bold text-gray-700">ADD OIL</td><td class="py-1 px-2 text-right font-mono font-bold text-orange-600">${kpiFormatMinutesToJamMenit(unschBreak.addOil)}</td></tr>
-                                        <tr><td class="py-1 px-2 font-bold text-gray-700">CLEAN AIR CLEANER</td><td class="py-1 px-2 text-right font-mono font-bold text-sky-700">${kpiFormatMinutesToJamMenit(unschBreak.airCleaner)}</td></tr>
-                                        <tr><td class="py-1 px-2 font-bold text-gray-700">WASHING REQUEST</td><td class="py-1 px-2 text-right font-mono font-bold text-cyan-700">${kpiFormatMinutesToJamMenit(unschBreak.washingReq)}</td></tr>
-                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1 px-2 text-gray-800">TOTAL DURASI</td><td class="py-1 px-2 text-right font-mono text-gray-900">${kpiFormatMinutesToJamMenit(unschTotalBreak)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">GREASING</td><td class="py-1 px-2 text-right text-[13px] font-mono font-bold text-red-700">${kpiFormatMinutesToJamMenit(unschBreak.greasing)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">ADD OIL</td><td class="py-1 px-2 text-right text-[13px] font-mono font-bold text-orange-600">${kpiFormatMinutesToJamMenit(unschBreak.addOil)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">CLEAN AIR CLEANER</td><td class="py-1 px-2 text-right text-[13px] font-mono font-bold text-sky-700">${kpiFormatMinutesToJamMenit(unschBreak.airCleaner)}</td></tr>
+                                        <tr><td class="py-1 px-2 font-bold text-gray-700">WASHING REQUEST</td><td class="py-1 px-2 text-right text-[13px] font-mono font-bold text-cyan-700">${kpiFormatMinutesToJamMenit(unschBreak.washingReq)}</td></tr>
+                                        <tr class="bg-red-50/40 font-extrabold"><td class="py-1 px-2 text-gray-800">TOTAL DURASI</td><td class="py-1 px-2 text-right text-[13px] font-mono text-gray-900">${kpiFormatMinutesToJamMenit(unschTotalBreak)}</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -1804,16 +1804,16 @@ function renderKpiSeLtWtDashboard() {
             <!-- BAGIAN A3: PICA — RINGKASAN MATRIKS KENDALA SCHEDULE LT & WT (HEADER & FOOTER MERAH EKSEKUTIF) -->
             <div class="rounded-xl bg-white border border-red-200/80 shadow-2xs overflow-hidden">
                 <div class="px-4 py-2.5 bg-gradient-to-r from-[#991B1B] via-[#B91C1C] to-[#DC2626] text-white border-b border-red-700/40 flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-[11px] font-extrabold text-white flex items-center gap-1.5">
+                    <span class="text-[13.5px] font-extrabold text-white flex items-center gap-1.5">
                         <i class="fa-solid fa-triangle-exclamation text-amber-200"></i>
                         PICA &mdash; Ringkasan Matriks Kendala Schedule LT &amp; WT
                     </span>
-                    <span class="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[9.5px] font-bold text-white">Matriks Kendala Schedule</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[11.5px] font-bold text-white">Matriks Kendala Schedule</span>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="kpi-red-table w-full text-left border-collapse text-[10.5px] min-w-[640px]">
+                    <table class="kpi-red-table w-full text-left border-collapse text-[13.5px] min-w-[640px]">
                         <thead>
-                            <tr class="kpi-red-subhead text-[9px] font-extrabold uppercase tracking-wider">
+                            <tr class="kpi-red-subhead text-[11.5px] font-extrabold uppercase tracking-wider">
                                 <th class="py-2 px-3 text-center w-10">No</th>
                                 <th class="py-2 px-3">Scheduled</th>
                                 <th class="py-2 px-2.5 text-center">Rain</th>
@@ -1831,23 +1831,23 @@ function renderKpiSeLtWtDashboard() {
                                     <tr class="hover:bg-red-50/20">
                                         <td class="py-2 px-3 text-center font-mono font-semibold text-gray-500">${idx + 1}</td>
                                         <td class="py-2 px-3 font-extrabold text-gray-800 uppercase whitespace-nowrap">${escapeHtml(item.label)}</td>
-                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${st.rain}</td>
-                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.unsafe ? 'bg-amber-50/80 text-amber-700' : 'text-gray-400'}">${st.unsafe}</td>
-                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.crowded ? 'bg-purple-50/70 text-purple-700' : 'text-gray-400'}">${st.crowded}</td>
-                                        <td class="py-2 px-2.5 text-center font-mono font-bold ${st.bd ? 'bg-sky-50/70 text-blue-700' : 'text-gray-400'}">${st.bd}</td>
-                                        <td class="py-2 px-3 text-center font-mono font-extrabold ${rowTotal ? 'text-gray-900' : 'text-gray-400'}">${rowTotal}</td>
+                                        <td class="py-2 px-2.5 text-center text-[15.5px] font-mono font-bold ${st.rain ? 'bg-red-50/70 text-red-600' : 'text-gray-400'}">${st.rain}</td>
+                                        <td class="py-2 px-2.5 text-center text-[15.5px] font-mono font-bold ${st.unsafe ? 'bg-amber-50/80 text-amber-700' : 'text-gray-400'}">${st.unsafe}</td>
+                                        <td class="py-2 px-2.5 text-center text-[15.5px] font-mono font-bold ${st.crowded ? 'bg-purple-50/70 text-purple-700' : 'text-gray-400'}">${st.crowded}</td>
+                                        <td class="py-2 px-2.5 text-center text-[15.5px] font-mono font-bold ${st.bd ? 'bg-sky-50/70 text-blue-700' : 'text-gray-400'}">${st.bd}</td>
+                                        <td class="py-2 px-3 text-center text-[15.5px] font-mono font-extrabold ${rowTotal ? 'text-gray-900' : 'text-gray-400'}">${rowTotal}</td>
                                     </tr>
                                 `;
     }).join('')}
                         </tbody>
                         <tfoot>
                             <tr class="kpi-red-foot font-extrabold text-white">
-                                <td colspan="2" class="py-2.5 px-3 text-right uppercase text-[10px] tracking-wide text-white">Total Kasus Kendala (PICA)</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.rain}</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.unsafe}</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.crowded}</td>
-                                <td class="py-2.5 px-2.5 text-center font-mono text-white">${picaTotals.bd}</td>
-                                <td class="py-2.5 px-3 text-center font-mono text-white">${picaTotals.total} <span class="text-[9.5px] font-bold text-white/90">unit</span></td>
+                                <td colspan="2" class="py-2.5 px-3 text-right uppercase text-[12.5px] tracking-wide text-white">Total Kasus Kendala (PICA)</td>
+                                <td class="py-2.5 px-2.5 text-center text-[15.5px] font-mono text-white">${picaTotals.rain}</td>
+                                <td class="py-2.5 px-2.5 text-center text-[15.5px] font-mono text-white">${picaTotals.unsafe}</td>
+                                <td class="py-2.5 px-2.5 text-center text-[15.5px] font-mono text-white">${picaTotals.crowded}</td>
+                                <td class="py-2.5 px-2.5 text-center text-[15.5px] font-mono text-white">${picaTotals.bd}</td>
+                                <td class="py-2.5 px-3 text-center text-[15.5px] font-mono text-white">${picaTotals.total} <span class="text-[11.5px] font-bold text-white/90">unit</span></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -1984,7 +1984,7 @@ function renderKpiSeLtWtDashboard() {
                 ctx.setLineDash([]);
 
                 const meta = chart.getDatasetMeta(0);
-                ctx.font = '800 10.5px Inter, sans-serif';
+                ctx.font = '800 15px Inter, sans-serif';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'bottom';
                 meta.data.forEach((bar, idx) => {
@@ -2021,8 +2021,8 @@ function renderKpiSeLtWtDashboard() {
                 layout: { padding: { top: 20 } },
                 plugins: { legend: { display: false } },
                 scales: {
-                    y: { beginAtZero: true, max: 108, ticks: { stepSize: 20, callback: v => v <= 100 ? `${v}%` : '', font: { size: 8.5 }, color: chartTickColor }, grid: { color: chartGridColor } },
-                    x: { grid: { display: false }, ticks: { maxRotation: 0, minRotation: 0, autoSkip: false, font: { size: 7.5, weight: '700' }, color: chartTickColor } }
+                    y: { beginAtZero: true, max: 108, ticks: { stepSize: 20, callback: v => v <= 100 ? `${v}%` : '', font: { size: 12.5 }, color: chartTickColor }, grid: { color: chartGridColor } },
+                    x: { grid: { display: false }, ticks: { maxRotation: 0, minRotation: 0, autoSkip: false, font: { size: 10, weight: '700' }, color: chartTickColor } }
                 }
             },
             plugins: [targetLineAndLabelsPlugin]
@@ -2097,13 +2097,13 @@ function renderKpiSeLtWtDashboard() {
                         suggestedMax: suggestedMaxPareto,
                         border: { display: false },
                         afterFit(scale) {
-                            scale.width = 132;
+                            scale.width = 158;
                         },
                         grid: { color: chartGridColor },
                         ticks: {
                             padding: 6,
                             color: chartTickColor,
-                            font: { size: 8.5, weight: '700' },
+                            font: { size: 12.5, weight: '700' },
                             callback: (v) => `${Number(v).toFixed(1)}%`
                         }
                     }
@@ -2426,45 +2426,45 @@ function renderKpiSeAtrDashboard() {
 
     const renderAtrCell = (val) => {
         if (val === null || val === undefined) {
-            return '<td class="py-3 px-3 font-mono text-gray-400">-</td>';
+            return '<td class="py-3 px-3 text-[17.5px] font-mono text-gray-400">-</td>';
         }
         const ok = val >= TARGET_ATR;
         const cls = ok ? 'kpi-cell-ok bg-[#D6F5E3] text-[#15803D] font-bold' : 'kpi-cell-low bg-white text-[#B91C1C] font-bold';
-        return `<td class="py-3 px-3 font-mono ${cls}">${val.toFixed(2)}%</td>`;
+        return `<td class="py-3 px-3 text-[17.5px] font-mono ${cls}">${val.toFixed(2)}%</td>`;
     };
 
     const renderTeamCell = (val) => {
         if (val === null || val === undefined) {
-            return '<td class="py-3 px-3 font-mono text-white/75">-</td>';
+            return '<td class="py-3 px-3 text-[17.5px] font-mono text-white/75">-</td>';
         }
         const ok = val >= TARGET_ATR;
-        return `<td class="py-3 px-3 font-mono font-extrabold ${ok ? 'text-white' : 'text-[#FDE047]'}">${val.toFixed(2)}%</td>`;
+        return `<td class="py-3 px-3 text-[17.5px] font-mono font-extrabold ${ok ? 'text-white' : 'text-[#FDE047]'}">${val.toFixed(2)}%</td>`;
     };
 
     host.innerHTML = `
         <div class="kpi-screenshot-sheet space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
                 <div class="flex items-center gap-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[9.5px] font-extrabold uppercase tracking-wider shadow-xs">Attendance Ratio (ATR)</span>
-                    <span class="text-[11px] font-bold text-gray-700">Target Minimum ${TARGET_ATR.toFixed(2)}%</span>
+                    <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] to-[#DC2626] text-white text-[12px] font-extrabold uppercase tracking-wider shadow-xs">Attendance Ratio (ATR)</span>
+                    <span class="text-[14px] font-bold text-gray-700">Target Minimum ${TARGET_ATR.toFixed(2)}%</span>
                 </div>
-                <span class="text-[10px] text-gray-500 font-medium">Sumber: Data ATR Weekly &amp; Manpower (${teamQty} Personil)</span>
+                <span class="text-[12.5px] text-gray-500 font-medium">Sumber: Data ATR Weekly &amp; Manpower (${teamQty} Personil)</span>
             </div>
 
             <div class="rounded-xl bg-white border border-red-200/80 shadow-sm overflow-hidden">
                 <div class="overflow-x-auto">
-                    <table class="kpi-red-table w-full text-center border-collapse text-[12px] min-w-[680px]">
+                    <table class="kpi-red-table w-full text-center border-collapse text-[16px] min-w-[680px]">
                         <thead>
-                            <tr class="uppercase text-[12px] tracking-wider">
+                            <tr class="uppercase text-[16px] tracking-wider">
                                 <th colspan="8" class="py-3 px-4">Attendance Ratio (ATR)</th>
                             </tr>
-                            <tr class="kpi-red-subhead uppercase text-[10.5px]">
+                            <tr class="kpi-red-subhead uppercase text-[14px]">
                                 <th rowspan="2" class="py-2.5 px-4 align-middle">Perusahaan</th>
                                 <th rowspan="2" class="py-2.5 px-4 align-middle">QTY</th>
                                 <th rowspan="2" class="py-2.5 px-4 align-middle">Target</th>
                                 <th colspan="5" class="py-2 px-3">Achievement (%)</th>
                             </tr>
-                            <tr class="kpi-red-subhead uppercase text-[10px]">
+                            <tr class="kpi-red-subhead uppercase text-[13.5px]">
                                 ${rollingWeeks.map(w => `<th class="py-2 px-3 whitespace-nowrap">Week ${w.weekNum}</th>`).join('')}
                                 <th class="py-2 px-3 whitespace-nowrap">MTD</th>
                             </tr>
@@ -2473,17 +2473,17 @@ function renderKpiSeAtrDashboard() {
                             ${companyRows.map(r => `
                                 <tr class="hover:bg-red-50/20">
                                     <td class="py-3 px-4 font-extrabold text-gray-900">${escapeHtml(r.comp)}</td>
-                                    <td class="py-3 px-4 font-mono font-bold text-gray-800">${r.qty}</td>
-                                    <td class="py-3 px-4 font-mono font-bold text-gray-800">${TARGET_ATR.toFixed(2)}%</td>
+                                    <td class="py-3 px-4 text-[17.5px] font-mono font-bold text-gray-800">${r.qty}</td>
+                                    <td class="py-3 px-4 text-[17.5px] font-mono font-bold text-gray-800">${TARGET_ATR.toFixed(2)}%</td>
                                     ${r.weekVals.map(v => renderAtrCell(v)).join('')}
                                     ${renderAtrCell(r.mtdVal)}
                                 </tr>
                             `).join('')}
                         </tbody>
                         <tfoot>
-                            <tr class="kpi-red-foot font-extrabold text-[12px]">
+                            <tr class="kpi-red-foot font-extrabold text-[16px]">
                                 <td colspan="2" class="py-3 px-4 uppercase tracking-wide">Team SE (${teamQty})</td>
-                                <td class="py-3 px-4 font-mono">${TARGET_ATR.toFixed(2)}%</td>
+                                <td class="py-3 px-4 text-[17.5px] font-mono">${TARGET_ATR.toFixed(2)}%</td>
                                 ${teamWeekVals.map(v => renderTeamCell(v)).join('')}
                                 ${renderTeamCell(teamMtdVal)}
                             </tr>

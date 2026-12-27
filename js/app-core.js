@@ -7628,6 +7628,8 @@ function openKomisioningModal(initialMode = 'manual') {
     if (delBtn) { delBtn.classList.add('hidden'); delBtn.classList.remove('inline-flex'); }
 
     switchKomisioningModalMode(initialMode === 'excel' ? 'excel' : 'manual');
+    if (typeof resetKomisioningPhotoAccordionState === 'function') resetKomisioningPhotoAccordionState();
+    if (typeof renderKomisioningPhotoSection === 'function') renderKomisioningPhotoSection(null);
 
     const modal = document.getElementById('modal-komisioning');
     if (modal) {
@@ -7661,6 +7663,8 @@ function openKomisioningDetailModal(id) {
     if (subEl) subEl.textContent = `${unit.model_tipe} • Perubahan otomatis tersinkron ke HM & UA`;
     if (submitTxt) submitTxt.textContent = 'Simpan Perubahan';
     if (delBtn) { delBtn.classList.remove('hidden'); delBtn.classList.add('inline-flex'); }
+    if (typeof resetKomisioningPhotoAccordionState === 'function') resetKomisioningPhotoAccordionState();
+    if (typeof renderKomisioningPhotoSection === 'function') renderKomisioningPhotoSection(unit);
 
     const modal = document.getElementById('modal-komisioning');
     if (modal) {
@@ -8306,6 +8310,10 @@ function resolveActiveDesktopPhotoUploadInput() {
     if (isElementEffectivelyVisible(modalDocReview) && typeof appendFilesToManpowerDocReviewModal === 'function') {
         return { customHandler: (files) => appendFilesToManpowerDocReviewModal(files, false), label: 'Review Foto Dokumen' };
     }
+    const modalKomDocReview = document.getElementById('modal-kom-doc-review');
+    if (isElementEffectivelyVisible(modalKomDocReview) && typeof appendFilesToKomisioningDocReviewModal === 'function') {
+        return { customHandler: (files) => appendFilesToKomisioningDocReviewModal(files, false), label: 'Review Foto Komisioning' };
+    }
 
     const modalFseTake = document.getElementById('modal-form-se-take');
     if (isElementEffectivelyVisible(modalFseTake)) {
@@ -8337,6 +8345,17 @@ function resolveActiveDesktopPhotoUploadInput() {
             return { input: openDocInput, label: docLabel };
         }
         return { needOpenDoc: true };
+    }
+    const modalKom = document.getElementById('modal-komisioning');
+    if (isElementEffectivelyVisible(modalKom) && String(document.getElementById('kom-edit-id')?.value || '').trim()) {
+        const openKomDocInput = modalKom.querySelector('#kom-photos-section .doc-photo-accordion-shell.is-open input[type="file"]');
+        if (openKomDocInput) {
+            const row = openKomDocInput.closest('[data-kom-detail-doc-row]');
+            const docKey = row ? row.getAttribute('data-kom-detail-doc-row') : '';
+            const docLabel = (typeof getKomisioningMediaLabel === 'function' && docKey) ? getKomisioningMediaLabel(docKey) : 'Dokumen Komisioning';
+            return { input: openKomDocInput, label: docLabel };
+        }
+        return pick('kom-photo-input-FOTO_UNIT', 'Foto Unit');
     }
 
     // Tanpa modal terbuka: cek accordion dokumen atau input bukti permit yang sedang terlihat
