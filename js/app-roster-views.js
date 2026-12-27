@@ -4793,13 +4793,14 @@ function copyRosterDailyBroadcast() {
     }
 }
 
-function mapRosterCodeToSs6(rawCode) {
+function mapRosterCodeToSs6(rawCode, isGlRow = false) {
     const code = String(rawCode || '').trim().toUpperCase();
     if (!code || code === '-') return '';
     const rule = (typeof resolveRosterCodeRule === 'function') ? resolveRosterCodeRule(code) : null;
     const arti = rule?.artiSistem || '';
     if (arti === 'LIBUR' || /^O+FF/.test(code)) return 'OOFF';
     if (arti === 'CUTI' || /^(?:C+UTI|CT\b)/.test(code)) return 'CCUTI';
+    if (isGlRow && (arti === 'TRAINING' || code === 'TR' || /^TR\d*/.test(code))) return 'PR';
     if (arti === 'SHIFT_2' || code === 'S2' || /^NMC/.test(code) || code.startsWith('N')) return 'NWS';
     return 'DWS';
 }
@@ -4861,6 +4862,9 @@ function downloadRosterSs6Excel() {
             ? normalizeMasterJabatanName(rawJab)
             : rawJab.toUpperCase();
         const cleanNama = (typeof stripLegacyTiaSuffix === 'function') ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
+        const isGlRow = (typeof matchesRosterSubMenu === 'function')
+            ? matchesRosterSubMenu(r.jabatan, 'gl')
+            : /\b(gl|group\s*leader)\b/i.test(String(r.jabatan || ''));
         const line = [
             idx + 1,
             jabatan,
@@ -4868,7 +4872,7 @@ function downloadRosterSs6Excel() {
             cleanNama.toUpperCase()
         ];
         for (let d = 1; d <= daysInMonth; d++) {
-            line.push(mapRosterCodeToSs6(sched[d]));
+            line.push(mapRosterCodeToSs6(sched[d], isGlRow));
         }
         return line;
     });
@@ -4919,9 +4923,11 @@ function downloadRosterSs6Excel() {
                 });
             } else {
                 const code = String(dataRows[i][c] || '').trim().toUpperCase();
-                const pal = (typeof getRosterCodePalette === 'function')
-                    ? getRosterCodePalette(code)
-                    : { bold: true, fontHex: '000000', fillHex: 'FFFFFF' };
+                const pal = code === 'PR'
+                    ? { bold: true, fontHex: '000000', fillHex: 'FFFF00' }
+                    : ((typeof getRosterCodePalette === 'function')
+                        ? getRosterCodePalette(code)
+                        : { bold: true, fontHex: '000000', fillHex: 'FFFFFF' });
                 ensureCellStyle(rIdx, c, {
                     font: { name: 'Calibri', sz: 10, bold: pal.bold, color: { rgb: pal.fontHex } },
                     fill: { patternType: 'solid', fgColor: { rgb: pal.fillHex } },
