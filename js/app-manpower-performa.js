@@ -4794,7 +4794,18 @@ function downloadManpowerDocPhoto(event, rawUrl, rawFileId = '', rawFileName = '
 }
 window.downloadManpowerDocPhoto = downloadManpowerDocPhoto;
 
+function canAccessManpowerDocMedia(docKey) {
+    const k = String(docKey || '').trim().toUpperCase();
+    if (k !== 'SIO') return true;
+    const role = typeof getNormalizedAccessRole === 'function'
+        ? String(getNormalizedAccessRole() || '').trim().toLowerCase()
+        : '';
+    return role === 'admin' || role === 'gl' || role === 'section';
+}
+window.canAccessManpowerDocMedia = canAccessManpowerDocMedia;
+
 function buildDocPhotoAccordionContentHtml(mp, docKey, docLabel, docDate, contextScope = 'mp-detail') {
+    if (!canAccessManpowerDocMedia(docKey)) return '';
     const mediaObj = mp?.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
     const photos = getDocMediaPhotosList(mediaObj);
     const hasAny = photos.length > 0;
@@ -4908,9 +4919,10 @@ window.buildDocPhotoAccordionContentHtml = buildDocPhotoAccordionContentHtml;
 
 function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true, badgeText = '') {
     const hasDate = Boolean(dateStr && String(dateStr).trim() && String(dateStr).trim() !== '-');
+    const canViewMedia = canAccessManpowerDocMedia(docKey);
     const mediaObj = mp.media_links && mp.media_links[docKey] ? mp.media_links[docKey] : null;
     const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
-    const isOpen = activeManpowerDetailDocKey === docKey;
+    const isOpen = canViewMedia && activeManpowerDetailDocKey === docKey;
     const badgeHtml = badgeText
         ? `<span class="tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold tracking-wide uppercase">${escapeHtml(badgeText)}</span>`
         : '';
@@ -4932,19 +4944,21 @@ function buildMpDetailDocRowHtml(mp, label, docKey, dateStr, showStatus = true, 
                         <p class="text-[12.5px] font-bold font-mono ${hasDate ? 'text-slate-900' : 'text-slate-400'}">${escapeHtml(dateDisplay)}</p>
                         ${st ? `<p class="text-[10px] font-semibold mt-0.5 ${st.cls}">${escapeHtml(st.text)}</p>` : ''}
                     </div>
+                    ${canViewMedia ? `
                     <button type="button" data-mp-detail-eye="${escapeHtml(docKey)}"
                         onclick="openManpowerDocPreview(${Number(mp.id)}, '${escapeHtml(docKey)}')"
                         title="${hasPhoto ? 'Lihat foto dokumen' : 'Lihat detail / unggah foto dokumen'}"
                         class="w-8 h-8 rounded-lg ${eyeBtnCls} border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer">
                         <i class="fa-regular fa-eye text-[12px]"></i>
-                    </button>
+                    </button>` : ''}
                 </div>
             </div>
+            ${canViewMedia ? `
             <div class="doc-photo-accordion-shell ${isOpen ? 'is-open' : ''}" data-mp-detail-accordion="${escapeHtml(docKey)}">
                 <div class="doc-photo-accordion-inner">
                     ${buildDocPhotoAccordionContentHtml(mp, docKey, label, dateStr, 'mp-detail')}
                 </div>
-            </div>
+            </div>` : ''}
         </div>
     `;
 }
@@ -5068,6 +5082,7 @@ function closeManpowerDocSourceSheet() {
 
 function triggerManpowerDocPhotoUpload(event, mpId, docKey, inputId = '') {
     if (event) event.preventDefault();
+    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     const hasExisting = mp ? getDocMediaPhotosList(mp.media_links?.[docKey]).length > 0 : false;
     if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
@@ -5087,6 +5102,7 @@ function triggerManpowerDocPhotoUpload(event, mpId, docKey, inputId = '') {
 }
 
 function openManpowerDocPreview(mpId, docKey) {
+    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!mp) return;
     const nextKey = activeManpowerDetailDocKey === docKey ? null : docKey;
@@ -5347,6 +5363,7 @@ function removeManpowerDocReviewItem(idx) {
 window.removeManpowerDocReviewItem = removeManpowerDocReviewItem;
 
 async function openManpowerDocReviewModal(mpId, docKey, initialFiles = []) {
+    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!mp) return;
     const prevList = getDocMediaPhotosList(mp.media_links?.[docKey]);
@@ -5374,6 +5391,10 @@ async function confirmManpowerDocReviewUpload() {
 window.confirmManpowerDocReviewUpload = confirmManpowerDocReviewUpload;
 
 async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
+    if (!canAccessManpowerDocMedia(docKey)) {
+        if (event?.target) event.target.value = '';
+        return;
+    }
     const rawFiles = Array.from(event.target?.files || []);
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!rawFiles.length || !mp) return;

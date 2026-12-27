@@ -2195,15 +2195,18 @@ function renderProfilSection() {
             const docLabelHtml = isTiaToggleable
                 ? `<button type="button" onclick="toggleProfilPermitTiaWorkflow('${escapeJsString(tiaSubKey)}')" title="Klik untuk menampilkan / menyembunyikan pengajuan Permit TIA" class="inline-flex items-center gap-1.5 text-[14.5px] lg:text-[11px] font-semibold text-gray-600 hover:text-teal-600 transition-colors cursor-pointer min-w-0 text-left"><span>${escapeHtml(docLabel)}</span><i class="fa-solid fa-chevron-down text-[9px] text-gray-400 transition-transform duration-200 ${isTiaOpen ? 'rotate-180' : ''}"></i></button>`
                 : `<span class="text-[14.5px] lg:text-[11px] font-semibold text-gray-600 min-w-0">${escapeHtml(docLabel)}</span>`;
+            const canViewMedia = typeof canAccessManpowerDocMedia === 'function'
+                ? canAccessManpowerDocMedia(docKey)
+                : (String(docKey || '').trim().toUpperCase() !== 'SIO');
             const mediaObj = matchedMp.media_links && matchedMp.media_links[docKey] ? matchedMp.media_links[docKey] : null;
             const hasPhoto = Boolean(mediaObj && (mediaObj.viewUrl || mediaObj.driveUrl || mediaObj._localPreviewUrl));
-            const isPhotoOpen = activeDocPhotoKey === docKey;
+            const isPhotoOpen = canViewMedia && activeDocPhotoKey === docKey;
             const eyeBtnCls = isPhotoOpen
                 ? 'bg-teal-600 border-teal-600 text-white'
                 : (hasPhoto
                     ? 'bg-teal-100 border-teal-300 text-teal-800 hover:bg-teal-200'
                     : 'bg-teal-50 hover:bg-teal-100 border-teal-200/90 text-teal-700');
-            const accordionBodyHtml = typeof buildDocPhotoAccordionContentHtml === 'function'
+            const accordionBodyHtml = (canViewMedia && typeof buildDocPhotoAccordionContentHtml === 'function')
                 ? buildDocPhotoAccordionContentHtml(matchedMp, docKey, docLabel, dt, 'profil')
                 : '';
             return `
@@ -2215,19 +2218,21 @@ function renderProfilSection() {
                                 <p class="text-[14.5px] lg:text-[11px] font-bold text-gray-800 font-mono">${escapeHtml(dateDisplay)}</p>
                                 ${dt ? `<p class="text-[12px] lg:text-[9px] ${statusCls}">${escapeHtml(statusText)}</p>` : ''}
                             </div>
+                            ${canViewMedia ? `
                             <button type="button" data-profil-doc-eye="${escapeHtml(docKey)}"
                                 onclick="toggleProfilDocPhotoAccordion(${Number(matchedMp.id)}, '${escapeHtml(docKey)}')"
                                 title="${hasPhoto ? 'Lihat / ganti foto dokumen' : 'Upload foto dokumen'}"
                                 class="w-8 h-8 rounded-lg ${eyeBtnCls} border inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer">
                                 <i class="fa-regular fa-eye text-[12px]"></i>
-                            </button>
+                            </button>` : ''}
                         </div>
                     </div>
+                    ${canViewMedia ? `
                     <div class="doc-photo-accordion-shell ${isPhotoOpen ? 'is-open' : ''}" data-profil-doc-accordion="${escapeHtml(docKey)}">
                         <div class="doc-photo-accordion-inner">
                             ${accordionBodyHtml}
                         </div>
-                    </div>
+                    </div>` : ''}
                     ${extraWorkflowHtml}
                 </div>
             `;
@@ -2279,6 +2284,7 @@ function renderProfilSection() {
 }
 
 function toggleProfilDocPhotoAccordion(mpId, docKey) {
+    if (typeof canAccessManpowerDocMedia === 'function' && !canAccessManpowerDocMedia(docKey)) return;
     const nextKey = window.__activeProfilDocPhotoKey === docKey ? null : docKey;
     window.__activeProfilDocPhotoKey = nextKey;
 
