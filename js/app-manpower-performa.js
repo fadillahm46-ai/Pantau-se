@@ -1310,8 +1310,8 @@ function syncAbsensiColorFilterButtons() {
 function resolveMonitoringAbsensiStatus(rec) {
     const rawStatus = String(rec?.status || '-').trim();
     const shift = String(rec?.shift || '-').trim().toUpperCase();
-    // Status khusus/manual (Sakit, Izin, Cuti, OFF, Induksi, MCU, Training, Alpha) atau ada catatan validasi -> pertahankan
-    const specialManualStatuses = ['Sakit', 'Izin', 'Cuti', 'OFF', 'Induksi', 'MCU', 'Training', 'Alpha'];
+    // Status khusus/manual (Sakit, Izin, Cuti, OFF, Induksi, MCU, Training, Alpha, HR / Dirumahkan) atau ada catatan validasi -> pertahankan
+    const specialManualStatuses = ['Sakit', 'Izin', 'Cuti', 'OFF', 'Induksi', 'MCU', 'Training', 'Alpha', 'HR / Dirumahkan', 'HR', 'Dirumahkan'];
     if (specialManualStatuses.includes(rawStatus)) return rawStatus;
     if (rec?.note && (rawStatus === 'Sesuai' || rawStatus === 'Telat Absensi' || rawStatus === 'NC')) {
         return rawStatus;
@@ -2038,6 +2038,10 @@ function getAbsensiStatusBadgeClass(status) {
         case 'Training': return 'bg-yellow-100 text-yellow-800';
         case 'OFF': return 'bg-red-100 text-red-700';
         case 'Alpha': return 'bg-red-100 text-red-700';
+        case 'HR / Dirumahkan':
+        case 'HR':
+        case 'Dirumahkan':
+            return 'bg-indigo-100 text-indigo-700';
         default: return 'bg-gray-100 text-gray-500';
     }
 }
@@ -3251,8 +3255,9 @@ function renderAbsensiMonthlyTable() {
             }
             const isOk = rec.status === 'Sesuai';
             const isRed = ['Telat Absensi', 'NC', 'Sakit', 'Izin', 'Alpha'].includes(rec.status);
-            const cls = isOk ? 'text-emerald-600 font-semibold' : (isRed ? 'text-red-600 font-semibold' : 'text-gray-400');
-            const label = rec.cekin ? rec.cekin.slice(0, 5) : (rec.status === 'OFF' || rec.status === '-' ? '-' : rec.status);
+            const isHr = ['HR / Dirumahkan', 'HR', 'Dirumahkan'].includes(rec.status);
+            const cls = isOk ? 'text-emerald-600 font-semibold' : (isRed ? 'text-red-600 font-semibold' : (isHr ? 'text-indigo-600 font-semibold' : 'text-gray-400'));
+            const label = rec.cekin ? rec.cekin.slice(0, 5) : (rec.status === 'OFF' || rec.status === '-' ? '-' : (isHr ? 'HR' : rec.status));
             return `<td class="py-2 px-1.5 text-center border-b border-gray-100 whitespace-nowrap"><button type="button" onclick="openEditAbsensiModal(${Number(mp.id)}, '${dateIso}')" title="${escapeHtml(rec.status)}" class="font-mono text-[9px] ${cls} hover:underline cursor-pointer">${escapeHtml(label)}</button></td>`;
         }).join('')}
                     </tr>
@@ -3492,9 +3497,10 @@ function downloadAbsensiMonthlyExcel() {
             const resolvedStatus = typeof resolveMonitoringAbsensiStatus === 'function'
                 ? resolveMonitoringAbsensiStatus(rec)
                 : String(rec.status || '-');
+            const isHr = ['HR / Dirumahkan', 'HR', 'Dirumahkan'].includes(resolvedStatus);
             const label = rec.cekin
                 ? String(rec.cekin).slice(0, 5)
-                : (resolvedStatus === 'OFF' || resolvedStatus === '-' ? '-' : resolvedStatus);
+                : (resolvedStatus === 'OFF' || resolvedStatus === '-' ? '-' : (isHr ? 'HR' : resolvedStatus));
             const isRed = isAbsensiTelatOrNcStatus(resolvedStatus);
             const isEmpty = label === '-' || label === '';
             dayValues.push(label);
