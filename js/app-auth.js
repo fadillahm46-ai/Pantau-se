@@ -169,16 +169,25 @@ async function writeAuthToIndexedDb(sessionObj) {
     const db = await openAuthIdb();
     if (!db) return;
     return new Promise((resolve) => {
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try { db.close(); } catch (_) { }
+            resolve();
+        };
+        const timer = setTimeout(finish, 1500);
         try {
             const tx = db.transaction(PANTAU_AUTH_IDB_STORE, 'readwrite');
             const store = tx.objectStore(PANTAU_AUTH_IDB_STORE);
             if (sessionObj) store.put(sessionObj, PANTAU_AUTH_IDB_KEY);
             else store.delete(PANTAU_AUTH_IDB_KEY);
-            tx.oncomplete = () => { db.close(); resolve(); };
-            tx.onerror = () => { db.close(); resolve(); };
+            tx.oncomplete = finish;
+            tx.onerror = finish;
+            tx.onabort = finish;
         } catch (_) {
-            try { db.close(); } catch (__) { }
-            resolve();
+            finish();
         }
     });
 }
@@ -1108,12 +1117,26 @@ async function executePantauLogout() {
     if (typeof _pantauSyncedGroups !== 'undefined' && _pantauSyncedGroups?.clear) _pantauSyncedGroups.clear();
     if (typeof _pantauStaleGroups !== 'undefined' && _pantauStaleGroups?.clear) _pantauStaleGroups.clear();
     if (typeof _pantauBootstrapped !== 'undefined') _pantauBootstrapped = false;
+    if (typeof _pantauIdbHydratedOnce !== 'undefined') _pantauIdbHydratedOnce = false;
+    if (typeof _pantauIdbHydratePromise !== 'undefined') _pantauIdbHydratePromise = null;
+    if (typeof _pantauOpsIdbHydratedOnce !== 'undefined') _pantauOpsIdbHydratedOnce = false;
+    if (typeof _pantauOpsRawCounts === 'object' && _pantauOpsRawCounts) {
+        _pantauOpsRawCounts.operasional_lt_wt = null;
+        _pantauOpsRawCounts.operasional_lifting = null;
+    }
     if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) manpowerState.length = 0;
     if (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) informasiState.length = 0;
     if (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) rosterState.length = 0;
+    if (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) opsLtWtState.length = 0;
+    if (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) opsLiftingState.length = 0;
     if (typeof recycleBinState !== 'undefined' && Array.isArray(recycleBinState)) recycleBinState.length = 0;
     if (typeof p2hRecordsState !== 'undefined' && Array.isArray(p2hRecordsState)) p2hRecordsState.length = 0;
-    await persistAuthSession(null);
+    try {
+        await persistAuthSession(null);
+    } catch (_) {
+        pantauAuthCurrentSession = null;
+        writeAuthToLocalStorage(null);
+    }
     showPantauLoginScreen();
 }
 

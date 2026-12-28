@@ -3309,6 +3309,14 @@ function openPantauCacheIdb() {
             resolve(null);
             return;
         }
+        let settled = false;
+        const finish = (db) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(db);
+        };
+        const timer = setTimeout(() => finish(null), 1500);
         try {
             const req = indexedDB.open(PANTAU_IDB_CACHE_NAME, 1);
             req.onupgradeneeded = () => {
@@ -3317,40 +3325,84 @@ function openPantauCacheIdb() {
                     db.createObjectStore(PANTAU_IDB_CACHE_STORE);
                 }
             };
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => resolve(null);
+            req.onsuccess = () => {
+                const db = req.result;
+                if (settled) {
+                    try { db.close(); } catch (_) { /* ignore */ }
+                    return;
+                }
+                finish(db);
+            };
+            req.onerror = () => finish(null);
+            req.onblocked = () => finish(null);
         } catch (_) {
-            resolve(null);
+            finish(null);
         }
     });
 }
 
 async function writePantauCacheIdb(key, value) {
+    let db = null;
     try {
-        const db = await openPantauCacheIdb();
+        db = await openPantauCacheIdb();
         if (!db) return false;
         return await new Promise((resolve) => {
-            const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readwrite');
-            tx.objectStore(PANTAU_IDB_CACHE_STORE).put(value, key);
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => resolve(false);
+            let settled = false;
+            const finish = (ok) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { db.close(); } catch (_) { /* ignore */ }
+                resolve(ok);
+            };
+            const timer = setTimeout(() => finish(false), 1500);
+            try {
+                const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readwrite');
+                tx.objectStore(PANTAU_IDB_CACHE_STORE).put(value, key);
+                tx.oncomplete = () => finish(true);
+                tx.onerror = () => finish(false);
+                tx.onabort = () => finish(false);
+            } catch (_) {
+                finish(false);
+            }
         });
     } catch (_) {
+        if (db) {
+            try { db.close(); } catch (__) { /* ignore */ }
+        }
         return false;
     }
 }
 
 async function readPantauCacheIdb(key) {
+    let db = null;
     try {
-        const db = await openPantauCacheIdb();
+        db = await openPantauCacheIdb();
         if (!db) return null;
         return await new Promise((resolve) => {
-            const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readonly');
-            const req = tx.objectStore(PANTAU_IDB_CACHE_STORE).get(key);
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => resolve(null);
+            let settled = false;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { db.close(); } catch (_) { /* ignore */ }
+                resolve(val);
+            };
+            const timer = setTimeout(() => finish(null), 1500);
+            try {
+                const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readonly');
+                const req = tx.objectStore(PANTAU_IDB_CACHE_STORE).get(key);
+                req.onsuccess = () => finish(req.result || null);
+                req.onerror = () => finish(null);
+                tx.onabort = () => finish(null);
+            } catch (_) {
+                finish(null);
+            }
         });
     } catch (_) {
+        if (db) {
+            try { db.close(); } catch (__) { /* ignore */ }
+        }
         return null;
     }
 }

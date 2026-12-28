@@ -6560,7 +6560,13 @@
                             data-lpignore="true" data-1p-ignore="true" data-form-type="other" required
                             placeholder="Masukkan password..."
                             class="pantau-masked-input w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
-                </div>
+                        <button type="button" onclick="toggleRosterPicPwdVisibility()"
+                            title="Tampilkan / sembunyikan password"
+                            aria-label="Tampilkan atau sembunyikan password"
+                            class="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-teal-600 hover:bg-teal-50/70 transition-colors">
+                            <i id="roster-pic-pwd-eye" class="fa-regular fa-eye text-xs"></i>
+                        </button>
+                    </div>
                 <div class="pt-2 flex items-center justify-end gap-2">
                     <button type="button" onclick="closeRosterPicPasswordModal()"
                         class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Batal</button>
@@ -7473,9 +7479,9 @@
     <script src="js/app-kpi-dashboards.js?v=425"></script>
     <script src="js/app-table-bulk-select.js"></script>
     <script src="js/app-recycle-bin.js"></script>
-    <script src="js/app-cloud-sync.js?v=424"></script>
+    <script src="js/app-cloud-sync.js?v=428"></script>
     <script src="js/app-access-nav.js?v=420"></script>
-    <script src="js/app-auth.js"></script>
+    <script src="js/app-auth.js?v=428"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
