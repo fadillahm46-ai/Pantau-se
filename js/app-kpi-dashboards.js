@@ -761,9 +761,9 @@ function renderKpiSeLiftingDashboard() {
                     <!-- Baris 2: Data Perusahaan (Donut + Tabel Perusahaan + Tabel Dept Plant) -->
                     <div class="rounded-xl bg-white border border-gray-200/90 p-3.5 shadow-2xs">
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-                            <div class="lg:col-span-3 flex flex-col items-center">
+                            <div class="lg:col-span-3 flex flex-col items-center justify-between h-full">
                                 <p class="text-[12px] font-extrabold uppercase tracking-wider text-[#991B1B] self-start mb-2">Data Perusahaan</p>
-                                <div class="relative w-32 h-32">
+                                <div class="relative w-44 h-44 xl:w-48 xl:h-48 max-w-full my-auto">
                                     <canvas id="kpi-lift-company-donut"></canvas>
                                 </div>
                             </div>
@@ -1137,8 +1137,8 @@ function renderKpiSeLiftingDashboard() {
             data: {
                 labels: ['%WEEKLY', '%MTD'],
                 datasets: [
-                    { label: 'NO DELAY', data: [wkDelay.pctNoDelay, mtdDelay.pctNoDelay], backgroundColor: '#16A34A', barThickness: 40 },
-                    { label: 'DELAY BY CT', data: [wkDelay.pctDelayCt, mtdDelay.pctDelayCt], backgroundColor: '#EF4444', barThickness: 40 }
+                    { label: 'NO DELAY', data: [wkDelay.pctNoDelay, mtdDelay.pctNoDelay], backgroundColor: '#16A34A', barThickness: 64 },
+                    { label: 'DELAY BY CT', data: [wkDelay.pctDelayCt, mtdDelay.pctDelayCt], backgroundColor: '#EF4444', barThickness: 64 }
                 ]
             },
             options: {

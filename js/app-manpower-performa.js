@@ -5023,13 +5023,11 @@ function renderManpowerDetailPanel(mp) {
         .map(d => buildMpDetailDocRowHtml(mp, d.label, d.key, d.date, true, d.badge));
 
     panel.innerHTML = `
-        <div class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-4 space-y-2">
-            <div class="flex items-center justify-between gap-2 pb-1">
-                <h4 class="text-xs font-bold text-gray-800">Status Dokumen &amp; Legalitas</h4>
-            </div>
-            <div class="divide-y divide-gray-100">
-                ${unifiedRows.length ? unifiedRows.join('') : '<p class="text-xs text-gray-400 py-3">Belum ada dokumen wajib untuk jabatan ini.</p>'}
-            </div>
+        <div class="px-5 pt-3.5 pb-1.5">
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Status Dokumen &amp; Legalitas</h4>
+        </div>
+        <div class="px-5 pb-4 divide-y divide-gray-100">
+            ${unifiedRows.length ? unifiedRows.join('') : '<p class="text-xs text-gray-400 py-3">Belum ada dokumen wajib untuk jabatan ini.</p>'}
         </div>
     `;
 }

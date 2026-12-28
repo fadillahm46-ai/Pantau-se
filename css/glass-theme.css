@@ -1676,13 +1676,7 @@ body.theme-glass div[id^="modal-"] #mp-detail-tab-switcher {
 }
 
 body.theme-glass div[id^="modal-"] #manpower-detail-panel {
-    background: rgba(244, 245, 248, 0.56);
-}
-
-body.theme-glass div[id^="modal-"] #manpower-detail-panel>div.bg-white {
-    background: rgba(255, 255, 255, 0.90);
-    border-color: rgba(24, 24, 27, 0.06);
-    box-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.98);
+    background: transparent;
 }
 
 body.theme-glass div[id^="modal-"] .bg-gray-50\/60,
@@ -4705,14 +4699,12 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bor
     border-color: rgba(255, 255, 255, 0.11);
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] #mp-detail-tab-switcher,
-html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] #manpower-detail-panel {
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] #mp-detail-tab-switcher {
     background: rgba(24, 23, 28, 0.68);
 }
 
-html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] #manpower-detail-panel>div.bg-white {
-    background: rgba(54, 52, 59, 0.78);
-    border-color: rgba(255, 255, 255, 0.12);
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] #manpower-detail-panel {
+    background: transparent;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass .pantau-theme-modal-icon {
