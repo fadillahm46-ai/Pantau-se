@@ -379,8 +379,8 @@ function resolveP2hTemplateKeyForUnit(unitCode, category, jabatanCanon = '') {
     // Deteksi template berdasarkan kode unit yang dipilih agar tetap akurat saat semua unit ditampilkan
     if (/^WT/.test(u)) return 'WT';
     if (/^LT/.test(u)) return 'LT';
-    if (/^(ELF|TS|LV|BUS)/.test(u)) return 'TS';
-    if (/^TH/.test(u)) return 'TH';
+    if (/^(ELF|TS|TT|TF|TH02|LV|BUS)/.test(u)) return 'TS';
+    if (/^THD/.test(u) || (/^TH/.test(u) && category !== 'driver')) return 'TH';
     if (/^FL/.test(u)) return 'FL';
     if (/^(CT|MC|CR|LB|GR)/.test(u)) return 'CT';
     if (category === 'ltwt') return 'LT';

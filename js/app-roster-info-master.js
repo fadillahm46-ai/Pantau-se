@@ -46,8 +46,11 @@ const ROSTER_SUBMENU_CONFIG = {
         usesUnit: true,
         match: (j) => j.includes('telehandler') || j.includes('telehanlder'),
         unitMatch: (u) => {
-            const txt = `${u.no_unit || ''} ${u.model_tipe || ''}`.toLowerCase();
-            return /telehandler|jcb|manitou|merlo/.test(txt) || /^th[\s\-0-9]/i.test(String(u.no_unit || '').trim());
+            const noU = String(u.no_unit || '').trim();
+            const cat = String(u.kategori_unit || '').toLowerCase();
+            const txt = `${noU} ${u.model_tipe || ''}`.toLowerCase();
+            if (cat === 'driver_elf' || /^th02$/i.test(noU) || /\belf\b/.test(txt)) return false;
+            return /telehandler|jcb|manitou|merlo/.test(txt) || /^thd[\s\-a-z0-9]/i.test(noU);
         }
     },
     'operator-forklift': {

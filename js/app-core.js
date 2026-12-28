@@ -12,7 +12,7 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=326';
+    p2hScript.src = 'js/app-p2h.js?v=422';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
@@ -4656,7 +4656,7 @@ function getUaReportUnitGroupMeta(noUnit, modelTipe = '') {
     if (/^LB/.test(u) || m.includes('LOWBOY')) return { rank: 8, grpClass: 'ua-grp-none', isNoTarget: true };
     if (/^MC/.test(u) || m.includes('MOBILE CRANE')) return { rank: 9, grpClass: 'ua-grp-none', isNoTarget: true };
     if (/^CT/.test(u) || m.includes('CRANE TRUCK')) return { rank: 1, grpClass: 'ua-grp-1', isNoTarget: false };
-    if (/^TH/.test(u) || m.includes('TELEHANDLER')) return { rank: 2, grpClass: 'ua-grp-2', isNoTarget: false };
+    if ((/^TH/.test(u) && u !== 'TH02' && !m.includes('ELF')) || m.includes('TELEHANDLER')) return { rank: 2, grpClass: 'ua-grp-2', isNoTarget: false };
     if (/^FL/.test(u) || m.includes('FORKLIFT')) return { rank: 3, grpClass: 'ua-grp-3', isNoTarget: false };
     if (/^LT/.test(u) || m.includes('LUBE TRUCK')) return { rank: 4, grpClass: 'ua-grp-1', isNoTarget: false };
     if (/^WT/.test(u) || m.includes('WATER TRUCK')) return { rank: 5, grpClass: 'ua-grp-2', isNoTarget: false };
