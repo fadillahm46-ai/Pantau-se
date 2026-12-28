@@ -6543,6 +6543,10 @@
                 </button>
             </div>
             <form id="form-roster-pic-password" onsubmit="handleRosterPicPasswordSubmit(event)" autocomplete="off" class="p-5 space-y-3.5">
+                <div class="px-3 py-2.5 rounded-xl bg-teal-50/70 border border-teal-100 space-y-0.5">
+                    <p id="roster-pic-pwd-scope" class="text-[11px] font-bold text-teal-800 truncate">Roster</p>
+                    <p id="roster-pic-pwd-pic-name" class="text-[10.5px] font-medium text-teal-700 truncate">PIC : -</p>
+                </div>
                 <div id="roster-pic-pwd-error"
                     class="hidden px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[10.5px] font-semibold text-red-700 flex items-start gap-2">
                     <i class="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i>
@@ -6556,12 +6560,45 @@
                             data-lpignore="true" data-1p-ignore="true" data-form-type="other" required
                             placeholder="Masukkan password..."
                             class="pantau-masked-input w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
-                        <button type="button" onclick="toggleRosterPicPwdVisibility()"
-                            class="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-gray-400 hover:text-teal-600 flex items-center justify-center">
-                            <i id="roster-pic-pwd-eye" class="fa-regular fa-eye text-xs"></i>
-                        </button>
-                    </div>
-                    class="px-5 py-3 border-t border-gray-100 bg-gray-50/70 flex items-center justify-end gap-2 shrink-0">
+                </div>
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeRosterPicPasswordModal()"
+                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Batal</button>
+                    <button type="submit" id="btn-roster-pic-pwd-submit"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-gray-300 text-white text-xs font-semibold shadow-sm transition-colors">
+                        <i class="fa-solid fa-lock-open text-[10px]"></i>
+                        <span id="btn-roster-pic-pwd-label">Buka Edit</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4K-3. MODAL PENGATURAN PIC ROSTER (KHUSUS ADMIN)                      -->
+    <!-- ===================================================================== -->
+    <div id="modal-roster-pic-manage" onclick="if (event.target === this) closeRosterPicManageModal()"
+        class="fixed inset-0 z-[65] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
+                        <span
+                            class="w-7 h-7 rounded-xl bg-teal-50 border border-teal-200 text-teal-600 flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-user-shield text-xs"></i>
+                        </span>
+                        <span>Atur PIC Roster</span>
+                    </h3>
+                    <p class="text-[10px] text-gray-500 mt-0.5">Tentukan GL penanggung jawab untuk setiap kategori roster.</p>
+                </div>
+                <button type="button" onclick="closeRosterPicManageModal()"
+                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <form id="form-roster-pic-manage" onsubmit="handleSaveRosterPicManage(event)" class="flex-1 flex flex-col min-h-0">
+                <div id="roster-pic-manage-list" class="flex-1 overflow-y-auto p-5 space-y-2.5"></div>
+                <div class="px-5 py-3 border-t border-gray-100 bg-gray-50/70 flex items-center justify-end gap-2 shrink-0">
                     <button type="button" onclick="closeRosterPicManageModal()"
                         class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Batal</button>
                     <button type="submit"
@@ -6604,6 +6641,22 @@
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                     <div>
+                        <label for="punish-kategori" class="block text-xs font-semibold text-gray-700 mb-1">Kategori *</label>
+                        <select id="punish-kategori" required onchange="syncPunishModalRecommendation()"
+                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            <option value="ATR">ATR</option>
+                            <option value="Non-ATR">Non-ATR</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="punish-tingkat" class="block text-xs font-semibold text-gray-700 mb-1">Tingkat *</label>
+                        <select id="punish-tingkat" required
+                            class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
+                            <option value="CC">CC</option>
+                            <option value="ST">ST</option>
+                            <option value="SP1">SP1</option>
+                            <option value="SP2">SP2</option>
+                            <option value="SP3">SP3</option>
                             <option value="PHK">PHK</option>
                         </select>
                     </div>
