@@ -5953,6 +5953,123 @@ window.syncRosterStateToMonthOrder = syncRosterStateToMonthOrder;
 window.applyUploadedRosterExcelLayout = applyUploadedRosterExcelLayout;
 window.persistRosterMonthOrderForActiveMonth = persistRosterMonthOrderForActiveMonth;
 
+function getRosterConflictRoleGroup(jabatan) {
+    if (isOperatorOrDriverRole(jabatan)) return { key: 'operator', label: 'Operator' };
+    if (matchesRosterSubMenu(jabatan, 'rigger-lowboy')) return { key: 'rigger', label: 'Rigger & Helper Lowboy' };
+    if (matchesRosterSubMenu(jabatan, 'oilman')) return { key: 'oilman', label: 'Oilman' };
+    if (matchesRosterSubMenu(jabatan, 'washingman')) return { key: 'washingman', label: 'Washingman' };
+    return null;
+}
+window.getRosterConflictRoleGroup = getRosterConflictRoleGroup;
+
+function getLinkedCrossRosterScopeKey(scopeKey) {
+    const k = String(scopeKey || '').trim().toLowerCase();
+    if (k === 'operator-telehandler') return 'operator-forklift';
+    if (k === 'operator-forklift') return 'operator-telehandler';
+    return '';
+}
+
+function collectLinkedCrossRosterDayHits(scopeKey, monthRoster, ymKey, dayNum) {
+    const partnerScope = getLinkedCrossRosterScopeKey(scopeKey);
+    if (!partnerScope || !Array.isArray(monthRoster) || !ymKey) return [];
+    const hits = [];
+    for (let i = 0; i < monthRoster.length; i++) {
+        const r = monthRoster[i];
+        if (!r || typeof matchesRosterSubMenu !== 'function' || !matchesRosterSubMenu(r.jabatan, partnerScope)) continue;
+        const rawCode = String(r.scheduleByMonth?.[ymKey]?.[dayNum] || '').trim().toUpperCase();
+        if (!rawCode || rawCode === '-') continue;
+        let shiftNum = 0;
+        if (typeof resolveRosterCodeRule === 'function') {
+            const rule = resolveRosterCodeRule(rawCode);
+            const arti = rule?.artiSistem || '';
+            if (arti === 'SHIFT_1') shiftNum = 1;
+            else if (arti === 'SHIFT_2') shiftNum = 2;
+        }
+        if (shiftNum !== 1 && shiftNum !== 2 && typeof getRosterCodeShiftNumber === 'function') {
+            shiftNum = getRosterCodeShiftNumber(rawCode);
+        }
+        if (shiftNum !== 1 && shiftNum !== 2) continue;
+
+        const effectiveUnit = typeof getRosterUnitForDate === 'function'
+            ? getRosterUnitForDate(r, ymKey, dayNum)
+            : (r.unit || '-');
+        const cleanUnit = String(effectiveUnit || '').trim();
+        const isSpare = typeof isRosterSpareUnit === 'function'
+            ? isRosterSpareUnit(cleanUnit)
+            : (!cleanUnit || cleanUnit === '-');
+        if (isSpare) continue;
+
+        const uKey = typeof canonicalizeRosterUnitKey === 'function'
+            ? canonicalizeRosterUnitKey(cleanUnit, scopeKey)
+            : cleanUnit.toUpperCase();
+        if (!uKey) continue;
+
+        hits.push({
+            row: r,
+            uKey,
+            cleanUnit,
+            shiftName: shiftNum === 1 ? 'Shift 1' : 'Shift 2',
+            shiftNum
+        });
+    }
+    return hits;
+}
+
+function applyLinkedCrossRosterToAlerts(scopeKey, monthRoster, scopedUnits, ymKey, dayNum, roleWord, unitCoverageByShift, unitConflictByGroup) {
+    if (!getLinkedCrossRosterScopeKey(scopeKey)) return;
+    const hits = collectLinkedCrossRosterDayHits(scopeKey, monthRoster, ymKey, dayNum);
+    if (!hits.length) return;
+    const scopedUnitKeySet = new Set();
+    (Array.isArray(scopedUnits) ? scopedUnits : []).forEach(u => {
+        const uk = typeof canonicalizeRosterUnitKey === 'function'
+            ? canonicalizeRosterUnitKey(u.no_unit, scopeKey)
+            : String(u?.no_unit || '').trim().toUpperCase();
+        if (uk) scopedUnitKeySet.add(uk);
+    });
+    hits.forEach(({ row, uKey, cleanUnit, shiftName }) => {
+        if (!scopedUnitKeySet.has(uKey) && !unitCoverageByShift[uKey]) return;
+        if (!unitCoverageByShift[uKey]) {
+            unitCoverageByShift[uKey] = { unitNo: cleanUnit, 'Shift 1': [], 'Shift 2': [] };
+        }
+        unitCoverageByShift[uKey][shiftName].push(row);
+
+        const cKey = `${uKey}::${scopeKey}`;
+        if (!unitConflictByGroup[cKey]) {
+            unitConflictByGroup[cKey] = {
+                uKey,
+                unitNo: cleanUnit,
+                groupKey: scopeKey,
+                groupLabel: roleWord,
+                'Shift 1': [],
+                'Shift 2': []
+            };
+        }
+        unitConflictByGroup[cKey][shiftName].push(row);
+    });
+}
+
+function applyLinkedCrossRosterToCoverageCount(catKey, monthRoster, scopedUnits, ymKey, dayNum, coverageCount) {
+    if (!getLinkedCrossRosterScopeKey(catKey)) return;
+    const hits = collectLinkedCrossRosterDayHits(catKey, monthRoster, ymKey, dayNum);
+    if (!hits.length) return;
+    const scopedUnitKeySet = new Set();
+    (Array.isArray(scopedUnits) ? scopedUnits : []).forEach(u => {
+        const uk = typeof canonicalizeRosterUnitKey === 'function'
+            ? canonicalizeRosterUnitKey(u.no_unit, catKey)
+            : String(u?.no_unit || '').trim().toUpperCase();
+        if (uk) scopedUnitKeySet.add(uk);
+    });
+    hits.forEach(({ uKey, shiftNum }) => {
+        if (!scopedUnitKeySet.has(uKey)) return;
+        if (!coverageCount[uKey]) coverageCount[uKey] = { 1: 0, 2: 0 };
+        coverageCount[uKey][shiftNum] += 1;
+    });
+}
+
+window.getLinkedCrossRosterScopeKey = getLinkedCrossRosterScopeKey;
+window.applyLinkedCrossRosterToAlerts = applyLinkedCrossRosterToAlerts;
+window.applyLinkedCrossRosterToCoverageCount = applyLinkedCrossRosterToCoverageCount;
+
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);
     renderRosterPersonalCalendar();

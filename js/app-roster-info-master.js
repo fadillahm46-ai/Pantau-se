@@ -3174,6 +3174,7 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                     availableSparesByShift[shiftNum].push(r);
                 }
             });
+            if (typeof applyLinkedCrossRosterToCoverageCount === 'function') applyLinkedCrossRosterToCoverageCount(catKey, monthRoster, scopedUnits, ymKey, d, coverageCount);
 
             if (availableSparesByShift[1].length === 0 && availableSparesByShift[2].length === 0) {
                 continue;
@@ -4113,6 +4114,7 @@ function analyzeRosterSpareStatusForMonth(year, monthIdx, ymKey, daysInMonth, su
                     }
                 }
             });
+            if (typeof applyLinkedCrossRosterToCoverageCount === 'function') applyLinkedCrossRosterToCoverageCount(catKey, monthRoster, scopedUnits, ymKey, d, coverageCount);
 
             scopedUnits.forEach(u => {
                 const uKey = canonicalizeRosterUnitKey(u.no_unit, catKey);
@@ -4957,14 +4959,6 @@ function isUnitBasedRole(jabatan) {
     return !matchesRosterSubMenu(jabatan, 'gl') && !matchesRosterSubMenu(jabatan, 'admin') && !isSectionHeadRole(jabatan);
 }
 
-function getRosterConflictRoleGroup(jabatan) {
-    if (isOperatorOrDriverRole(jabatan)) return { key: 'operator', label: 'Operator' };
-    if (matchesRosterSubMenu(jabatan, 'rigger-lowboy')) return { key: 'rigger', label: 'Rigger & Helper Lowboy' };
-    if (matchesRosterSubMenu(jabatan, 'oilman')) return { key: 'oilman', label: 'Oilman' };
-    if (matchesRosterSubMenu(jabatan, 'washingman')) return { key: 'washingman', label: 'Washingman' };
-    return null;
-}
-
 const ROSTER_ALERT_UNIT_ALIASES = {
     'LT2506': 'LT52506',
     'LT2507': 'LT52507',
@@ -5583,6 +5577,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 unitConflictByGroup[cKey][shiftName].push(r);
             }
         });
+        if (!isAll && typeof applyLinkedCrossRosterToAlerts === 'function') applyLinkedCrossRosterToAlerts(scopeKey, monthRoster, scopedUnits, ymKey, d, roleWord, unitCoverageByShift, unitConflictByGroup);
 
         // Cek 2A: Unit / Area Kosong atau Kurang Manpower sesuai kategori menu bar aktif
         if (isAll || cfg.usesUnit) {
