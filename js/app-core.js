@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=326';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=429';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -1684,7 +1684,7 @@ window.invalidatePantauRenderCache = invalidatePantauRenderCache;
 function isCachedViewDomReady(section, subSection) {
     if (section === 'informasi') {
         if (activeInfoChatId !== null) return false;
-        const feed = document.getElementById('informasi-feed-list');
+        const feed = document.getElementById('informasi-list-container') || document.getElementById('informasi-feed-list');
         return Boolean(feed && feed.children.length > 0);
     }
     if (section === 'dashboard') {

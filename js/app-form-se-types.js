@@ -461,7 +461,7 @@ function addFormSeDynBuilderField() {
     if (!formSeDynBuilderDraft) return;
     syncFormSeDynBuilderFromDom();
     formSeDynBuilderDraft.fields.push(createDefaultDynFieldItem(formSeDynBuilderDraft.form_type));
-    renderFormSeDynBuilderModal();
+    renderFormSeDynamicBuilderModal();
 }
 window.addFormSeDynBuilderField = addFormSeDynBuilderField;
 
