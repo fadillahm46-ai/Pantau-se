@@ -8482,3 +8482,32 @@ html[data-pantau-theme="soft-pastel"] #roster-personal-combo-list .roster-person
     background: #E5F2EF !important;
     color: #121216 !important;
 }
+
+/* Master Data Unit — Baris Unit Nonaktif */
+tr.master-unit-row-inactive,
+tr.master-unit-row-inactive > td {
+    background-color: #FEE2E2 !important;
+    color: #991B1B !important;
+}
+
+tr.master-unit-row-inactive:hover > td {
+    background-color: #FECACA !important;
+}
+
+tr.master-unit-row-inactive > td:first-child {
+    box-shadow: inset 3px 0 0 #EF4444;
+}
+
+html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive,
+html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive > td {
+    background-color: rgba(220, 38, 38, 0.22) !important;
+    color: #FCA5A5 !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive:hover > td {
+    background-color: rgba(220, 38, 38, 0.30) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive > td:first-child {
+    box-shadow: inset 3px 0 0 #F87171;
+}

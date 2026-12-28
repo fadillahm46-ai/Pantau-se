@@ -902,7 +902,8 @@ const OILMAN_REQUIRED_AREA_UNITS = [
 function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
     const normKey = normalizeRosterSubMenuKey(subMenuKey);
     const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
-    if (normKey === 'all') return komisioningState;
+    const activeUnits = typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState;
+    if (normKey === 'all') return activeUnits;
     if (!cfg.usesUnit) return [];
 
     const assignedKeys = new Set(
@@ -911,7 +912,7 @@ function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
             .filter(k => k && k !== '-')
     );
 
-    const matched = komisioningState.filter(u => {
+    const matched = activeUnits.filter(u => {
         const uKey = normalizeUnitKey(u.no_unit);
         return assignedKeys.has(uKey) || (typeof cfg.unitMatch === 'function' && cfg.unitMatch(u));
     });
@@ -5976,7 +5977,7 @@ function openRosterUnitInlineEdit(rowId) {
     if (!requireRosterEditAccess(null, row, () => openRosterUnitInlineEdit(rowId))) return;
 
     const opts = ['<option value="-">-</option>', '<option value="SPARE">SPARE (MP Cadangan)</option>'].concat(
-        komisioningState.map(u => {
+        (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).map(u => {
             const selected = normalizeUnitKey(u.no_unit) === normalizeUnitKey(row.unit) ? 'selected' : '';
             return `<option value="${escapeHtml(u.no_unit)}" ${selected}>${escapeHtml(u.no_unit)} (${escapeHtml(u.model_tipe)})</option>`;
         })
@@ -7678,37 +7679,6 @@ function isRosterSpareUnit(rawUnit) {
     return /^(SPARE|CADANGAN|STANDBY|STB|BACKUP|NON[\s\-]?UNIT)$/.test(clean);
 }
 
-function getKnownRosterBayCodes() {
-    const set = new Set();
-    if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
-        DEFAULT_OIL_STORAGE_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
-    }
-    if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
-        DEFAULT_WASHPAD_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
-    }
-    return set;
-}
-
-function validateMasterUnitCode(rawUnit) {
-    const clean = String(rawUnit || '').trim().toUpperCase();
-    if (!clean || clean === '-') {
-        return { valid: true, canonical: '-' };
-    }
-    if (/^(SPARE|CADANGAN|STANDBY|STB|BACKUP)$/.test(clean)) {
-        return { valid: true, canonical: 'SPARE' };
-    }
-    const bayCodes = getKnownRosterBayCodes();
-    if (bayCodes.has(clean)) {
-        return { valid: true, canonical: clean };
-    }
-    const targetKey = normalizeUnitKey(clean);
-    const matched = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
-    if (matched) {
-        return { valid: true, canonical: matched.no_unit };
-    }
-    return { valid: false, canonical: clean };
-}
-
 function flashRosterCellRejected(cellEl) {
     if (!cellEl) return;
     cellEl.classList.remove('roster-cell-rejected');
@@ -8288,7 +8258,7 @@ function handleRosterUnitDirectInput(inputEl) {
         return;
     }
     const norm = normalizeUnitKey(val);
-    const isPrefixOk = komisioningState.some(u =>
+    const isPrefixOk = (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).some(u =>
         normalizeUnitKey(u.no_unit).startsWith(norm) || String(u.no_unit || '').toUpperCase().startsWith(val)
     );
     inputEl.classList.toggle('!bg-red-50', !isPrefixOk);
@@ -8480,8 +8450,12 @@ function commitRosterUnitDirectInput(inputEl) {
     if (!check.valid) {
         inputEl.value = prevVal;
         flashRosterCellRejected(inputEl.closest('td'));
-        const validUnits = komisioningState.map(u => u.no_unit).join(', ');
-        showToast(`Unit "${rawVal.toUpperCase()}" ditolak · tidak ada di Master Data Unit (${validUnits || '-'}).`, 'error');
+        if (check.inactive) {
+            showToast(`Unit "${rawVal.toUpperCase()}" sedang nonaktif di Master Data Unit.`, 'error');
+        } else {
+            const validUnits = (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).map(u => u.no_unit).join(', ');
+            showToast(`Unit "${rawVal.toUpperCase()}" ditolak · tidak ada di Master Data Unit (${validUnits || '-'}).`, 'error');
+        }
         return false;
     }
 
@@ -9558,7 +9532,7 @@ function openAddRosterRowModal() {
             '<option value="-">- (Tanpa Unit)</option>',
             '<option value="SPARE">SPARE · MP Cadangan / Standby</option>'
         ].concat(
-            komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.no_unit)} · ${escapeHtml(u.model_tipe)}</option>`)
+            (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.no_unit)} · ${escapeHtml(u.model_tipe)}</option>`)
         ).join('');
     }
     const lokasiEl = document.getElementById('roster-add-lokasi');

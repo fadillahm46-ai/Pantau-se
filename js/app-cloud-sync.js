@@ -107,6 +107,12 @@ function sanitizeMediaLinksMap(rawMap) {
     Object.keys(rawMap).forEach((docKey) => {
         const entry = rawMap[docKey];
         if (!entry || typeof entry !== 'object') return;
+        if (docKey === '_unit_status') {
+            if (entry.inactive === true) {
+                clean._unit_status = { inactive: true };
+            }
+            return;
+        }
         const rawPhotos = Array.isArray(entry.photos) ? entry.photos : [];
         const maxPhotos = docKey === 'FOTO_UNIT' ? 6 : 3;
         const cleanPhotos = rawPhotos.map(sanitizeSingle).filter(Boolean).slice(0, maxPhotos);
@@ -564,6 +570,7 @@ function mapSupabaseToKomisioning(r) {
             }
         } catch (_) { /* abaikan */ }
     }
+    const cleanMedia = sanitizeMediaLinksMap(parseMaybeJson(r.media_links, {}));
     return {
         id: Number(r.id), no_unit: String(r.no_unit || ''), model_tipe: String(r.model_tipe || ''),
         kategori_unit: String(r.kategori_unit || 'lifting'),
@@ -572,7 +579,8 @@ function mapSupabaseToKomisioning(r) {
         KOMISIONING_BIB: r.komisioning_bib || '',
         KOMISIONING_TIA: r.komisioning_tia || '',
         KOMISIONING_TMA: r.komisioning_tma || '',
-        media_links: sanitizeMediaLinksMap(parseMaybeJson(r.media_links, {}))
+        is_active: !(cleanMedia && cleanMedia._unit_status && cleanMedia._unit_status.inactive === true),
+        media_links: cleanMedia
     };
 }
 
@@ -1787,6 +1795,12 @@ if (typeof window !== 'undefined') window.patchManpowerDetailsToSupabase = patch
 
 function mapKomisioningRowToSupabase(u, includeHmTambahan = _pantauKomisioningHmTambahanSupported) {
     const cleanDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : null);
+    const cleanMedia = sanitizeMediaLinksMap(u.media_links || {});
+    if (u.is_active === false || u.isActive === false) {
+        cleanMedia._unit_status = { inactive: true };
+    } else {
+        delete cleanMedia._unit_status;
+    }
     const row = {
         no_unit: String(u.no_unit || '').trim().toUpperCase(),
         model_tipe: String(u.model_tipe || '').trim(),
@@ -1796,7 +1810,7 @@ function mapKomisioningRowToSupabase(u, includeHmTambahan = _pantauKomisioningHm
         komisioning_bib: cleanDate(u.KOMISIONING_BIB),
         komisioning_tia: cleanDate(u.KOMISIONING_TIA),
         komisioning_tma: cleanDate(u.KOMISIONING_TMA),
-        media_links: sanitizeMediaLinksMap(u.media_links || {})
+        media_links: cleanMedia
     };
     if (includeHmTambahan) {
         row.hm_tambahan = (Number.isFinite(Number(u.hm_tambahan)) && Number(u.hm_tambahan) > 0)
@@ -6175,14 +6189,7 @@ async function pushCurrentStateToSupabase(showFeedback = true) {
 
         await supabaseUpsert('manpower', manpowerState.map(mapManpowerRowToSupabase), 'nrp');
 
-        await supabaseUpsert('komisioning_unit', komisioningState.map((u) => ({
-            no_unit: u.no_unit, model_tipe: u.model_tipe || '', kategori_unit: u.kategori_unit || 'lifting',
-            hm_rate: Number(u.hm_rate ?? 10), rental_rate: Number(u.rental_rate ?? 0),
-            komisioning_bib: u.KOMISIONING_BIB || null,
-            komisioning_tia: u.KOMISIONING_TIA || null,
-            komisioning_tma: u.KOMISIONING_TMA || null,
-            media_links: sanitizeMediaLinksMap(u.media_links || {})
-        })), 'no_unit');
+        await supabaseUpsert('komisioning_unit', komisioningState.map(u => mapKomisioningRowToSupabase(u, _pantauKomisioningHmTambahanSupported)).filter(x => x.no_unit), 'no_unit');
 
         await supabaseUpsert('roster_bulanan', rosterState.map(mapRosterRowToSupabase).filter(x => x.nrp && x.nrp !== '-'), 'nrp');
 

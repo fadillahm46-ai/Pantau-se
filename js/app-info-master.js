@@ -3274,7 +3274,7 @@ function renderRosterLegend() {
             '<option value="-">Tanpa Unit / Kosong</option>',
             '<option value="SPARE">SPARE (MP Cadangan / Standby)</option>'
         ].concat(
-            komisioningState.map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe || '')}</option>`)
+            getActiveKomisioningUnits().map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe || '')}</option>`)
         ).join('');
     }
 }
@@ -5249,6 +5249,20 @@ function renderMasterPerusahaanTable() {
     }).join('');
 }
 
+function isKomisioningUnitActive(u) {
+    if (!u || typeof u !== 'object') return false;
+    if (u.is_active === false || u.isActive === false) return false;
+    if (u.media_links && u.media_links._unit_status && u.media_links._unit_status.inactive === true) return false;
+    return true;
+}
+
+function getActiveKomisioningUnits() {
+    return Array.isArray(komisioningState) ? komisioningState.filter(isKomisioningUnitActive) : [];
+}
+
+window.isKomisioningUnitActive = isKomisioningUnitActive;
+window.getActiveKomisioningUnits = getActiveKomisioningUnits;
+
 function renderMasterUnitTable() {
     const tbody = document.getElementById('master-unit-tbody');
     if (!tbody) return;
@@ -5269,6 +5283,7 @@ function renderMasterUnitTable() {
 
     tbody.innerHTML = rows.map((u, idx) => {
         const cat = getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit);
+        const isActive = isKomisioningUnitActive(u);
         const catBadgeMap = {
             lt_wt: '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>',
             driver_elf: '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Driver Elf</span>',
@@ -5277,17 +5292,23 @@ function renderMasterUnitTable() {
         const catBadge = catBadgeMap[cat] || catBadgeMap.lifting;
         const hmCharge = Number(u.hm_rate ?? 0);
         const rentalRate = Number(u.rental_rate ?? 0);
+        const rowCls = isActive
+            ? 'bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors'
+            : 'master-unit-row-inactive bg-red-50/95 hover:bg-red-100/80 text-red-900 transition-colors';
+        const inactiveBadge = isActive
+            ? ''
+            : '<span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-bold uppercase tracking-wide align-middle">Nonaktif</span>';
         return `
-                    <tr class="bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors">
-                        <td class="py-2.5 px-4 text-center font-mono text-gray-500">${idx + 1}</td>
-                        <td class="py-2.5 px-4 font-mono font-bold text-gray-800 whitespace-nowrap">${escapeHtml(u.no_unit)}</td>
-                        <td class="py-2.5 px-4 text-gray-700 whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
+                    <tr class="${rowCls}">
+                        <td class="py-2.5 px-4 text-center font-mono ${isActive ? 'text-gray-500' : 'text-red-700 font-semibold'}">${idx + 1}</td>
+                        <td class="py-2.5 px-4 font-mono font-bold ${isActive ? 'text-gray-800' : 'text-red-700'} whitespace-nowrap">${escapeHtml(u.no_unit)}${inactiveBadge}</td>
+                        <td class="py-2.5 px-4 ${isActive ? 'text-gray-700' : 'text-red-800 font-medium'} whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap">${catBadge}</td>
-                        <td class="py-2.5 px-4 text-right font-mono font-semibold text-gray-700 whitespace-nowrap">${hmCharge.toFixed(2)} Jam</td>
-                        <td class="py-2.5 px-4 text-right font-mono font-semibold text-teal-700 whitespace-nowrap">${formatRupiah(rentalRate)} / Jam</td>
+                        <td class="py-2.5 px-4 text-right font-mono font-semibold ${isActive ? 'text-gray-700' : 'text-red-800'} whitespace-nowrap">${hmCharge.toFixed(2)} Jam</td>
+                        <td class="py-2.5 px-4 text-right font-mono font-semibold ${isActive ? 'text-teal-700' : 'text-red-800'} whitespace-nowrap">${formatRupiah(rentalRate)} / Jam</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap">
                             <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'unit', ${Number(u.id)})" title="Menu Opsi" aria-label="Menu Opsi"
-                                class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer">
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 ${isActive ? 'text-gray-400 hover:text-gray-700' : 'text-red-600 hover:bg-red-200/70'} inline-flex items-center justify-center transition-colors cursor-pointer">
                                 <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
                             </button>
                         </td>
@@ -5405,22 +5426,89 @@ window.openQuickMenuLinkKebabMenu = openQuickMenuLinkKebabMenu;
 
 function openMasterItemRowKebabMenu(btn, event, typeKey, itemId) {
     if (typeof togglePantauKebabMenu !== 'function') return;
-    togglePantauKebabMenu(btn, event, [
+    const items = [
         {
             label: 'Edit',
             icon: 'fa-pen-to-square',
             onClick: () => openMasterItemModal(typeKey, itemId)
-        },
-        {
-            dividerBefore: true,
-            danger: true,
-            label: 'Hapus',
-            icon: 'fa-trash-can',
-            onClick: () => confirmDeleteMasterItem(typeKey, itemId)
         }
-    ]);
+    ];
+    if (typeKey === 'unit') {
+        const unitObj = komisioningState.find(u => Number(u.id) === Number(itemId));
+        const isActive = isKomisioningUnitActive(unitObj);
+        items.push(isActive
+            ? {
+                dividerBefore: true,
+                danger: true,
+                label: 'Nonaktifkan Unit',
+                icon: 'fa-ban',
+                onClick: () => toggleMasterUnitActiveStatus(itemId)
+            }
+            : {
+                dividerBefore: true,
+                label: 'Aktifkan Unit',
+                icon: 'fa-circle-check',
+                onClick: () => toggleMasterUnitActiveStatus(itemId)
+            }
+        );
+    }
+    items.push({
+        dividerBefore: true,
+        danger: true,
+        label: 'Hapus',
+        icon: 'fa-trash-can',
+        onClick: () => confirmDeleteMasterItem(typeKey, itemId)
+    });
+    togglePantauKebabMenu(btn, event, items);
 }
 window.openMasterItemRowKebabMenu = openMasterItemRowKebabMenu;
+
+function toggleMasterUnitActiveStatus(unitId) {
+    const u = komisioningState.find(x => Number(x.id) === Number(unitId));
+    if (!u) return;
+    const isActive = isKomisioningUnitActive(u);
+    const executeToggle = () => {
+        const nextActive = !isActive;
+        u.is_active = nextActive;
+        if (!u.media_links || typeof u.media_links !== 'object') u.media_links = {};
+        if (!nextActive) {
+            u.media_links._unit_status = { inactive: true };
+        } else {
+            delete u.media_links._unit_status;
+        }
+        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
+        renderMasterUnitTable();
+        if (typeof populateRosterDatalists === 'function') populateRosterDatalists();
+        if (typeof populateMasterKodeUnitDatalist === 'function') populateMasterKodeUnitDatalist();
+        if (typeof syncMasterDropdownOptions === 'function') syncMasterDropdownOptions();
+        if (typeof renderRosterTable === 'function') renderRosterTable();
+        if (typeof renderRosterDailyView === 'function') renderRosterDailyView();
+        if (typeof pushKomisioningRowsToSupabase === 'function') pushKomisioningRowsToSupabase([u]);
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        showToast(
+            nextActive
+                ? `Unit ${u.no_unit} diaktifkan kembali dan tersedia di pilihan Roster.`
+                : `Unit ${u.no_unit} dinonaktifkan dan disembunyikan dari pilihan Roster.`,
+            nextActive ? 'success' : 'warning'
+        );
+    };
+
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: isActive ? 'Nonaktifkan Unit?' : 'Aktifkan Kembali Unit?',
+            message: isActive
+                ? `Unit <strong>${escapeHtml(u.no_unit)}</strong> akan ditandai merah dan tidak muncul lagi di pilihan unit Roster. Lanjutkan?`
+                : `Unit <strong>${escapeHtml(u.no_unit)}</strong> akan diaktifkan kembali dan muncul lagi di pilihan unit Roster. Lanjutkan?`,
+            confirmText: isActive ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan',
+            confirmIcon: isActive ? 'fa-ban' : 'fa-circle-check',
+            danger: isActive,
+            onConfirm: executeToggle
+        });
+    } else {
+        executeToggle();
+    }
+}
+window.toggleMasterUnitActiveStatus = toggleMasterUnitActiveStatus;
 
 let pendingMasterExcelUpload = { type: '', rows: [] };
 

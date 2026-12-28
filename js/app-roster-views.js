@@ -2401,6 +2401,7 @@ function getMasterDriverElfUnits() {
     const seen = new Set();
     if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) {
         komisioningState.forEach(u => {
+            if (typeof isKomisioningUnitActive === 'function' && !isKomisioningUnitActive(u)) return;
             const cat = (typeof getUnitCategoryGroup === 'function')
                 ? getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit)
                 : String(u.kategori_unit || '').toLowerCase();
@@ -6069,6 +6070,43 @@ function applyLinkedCrossRosterToCoverageCount(catKey, monthRoster, scopedUnits,
 window.getLinkedCrossRosterScopeKey = getLinkedCrossRosterScopeKey;
 window.applyLinkedCrossRosterToAlerts = applyLinkedCrossRosterToAlerts;
 window.applyLinkedCrossRosterToCoverageCount = applyLinkedCrossRosterToCoverageCount;
+
+function getKnownRosterBayCodes() {
+    const set = new Set();
+    if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
+        DEFAULT_OIL_STORAGE_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
+    }
+    if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
+        DEFAULT_WASHPAD_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
+    }
+    return set;
+}
+
+function validateMasterUnitCode(rawUnit) {
+    const clean = String(rawUnit || '').trim().toUpperCase();
+    if (!clean || clean === '-') {
+        return { valid: true, canonical: '-' };
+    }
+    if (/^(SPARE|CADANGAN|STANDBY|STB|BACKUP)$/.test(clean)) {
+        return { valid: true, canonical: 'SPARE' };
+    }
+    const bayCodes = getKnownRosterBayCodes();
+    if (bayCodes.has(clean)) {
+        return { valid: true, canonical: clean };
+    }
+    const targetKey = normalizeUnitKey(clean);
+    const matched = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
+    if (matched) {
+        if (typeof isKomisioningUnitActive === 'function' && !isKomisioningUnitActive(matched)) {
+            return { valid: false, canonical: matched.no_unit, inactive: true };
+        }
+        return { valid: true, canonical: matched.no_unit };
+    }
+    return { valid: false, canonical: clean };
+}
+
+window.getKnownRosterBayCodes = getKnownRosterBayCodes;
+window.validateMasterUnitCode = validateMasterUnitCode;
 
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);
