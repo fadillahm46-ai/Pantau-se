@@ -99,7 +99,7 @@ const P2H_TEMPLATES = {
             'ALARM MUNDUR', 'APAR', 'KOTAK P3K', 'REM', 'HAND REM',
             'KLAKSON', 'SAFETY BELT', 'SIM-PER', 'PENGAMAN SOLAR', 'HYDRAULIC CONTROL VALVE',
             'OUTRIGGER', 'HYDRAULIC PUMP', 'DRIVE SHAFT PTO', 'POWER TAKE OFF', 'TELESCOPIC ARM',
-            'TELESCOPIC CYLINDER', 'HOOK', 'MOUNTING CRANE', 'TYRE HANDLER', 'LEVEL OIL HYDRAULIC',
+            'TELESCOPIC CYLINDER', 'HOOK', 'MOUNTING CRANE', 'LEVEL OIL HYDRAULIC',
             'FAN COOLING', 'WEEBING SLING', 'LIFTING CHAIN', 'LIFTING WIRE SLING', 'SAFETY CONE',
             'WHEEL CHOCK', 'KAMERA MUNDUR'
         ]
@@ -712,12 +712,25 @@ async function pullP2hRecordsFromSupabase(silent = true, forceFull = false) {
 }
 window.pullP2hRecordsFromSupabase = pullP2hRecordsFromSupabase;
 
+function sanitizeP2hItemsForTemplate(items, templateKey, unitCode = '') {
+    const list = Array.isArray(items) ? items : [];
+    const tKey = String(templateKey || '').trim().toUpperCase();
+    const uCode = String(unitCode || '').trim().toUpperCase();
+    const isCraneOrBigCrane = tKey === 'CT' || /^(CT|MC|CR|LB|GR)/.test(uCode);
+    if (!isCraneOrBigCrane) return list;
+    return list
+        .filter(it => String(it?.label || '').trim().toUpperCase() !== 'TYRE HANDLER')
+        .map((it, idx) => ({ ...it, no: idx + 1 }));
+}
+
 function normalizeP2hDbRow(r) {
     if (!r || typeof r !== 'object') return null;
     let itemsArr = r.items;
     if (typeof itemsArr === 'string') {
         try { itemsArr = JSON.parse(itemsArr); } catch (_) { itemsArr = []; }
     }
+    const unitCode = String(r.unit_code ?? r.unitCode ?? '').trim().toUpperCase();
+    const templateKey = String(r.template_key ?? r.templateKey ?? 'CT').trim().toUpperCase();
     return {
         id: String(r.id || ''),
         tanggal: String(r.tanggal || getP2hTodayIso()).slice(0, 10),
@@ -726,15 +739,15 @@ function normalizeP2hDbRow(r) {
         operatorNrp: String(r.operator_nrp ?? r.operatorNrp ?? '').trim(),
         operatorNama: String(r.operator_nama ?? r.operatorNama ?? '').trim(),
         operatorJabatan: String(r.operator_jabatan ?? r.operatorJabatan ?? '').trim(),
-        unitCode: String(r.unit_code ?? r.unitCode ?? '').trim().toUpperCase(),
-        templateKey: String(r.template_key ?? r.templateKey ?? 'CT').trim().toUpperCase(),
+        unitCode,
+        templateKey,
         templateTitle: String(r.template_title ?? r.templateTitle ?? '').trim(),
         docNo: String(r.doc_no ?? r.docNo ?? '').trim(),
         glNrp: String(r.gl_nrp ?? r.glNrp ?? '').trim(),
         glNama: String(r.gl_nama ?? r.glNama ?? '').trim(),
         hazardCode: String(r.hazard_code ?? r.hazardCode ?? 'L. OK').trim(),
         readinessStatus: String(r.readiness_status ?? r.readinessStatus ?? 'SIAP OPERASI').trim(),
-        items: Array.isArray(itemsArr) ? itemsArr : [],
+        items: sanitizeP2hItemsForTemplate(itemsArr, templateKey, unitCode),
         note: String(r.note || ''),
         approvalStatus: String(r.approval_status ?? r.approvalStatus ?? 'PENDING').trim().toUpperCase(),
         approvedBy: String(r.approved_by ?? r.approvedBy ?? '').trim(),
@@ -992,7 +1005,10 @@ function initP2hDraftForOperator(existingRec = null) {
             glNama: existingRec.glNama || '',
             note: existingRec.note || '',
             items: tpl.items.map((label, idx) => {
-                const prev = (existingRec.items || []).find(it => Number(it.no) === idx + 1) || existingRec.items?.[idx];
+                const normLbl = String(label || '').trim().toUpperCase();
+                const prev = (existingRec.items || []).find(it => String(it?.label || '').trim().toUpperCase() === normLbl)
+                    || (existingRec.items || []).find(it => Number(it.no) === idx + 1)
+                    || existingRec.items?.[idx];
                 return {
                     no: idx + 1,
                     label,
@@ -1840,7 +1856,7 @@ function buildP2hOfficialDocumentHtml(rec) {
     const opNameUpper = String(rec.operatorNama || '-').toUpperCase();
 
     const approvedStampSvg = `
-        <div class="p2h-stamp-approved" style="display:inline-block;border:2px solid #16A34A;color:#16A34A;font-weight:900;font-size:10px;letter-spacing:1px;padding:1px 7px;border-radius:4px;transform:rotate(-8deg);margin:2px 0;">
+        <div class="p2h-stamp-approved" style="display:inline-block;border:2px solid #16A34A;color:#16A34A;font-weight:900;font-size:9.5px;letter-spacing:0.8px;padding:1px 6px;border-radius:4px;transform:rotate(-8deg);margin:2px 0;">
             APPROVED
         </div>
     `;
@@ -1851,101 +1867,102 @@ function buildP2hOfficialDocumentHtml(rec) {
             logoSrc = new URL('icons/ppa-logo.png', window.location.href).href;
         }
     } catch (_) { /* pakai path relatif */ }
-    const ppaLogoHtml = `<img src="${escapeHtml(logoSrc)}" onerror="this.onerror=null;this.src='https://lh3.googleusercontent.com/d/1haRMrQywYO-EoFGTs45ZyTZzmq5I-Emq'" alt="Logo Perusahaan" style="width:48px;height:48px;object-fit:contain;display:block;margin:0 auto;">`;
+    const ppaLogoHtml = `<img src="${escapeHtml(logoSrc)}" onerror="this.onerror=null;this.src='https://lh3.googleusercontent.com/d/1haRMrQywYO-EoFGTs45ZyTZzmq5I-Emq'" alt="Logo Perusahaan" style="width:44px;height:44px;object-fit:contain;display:block;margin:0 auto;">`;
 
-    const rowsHtml = (rec.items || []).map(it => {
+    const cleanItems = sanitizeP2hItemsForTemplate(rec.items, tpl.key, rec.unitCode);
+    const rowsHtml = cleanItems.map(it => {
         const st = String(it.status || 'NORMAL').toUpperCase();
         return `
             <tr>
-                <td style="text-align:center;width:28px;padding:1.5px;">${it.no}</td>
-                <td style="padding:1.5px;">${escapeHtml(it.label)}</td>
-                <td style="text-align:center;width:54px;font-weight:700;padding:1.5px;">${st === 'NORMAL' ? '&#10004;' : ''}</td>
-                <td class="${st === 'ABNORMAL' ? 'p2h-mark-abnormal' : ''}" style="text-align:center;width:62px;font-weight:700;color:#B45309;padding:1.5px;">${st === 'ABNORMAL' ? '&#10004;' : ''}</td>
-                <td class="${st === 'NA' ? 'p2h-mark-na' : ''}" style="text-align:center;width:44px;font-weight:700;color:#DC2626;padding:1.5px;">${st === 'NA' ? '&#10004;' : ''}</td>
-                <td style="padding:1.5px;">${escapeHtml(it.ket || '')}</td>
-                <td style="text-align:center;width:115px;font-size:9px;font-weight:700;padding:1.5px;">${isApproved ? escapeHtml(glNameUpper) : ''}</td>
+                <td style="text-align:center;width:24px;padding:1.5px 3px;">${it.no}</td>
+                <td style="padding:1.5px 4px;">${escapeHtml(it.label)}</td>
+                <td style="text-align:center;width:46px;font-weight:700;padding:1.5px 3px;">${st === 'NORMAL' ? '&#10004;' : ''}</td>
+                <td class="${st === 'ABNORMAL' ? 'p2h-mark-abnormal' : ''}" style="text-align:center;width:54px;font-weight:700;color:#B45309;padding:1.5px 3px;">${st === 'ABNORMAL' ? '&#10004;' : ''}</td>
+                <td class="${st === 'NA' ? 'p2h-mark-na' : ''}" style="text-align:center;width:32px;font-weight:700;color:#DC2626;padding:1.5px 3px;">${st === 'NA' ? '&#10004;' : ''}</td>
+                <td style="padding:1.5px 4px;">${escapeHtml(it.ket || '')}</td>
+                <td style="text-align:center;width:104px;font-size:8.5px;font-weight:700;padding:1.5px 3px;">${isApproved ? escapeHtml(glNameUpper) : ''}</td>
             </tr>
         `;
     }).join('');
 
     return `
-        <div class="p2h-doc-sheet" style="background:#FFFFFF;color:#111111;font-family:Arial,Helvetica,sans-serif;font-size:10px;line-height:1.25;border:1.5px solid #111111;padding:8px;">
-            <div style="margin-bottom:6px;padding:1px 2px;">
-                <div style="font-size:12px;font-weight:800;letter-spacing:0.3px;color:#111111;">P2H SIAGA Support Equipment</div>
-                <div style="font-size:9.5px;font-style:italic;color:#444444;margin-top:1px;">dipakai jika aplikasi SS6 tidak bisa untuk di operasikan.</div>
+        <div class="p2h-doc-sheet" style="background:#FFFFFF;color:#111111;font-family:Arial,Helvetica,sans-serif;font-size:9.5px;line-height:1.2;border:1.5px solid #111111;padding:7px;width:100%;box-sizing:border-box;">
+            <div style="margin-bottom:5px;padding:1px 2px;">
+                <div style="font-size:11.5px;font-weight:800;letter-spacing:0.3px;color:#111111;">P2H SIAGA Support Equipment</div>
+                <div style="font-size:9px;font-style:italic;color:#444444;margin-top:1px;">dipakai jika aplikasi SS6 tidak bisa untuk di operasikan.</div>
             </div>
             <table style="width:100%;border-collapse:collapse;border:1px solid #111111;">
                 <tr>
-                    <td rowspan="3" style="width:82px;text-align:center;vertical-align:middle;border:1px solid #111111;padding:4px;">${ppaLogoHtml}</td>
-                    <td rowspan="3" style="text-align:center;vertical-align:middle;border:1px solid #111111;padding:6px;font-weight:800;font-size:11px;">
+                    <td rowspan="3" style="width:70px;text-align:center;vertical-align:middle;border:1px solid #111111;padding:3px;">${ppaLogoHtml}</td>
+                    <td rowspan="3" style="text-align:center;vertical-align:middle;border:1px solid #111111;padding:5px;font-weight:800;font-size:10.5px;">
                         FORMULIR<br>PEMERIKSAAN PERAWATAN HARIAN (P2H)<br>${escapeHtml(rec.templateTitle || resolveP2hDynamicFormTitle(rec.unitCode, tpl.key))}
                     </td>
-                    <td style="width:105px;border:1px solid #111111;padding:3px 6px;font-weight:700;">No Dokumen</td>
-                    <td style="width:130px;border:1px solid #111111;padding:3px 6px;font-weight:700;">${escapeHtml(rec.docNo || tpl.docNo)}</td>
+                    <td style="width:90px;border:1px solid #111111;padding:2.5px 5px;font-weight:700;">No Dokumen</td>
+                    <td style="width:118px;border:1px solid #111111;padding:2.5px 5px;font-weight:700;">${escapeHtml(rec.docNo || tpl.docNo)}</td>
                 </tr>
                 <tr>
-                    <td style="border:1px solid #111111;padding:3px 6px;font-weight:700;">Revisi</td>
-                    <td style="border:1px solid #111111;padding:3px 6px;">${escapeHtml(tpl.revisi)}</td>
+                    <td style="border:1px solid #111111;padding:2.5px 5px;font-weight:700;">Revisi</td>
+                    <td style="border:1px solid #111111;padding:2.5px 5px;">${escapeHtml(tpl.revisi)}</td>
                 </tr>
                 <tr>
-                    <td style="border:1px solid #111111;padding:3px 6px;font-weight:700;">Tanggal Efektif</td>
-                    <td style="border:1px solid #111111;padding:3px 6px;">${escapeHtml(tpl.effectiveDate)}</td>
+                    <td style="border:1px solid #111111;padding:2.5px 5px;font-weight:700;">Tanggal Efektif</td>
+                    <td style="border:1px solid #111111;padding:2.5px 5px;">${escapeHtml(tpl.effectiveDate)}</td>
                 </tr>
             </table>
 
-            <table style="width:100%;border-collapse:collapse;border:1px solid #111111;margin-top:6px;">
+            <table style="width:100%;border-collapse:collapse;border:1px solid #111111;margin-top:5px;">
                 <tr>
-                    <td style="width:82px;border:1px solid #111111;padding:4px 6px;font-weight:700;">Nama Opt</td>
-                    <td style="width:175px;border:1px solid #111111;padding:4px 6px;font-weight:700;">${escapeHtml(opNameUpper)}</td>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">MENYATAKAN BAHWA SEMUA ITEM TELAH DIPERIKSA DAN UNIT</td>
-                    <td style="width:135px;border:1px solid #111111;padding:3px 6px;text-align:center;font-weight:700;">Mengetahui,<br>Group Leader</td>
-                    <td style="width:135px;border:1px solid #111111;padding:3px 6px;text-align:center;font-weight:700;">Dilakukan Oleh,<br>Operator</td>
+                    <td style="width:66px;border:1px solid #111111;padding:3px 5px;font-weight:700;">Nama Opt</td>
+                    <td style="width:128px;border:1px solid #111111;padding:3px 5px;font-weight:700;">${escapeHtml(opNameUpper)}</td>
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">MENYATAKAN BAHWA SEMUA ITEM TELAH DIPERIKSA DAN UNIT</td>
+                    <td style="width:118px;border:1px solid #111111;padding:3px 5px;text-align:center;font-weight:700;">Mengetahui,<br>Group Leader</td>
+                    <td style="width:118px;border:1px solid #111111;padding:3px 5px;text-align:center;font-weight:700;">Dilakukan Oleh,<br>Operator</td>
                 </tr>
                 <tr>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">Kode Unit</td>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">${escapeHtml(rec.unitCode)}</td>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">${isSiap ? '&#9745;' : '&#9744;'} SIAP OPERASI</td>
-                    <td rowspan="2" style="border:1px solid #111111;padding:4px;text-align:center;vertical-align:middle;">
-                        ${isApproved ? approvedStampSvg : (isRejected ? `<div class="p2h-mark-na" style="font-size:9.5px;color:#DC2626;font-weight:900;">${isAutoRejected ? 'AUTO REJECT' : 'DITOLAK'}</div>` : '<div class="p2h-stamp-pending" style="font-size:9px;color:#B45309;font-weight:700;">MENUNGGU APPROVAL</div>')}
-                        <div style="font-size:8.5px;font-weight:700;margin-top:3px;">( ${escapeHtml(glNameUpper)} )</div>
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">Kode Unit</td>
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">${escapeHtml(rec.unitCode)}</td>
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">${isSiap ? '&#9745;' : '&#9744;'} SIAP OPERASI</td>
+                    <td rowspan="2" style="border:1px solid #111111;padding:3px;text-align:center;vertical-align:middle;">
+                        ${isApproved ? approvedStampSvg : (isRejected ? `<div class="p2h-mark-na" style="font-size:9px;color:#DC2626;font-weight:900;">${isAutoRejected ? 'AUTO REJECT' : 'DITOLAK'}</div>` : '<div class="p2h-stamp-pending" style="font-size:8.5px;color:#B45309;font-weight:700;">MENUNGGU APPROVAL</div>')}
+                        <div style="font-size:8px;font-weight:700;margin-top:2px;">( ${escapeHtml(glNameUpper)} )</div>
                     </td>
-                    <td rowspan="2" style="border:1px solid #111111;padding:4px;text-align:center;vertical-align:middle;">
+                    <td rowspan="2" style="border:1px solid #111111;padding:3px;text-align:center;vertical-align:middle;">
                         ${approvedStampSvg}
-                        <div style="font-size:8.5px;font-weight:700;margin-top:3px;">( ${escapeHtml(opNameUpper)} )</div>
+                        <div style="font-size:8px;font-weight:700;margin-top:2px;">( ${escapeHtml(opNameUpper)} )</div>
                     </td>
                 </tr>
                 <tr>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">Date/Tgl</td>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">${escapeHtml(dateFmt)}</td>
-                    <td style="border:1px solid #111111;padding:4px 6px;font-weight:700;">
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">Date/Tgl</td>
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">${escapeHtml(dateFmt)}</td>
+                    <td style="border:1px solid #111111;padding:3px 5px;font-weight:700;">
                         <div>${isBersyarat ? '&#9745;' : '&#9744;'} SIAP OPERASI BERSYARAT</div>
-                        <div style="margin-top:2px;">${isTidakSiap ? '&#9745;' : '&#9744;'} TIDAK SIAP OPERASI</div>
+                        <div style="margin-top:1.5px;">${isTidakSiap ? '&#9745;' : '&#9744;'} TIDAK SIAP OPERASI</div>
                     </td>
                 </tr>
                 <tr>
-                    <td colspan="3" style="border:none;padding:5px 4px;font-weight:700;">
-                        <span style="margin-right:36px;">SHIFT</span>
-                        <span style="margin-right:28px;">${rec.shift === 1 ? '&#9745;' : '&#9744;'} I</span>
-                        <span style="margin-right:36px;">${rec.shift === 2 ? '&#9745;' : '&#9744;'} II</span>
-                        <span style="margin-right:36px;">Jam Pemeriksaan : ${escapeHtml(rec.jam || '-')}</span>
+                    <td colspan="3" style="border:none;padding:4px 3px;font-weight:700;font-size:9px;white-space:nowrap;">
+                        <span style="margin-right:16px;">SHIFT</span>
+                        <span style="margin-right:12px;">${rec.shift === 1 ? '&#9745;' : '&#9744;'} I</span>
+                        <span style="margin-right:18px;">${rec.shift === 2 ? '&#9745;' : '&#9744;'} II</span>
+                        <span style="margin-right:18px;">Jam Pemeriksaan : ${escapeHtml(rec.jam || '-')}</span>
                         <span>Hazard Code : ${escapeHtml(rec.hazardCode || 'L. OK')}</span>
                     </td>
-                    <td style="border:1px solid #111111;padding:3px 6px;font-weight:700;font-size:9px;">Date : ${isApproved ? escapeHtml(dateFmt) : '-'}</td>
-                    <td style="border:1px solid #111111;padding:3px 6px;font-weight:700;font-size:9px;">Date : ${escapeHtml(dateFmt)}</td>
+                    <td style="border:1px solid #111111;padding:2.5px 5px;font-weight:700;font-size:8.5px;">Date : ${isApproved ? escapeHtml(dateFmt) : '-'}</td>
+                    <td style="border:1px solid #111111;padding:2.5px 5px;font-weight:700;font-size:8.5px;">Date : ${escapeHtml(dateFmt)}</td>
                 </tr>
             </table>
 
-            <div style="text-align:center;font-weight:800;margin:6px 0 3px;">Pemeriksaan</div>
-            <table class="p2h-doc-grid" style="width:100%;border-collapse:collapse;border:1px solid #111111;font-size:9.5px;">
+            <div style="text-align:center;font-weight:800;margin:5px 0 3px;">Pemeriksaan</div>
+            <table class="p2h-doc-grid" style="width:100%;border-collapse:collapse;border:1px solid #111111;font-size:9px;">
                 <thead>
                     <tr style="background:#F8FAFC;font-weight:800;">
-                        <th style="border:1px solid #111111;padding:1.5px;">No</th>
-                        <th style="border:1px solid #111111;padding:1.5px;">Jenis</th>
-                        <th style="border:1px solid #111111;padding:1.5px;">Normal</th>
-                        <th style="border:1px solid #111111;padding:1.5px;">Abnormal</th>
-                        <th style="border:1px solid #111111;padding:1.5px;">NA</th>
-                        <th style="border:1px solid #111111;padding:1.5px;">Ket</th>
-                        <th style="border:1px solid #111111;padding:1.5px;">Pengawas</th>
+                        <th style="border:1px solid #111111;padding:1.5px 3px;width:24px;">No</th>
+                        <th style="border:1px solid #111111;padding:1.5px 4px;">Jenis</th>
+                        <th style="border:1px solid #111111;padding:1.5px 3px;width:46px;">Normal</th>
+                        <th style="border:1px solid #111111;padding:1.5px 3px;width:54px;">Abnormal</th>
+                        <th style="border:1px solid #111111;padding:1.5px 3px;width:32px;">NA</th>
+                        <th style="border:1px solid #111111;padding:1.5px 4px;">Ket</th>
+                        <th style="border:1px solid #111111;padding:1.5px 3px;width:104px;">Pengawas</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -1953,7 +1970,7 @@ function buildP2hOfficialDocumentHtml(rec) {
                 </tbody>
             </table>
 
-            <div style="border:1px solid #111111;margin-top:6px;padding:6px 8px;min-height:48px;">
+            <div style="border:1px solid #111111;margin-top:5px;padding:5px 7px;min-height:40px;">
                 <span style="font-weight:700;">Note :</span>
                 <span style="margin-left:10px;">${escapeHtml(rec.note || 'Ok')}</span>
             </div>
@@ -1975,7 +1992,7 @@ function openP2hDocumentPreview(recordId) {
             if (e.target === modal) closeP2hDocumentPreview();
         });
         modal.innerHTML = `
-            <div class="relative w-full max-w-5xl bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+            <div class="relative w-full max-w-[780px] bg-white rounded-2xl border border-gray-200 shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
                 <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between gap-2 bg-gray-50 shrink-0">
                     <div class="min-w-0">
                         <h3 id="p2h-prev-modal-title" class="text-xs sm:text-sm font-bold text-gray-800 truncate">Pratinjau Dokumen P2H</h3>
@@ -1992,7 +2009,7 @@ function openP2hDocumentPreview(recordId) {
                         </button>
                     </div>
                 </div>
-                <div id="p2h-prev-modal-body" class="p-3 sm:p-5 overflow-auto flex-1 bg-gray-100"></div>
+                <div id="p2h-prev-modal-body" class="p-2.5 sm:p-4 overflow-auto flex-1 bg-gray-100"></div>
             </div>
         `;
         document.body.appendChild(modal);
@@ -2004,7 +2021,7 @@ function openP2hDocumentPreview(recordId) {
 
     if (titleEl) titleEl.textContent = `P2H ${rec.unitCode} · ${rec.operatorNama} (${formatP2hDateDisplay(rec.tanggal)})`;
     if (bodyEl) {
-        bodyEl.innerHTML = `<div class="min-w-[760px] max-w-[920px] mx-auto shadow-md">${buildP2hOfficialDocumentHtml(rec)}</div>`;
+        bodyEl.innerHTML = `<div class="p2h-a4-paper w-[720px] max-w-full min-w-[660px] mx-auto bg-white shadow-md p-3.5 sm:p-4 box-border">${buildP2hOfficialDocumentHtml(rec)}</div>`;
     }
     if (dlBtn) {
         dlBtn.onclick = () => downloadP2hPdf(rec.id);
@@ -2045,7 +2062,8 @@ function downloadP2hPdf(recordId) {
     @page { size: A4 portrait; margin: 7mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { margin: 0; padding: 0; background: #FFFFFF; }
-    .p2h-doc-grid td, .p2h-doc-grid th { border: 1px solid #111111; padding: 1.5px !important; }
+    .p2h-doc-sheet { width: 100%; max-width: 196mm; margin: 0 auto; }
+    .p2h-doc-grid td, .p2h-doc-grid th { border: 1px solid #111111; padding: 1.5px 3px !important; }
 </style>
 </head>
 <body>

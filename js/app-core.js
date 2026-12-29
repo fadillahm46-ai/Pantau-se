@@ -12,7 +12,7 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=422';
+    p2hScript.src = 'js/app-p2h.js?v=429';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=429';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=326';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -1684,7 +1684,7 @@ window.invalidatePantauRenderCache = invalidatePantauRenderCache;
 function isCachedViewDomReady(section, subSection) {
     if (section === 'informasi') {
         if (activeInfoChatId !== null) return false;
-        const feed = document.getElementById('informasi-list-container') || document.getElementById('informasi-feed-list');
+        const feed = document.getElementById('informasi-feed-list');
         return Boolean(feed && feed.children.length > 0);
     }
     if (section === 'dashboard') {
