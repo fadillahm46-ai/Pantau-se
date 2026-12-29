@@ -9392,7 +9392,7 @@ function processRosterGridPasteText(pasted, startInputEl) {
 // =========================================================================
 function isRosterGridShortcutContext() {
     if (rosterGridSelection.size === 0) return false;
-    const rosterView = document.getElementById('view-roster');
+    const rosterView = document.getElementById('section-roster');
     if (!rosterView || rosterView.classList.contains('hidden')) return false;
     const ae = document.activeElement;
     if (ae && ae.matches && ae.matches('input.roster-grid-input[data-day]')) return false; // sudah ditangani handler input
@@ -9423,7 +9423,7 @@ document.addEventListener('keydown', (event) => {
     // Izinkan Ctrl+Z / Ctrl+Y di view Roster ALL meskipun tidak ada sel tanggal yang terblok (mis. setelah tukar NAMA, edit UNIT/LOKASI)
     if (!isRosterGridShortcutContext()) {
         if (!isCtrl || (lowerKey !== 'z' && lowerKey !== 'y')) return;
-        const rosterView = document.getElementById('view-roster');
+        const rosterView = document.getElementById('section-roster');
         const rosterAllView = document.getElementById('roster-view-all');
         if (!rosterView || rosterView.classList.contains('hidden') || !rosterAllView || rosterAllView.classList.contains('hidden')) return;
         if (document.querySelector('div[id^="modal-"]:not(.hidden)')) return;
