@@ -1079,11 +1079,10 @@ function getFilteredRosterRows() {
     const query = (document.getElementById('roster-search')?.value || '').trim().toLowerCase();
     const scopedRows = getActiveScopeRosterRows();
     if (!query) return scopedRows;
+    const { ymKey } = getRosterActiveMonthYear();
     return scopedRows.filter(r => {
-        const linkedMp = typeof findManpowerForRosterRow === 'function' ? findManpowerForRosterRow(r) : null;
-        const domisiliTxt = linkedMp?.domisili || r.domisili || '';
-        const mpJabatanTxt = linkedMp?.jabatan || '';
-        return `${r.nrp} ${r.nama} ${r.jabatan} ${mpJabatanTxt} ${r.unit} ${r.lokasi || ''} ${domisiliTxt}`.toLowerCase().includes(query);
+        const lm = typeof findManpowerForRosterRow === 'function' ? findManpowerForRosterRow(r) : null;
+        return `${r.nrp} ${r.nama} ${r.jabatan} ${lm?.jabatan || ''} ${getRosterRowUnitForMonth(r, ymKey)} ${getRosterRowLokasiForMonth(r, ymKey)} ${lm?.domisili || r.domisili || ''}`.toLowerCase().includes(query);
     });
 }
 
@@ -1903,51 +1902,20 @@ function syncRosterTbodyRowMetaAfterReorder() {
 function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr) {
     if (!sourceId || !targetId || Number(sourceId) === Number(targetId)) return false;
 
-    // Jika sedang aktif sort kolom, kunci urutan tampilan saat ini ke rosterState lalu reset sort agar drag manual berlaku
-    let hadActiveSort = false;
-    if (rosterSortState && rosterSortState.column && rosterSortState.direction !== 'none') {
-        hadActiveSort = true;
-        const tbody = document.getElementById('roster-table-body');
-        if (tbody) {
-            const visibleIds = Array.from(tbody.querySelectorAll('tr[data-roster-row-id]'))
-                .map(tr => Number(tr.dataset.rosterRowId))
-                .filter(Boolean);
-            const visSet = new Set(visibleIds);
-            const visRowMap = new Map(rosterState.filter(r => visSet.has(Number(r.id))).map(r => [Number(r.id), r]));
-            const orderedVisRows = visibleIds.map(id => visRowMap.get(id)).filter(Boolean);
-            let vi = 0;
-            rosterState = rosterState.map(r => (visSet.has(Number(r.id)) && vi < orderedVisRows.length) ? orderedVisRows[vi++] : r);
-        }
+    const ymKey = getRosterActiveMonthYear().ymKey;
+    const hadActiveSort = Boolean(rosterSortState && rosterSortState.column && rosterSortState.direction !== 'none');
+    const visIds = hadActiveSort
+        ? Array.from(document.querySelectorAll('#roster-table-body tr[data-roster-row-id]')).map(tr => Number(tr.dataset.rosterRowId)).filter(Boolean)
+        : null;
+    if (hadActiveSort) {
         rosterSortState = { column: null, direction: 'none' };
         const thead = document.getElementById('roster-table-head');
-        if (thead) {
-            thead.querySelectorAll('i.fa-sort-up, i.fa-sort-down').forEach((ic) => {
-                ic.classList.remove('fa-sort-up', 'fa-sort-down', 'text-teal-600');
-                ic.classList.add('fa-sort', 'text-gray-300');
-            });
-        }
+        if (thead) thead.querySelectorAll('i.fa-sort-up, i.fa-sort-down').forEach((ic) => {
+            ic.classList.remove('fa-sort-up', 'fa-sort-down', 'text-teal-600');
+            ic.classList.add('fa-sort', 'text-gray-300');
+        });
     }
-
-    if (!hadActiveSort && typeof syncRosterStateToMonthOrder === 'function') {
-        syncRosterStateToMonthOrder(getRosterActiveMonthYear().ymKey);
-    }
-
-    const fromIdx = rosterState.findIndex(r => Number(r.id) === Number(sourceId));
-    if (fromIdx < 0) return false;
-    const [moved] = rosterState.splice(fromIdx, 1);
-    const targetIdx = rosterState.findIndex(r => Number(r.id) === Number(targetId));
-    if (targetIdx < 0) {
-        rosterState.splice(fromIdx, 0, moved);
-        return false;
-    }
-    const insertAt = dropPos === 'after' ? targetIdx + 1 : targetIdx;
-    rosterState.splice(insertAt, 0, moved);
-
-    if (typeof persistRosterMonthOrderForActiveMonth === 'function') {
-        persistRosterMonthOrderForActiveMonth();
-    } else if (typeof saveRosterCustomOrderLocal === 'function') {
-        saveRosterCustomOrderLocal(rosterState);
-    }
+    if (!reorderRosterRowsForMonth(sourceId, targetId, dropPos, ymKey, visIds)) return false;
     if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
 
     const tbody = document.getElementById('roster-table-body');
@@ -2346,12 +2314,13 @@ function optimizeBatanganShiftPatternsForMonth(year, monthIdx, ymKey, daysInMont
     monthRoster.forEach(r => {
         if (!r || !isUnitBasedRole(r.jabatan)) return;
         if (matchesRosterSubMenu(r.jabatan, 'operator-exca-dozer')) return;
-        if (typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(r.unit) : (!String(r.unit || '').trim() || String(r.unit).trim() === '-')) {
+        const ru = getRosterRowUnitForMonth(r, ymKey);
+        if (typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(ru) : (!ru || ru === '-')) {
             return;
         }
         const roleGroup = getRosterConflictRoleGroup(r.jabatan);
         if (!roleGroup) return;
-        const uKey = canonicalizeRosterUnitKey(r.unit, roleGroup.key);
+        const uKey = canonicalizeRosterUnitKey(ru, roleGroup.key);
         if (!uKey) return;
         const gKey = `${uKey}::${roleGroup.key}`;
         if (!groups.has(gKey)) {
@@ -2635,11 +2604,12 @@ function balanceShift1FirstPatternsForMonth(year, monthIdx, ymKey, daysInMonth, 
 
         catRows.forEach(r => {
             const sc = r.scheduleByMonth?.[ymKey] || {};
-            const isSpare = isExplicitRosterSpareUnit(r.unit)
-                || (typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(r.unit) : (!String(r.unit || '').trim() || String(r.unit).trim() === '-'));
+            const ru = getRosterRowUnitForMonth(r, ymKey);
+            const isSpare = isExplicitRosterSpareUnit(ru)
+                || (typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(ru) : (!ru || ru === '-'));
             const rg = cfg.usesUnit ? getRosterConflictRoleGroup(r.jabatan) : null;
             const roleKey = rg ? rg.key : catKey;
-            const uKey = (!isSpare && cfg.usesUnit) ? canonicalizeRosterUnitKey(r.unit, roleKey) : '';
+            const uKey = (!isSpare && cfg.usesUnit) ? canonicalizeRosterUnitKey(ru, roleKey) : '';
             if (uKey) {
                 rowUnitKeyMap.set(r.id, uKey);
                 ensureUnitBuckets(uKey, roleKey);
@@ -3881,12 +3851,14 @@ async function confirmExecuteRosterAutoGen() {
             if (row.unitByMonth && typeof row.unitByMonth === 'object' && row.unitByMonth[ymKey]) {
                 delete row.unitByMonth[ymKey];
             }
-            const prevRowOrder = typeof getRosterRowMonthOrder === 'function'
-                ? getRosterRowMonthOrder(row, sourceInfo.prevYmKey)
-                : null;
-            if (prevRowOrder !== null && typeof setRosterRowMonthOrder === 'function') {
-                setRosterRowMonthOrder(row, ymKey, prevRowOrder);
-            }
+            const pYm = sourceInfo.prevYmKey;
+            const prevOrd = getRosterRowMonthOrder(row, pYm);
+            if (prevOrd !== null) setRosterRowMonthOrder(row, ymKey, prevOrd);
+            setRosterRowMetaForMonth(row, ymKey, {
+                unit: getRosterRowUnitForMonth(row, pYm),
+                lokasi: getRosterRowLokasiForMonth(row, pYm),
+                offDay: getRosterRowOffDayForMonth(row, pYm)
+            });
             const anchorMeta = resolveRowCycleAnchorUtcMs(
                 row,
                 sourceInfo.prevYear,
@@ -3905,7 +3877,7 @@ async function confirmExecuteRosterAutoGen() {
             if (typeof detectOffDayFromSchedule === 'function') {
                 const detectedOff = detectOffDayFromSchedule(year, monthIdx, newSched, daysInMonth);
                 if (detectedOff && detectedOff !== '-') {
-                    row.offDay = detectedOff;
+                    setRosterRowMetaForMonth(row, ymKey, { offDay: detectedOff });
                 }
             }
             touchedRows.push(row);
@@ -4253,7 +4225,7 @@ function openGenerateRosterSpareModal() {
     }
 
     const editableSpareRows = monthRows.filter(r =>
-        hasRosterRowEditAccess(r).allowed && isExplicitRosterSpareUnit(r.unit)
+        hasRosterRowEditAccess(r).allowed && isExplicitRosterSpareUnit(getRosterRowUnitForMonth(r, ymKey))
     );
     if (!editableSpareRows.length) {
         showToast('Tidak ditemukan personil berstatus SPARE / STB yang dapat diedit pada roster ini.', 'warning');
@@ -4593,13 +4565,13 @@ function renderRosterTable() {
         const dir = rosterSortState.direction === 'asc' ? 1 : -1;
         rows = [...rows].sort((a, b) => {
             if (col === 'off') {
-                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (a.offDay || ''));
-                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (b.offDay || ''));
-                const vA = idxA >= 0 ? idxA : 999;
-                const vB = idxB >= 0 ? idxB : 999;
-                return (vA - vB) * dir;
+                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === getRosterRowOffDayForMonth(a, ymKey));
+                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === getRosterRowOffDayForMonth(b, ymKey));
+                return ((idxA >= 0 ? idxA : 999) - (idxB >= 0 ? idxB : 999)) * dir;
             }
-            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || '').toLowerCase(), 'id') * dir;
+            const vA = col === 'unit' ? getRosterRowUnitForMonth(a, ymKey) : (col === 'lokasi' ? getRosterRowLokasiForMonth(a, ymKey) : (a[col] || ''));
+            const vB = col === 'unit' ? getRosterRowUnitForMonth(b, ymKey) : (col === 'lokasi' ? getRosterRowLokasiForMonth(b, ymKey) : (b[col] || ''));
+            return String(vA).toLowerCase().localeCompare(String(vB).toLowerCase(), 'id') * dir;
         });
     }
 
@@ -4689,7 +4661,10 @@ function renderRosterTable() {
         const displayNo = startIdx + idx + 1;
         const rowBg = idx % 2 === 1 ? 'bg-gray-50' : 'bg-white';
         const sched = r.scheduleByMonth?.[ymKey] || {};
-        const offRaw = r.offDay || detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-';
+        const rowUnitVal = getRosterRowUnitForMonth(r, ymKey);
+        const rowLokVal = getRosterRowLokasiForMonth(r, ymKey);
+        const offM = getRosterRowOffDayForMonth(r, ymKey);
+        const offRaw = offM !== '-' ? offM : (detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-');
         const offDisplay = typeof formatRosterOffDayShort === 'function' ? formatRosterOffDayShort(offRaw) : offRaw;
         const offTitle = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(offRaw) : offRaw;
         const rowAccess = hasRosterRowEditAccess(r);
@@ -4815,8 +4790,8 @@ function renderRosterTable() {
                                 id="roster-unit-input-${r.id}"
                                 list="roster-unit-datalist"
                                 data-row-id="${Number(r.id)}"
-                                data-prev="${escapeHtml(r.unit || '-')}"
-                                value="${escapeHtml(r.unit || '-')}"
+                                data-prev="${escapeHtml(rowUnitVal)}"
+                                value="${escapeHtml(rowUnitVal)}"
                                 autocomplete="off"
                                 spellcheck="false"
                                 ${readonlyAttr}
@@ -4834,8 +4809,8 @@ function renderRosterTable() {
                                 id="roster-lokasi-input-${r.id}"
                                 list="roster-lokasi-datalist"
                                 data-row-id="${Number(r.id)}"
-                                data-prev="${escapeHtml(r.lokasi || '-')}"
-                                value="${escapeHtml(r.lokasi || '-')}"
+                                data-prev="${escapeHtml(rowLokVal)}"
+                                value="${escapeHtml(rowLokVal)}"
                                 autocomplete="off"
                                 spellcheck="false"
                                 ${readonlyAttr}
@@ -5500,13 +5475,14 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
             }
 
             const rawCode = String(r.scheduleByMonth?.[ymKey]?.[d] || '').trim().toUpperCase();
+            const rUnit = getRosterRowUnitForMonth(r, ymKey);
             if (!rawCode || rawCode === '-') {
                 alerts.push({
                     key: `${ymKey}::${scopeKey}::belum_jadwal::${d}::${r.id}`,
                     type: 'belum_setting',
                     day: d,
                     dayLabel,
-                    unit: r.unit || '-',
+                    unit: rUnit,
                     shift: 'Semua',
                     title: `${r.nama}`,
                     desc: `${r.jabatan} (${r.nrp}) belum memiliki kode shift pada ${dayLabel}.`
@@ -5524,11 +5500,11 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
 
             const effectiveUnit = (typeof getRosterUnitForDate === 'function')
                 ? getRosterUnitForDate(r, ymKey, d)
-                : (r.unit || '-');
+                : rUnit;
             const cleanUnit = String(effectiveUnit || '').trim();
             const isSpare = typeof isRosterSpareUnit === 'function' ? isRosterSpareUnit(cleanUnit) : (!cleanUnit || cleanUnit === '-');
             if (isSpare) {
-                const rawBaseUnit = String(r.unit || '').trim().toUpperCase();
+                const rawBaseUnit = String(rUnit || '').trim().toUpperCase();
                 // MP dengan unit eksplisit SPARE/CADANGAN/STANDBY tidak dianggap error 'belum isi unit'
                 // (jika di tanggal tsb tidak ada kode khusus, otomatis masuk daftar STANDBY di Roster Daily)
                 if (!rawBaseUnit || rawBaseUnit === '-') {
@@ -5998,7 +5974,7 @@ function commitRosterUnitEdit(rowId, unitVal) {
     const row = rosterState.find(r => Number(r.id) === Number(rowId));
     if (row && !hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
     if (row) {
-        row.unit = unitVal || '-';
+        setRosterRowMetaForMonth(row, getRosterActiveMonthYear().ymKey, { unit: unitVal || '-' });
         if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
     }
     renderRosterTable();
@@ -6010,7 +5986,7 @@ function openRosterOffInlineEdit(rowId) {
     if (!row || !cell) return;
     if (!requireRosterEditAccess(null, row, () => openRosterOffInlineEdit(rowId))) return;
 
-    const currentOff = row.offDay || '-';
+    const currentOff = getRosterRowOffDayForMonth(row, getRosterActiveMonthYear().ymKey);
     const opts = ['<option value="-">- (Manual)</option>'].concat(
         ROSTER_OFF_DAY_OPTIONS.map(o => {
             const selected = o.value === currentOff ? 'selected' : '';
@@ -6035,12 +6011,12 @@ function commitRosterOffEdit(rowId, offVal) {
     if (!hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
 
     const { monthIdx, year, ymKey } = getRosterActiveMonthYear();
-    const prevOff = String(row.offDay || '-').trim() || '-';
+    const prevOff = getRosterRowOffDayForMonth(row, ymKey);
     const parsed = parseRosterOffDay(offVal);
     if (!parsed) {
         if (prevOff === '-') { renderRosterTable(); return; }
         const applyManualOff = () => {
-            row.offDay = '-';
+            setRosterRowMetaForMonth(row, ymKey, { offDay: '-' });
             if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
             if (prevOff !== '-' && typeof recordRosterChangeLog === 'function') {
                 recordRosterChangeLog({
@@ -6073,7 +6049,7 @@ function commitRosterOffEdit(rowId, offVal) {
     if (prevOff === parsed.value) { renderRosterTable(); return; }
     const offLabel = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(parsed.value) : parsed.value;
     const applyAutoOff = () => {
-        row.offDay = parsed.value;
+        setRosterRowMetaForMonth(row, ymKey, { offDay: parsed.value });
         if (!row.scheduleByMonth) row.scheduleByMonth = {};
         const existingMonthSched = row.scheduleByMonth[ymKey] || null;
         row.scheduleByMonth[ymKey] = generateMonthlyRosterFromOffDay(year, monthIdx, parsed.value, {}, existingMonthSched);
@@ -7377,13 +7353,14 @@ function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
             return false;
         }
         const nextVal = isUndo ? entry.before : entry.after;
+        const fieldYm = entry.ymKey || getRosterActiveMonthYear().ymKey;
         if (entry.field === 'unit') {
-            row.unit = nextVal;
+            setRosterRowMetaForMonth(row, fieldYm, { unit: nextVal });
             syncRosterInputDomValue(`roster-unit-input-${row.id}`, nextVal);
             renderRosterShiftSummaryFooter();
             renderRosterInfoPanel();
         } else if (entry.field === 'lokasi') {
-            row.lokasi = nextVal;
+            setRosterRowMetaForMonth(row, fieldYm, { lokasi: nextVal });
             syncRosterInputDomValue(`roster-lokasi-input-${row.id}`, nextVal);
         }
         if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
@@ -8399,14 +8376,16 @@ function commitRosterLokasiDirectInput(inputEl) {
         return false;
     }
 
-    const oldLokasi = String(row.lokasi || '-').trim() || '-';
+    const { ymKey } = getRosterActiveMonthYear();
+    const oldLokasi = getRosterRowLokasiForMonth(row, ymKey);
     inputEl.value = nextVal;
     inputEl.dataset.prev = nextVal;
     if (oldLokasi !== nextVal) {
-        row.lokasi = nextVal;
+        setRosterRowMetaForMonth(row, ymKey, { lokasi: nextVal });
         rosterUndoStack.push({
             kind: 'field',
             field: 'lokasi',
+            ymKey,
             rowId: row.id,
             nrp: row.nrp,
             nama: row.nama,
@@ -8459,14 +8438,16 @@ function commitRosterUnitDirectInput(inputEl) {
         return false;
     }
 
-    const oldUnit = String(row.unit || '-').trim() || '-';
+    const { ymKey } = getRosterActiveMonthYear();
+    const oldUnit = getRosterRowUnitForMonth(row, ymKey);
     inputEl.value = check.canonical;
     inputEl.dataset.prev = check.canonical;
     if (normalizeUnitKey(oldUnit) !== normalizeUnitKey(check.canonical)) {
-        row.unit = check.canonical;
+        setRosterRowMetaForMonth(row, ymKey, { unit: check.canonical });
         rosterUndoStack.push({
             kind: 'field',
             field: 'unit',
+            ymKey,
             rowId: row.id,
             nrp: row.nrp,
             nama: row.nama,
@@ -9575,15 +9556,14 @@ function handleAddRosterRowSubmit(event) {
         ? ROSTER_SUBMENU_CONFIG[activeRosterSubMenu].defaultJabatan
         : mp.jabatan;
     if (existing) {
-        existing.unit = unitVal;
-        existing.lokasi = lokasiVal !== '-' ? lokasiVal : (existing.lokasi || '-');
-        // Hormati tab roster yang sedang dipilih; pada tab 'all' pertahankan roster asal baris
+        const meta = { unit: unitVal, offDay: normalizedOff };
+        if (lokasiVal !== '-') meta.lokasi = lokasiVal;
+        setRosterRowMetaForMonth(existing, ymKey, meta);
         if (activeRosterSubMenu !== 'all') {
             existing.jabatan = assignedRosterJabatan;
         } else if (!String(existing.jabatan || '').trim() || String(existing.jabatan || '').trim() === '-') {
             existing.jabatan = mp.jabatan;
         }
-        existing.offDay = normalizedOff;
         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
         existing.scheduleByMonth[ymKey] = monthSched;
         showToast(`Jadwal ${MONTH_NAMES_ID[monthIdx]} ${year} untuk ${mp.nama} diperbarui (OFF: ${offLabel}, 6 DWS + 7 NWS).`, 'success');
@@ -9695,13 +9675,13 @@ function downloadRosterAllExcel() {
         const dir = rosterSortState.direction === 'asc' ? 1 : -1;
         rows = [...rows].sort((a, b) => {
             if (col === 'off') {
-                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (a.offDay || ''));
-                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (b.offDay || ''));
-                const vA = idxA >= 0 ? idxA : 999;
-                const vB = idxB >= 0 ? idxB : 999;
-                return (vA - vB) * dir;
+                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === getRosterRowOffDayForMonth(a, ymKey));
+                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === getRosterRowOffDayForMonth(b, ymKey));
+                return ((idxA >= 0 ? idxA : 999) - (idxB >= 0 ? idxB : 999)) * dir;
             }
-            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+            const vA = col === 'unit' ? getRosterRowUnitForMonth(a, ymKey) : (col === 'lokasi' ? getRosterRowLokasiForMonth(a, ymKey) : (a[col] || ''));
+            const vB = col === 'unit' ? getRosterRowUnitForMonth(b, ymKey) : (col === 'lokasi' ? getRosterRowLokasiForMonth(b, ymKey) : (b[col] || ''));
+            return String(vA).toLowerCase().localeCompare(String(vB).toLowerCase(), 'id') * dir;
         });
     }
 
@@ -9722,7 +9702,8 @@ function downloadRosterAllExcel() {
 
     const dataRows = rows.map((r, idx) => {
         const sched = r.scheduleByMonth?.[ymKey] || {};
-        const offRaw = r.offDay || detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-';
+        const offM = getRosterRowOffDayForMonth(r, ymKey);
+        const offRaw = offM !== '-' ? offM : (detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-');
         const offDisplay = typeof formatRosterOffDayShort === 'function' ? formatRosterOffDayShort(offRaw) : offRaw;
         const cleanExportNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
         const line = [
@@ -9730,8 +9711,8 @@ function downloadRosterAllExcel() {
             String(r.nrp || ''),
             cleanExportNama.toUpperCase(),
             String(typeof normalizeMasterJabatanName === 'function' ? normalizeMasterJabatanName(r.jabatan || '-') : (r.jabatan || '-')).toUpperCase(),
-            String(r.unit || '-').toUpperCase(),
-            String(r.lokasi || '-'),
+            String(getRosterRowUnitForMonth(r, ymKey)).toUpperCase(),
+            String(getRosterRowLokasiForMonth(r, ymKey)),
             String(offDisplay || '-').toUpperCase()
         ];
         for (let d = 1; d <= daysInMonth; d++) {
@@ -10265,11 +10246,9 @@ async function applyPendingRosterExcelUpload() {
                 if (existing) {
                     existing.nama = item.nama;
                     existing.jabatan = item.jabatan;
-                    if (item.unit && item.unit !== '-') existing.unit = item.unit;
-                    if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
-                    if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
                     if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                     existing.scheduleByMonth[ymKey] = item.monthSched;
+                    applyUploadedRosterRowMetaForMonth(existing, item, ymKey);
                     touchedSet.add(existing);
                     pushUploadedOrder(existing);
                 } else {
@@ -10281,7 +10260,8 @@ async function applyPendingRosterExcelUpload() {
                         unit: item.unit,
                         lokasi: item.lokasi || '-',
                         offDay: item.offDay,
-                        scheduleByMonth: { [ymKey]: item.monthSched }
+                        scheduleByMonth: { [ymKey]: item.monthSched },
+                        unitByMonth: { [ymKey]: { _unit: item.unit, _lokasi: item.lokasi || '-', _offDay: item.offDay } }
                     };
                     rosterState.push(newRow);
                     touchedSet.add(newRow);
@@ -10320,11 +10300,9 @@ async function applyPendingRosterExcelUpload() {
                     } else {
                         existing.nama = item.nama;
                         existing.jabatan = item.jabatan;
-                        if (item.unit && item.unit !== '-') existing.unit = item.unit;
-                        if (item.lokasi && item.lokasi !== '-') existing.lokasi = item.lokasi;
-                        if (item.offDay && item.offDay !== '-') existing.offDay = item.offDay;
                         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                         existing.scheduleByMonth[ymKey] = item.monthSched;
+                        applyUploadedRosterRowMetaForMonth(existing, item, ymKey);
                         touchedSet.add(existing);
                         pushUploadedOrder(existing);
                         if (existsInThisMonth) updated++;
@@ -10339,7 +10317,8 @@ async function applyPendingRosterExcelUpload() {
                         unit: item.unit,
                         lokasi: item.lokasi || '-',
                         offDay: item.offDay,
-                        scheduleByMonth: { [ymKey]: item.monthSched }
+                        scheduleByMonth: { [ymKey]: item.monthSched },
+                        unitByMonth: { [ymKey]: { _unit: item.unit, _lokasi: item.lokasi || '-', _offDay: item.offDay } }
                     };
                     rosterState.push(newRow);
                     touchedSet.add(newRow);

@@ -377,7 +377,7 @@ function getRosterUnitAssignmentForDate(row, ymKey, dayNum) {
     const codeUnit = (typeof resolveRosterCodeTargetUnit === 'function')
         ? resolveRosterCodeTargetUnit(rawCode, row.jabatan || '')
         : '';
-    const baseUnit = String(row.unit || '-').trim() || '-';
+    const baseUnit = (typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(row, ymKey) : String(row.unit || '-').trim()) || '-';
     const baseIsSpare = typeof isRosterSpareUnit === 'function'
         ? isRosterSpareUnit(baseUnit)
         : (!baseUnit || baseUnit === '-');
@@ -431,7 +431,7 @@ function hasCustomRosterUnitForDate(row, ymKey, dayNum) {
 function setRosterUnitForDate(row, ymKey, dayNum, unitVal) {
     if (!row) return;
     const clean = String(unitVal || '').trim();
-    const defaultUnit = String(row.unit || '-').trim() || '-';
+    const defaultUnit = (typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(row, ymKey) : String(row.unit || '-').trim()) || '-';
     if (!row.unitByMonth) row.unitByMonth = {};
     if (!row.unitByMonth[ymKey]) row.unitByMonth[ymKey] = {};
 
@@ -736,9 +736,12 @@ function canViewPersonalRosterIndex(row) {
 function getRosterPersonalComboFilteredRows() {
     const query = (document.getElementById('roster-personal-search')?.value || '').trim().toLowerCase();
     if (!query) return _rosterPersonalComboRows;
+    const ymKey = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '';
     return _rosterPersonalComboRows.filter(r => {
         const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '');
-        return `${r.nrp || ''} ${cleanNama} ${r.jabatan || ''} ${r.unit || ''} ${r.lokasi || ''}`.toLowerCase().includes(query);
+        const u = ymKey ? getRosterRowUnitForMonth(r, ymKey) : (r.unit || '');
+        const l = ymKey ? getRosterRowLokasiForMonth(r, ymKey) : (r.lokasi || '');
+        return `${r.nrp || ''} ${cleanNama} ${r.jabatan || ''} ${u} ${l}`.toLowerCase().includes(query);
     });
 }
 
@@ -1183,7 +1186,9 @@ function isPersonalRosterTeamLtWtOrLifting(row) {
         return true;
     }
     if (/\boperator\b|\bopt\b/i.test(jab)) {
-        const unitCompact = String(row.unit || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const ymKey = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '';
+        const unitVal = ymKey ? getRosterRowUnitForMonth(row, ymKey) : (row.unit || '');
+        const unitCompact = String(unitVal || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
         if (/^(LT|WT|MC|GR|LB|CT)[A-Z0-9]+$/i.test(unitCompact)) return true;
     }
     return false;
@@ -1313,9 +1318,10 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
     const targetShift = getPersonalRosterDayShiftBucket(targetCode);
     if (!targetShift) return;
 
+    const targetBaseUnit = getRosterRowUnitForMonth(targetRow, ymKey);
     const unitAssign = typeof getRosterUnitAssignmentForDate === 'function'
         ? getRosterUnitAssignmentForDate(targetRow, ymKey, dayNum)
-        : { unit: targetRow.unit || 'SPARE', isSpare: !targetRow.unit || /^SPARE$/i.test(targetRow.unit), code: targetCode };
+        : { unit: targetBaseUnit || 'SPARE', isSpare: !targetBaseUnit || /^SPARE$/i.test(targetBaseUnit), code: targetCode };
     const displayInfo = resolvePersonalCalendarDisplayUnit(targetRow, ymKey, dayNum, unitAssign);
     const isWashmanRole = (jab) => /wash/i.test(String(jab || ''));
     const isOilmanRole = (jab) => /oil\s*man/i.test(String(jab || ''));
@@ -5718,6 +5724,7 @@ if (document.readyState === 'loading') {
 }
 
 const PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY = 'pantau_se_roster_custom_order_v1';
+const PANTAU_ROSTER_MONTH_ORDER_LS_KEY = 'pantau_se_roster_month_order_v2';
 let _rosterMonthOrderPushTimer = null;
 let _rosterMonthOrderPendingRows = new Map();
 
@@ -5727,18 +5734,154 @@ function getRosterRowOrderKey(row) {
     return row?.id !== undefined && row?.id !== null ? `ID:${row.id}` : '';
 }
 
-function readRosterCustomOrderLocal() {
+function compareRosterYmKeys(a, b) {
+    const [ya, ma] = String(a || '').split('-').map(n => parseInt(n, 10) || 0);
+    const [yb, mb] = String(b || '').split('-').map(n => parseInt(n, 10) || 0);
+    if (ya !== yb) return ya - yb;
+    return ma - mb;
+}
+
+function getRosterRowUnitForMonth(row, ymKey) {
+    if (!row) return '-';
+    if (ymKey) {
+        const mv = row.unitByMonth?.[ymKey]?._unit;
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+            return String(mv).trim();
+        }
+    }
+    return String(row.unit || '-').trim() || '-';
+}
+
+function getRosterRowLokasiForMonth(row, ymKey) {
+    if (!row) return '-';
+    if (ymKey) {
+        const mv = row.unitByMonth?.[ymKey]?._lokasi;
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+            return String(mv).trim();
+        }
+    }
+    return String(row.lokasi || '-').trim() || '-';
+}
+
+function getRosterRowOffDayForMonth(row, ymKey) {
+    if (!row) return '-';
+    if (ymKey) {
+        const mv = row.unitByMonth?.[ymKey]?._offDay;
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+            return String(mv).trim();
+        }
+    }
+    return String(row.offDay || '-').trim() || '-';
+}
+
+function snapshotOtherMonthsMeta(row, excludeYmKey) {
+    if (!row || !row.scheduleByMonth || typeof row.scheduleByMonth !== 'object') return false;
+    let changed = false;
+    const keys = Object.keys(row.scheduleByMonth);
+    for (let i = 0; i < keys.length; i++) {
+        const ok = keys[i];
+        if (!ok || ok === excludeYmKey) continue;
+        if (!row.unitByMonth || typeof row.unitByMonth !== 'object') row.unitByMonth = {};
+        if (!row.unitByMonth[ok] || typeof row.unitByMonth[ok] !== 'object') row.unitByMonth[ok] = {};
+        const bucket = row.unitByMonth[ok];
+        if (bucket._unit === undefined && row.unit !== undefined) {
+            bucket._unit = String(row.unit || '-').trim() || '-';
+            changed = true;
+        }
+        if (bucket._lokasi === undefined && row.lokasi !== undefined) {
+            bucket._lokasi = String(row.lokasi || '-').trim() || '-';
+            changed = true;
+        }
+        if (bucket._offDay === undefined && row.offDay !== undefined) {
+            bucket._offDay = String(row.offDay || '-').trim() || '-';
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+function setRosterRowMetaForMonth(row, ymKey, meta = {}) {
+    if (!row || !meta || typeof meta !== 'object') return false;
+    let changed = false;
+    const hasUnit = Object.prototype.hasOwnProperty.call(meta, 'unit');
+    const hasLokasi = Object.prototype.hasOwnProperty.call(meta, 'lokasi');
+    const hasOffDay = Object.prototype.hasOwnProperty.call(meta, 'offDay');
+    if (!hasUnit && !hasLokasi && !hasOffDay) return false;
+
+    if (ymKey) {
+        if (snapshotOtherMonthsMeta(row, ymKey)) changed = true;
+        if (!row.unitByMonth || typeof row.unitByMonth !== 'object') row.unitByMonth = {};
+        if (!row.unitByMonth[ymKey] || typeof row.unitByMonth[ymKey] !== 'object') row.unitByMonth[ymKey] = {};
+        const bucket = row.unitByMonth[ymKey];
+        if (hasUnit) {
+            const v = String(meta.unit || '-').trim() || '-';
+            if (bucket._unit !== v) { bucket._unit = v; changed = true; }
+        }
+        if (hasLokasi) {
+            const v = String(meta.lokasi || '-').trim() || '-';
+            if (bucket._lokasi !== v) { bucket._lokasi = v; changed = true; }
+        }
+        if (hasOffDay) {
+            const v = String(meta.offDay || '-').trim() || '-';
+            if (bucket._offDay !== v) { bucket._offDay = v; changed = true; }
+        }
+    }
+
+    let isLatestMonth = true;
+    if (ymKey && row.scheduleByMonth && typeof row.scheduleByMonth === 'object') {
+        const mKeys = Object.keys(row.scheduleByMonth).filter(Boolean);
+        for (let i = 0; i < mKeys.length; i++) {
+            if (compareRosterYmKeys(mKeys[i], ymKey) > 0) {
+                isLatestMonth = false;
+                break;
+            }
+        }
+    }
+    if (!ymKey || isLatestMonth) {
+        if (hasUnit) {
+            const v = String(meta.unit || '-').trim() || '-';
+            if (row.unit !== v) { row.unit = v; changed = true; }
+        }
+        if (hasLokasi) {
+            const v = String(meta.lokasi || '-').trim() || '-';
+            if (row.lokasi !== v) { row.lokasi = v; changed = true; }
+        }
+        if (hasOffDay) {
+            const v = String(meta.offDay || '-').trim() || '-';
+            if (row.offDay !== v) { row.offDay = v; changed = true; }
+        }
+    }
+    return changed;
+}
+
+function applyUploadedRosterRowMetaForMonth(existing, item, ymKey) {
+    if (!existing || !item) return false;
+    const meta = {};
+    if (item.unit && item.unit !== '-') meta.unit = item.unit;
+    if (item.lokasi && item.lokasi !== '-') meta.lokasi = item.lokasi;
+    if (item.offDay && item.offDay !== '-') meta.offDay = item.offDay;
+    return setRosterRowMetaForMonth(existing, ymKey, meta);
+}
+
+function readAllRosterMonthOrdersLocal() {
     try {
-        const raw = localStorage.getItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed.map(x => String(x || '').trim()).filter(Boolean) : [];
+        const raw = localStorage.getItem(PANTAU_ROSTER_MONTH_ORDER_LS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
     } catch (_) {
-        return [];
+        return {};
     }
 }
 
-function saveRosterCustomOrderLocal(list = rosterState) {
-    if (!Array.isArray(list)) return;
+function readRosterCustomOrderLocal(ymKey) {
+    if (!ymKey) return [];
+    const map = readAllRosterMonthOrdersLocal();
+    const arr = map[ymKey];
+    return Array.isArray(arr) ? arr.map(x => String(x || '').trim()).filter(Boolean) : [];
+}
+
+function saveRosterCustomOrderLocal(list = [], ymKey = '') {
+    if (!ymKey || !Array.isArray(list)) return;
     const seen = new Set();
     const keys = [];
     list.forEach((row) => {
@@ -5749,36 +5892,16 @@ function saveRosterCustomOrderLocal(list = rosterState) {
         }
     });
     try {
-        localStorage.setItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY, JSON.stringify(keys));
+        const map = readAllRosterMonthOrdersLocal();
+        map[ymKey] = keys;
+        localStorage.setItem(PANTAU_ROSTER_MONTH_ORDER_LS_KEY, JSON.stringify(map));
     } catch (_) { /* ignore quota */ }
 }
 
 function applySavedRosterCustomOrder(list) {
-    if (!Array.isArray(list) || list.length <= 1) return list;
-    const saved = readRosterCustomOrderLocal();
-    if (!saved.length) return list;
-    const rankMap = new Map();
-    saved.forEach((k, idx) => {
-        if (!rankMap.has(k)) rankMap.set(k, idx);
-    });
-    let matched = false;
-    for (let i = 0; i < list.length; i++) {
-        if (rankMap.has(getRosterRowOrderKey(list[i]))) {
-            matched = true;
-            break;
-        }
-    }
-    if (!matched) return list;
-
-    const indexed = list.map((row, origIdx) => {
-        const key = getRosterRowOrderKey(row);
-        const rank = rankMap.has(key) ? rankMap.get(key) : (1000000 + origIdx);
-        return { row, rank, origIdx };
-    });
-    indexed.sort((a, b) => (a.rank - b.rank) || (a.origIdx - b.origIdx));
-    for (let i = 0; i < indexed.length; i++) {
-        list[i] = indexed[i].row;
-    }
+    // Urutan roster sekarang terisolasi penuh per-bulan via unitByMonth[ymKey]._rowOrder;
+    // jangan pernah mengacak array global rosterState lintas bulan.
+    try { localStorage.removeItem(PANTAU_ROSTER_CUSTOM_ORDER_LS_KEY); } catch (_) { /* ignore */ }
     return list;
 }
 
@@ -5805,6 +5928,32 @@ function setRosterRowMonthOrder(row, ymKey, orderNum) {
     return true;
 }
 
+function snapshotUnorderedOtherMonthsOrder(excludeYmKey, touchedSet = null) {
+    if (!Array.isArray(rosterState) || rosterState.length <= 1) return;
+    const otherYmKeys = new Set();
+    for (let i = 0; i < rosterState.length; i++) {
+        const sbm = rosterState[i]?.scheduleByMonth;
+        if (!sbm || typeof sbm !== 'object') continue;
+        Object.keys(sbm).forEach((mk) => {
+            if (mk && mk !== excludeYmKey) otherYmKeys.add(mk);
+        });
+    }
+    otherYmKeys.forEach((ok) => {
+        const monthRows = rosterState.filter(r =>
+            typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ok) : Boolean(r?.scheduleByMonth?.[ok])
+        );
+        if (monthRows.length <= 1) return;
+        const hasAnyOrder = monthRows.some(r => getRosterRowMonthOrder(r, ok) !== null);
+        if (hasAnyOrder) return;
+        const canonical = [...monthRows].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+        canonical.forEach((r, idx) => {
+            const changed = setRosterRowMonthOrder(r, ok, idx + 1);
+            if (changed && touchedSet instanceof Set) touchedSet.add(r);
+        });
+        saveRosterCustomOrderLocal(canonical, ok);
+    });
+}
+
 function sortRosterRowsForMonth(rows, ymKey) {
     if (!Array.isArray(rows) || rows.length <= 1 || !ymKey) return rows;
     let hasOrder = false;
@@ -5814,37 +5963,71 @@ function sortRosterRowsForMonth(rows, ymKey) {
             break;
         }
     }
-    if (!hasOrder) return rows;
-    const indexed = rows.map((row, idx) => {
-        const ord = getRosterRowMonthOrder(row, ymKey);
-        return { row, rank: ord !== null ? ord : (1000000 + idx), idx };
-    });
-    indexed.sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx));
-    return indexed.map(item => item.row);
+    if (hasOrder) {
+        const indexed = rows.map((row, idx) => {
+            const ord = getRosterRowMonthOrder(row, ymKey);
+            const fallbackId = Number(row?.id);
+            const rank = ord !== null ? ord : (1000000 + (Number.isFinite(fallbackId) && fallbackId > 0 ? fallbackId : idx));
+            return { row, rank, idx };
+        });
+        indexed.sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx));
+        return indexed.map(item => item.row);
+    }
+
+    const saved = readRosterCustomOrderLocal(ymKey);
+    if (saved.length) {
+        const rankMap = new Map();
+        saved.forEach((k, idx) => {
+            if (!rankMap.has(k)) rankMap.set(k, idx);
+        });
+        let matched = false;
+        for (let i = 0; i < rows.length; i++) {
+            if (rankMap.has(getRosterRowOrderKey(rows[i]))) {
+                matched = true;
+                break;
+            }
+        }
+        if (matched) {
+            const indexed = rows.map((row, idx) => {
+                const key = getRosterRowOrderKey(row);
+                const rank = rankMap.has(key) ? rankMap.get(key) : (1000000 + (Number(row?.id) || idx));
+                return { row, rank, idx };
+            });
+            indexed.sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx));
+            return indexed.map(item => item.row);
+        }
+    }
+
+    return [...rows].sort((a, b) => (Number(a?.id) || 0) - (Number(b?.id) || 0));
 }
 
 function syncRosterStateToMonthOrder(ymKey) {
-    if (!Array.isArray(rosterState) || rosterState.length <= 1 || !ymKey) return;
-    const slotIndices = [];
-    const inMonthRows = [];
-    let hasOrder = false;
-    for (let i = 0; i < rosterState.length; i++) {
-        const r = rosterState[i];
-        const inMonth = typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true;
-        if (!inMonth) continue;
-        slotIndices.push(i);
-        inMonthRows.push(r);
-        if (!hasOrder && getRosterRowMonthOrder(r, ymKey) !== null) hasOrder = true;
-    }
-    if (!hasOrder || inMonthRows.length <= 1) return;
-    const sorted = sortRosterRowsForMonth(inMonthRows, ymKey);
-    for (let i = 0; i < slotIndices.length; i++) {
-        rosterState[slotIndices[i]] = sorted[i];
+    // Jangan pernah memutasi urutan array global rosterState agar bulan lain tetap berdiri sendiri.
+    return;
+}
+
+function schedulePushRosterMonthOrder(rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    rows.forEach((r) => {
+        if (!r) return;
+        const key = getRosterRowOrderKey(r) || String(r.id);
+        _rosterMonthOrderPendingRows.set(key, r);
+    });
+    if (_rosterMonthOrderPendingRows.size > 0 && typeof pushRosterRowsToSupabase === 'function') {
+        if (_rosterMonthOrderPushTimer) clearTimeout(_rosterMonthOrderPushTimer);
+        _rosterMonthOrderPushTimer = setTimeout(() => {
+            _rosterMonthOrderPushTimer = null;
+            const rowsToPush = Array.from(_rosterMonthOrderPendingRows.values());
+            _rosterMonthOrderPendingRows.clear();
+            if (rowsToPush.length > 0) {
+                pushRosterRowsToSupabase(rowsToPush);
+            }
+        }, 600);
     }
 }
 
 function applyUploadedRosterExcelLayout(orderedUploadedRows, ymKey, subMenuKey, saveMode, touchedSet) {
-    if (!Array.isArray(orderedUploadedRows) || !orderedUploadedRows.length) return;
+    if (!Array.isArray(orderedUploadedRows) || !orderedUploadedRows.length || !ymKey) return;
     const uniqueUploaded = [];
     const uploadedSet = new Set();
     for (let i = 0; i < orderedUploadedRows.length; i++) {
@@ -5855,10 +6038,19 @@ function applyUploadedRosterExcelLayout(orderedUploadedRows, ymKey, subMenuKey, 
     }
     if (!uniqueUploaded.length) return;
 
+    // Bekukan urutan bulan-bulan lain sebelum menyimpan tata letak bulan yang di-upload
+    snapshotUnorderedOtherMonthsOrder(ymKey, touchedSet);
+
+    const currentMonthRows = sortRosterRowsForMonth(
+        rosterState.filter(r => typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true),
+        ymKey
+    );
+
+    let nextMonthRows = currentMonthRows;
     if (saveMode !== 'append') {
-        let firstRawIdx = -1;
-        for (let i = 0; i < rosterState.length; i++) {
-            const r = rosterState[i];
+        let firstIdx = -1;
+        for (let i = 0; i < currentMonthRows.length; i++) {
+            const r = currentMonthRows[i];
             const isSubMatch = Boolean(
                 subMenuKey &&
                 subMenuKey !== 'all' &&
@@ -5866,35 +6058,29 @@ function applyUploadedRosterExcelLayout(orderedUploadedRows, ymKey, subMenuKey, 
                 matchesRosterSubMenu(r.jabatan, subMenuKey)
             );
             if (uploadedSet.has(r) || isSubMatch) {
-                firstRawIdx = i;
+                firstIdx = i;
                 break;
             }
         }
         let insertIdx = -1;
-        if (firstRawIdx >= 0) {
+        if (firstIdx >= 0) {
             insertIdx = 0;
-            for (let i = 0; i < firstRawIdx; i++) {
-                if (!uploadedSet.has(rosterState[i])) insertIdx++;
+            for (let i = 0; i < firstIdx; i++) {
+                if (!uploadedSet.has(currentMonthRows[i])) insertIdx++;
             }
         }
-        const remaining = rosterState.filter(r => !uploadedSet.has(r));
+        const remaining = currentMonthRows.filter(r => !uploadedSet.has(r));
         if (insertIdx >= 0) {
             remaining.splice(insertIdx, 0, ...uniqueUploaded);
         } else {
             remaining.push(...uniqueUploaded);
         }
-        rosterState = remaining;
-    } else {
-        syncRosterStateToMonthOrder(ymKey);
+        nextMonthRows = remaining;
     }
 
-    let monthSeq = 0;
-    for (let i = 0; i < rosterState.length; i++) {
-        const r = rosterState[i];
-        const inMonth = typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true;
-        if (!inMonth) continue;
-        monthSeq++;
-        const changed = setRosterRowMonthOrder(r, ymKey, monthSeq);
+    for (let i = 0; i < nextMonthRows.length; i++) {
+        const r = nextMonthRows[i];
+        const changed = setRosterRowMonthOrder(r, ymKey, i + 1);
         if (changed && touchedSet instanceof Set) touchedSet.add(r);
     }
 
@@ -5911,47 +6097,84 @@ function applyUploadedRosterExcelLayout(orderedUploadedRows, ymKey, subMenuKey, 
         }
     }
 
-    saveRosterCustomOrderLocal(rosterState);
+    saveRosterCustomOrderLocal(nextMonthRows, ymKey);
+}
+
+function reorderRosterRowsForMonth(sourceId, targetId, dropPos, ymKey, orderedVisibleIds = null) {
+    if (!Array.isArray(rosterState) || !ymKey) return false;
+    const changedSet = new Set();
+    snapshotUnorderedOtherMonthsOrder(ymKey, changedSet);
+
+    let monthRows = sortRosterRowsForMonth(
+        rosterState.filter(r => typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true),
+        ymKey
+    );
+
+    if (Array.isArray(orderedVisibleIds) && orderedVisibleIds.length > 0) {
+        const visSet = new Set(orderedVisibleIds.map(Number));
+        const visRowMap = new Map(monthRows.filter(r => visSet.has(Number(r.id))).map(r => [Number(r.id), r]));
+        const orderedVisRows = orderedVisibleIds.map(id => visRowMap.get(Number(id))).filter(Boolean);
+        let vi = 0;
+        monthRows = monthRows.map(r => (visSet.has(Number(r.id)) && vi < orderedVisRows.length) ? orderedVisRows[vi++] : r);
+    }
+
+    const fromIdx = monthRows.findIndex(r => Number(r.id) === Number(sourceId));
+    if (fromIdx < 0) return false;
+    const [moved] = monthRows.splice(fromIdx, 1);
+    const targetIdx = monthRows.findIndex(r => Number(r.id) === Number(targetId));
+    if (targetIdx < 0) {
+        monthRows.splice(fromIdx, 0, moved);
+        return false;
+    }
+    const insertAt = dropPos === 'after' ? targetIdx + 1 : targetIdx;
+    monthRows.splice(insertAt, 0, moved);
+
+    for (let i = 0; i < monthRows.length; i++) {
+        if (setRosterRowMonthOrder(monthRows[i], ymKey, i + 1)) {
+            changedSet.add(monthRows[i]);
+        }
+    }
+    saveRosterCustomOrderLocal(monthRows, ymKey);
+    schedulePushRosterMonthOrder(Array.from(changedSet));
+    return true;
 }
 
 function persistRosterMonthOrderForActiveMonth() {
     if (!Array.isArray(rosterState) || typeof getRosterActiveMonthYear !== 'function') return;
     const { ymKey } = getRosterActiveMonthYear();
     if (!ymKey) return;
-    let seq = 0;
-    for (let i = 0; i < rosterState.length; i++) {
-        const r = rosterState[i];
-        const inMonth = typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true;
-        if (!inMonth) continue;
-        seq++;
-        if (setRosterRowMonthOrder(r, ymKey, seq)) {
-            const key = getRosterRowOrderKey(r) || String(r.id);
-            _rosterMonthOrderPendingRows.set(key, r);
+    const monthRows = sortRosterRowsForMonth(
+        rosterState.filter(r => typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(r, ymKey) : true),
+        ymKey
+    );
+    const changed = [];
+    for (let i = 0; i < monthRows.length; i++) {
+        if (setRosterRowMonthOrder(monthRows[i], ymKey, i + 1)) {
+            changed.push(monthRows[i]);
         }
     }
-    saveRosterCustomOrderLocal(rosterState);
-    if (_rosterMonthOrderPendingRows.size > 0 && typeof pushRosterRowsToSupabase === 'function') {
-        if (_rosterMonthOrderPushTimer) clearTimeout(_rosterMonthOrderPushTimer);
-        _rosterMonthOrderPushTimer = setTimeout(() => {
-            _rosterMonthOrderPushTimer = null;
-            const rowsToPush = Array.from(_rosterMonthOrderPendingRows.values());
-            _rosterMonthOrderPendingRows.clear();
-            if (rowsToPush.length > 0) {
-                pushRosterRowsToSupabase(rowsToPush);
-            }
-        }, 600);
-    }
+    saveRosterCustomOrderLocal(monthRows, ymKey);
+    schedulePushRosterMonthOrder(changed);
 }
 
 window.getRosterRowOrderKey = getRosterRowOrderKey;
+window.compareRosterYmKeys = compareRosterYmKeys;
+window.getRosterRowUnitForMonth = getRosterRowUnitForMonth;
+window.getRosterRowLokasiForMonth = getRosterRowLokasiForMonth;
+window.getRosterRowOffDayForMonth = getRosterRowOffDayForMonth;
+window.snapshotOtherMonthsMeta = snapshotOtherMonthsMeta;
+window.setRosterRowMetaForMonth = setRosterRowMetaForMonth;
+window.applyUploadedRosterRowMetaForMonth = applyUploadedRosterRowMetaForMonth;
 window.readRosterCustomOrderLocal = readRosterCustomOrderLocal;
 window.saveRosterCustomOrderLocal = saveRosterCustomOrderLocal;
 window.applySavedRosterCustomOrder = applySavedRosterCustomOrder;
 window.getRosterRowMonthOrder = getRosterRowMonthOrder;
 window.setRosterRowMonthOrder = setRosterRowMonthOrder;
+window.snapshotUnorderedOtherMonthsOrder = snapshotUnorderedOtherMonthsOrder;
 window.sortRosterRowsForMonth = sortRosterRowsForMonth;
 window.syncRosterStateToMonthOrder = syncRosterStateToMonthOrder;
 window.applyUploadedRosterExcelLayout = applyUploadedRosterExcelLayout;
+window.reorderRosterRowsForMonth = reorderRosterRowsForMonth;
 window.persistRosterMonthOrderForActiveMonth = persistRosterMonthOrderForActiveMonth;
 
 function getRosterConflictRoleGroup(jabatan) {
