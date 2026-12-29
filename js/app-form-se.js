@@ -3938,7 +3938,11 @@ function openFormSeEvidenceLightbox(itemId) {
         </div>
     `;
 
-    const onKey = (e) => { if (e.key === 'Escape') closeFormSeEvidenceLightbox(); };
+    const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        if (document.getElementById('modal-form-se-confirm')) return;
+        closeFormSeEvidenceLightbox();
+    };
     overlay._escHandler = onKey;
     overlay.addEventListener('click', (ev) => {
         if (overlay.dataset.suppressNextCloseClick === '1') return;
@@ -4070,7 +4074,11 @@ function openFormSeTakenDetailModal(itemId) {
         </div>
     `;
 
-    const onKey = (e) => { if (e.key === 'Escape') closeFormSeTakenDetailModal(); };
+    const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        if (document.getElementById('modal-form-se-confirm') || document.getElementById('modal-form-se-evidence-lightbox')) return;
+        closeFormSeTakenDetailModal();
+    };
     overlay._escHandler = onKey;
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeTakenDetailModal(); });
     document.addEventListener('keydown', onKey);
@@ -4204,7 +4212,9 @@ function openFormSeTakeModal(itemId, skipOtherConfirm = false) {
     `;
 
     const onKeyDown = (e) => {
-        if (e.key === 'Escape') closeFormSeTakeModal();
+        if (e.key !== 'Escape') return;
+        if (document.getElementById('modal-form-se-confirm') || document.getElementById('modal-form-se-evidence-lightbox')) return;
+        closeFormSeTakeModal();
     };
     overlay._escHandler = onKeyDown;
     overlay.addEventListener('click', (e) => {
@@ -4411,10 +4421,14 @@ window.confirmFormSeTakeSubmit = confirmFormSeTakeSubmit;
  * ADMIN ACTIONS: RESET, HAPUS ITEM, BUKA/TUTUP, HAPUS FORM, EXPORT CSV
  * ===================================================================== */
 
-function openFormSeConfirmDialog({ title, message, confirmLabel = 'Ya, Lanjutkan', cancelLabel = 'Batal', danger = false, onConfirm }) {
+function openFormSeConfirmDialog({ title, message, confirmLabel, confirmText, cancelLabel = 'Batal', danger = false, onConfirm }) {
     const existing = document.getElementById('modal-form-se-confirm');
-    if (existing) existing.remove();
+    if (existing) {
+        if (typeof existing._cleanupConfirm === 'function') existing._cleanupConfirm();
+        else existing.remove();
+    }
 
+    const okLabel = confirmLabel || confirmText || 'Ya, Lanjutkan';
     const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
     const cardBg = isDark ? 'linear-gradient(155deg, rgba(34, 34, 38, 0.98) 0%, rgba(22, 22, 26, 0.99) 100%)' : '#FFFFFF';
     const cardBorder = isDark ? 'rgba(255, 255, 255, 0.14)' : '#E2E8F0';
@@ -4422,38 +4436,45 @@ function openFormSeConfirmDialog({ title, message, confirmLabel = 'Ya, Lanjutkan
     const subColor = isDark ? '#A1A1AA' : '#64748B';
     const btnCancelBg = isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9';
 
-    const overlay = document.createElement('div');
-    overlay.id = 'modal-form-se-confirm';
-    overlay.className = 'fixed inset-0 z-[10000] flex items-center justify-center p-4';
-    overlay.style.cssText = `position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:${isDark ? 'rgba(8, 9, 12, 0.76)' : 'rgba(15, 23, 42, 0.48)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
+    return new Promise((resolve) => {
+        let settled = false;
+        const overlay = document.createElement('div');
+        overlay.id = 'modal-form-se-confirm';
+        overlay.className = 'fixed inset-0 z-[10000] flex items-center justify-center p-4';
+        overlay.style.cssText = `position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:${isDark ? 'rgba(8, 9, 12, 0.76)' : 'rgba(15, 23, 42, 0.48)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
 
-    const close = () => {
-        document.removeEventListener('keydown', onKey);
-        overlay.remove();
-    };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+        const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            document.removeEventListener('keydown', onKey);
+            overlay.remove();
+            resolve(result);
+        };
+        const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+        overlay._cleanupConfirm = () => finish(false);
 
-    overlay.innerHTML = `
-        <div role="dialog" aria-modal="true" class="w-full max-w-[380px] rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:380px;background:${cardBg};border:1px solid ${cardBorder};">
-            <div class="p-4 space-y-2">
-                <h3 class="text-[14px] font-extrabold" style="color:${titleColor};">${escapeHtml(title)}</h3>
-                <p class="text-[12px] leading-relaxed" style="color:${subColor};">${escapeHtml(message)}</p>
+        overlay.innerHTML = `
+            <div role="dialog" aria-modal="true" class="w-full max-w-[380px] rounded-2xl shadow-2xl overflow-hidden" style="width:100%;max-width:380px;background:${cardBg};border:1px solid ${cardBorder};">
+                <div class="p-4 space-y-2">
+                    <h3 class="text-[14px] font-extrabold" style="color:${titleColor};">${escapeHtml(title)}</h3>
+                    <p class="text-[12px] leading-relaxed" style="color:${subColor};">${escapeHtml(message)}</p>
+                </div>
+                <div class="px-4 py-3 flex items-center justify-end gap-2" style="border-top:1px solid ${cardBorder};">
+                    <button type="button" data-confirm-cancel class="px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer" style="background:${btnCancelBg};color:${subColor};">${escapeHtml(cancelLabel)}</button>
+                    <button type="button" data-confirm-ok class="px-4 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-teal-600 hover:bg-teal-700'}">${escapeHtml(okLabel)}</button>
+                </div>
             </div>
-            <div class="px-4 py-3 flex items-center justify-end gap-2" style="border-top:1px solid ${cardBorder};">
-                <button type="button" data-confirm-cancel class="px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer" style="background:${btnCancelBg};color:${subColor};">${escapeHtml(cancelLabel)}</button>
-                <button type="button" data-confirm-ok class="px-4 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-teal-600 hover:bg-teal-700'}">${escapeHtml(confirmLabel)}</button>
-            </div>
-        </div>
-    `;
+        `;
 
-    overlay.querySelector('[data-confirm-cancel]')?.addEventListener('click', close);
-    overlay.querySelector('[data-confirm-ok]')?.addEventListener('click', () => {
-        close();
-        if (typeof onConfirm === 'function') onConfirm();
+        overlay.querySelector('[data-confirm-cancel]')?.addEventListener('click', () => finish(false));
+        overlay.querySelector('[data-confirm-ok]')?.addEventListener('click', () => {
+            finish(true);
+            if (typeof onConfirm === 'function') onConfirm();
+        });
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(false); });
+        document.addEventListener('keydown', onKey);
+        document.body.appendChild(overlay);
     });
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-    document.addEventListener('keydown', onKey);
-    document.body.appendChild(overlay);
 }
 
 function confirmResetFormSeItem(itemId) {
@@ -4917,7 +4938,11 @@ function renderFormSeBuilderModal() {
         overlay.id = 'modal-form-se-builder';
         overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4';
         overlay.style.cssText = `position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;background:${isDark ? 'rgba(8, 9, 12, 0.78)' : 'rgba(15, 23, 42, 0.5)'};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
-        const onKey = (e) => { if (e.key === 'Escape') closeFormSeBuilderModal(); };
+        const onKey = (e) => {
+            if (e.key !== 'Escape') return;
+            if (document.getElementById('modal-form-se-confirm') || document.getElementById('modal-form-se-evidence-lightbox')) return;
+            closeFormSeBuilderModal();
+        };
         overlay._escHandler = onKey;
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeBuilderModal(); });
         document.addEventListener('keydown', onKey);

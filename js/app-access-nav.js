@@ -575,13 +575,14 @@ function isMobileSubMenuPage(activeSection, activeSub, role = getNormalizedAcces
     if (activeSection === 'form-se') {
         return true;
     }
-    if (activeSection === 'dashboard' && activeSub && activeSub !== 'kpi-se') {
-        return true;
+    if (activeSection === 'dashboard' && activeSub) {
+        const defaultDash = (role === 'gl' || role === 'section') ? 'kpi-pengawas' : 'kpi-se';
+        if (activeSub !== defaultDash) return true;
     }
     if (activeSection === 'roster' && activeSub && activeSub !== 'roster-personal') {
         return true;
     }
-    const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master'];
+    const overflowSections = ['manpower', 'performa', 'utilitas', 'operasional', 'master', 'recycle'];
     if (role !== 'karyawan' && overflowSections.includes(activeSection)) {
         return true;
     }
@@ -1584,15 +1585,31 @@ function openProfilePhotoIdb() {
 
 async function readLocalProfilePhotoFromIdb(storageKey) {
     if (!storageKey) return '';
+    let db = null;
     try {
-        const db = await openProfilePhotoIdb();
+        db = await openProfilePhotoIdb();
         return await new Promise((resolve) => {
-            const tx = db.transaction(PANTAU_PROFILE_PHOTO_IDB_STORE, 'readonly');
-            const req = tx.objectStore(PANTAU_PROFILE_PHOTO_IDB_STORE).get(storageKey);
-            req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : '');
-            req.onerror = () => resolve('');
+            let settled = false;
+            const finish = (v) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { db.close(); } catch (_) { }
+                resolve(v);
+            };
+            const timer = setTimeout(() => finish(''), 1500);
+            try {
+                const tx = db.transaction(PANTAU_PROFILE_PHOTO_IDB_STORE, 'readonly');
+                const req = tx.objectStore(PANTAU_PROFILE_PHOTO_IDB_STORE).get(storageKey);
+                req.onsuccess = () => finish(typeof req.result === 'string' ? req.result : '');
+                req.onerror = () => finish('');
+                tx.onabort = () => finish('');
+            } catch (_) {
+                finish('');
+            }
         });
     } catch (_) {
+        if (db) { try { db.close(); } catch (__) { } }
         return '';
     }
 }
@@ -1601,17 +1618,33 @@ async function saveLocalProfilePhoto(storageKey, dataUrl) {
     if (!storageKey) return;
     _pantauProfilePhotoMemCache.set(storageKey, dataUrl || '');
     writeLocalProfilePhotoLS(storageKey, dataUrl);
+    let db = null;
     try {
-        const db = await openProfilePhotoIdb();
+        db = await openProfilePhotoIdb();
         await new Promise((resolve) => {
-            const tx = db.transaction(PANTAU_PROFILE_PHOTO_IDB_STORE, 'readwrite');
-            const store = tx.objectStore(PANTAU_PROFILE_PHOTO_IDB_STORE);
-            if (dataUrl) store.put(dataUrl, storageKey);
-            else store.delete(storageKey);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => resolve();
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try { db.close(); } catch (_) { }
+                resolve();
+            };
+            const timer = setTimeout(finish, 1500);
+            try {
+                const tx = db.transaction(PANTAU_PROFILE_PHOTO_IDB_STORE, 'readwrite');
+                const store = tx.objectStore(PANTAU_PROFILE_PHOTO_IDB_STORE);
+                if (dataUrl) store.put(dataUrl, storageKey);
+                else store.delete(storageKey);
+                tx.oncomplete = finish;
+                tx.onerror = finish;
+                tx.onabort = finish;
+            } catch (_) {
+                finish();
+            }
         });
     } catch (_) {
+        if (db) { try { db.close(); } catch (__) { } }
         /* localStorage tetap menyimpan salinan */
     }
     try {
@@ -3818,7 +3851,7 @@ function resetAllAppSearchInputsOnAccountSwitch() {
         document.querySelectorAll('input[id*="search"], input[id*="cari"], input[type="search"]').forEach((el) => {
             if (el && 'value' in el && el.value) el.value = '';
         });
-        document.querySelectorAll('button[id*="search-clear"], button[id*="search_clear"], #btn-global-search-clear, #roster-daily-search-clear, #desktop-sidebar-search-clear').forEach((btn) => {
+        document.querySelectorAll('button[id*="search-clear"], button[id*="search_clear"], .pantau-search-clear-btn, #btn-global-search-clear, #roster-daily-search-clear, #desktop-sidebar-search-clear').forEach((btn) => {
             if (btn) btn.classList.add('hidden');
         });
         const dailyRes = document.getElementById('roster-daily-search-results');
@@ -3906,7 +3939,7 @@ function applyRoleAccessAndNavigationUi() {
     updateMobileNavigationUi(currentSection, currentSubSection);
     syncMobileActionGroupVisibility();
     if (isUserChanged && typeof navigateTo === 'function' && typeof currentSection !== 'undefined' && currentSection) {
-        navigateTo(currentSection, currentSubSection || null);
+        navigateTo(currentSection, currentSubSection || null, { forceRender: true });
         return;
     }
     if (currentSection === 'profil') renderProfilSection();

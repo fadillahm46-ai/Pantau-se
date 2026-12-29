@@ -101,7 +101,7 @@ function normalizeRecycleDbRow(r) {
     };
 }
 
-function ensureRecycleBinLoaded() {
+function ensureRecycleBinLoaded(syncExpiredToCloud = false) {
     if (_recycleBinLoaded) return;
     _recycleBinLoaded = true;
     try {
@@ -115,7 +115,7 @@ function ensureRecycleBinLoaded() {
     } catch (_) {
         recycleBinState = [];
     }
-    purgeExpiredRecycleBinItems({ syncCloud: false, rerender: false });
+    purgeExpiredRecycleBinItems({ syncCloud: Boolean(syncExpiredToCloud), rerender: false });
 }
 
 function saveRecycleBinLocal() {
@@ -412,11 +412,14 @@ async function deleteRecycleBinRowsCloud(ids) {
         if (cleanIds.length === 1) {
             await supabaseDelete('recycle_bin', `id=eq.${encodeURIComponent(cleanIds[0])}`);
         } else {
-            const inExpr = cleanIds.map(id => `"${id.replace(/"/g, '')}"`).join(',');
-            await supabaseDelete('recycle_bin', `id=in.(${inExpr})`);
+            for (let i = 0; i < cleanIds.length; i += 50) {
+                const chunk = cleanIds.slice(i, i + 50);
+                const inExpr = chunk.map(id => `"${id.replace(/"/g, '')}"`).join(',');
+                await supabaseDelete('recycle_bin', `id=in.(${encodeURIComponent(inExpr)})`);
+            }
         }
         if (typeof emitPantauRealtimeBroadcast === 'function') {
-            emitPantauRealtimeBroadcast('recycle_bin', 'REFRESH', { ids: cleanIds });
+            emitPantauRealtimeBroadcast('recycle_bin', 'REFRESH', { count: cleanIds.length });
         }
     } catch (err) {
         console.warn('Hapus recycle_bin di Supabase gagal:', err);
@@ -483,19 +486,23 @@ function hydrateRecycleBinRealtimeEvent(op, record, oldRecord) {
 }
 window.hydrateRecycleBinRealtimeEvent = hydrateRecycleBinRealtimeEvent;
 
+let _rbRestoreIdSeq = 0;
+
 function restoreSingleRecyclePayload(item, opts = {}) {
     const deferSync = Boolean(opts && opts.deferSync);
     const type = item.source_type;
     const rawData = item.payload?.data || {};
     const extraMeta = item.payload?.meta || {};
+    const nextFallbackId = () => Date.now() + (++_rbRestoreIdSeq);
 
     switch (type) {
         case 'manpower': {
             const nrpKey = String(rawData.nrp || '').trim().toLowerCase();
-            if (nrpKey && manpowerState.some(m => String(m.nrp || '').trim().toLowerCase() === nrpKey)) {
+            const hasRealNrp = Boolean(nrpKey && nrpKey !== '-');
+            if (hasRealNrp && manpowerState.some(m => String(m.nrp || '').trim().toLowerCase() === nrpKey)) {
                 return { ok: false, msg: `NRP ${rawData.nrp} sudah ada di Data Manpower.` };
             }
-            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || nextFallbackId() };
             manpowerState.push(restored);
             if (deferSync) {
                 return { ok: true, deferredType: 'manpower', deferredRow: restored };
@@ -507,7 +514,8 @@ function restoreSingleRecyclePayload(item, opts = {}) {
         case 'roster': {
             const ymKey = String(extraMeta.ymKey || '').trim();
             const nrpKey = String(rawData.nrp || '').trim().toLowerCase();
-            const existingIdx = nrpKey ? rosterState.findIndex(r => String(r.nrp || '').trim().toLowerCase() === nrpKey) : -1;
+            const hasRealNrp = Boolean(nrpKey && nrpKey !== '-');
+            const existingIdx = hasRealNrp ? rosterState.findIndex(r => String(r.nrp || '').trim().toLowerCase() === nrpKey) : -1;
             let targetRow;
             if (existingIdx >= 0) {
                 targetRow = rosterState[existingIdx];
@@ -524,7 +532,7 @@ function restoreSingleRecyclePayload(item, opts = {}) {
                     Object.assign(targetRow.unitByMonth, cloneRecycleValue(rawData.unitByMonth));
                 }
             } else {
-                targetRow = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+                targetRow = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || nextFallbackId() };
                 rosterState.push(targetRow);
             }
             if (deferSync) {
@@ -541,8 +549,9 @@ function restoreSingleRecyclePayload(item, opts = {}) {
             if (unitKey && komisioningState.some(u => String(u.no_unit || '').trim().toLowerCase() === unitKey)) {
                 return { ok: false, msg: `Unit ${rawData.no_unit} sudah ada di Data Komisioning.` };
             }
-            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || nextFallbackId() };
             komisioningState.push(restored);
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             if (typeof pushKomisioningRowsToSupabase === 'function') pushKomisioningRowsToSupabase([restored]);
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             return { ok: true };
@@ -607,8 +616,27 @@ function restoreSingleRecyclePayload(item, opts = {}) {
                 if (typeof pushFormSeHeaderAndItemsToSupabase === 'function') {
                     pushFormSeHeaderAndItemsToSupabase(fObj, itemsArr, []);
                 }
-                if (respArr.length && typeof supabaseUpsert === 'function' && typeof mapFormSeResponseToSupabase === 'function') {
-                    supabaseUpsert('form_se_responses', respArr.map(mapFormSeResponseToSupabase), 'id', { returnData: false }).catch(() => { });
+                if (respArr.length && typeof supabaseUpsert === 'function') {
+                    const mappedResps = respArr.filter(rp => rp && rp.id).map(rp => ({
+                        id: String(rp.id),
+                        form_id: String(rp.form_id || fObj.id),
+                        respondent_nrp: String(rp.respondent_nrp || ''),
+                        respondent_nama: String(rp.respondent_nama || ''),
+                        respondent_jabatan: String(rp.respondent_jabatan || ''),
+                        respondent_perusahaan: String(rp.respondent_perusahaan || ''),
+                        answers_json: (rp.answers_json && typeof rp.answers_json === 'object') ? rp.answers_json : {},
+                        score: rp.score ?? null,
+                        max_score: rp.max_score ?? null,
+                        score_pct: rp.score_pct ?? null,
+                        correct_count: Number(rp.correct_count || 0),
+                        total_questions: Number(rp.total_questions || 0),
+                        passed: typeof rp.passed === 'boolean' ? rp.passed : null,
+                        submitted_at: rp.submitted_at || new Date().toISOString(),
+                        updated_at: rp.updated_at || new Date().toISOString()
+                    }));
+                    for (let i = 0; i < mappedResps.length; i += 100) {
+                        supabaseUpsert('form_se_responses', mappedResps.slice(i, i + 100), 'id', { returnData: false }).catch(() => { });
+                    }
                 }
                 return { ok: true };
             }
@@ -670,6 +698,7 @@ function restoreSingleRecyclePayload(item, opts = {}) {
                 return { ok: false, msg: `Kode Roster "${rawData.kode}" sudah ada.` };
             }
             masterKodeRosterState.push(cloneRecycleValue(rawData));
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             if (typeof pushMasterKodeRosterToSupabase === 'function') pushMasterKodeRosterToSupabase([rawData]);
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             return { ok: true };
@@ -802,8 +831,9 @@ async function bulkRestoreRecycleBinItems(ids = []) {
         if (res.deferredType === 'manpower' && res.deferredRow) {
             deferredManpower.push(res.deferredRow);
         } else if (res.deferredType === 'roster' && res.deferredRow) {
-            const rKey = String(res.deferredRow.nrp || res.deferredRow.id || '').trim().toLowerCase();
-            deferredRosterMap.set(rKey || String(item.id), res.deferredRow);
+            const rawNrp = String(res.deferredRow.nrp || '').trim().toLowerCase();
+            const rKey = (rawNrp && rawNrp !== '-') ? rawNrp : `id:${res.deferredRow.id || item.id}`;
+            deferredRosterMap.set(rKey, res.deferredRow);
         }
     });
 
@@ -1041,8 +1071,7 @@ window.renderRecycleBinSection = renderRecycleBinSection;
 
 if (typeof document !== 'undefined') {
     const bootRecycle = () => {
-        ensureRecycleBinLoaded();
-        purgeExpiredRecycleBinItems({ syncCloud: true, rerender: false });
+        ensureRecycleBinLoaded(true);
         updateRecycleBinSidebarBadge();
         // Hemat egress: data penuh (termasuk kolom JSONB payload) hanya ditarik saat Admin membuka menu Tong Sampah
     };

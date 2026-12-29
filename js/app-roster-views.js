@@ -246,8 +246,9 @@ function getRosterOffEpochDays(row, year, monthIdx) {
         return { allOffs, curOffs };
     }
 
-    // Fallback ke informasi Hari OFF (mis. 'Sabtu 1', 'Senin 2', atau 'Sabtu')
-    const offRaw = String(row?.offDay || '').trim();
+    // Fallback ke informasi Hari OFF per-bulan (mis. 'Sabtu 1', 'Senin 2', atau 'Sabtu')
+    const ymOffKey = `${year}-${monthIdx}`;
+    const offRaw = (typeof getRosterRowOffDayForMonth === 'function' ? getRosterRowOffDayForMonth(row, ymOffKey) : String(row?.offDay || '').trim());
     const dowNames = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'];
     const low = offRaw.toLowerCase();
     const matchedDow = dowNames.findIndex(n => low.includes(n));
@@ -1063,6 +1064,7 @@ const PERSONAL_CALENDAR_AREA_LABELS = {
     PS: 'Pitstop Selatan',
     SP: 'WS Support Temporary',
     TA: 'WS Track Assembling',
+    TU: 'Pitstop Track Utara',
     HS: 'Washpad Hauling & Support',
     WB: 'Washpad Workshop Baru',
     TF: 'Washpad Track-FMC-Hauling'
@@ -1097,6 +1099,7 @@ function mapNonUnitAreaToCode(rawText, rawLokasi = '', isWashman = false) {
         if (compact === 'WSHAULING' || compact === 'WORKSHOPHAULING') return 'HL';
         if (compact === 'PITSTOPHAULINGUTARA' || /PITSTOP\s*HAULING\s*UTARA/.test(txt) || /\bLS0?7\b/.test(lok)) return 'HU';
         if (compact === 'PITSTOPUTARA' || /PITSTOP\s*UTARA/.test(txt) || /\bLS0?2\b/.test(lok)) return 'PU';
+        if (compact === 'PITSTOPTRACKUTARA' || compact === 'PITSTOPTRACKKGUUTARA' || /PIT\s*STOP\s*TRACK.*UTARA/.test(txt)) return 'TU';
         if (compact === 'PITSTOPTENGAHTRACK' || /PITSTOP.*TRACK/.test(txt) || /\bLS0?5\b/.test(lok)) return 'PR';
         if (compact === 'PITSTOPTENGAH' || /PITSTOP\s*TENGAH/.test(txt) || /\bLS0?3\b/.test(lok)) return 'PT';
         if (compact === 'PITSTOPSELATAN' || /PITSTOP\s*SELATAN/.test(txt) || /\bLS0?9\b/.test(lok)) return 'PS';
@@ -1108,7 +1111,9 @@ function mapNonUnitAreaToCode(rawText, rawLokasi = '', isWashman = false) {
 
 function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
     const isOw = isOilmanOrWashingmanRole(row?.jabatan);
-    const resolvedUnitRaw = unitAssign.isSpare ? (String(row?.unit || '-').trim() || '-') : unitAssign.unit;
+    const monthBaseUnit = typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(row, ymKey) : (String(row?.unit || '-').trim() || '-');
+    const monthBaseLok = typeof getRosterRowLokasiForMonth === 'function' ? getRosterRowLokasiForMonth(row, ymKey) : (String(row?.lokasi || '-').trim() || '-');
+    const resolvedUnitRaw = unitAssign.isSpare ? monthBaseUnit : unitAssign.unit;
 
     if (!isOw) {
         const isStandby = unitAssign.isSpare || !resolvedUnitRaw || resolvedUnitRaw === '-' || /^SPARE$/i.test(resolvedUnitRaw);
@@ -1126,7 +1131,7 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
         if (resolved.targets.length > 1) {
             const mappedList = resolved.targets.map(t => {
                 if (/^(LT|WT)\d+/i.test(t)) return t;
-                return mapNonUnitAreaToCode(t, row?.lokasi, isWashman) || t;
+                return mapNonUnitAreaToCode(t, monthBaseLok, isWashman) || t;
             });
             return {
                 label: mappedList.join('/'),
@@ -1140,7 +1145,7 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
             return { label: primary, fullDesc: primary, isAreaCode: false };
         }
 
-        const mappedArea = mapNonUnitAreaToCode(primary, row?.lokasi, isWashman);
+        const mappedArea = mapNonUnitAreaToCode(primary, monthBaseLok, isWashman);
         if (mappedArea) {
             return {
                 label: mappedArea,
@@ -1170,7 +1175,7 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
     if (/^(LT|WT)\d+/i.test(normHull)) {
         return { label: normHull, fullDesc: normHull, isAreaCode: false };
     }
-    const fallbackArea = mapNonUnitAreaToCode(resolvedUnitRaw, row?.lokasi, isWashman);
+    const fallbackArea = mapNonUnitAreaToCode(resolvedUnitRaw, monthBaseLok, isWashman);
     if (fallbackArea) {
         return { label: fallbackArea, fullDesc: `${fallbackArea} (${PERSONAL_CALENDAR_AREA_LABELS[fallbackArea] || resolvedUnitRaw})`, isAreaCode: true };
     }
@@ -1660,7 +1665,10 @@ function renderRosterPersonalCalendar() {
     const mp = findManpowerForRosterRow(row);
     const hideUnitSetting = isNonUnitPersonalRole(row.jabatan);
     const sched = row.scheduleByMonth?.[ymKey] || {};
-    const offRaw = row.offDay || detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-';
+    const pUnit = getRosterRowUnitForMonth(row, ymKey);
+    const pLok = getRosterRowLokasiForMonth(row, ymKey);
+    const pOff = getRosterRowOffDayForMonth(row, ymKey);
+    const offRaw = pOff !== '-' ? pOff : (detectOffDayFromSchedule(year, monthIdx, sched, daysInMonth) || '-');
     const offLabel = typeof formatRosterOffDayShort === 'function' ? formatRosterOffDayShort(offRaw) : offRaw;
     const offFullTitle = typeof formatRosterOffDayLabel === 'function' ? formatRosterOffDayLabel(offRaw) : offRaw;
 
@@ -1692,8 +1700,8 @@ function renderRosterPersonalCalendar() {
                         </div>
                         <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-gray-500 mt-0.5">
                             <span><i class="fa-solid fa-briefcase mr-1 text-gray-400"></i>${escapeHtml(row.jabatan || '-')}</span>
-                            ${!hideUnitSetting ? `<span>•</span><span><i class="fa-solid fa-truck-monster mr-1 text-teal-600"></i>Unit: <strong class="font-mono text-gray-700">${escapeHtml(row.unit || '-')}</strong></span>` : ''}
-                            ${row.lokasi && row.lokasi !== '-' ? `<span>•</span><span><i class="fa-solid fa-location-dot mr-1 text-sky-600"></i>${escapeHtml(row.lokasi)}</span>` : ''}
+                            ${!hideUnitSetting ? `<span>•</span><span><i class="fa-solid fa-truck-monster mr-1 text-teal-600"></i>Unit: <strong class="font-mono text-gray-700">${escapeHtml(pUnit || '-')}</strong></span>` : ''}
+                            ${pLok && pLok !== '-' ? `<span>•</span><span><i class="fa-solid fa-location-dot mr-1 text-sky-600"></i>${escapeHtml(pLok)}</span>` : ''}
                             <span>•</span>
                             <span title="${escapeHtml(offFullTitle)}"><i class="fa-solid fa-calendar-day mr-1 text-red-500"></i>OFF: <strong class="text-red-700">${escapeHtml(offLabel)}</strong></span>
                         </div>
@@ -2322,7 +2330,8 @@ const DEFAULT_OIL_STORAGE_BAYS = [
     { code: 'PR', area: '{PITSTOP TRACK KGU TENGAH}', slots: 2 },
     { code: 'PS', area: '{PITSTOP KGU SELATAN}', slots: 2 },
     { code: 'SP', area: '{WS SUPPORT TEMPORARY}', slots: 2 },
-    { code: 'TA', area: '{WS TRACK ASSEMBLING}', slots: 2 }
+    { code: 'TA', area: '{WS TRACK ASSEMBLING}', slots: 2 },
+    { code: 'TU', area: '{PITSTOP TRACK KGU UTARA}', slots: 2 }
 ];
 
 const DEFAULT_WASHPAD_BAYS = [
@@ -2954,13 +2963,13 @@ function resolveRosterDailyTargetsForRow(row, ymKey, dayNum, roleSlot, formatKey
         return { targets: [], isSpare: true, priority: 4, source: 'spare', code: assign.code };
     }
 
-    const rawUnit = String(row.unit || '').trim();
-    const rawLokasi = String(row.lokasi || '').trim();
+    const rawUnit = getRosterRowUnitForMonth(row, ymKey);
+    const rawLokasi = getRosterRowLokasiForMonth(row, ymKey);
     const uUpper = rawUnit.toUpperCase();
     const uCompact = uUpper.replace(/[^A-Z0-9&]/g, '');
     const lUpper = rawLokasi.toUpperCase();
 
-    if (!rawUnit || rawUnit === '-') {
+    if (!rawUnit || rawUnit === '-' || (typeof isRosterSpareUnit === 'function' && isRosterSpareUnit(rawUnit))) {
         return { targets: [], isSpare: true, priority: 4, source: 'spare', code: assign.code };
     }
 
@@ -2981,6 +2990,7 @@ function resolveRosterDailyTargetsForRow(row, ymKey, dayNum, roleSlot, formatKey
         }
         if (uCompact === 'WSHAULING' || uCompact === 'WORKSHOPHAULING') return { targets: ['HL'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'PITSTOPHAULINGUTARA' || /\bLS0?7\b/.test(lUpper)) return { targets: ['HU'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
+        if (uCompact === 'PITSTOPTRACKUTARA' || uCompact === 'PITSTOPTRACKKGUUTARA' || /PIT\s*STOP\s*TRACK.*UTARA/.test(uUpper)) return { targets: ['TU'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'PITSTOPUTARA' || /\bLS0?2\b/.test(lUpper)) return { targets: ['PU'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'PITSTOPTENGAHTRACK' || /\bLS0?5\b/.test(lUpper)) return { targets: ['PR'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'PITSTOPTENGAH' || /\bLS0?3\b/.test(lUpper)) return { targets: ['PT'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
@@ -3085,7 +3095,7 @@ function collectRosterDailySnapshotForFormat(formatKey) {
             return;
         }
 
-        const rawBaseUnit = String(r?.unit || '-').trim() || '-';
+        const rawBaseUnit = getRosterRowUnitForMonth(r, dt.ymKey);
         const entryBaseIsSpare = typeof isRosterSpareUnit === 'function'
             ? isRosterSpareUnit(rawBaseUnit)
             : (!rawBaseUnit || rawBaseUnit === '-');
@@ -4821,15 +4831,16 @@ function getSortedFilteredRosterRowsForExport() {
     if (typeof rosterSortState !== 'undefined' && rosterSortState && rosterSortState.column && rosterSortState.direction !== 'none') {
         const col = rosterSortState.column;
         const dir = rosterSortState.direction === 'asc' ? 1 : -1;
+        const expYm = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '';
         rows = [...rows].sort((a, b) => {
             if (col === 'off' && typeof ROSTER_OFF_DAY_OPTIONS !== 'undefined') {
-                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (a.offDay || ''));
-                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (b.offDay || ''));
-                const vA = idxA >= 0 ? idxA : 999;
-                const vB = idxB >= 0 ? idxB : 999;
-                return (vA - vB) * dir;
+                const idxA = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (expYm ? getRosterRowOffDayForMonth(a, expYm) : (a.offDay || '')));
+                const idxB = ROSTER_OFF_DAY_OPTIONS.findIndex(o => o.value === (expYm ? getRosterRowOffDayForMonth(b, expYm) : (b.offDay || '')));
+                return ((idxA >= 0 ? idxA : 999) - (idxB >= 0 ? idxB : 999)) * dir;
             }
-            return String(a[col] || '').toLowerCase().localeCompare(String(b[col] || ''), 'id') * dir;
+            const vA = (expYm && col === 'unit') ? getRosterRowUnitForMonth(a, expYm) : ((expYm && col === 'lokasi') ? getRosterRowLokasiForMonth(a, expYm) : (a[col] || ''));
+            const vB = (expYm && col === 'unit') ? getRosterRowUnitForMonth(b, expYm) : ((expYm && col === 'lokasi') ? getRosterRowLokasiForMonth(b, expYm) : (b[col] || ''));
+            return String(vA).toLowerCase().localeCompare(String(vB).toLowerCase(), 'id') * dir;
         });
     }
     return rows;

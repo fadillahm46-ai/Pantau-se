@@ -97,7 +97,8 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
             return m ? m[1] : '';
         }
         case 'punishment-history-tbody': {
-            const m = getActionStr().match(/confirmDeletePunishmentRecord\((\d+)\)/);
+            const s = getActionStr();
+            const m = s.match(/openPunishmentRowKebabMenu\([^,]+,\s*[^,]+,\s*(\d+)\)/) || s.match(/confirmDeletePunishmentRecord\((\d+)\)/);
             return m ? m[1] : '';
         }
         case 'roster-table-body': {
@@ -118,7 +119,9 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
         case 'master-kode-spi-tbody':
         case 'master-tgl-merah-tbody': {
             const s = getActionStr();
-            const m = s.match(/confirmDeleteMasterItem\([^,]+,\s*(\d+)\)/) || s.match(/openMasterItemModal\([^,]+,\s*(\d+)\)/);
+            const m = s.match(/openMasterItemRowKebabMenu\([^,]+,\s*[^,]+,\s*[^,]+,\s*(\d+)\)/)
+                || s.match(/confirmDeleteMasterItem\([^,]+,\s*(\d+)\)/)
+                || s.match(/openMasterItemModal\([^,]+,\s*(\d+)\)/);
             return m ? m[1] : '';
         }
         case 'performa-atr-tbody': {
@@ -316,6 +319,7 @@ async function executeBulkDeleteForTable(tableEl, selectedKeys) {
             if (removedUnits.length && typeof deleteKomisioningRowsFromSupabase === 'function') {
                 deleteKomisioningRowsFromSupabase(removedUnits);
             }
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
             else renderKomisioningTable();
             break;
@@ -453,6 +457,7 @@ async function executeBulkDeleteForTable(tableEl, selectedKeys) {
             if (deletedKodes.length && typeof deleteMasterKodeRosterFromSupabase === 'function') {
                 deleteMasterKodeRosterFromSupabase(deletedKodes);
             }
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             syncAllMasterConnections(false);
             break;
         }
@@ -1127,7 +1132,8 @@ function shouldExcludeTableFromBulkSelect(tableEl) {
         tableEl.classList.contains('p2h-doc-grid')
     ) return true;
     if (tableEl.closest('.pantau-side-report-panel, .p2h-doc-sheet, div[id^="modal-"]')) return true;
-    if (!getBulkTbodyId(tableEl)) return true;
+    const tbodyId = getBulkTbodyId(tableEl);
+    if (!tbodyId || tbodyId === 'util-p2h-tbody' || tbodyId === 'mp-permit-tbody') return true;
     return false;
 }
 

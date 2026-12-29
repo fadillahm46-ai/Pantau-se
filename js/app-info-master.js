@@ -2913,16 +2913,72 @@ const ROSTER_SYSTEM_ACTION_META = {
  * 2) Cocok kode awalan terpanjang di Master Kode Roster (mis. D520 -> D, N520 -> N, INDK1 -> INDK)
  * 3) Fallback awalan bawaan (OFF/OOFF, CCUTI/CUTI, INDK, MCU, TR, D, N)
  */
+let _rosterMasterCacheBump = 0;
+let _rosterMasterCacheSig = '';
+let _rosterExactRuleMap = new Map();
+let _rosterKomUnitMap = new Map();
+let _rosterOilBaySetCache = null;
+let _rosterWashBaySetCache = null;
+let _rosterAllowedItemsCache = new Map();
+let _rosterAllowedCodesCache = new Map();
+let _rosterScopedValidateCache = new Map();
+
+function invalidateRosterMasterCodeCache() {
+    _rosterMasterCacheBump++;
+    _rosterMasterCacheSig = '';
+}
+window.invalidateRosterMasterCodeCache = invalidateRosterMasterCodeCache;
+
+function ensureRosterMasterLookupCache() {
+    const mk = Array.isArray(masterKodeRosterState) ? masterKodeRosterState : [];
+    const kom = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState : [];
+    const mkLen = mk.length;
+    const komLen = kom.length;
+    let mkHash = mkLen * 31;
+    for (let i = 0; i < mkLen; i++) {
+        const it = mk[i];
+        mkHash = `${mkHash}|${it?.kode || ''}:${it?.unitTarget || ''}:${it?.artiSistem || ''}`;
+    }
+    let komHash = komLen * 31;
+    for (let i = 0; i < komLen; i++) {
+        const u = kom[i];
+        const act = (typeof isKomisioningUnitActive === 'function' ? (isKomisioningUnitActive(u) ? 1 : 0) : 1);
+        komHash = `${komHash}|${u?.no_unit || ''}:${u?.model_tipe || ''}:${u?.kategori_unit || ''}:${act}`;
+    }
+    const sig = `${_rosterMasterCacheBump}#${mkHash}#${komHash}`;
+    if (sig === _rosterMasterCacheSig) return;
+    _rosterMasterCacheSig = sig;
+    _rosterExactRuleMap = new Map();
+    for (let i = 0; i < mkLen; i++) {
+        const it = mk[i];
+        const k = String(it?.kode || '').trim().toUpperCase();
+        if (k && !_rosterExactRuleMap.has(k)) _rosterExactRuleMap.set(k, it);
+    }
+    const nk = (v) => (typeof normalizeUnitKey === 'function' ? normalizeUnitKey(v) : String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, ''));
+    _rosterKomUnitMap = new Map();
+    for (let i = 0; i < komLen; i++) {
+        const u = kom[i];
+        const uk = nk(u?.no_unit);
+        if (uk && !_rosterKomUnitMap.has(uk)) _rosterKomUnitMap.set(uk, u);
+    }
+    _rosterOilBaySetCache = null;
+    _rosterWashBaySetCache = null;
+    _rosterAllowedItemsCache.clear();
+    _rosterAllowedCodesCache.clear();
+    _rosterScopedValidateCache.clear();
+}
+
 function resolveRosterCodeExactRule(rawCode) {
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean) return null;
-    return masterKodeRosterState.find(item => String(item.kode || '').trim().toUpperCase() === clean) || null;
+    ensureRosterMasterLookupCache();
+    return _rosterExactRuleMap.get(clean) || null;
 }
 
 const ROSTER_CODE_AUTO_UNIT_MAP = {
     // Oil Storage & Washpad bays (kode 2 huruf setelah D/N)
     W1: 'W1', W2: 'W2', HL: 'HL', PU: 'PU', HU: 'HU',
-    PT: 'PT', PR: 'PR', PS: 'PS', SP: 'SP', TA: 'TA',
+    PT: 'PT', PR: 'PR', PS: 'PS', SP: 'SP', TA: 'TA', TU: 'TU',
     HS: 'HS', WB: 'WB', TF: 'TF',
     // Telehandler
     H01: 'THDH01', S07: 'THDS07', S08: 'THDS08', S09: 'THDS09', S10: 'THDS10', S11: 'THDS11',
@@ -3121,25 +3177,31 @@ function getMasterKodeRosterUnitTargets(item) {
 }
 
 function getStaticOilBayCodeSet() {
-    const set = new Set(['W1', 'W2', 'HL', 'PU', 'HU', 'PT', 'PR', 'PS', 'SP', 'TA']);
+    ensureRosterMasterLookupCache();
+    if (_rosterOilBaySetCache) return _rosterOilBaySetCache;
+    const set = new Set(['W1', 'W2', 'HL', 'PU', 'HU', 'PT', 'PR', 'PS', 'SP', 'TA', 'TU']);
     if (typeof DEFAULT_OIL_STORAGE_BAYS !== 'undefined' && Array.isArray(DEFAULT_OIL_STORAGE_BAYS)) {
         DEFAULT_OIL_STORAGE_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
     }
     if (typeof OILMAN_REQUIRED_AREA_UNITS !== 'undefined' && Array.isArray(OILMAN_REQUIRED_AREA_UNITS)) {
         OILMAN_REQUIRED_AREA_UNITS.forEach(a => { if (a?.no_unit) set.add(String(a.no_unit).trim().toUpperCase()); });
     }
+    _rosterOilBaySetCache = set;
     return set;
 }
 
 function getStaticWashBayCodeSet() {
+    ensureRosterMasterLookupCache();
+    if (_rosterWashBaySetCache) return _rosterWashBaySetCache;
     const set = new Set(['HS', 'PU', 'PT', 'PS', 'WB', 'TF']);
     if (typeof DEFAULT_WASHPAD_BAYS !== 'undefined' && Array.isArray(DEFAULT_WASHPAD_BAYS)) {
         DEFAULT_WASHPAD_BAYS.forEach(b => { if (b?.code) set.add(String(b.code).trim().toUpperCase()); });
     }
+    _rosterWashBaySetCache = set;
     return set;
 }
 
-function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '') {
+function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '', itemKeterangan = '') {
     const u = String(unitTarget || '').trim().toUpperCase();
     const scope = (typeof normalizeRosterSubMenuKey === 'function' ? normalizeRosterSubMenuKey(scopeKey) : String(scopeKey || 'all').trim().toLowerCase()) || 'all';
     if (!u || scope === 'all') return true;
@@ -3156,16 +3218,21 @@ function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '') {
     );
     if (isRowUnitReal && normKey(cleanRowUnit) === uKey) return true;
 
-    const unitObj = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState))
-        ? komisioningState.find(x => normKey(x.no_unit) === uKey)
-        : null;
+    ensureRosterMasterLookupCache();
+    const unitObj = _rosterKomUnitMap.get(uKey) || null;
     const model = String(unitObj?.model_tipe || '');
+    const ketStr = String(itemKeterangan || '');
+    const isCustomNonFleetArea = !unitObj
+        && /^[A-Z][A-Z0-9]{1,3}$/.test(uKey)
+        && !/^(LT|WT|CT|MC|GR|CR|LB|THD|FL|FKL|EX|DZ|PC|TT|TF|TS|TH02|ELF|DT|FT)(?:\d|$)/.test(uKey);
 
     if (scope === 'oilman') {
-        return /^LT[\s\-0-9]/i.test(u) || getStaticOilBayCodeSet().has(u) || /lube/i.test(model);
+        if (/^LT[\s\-0-9]/i.test(u) || getStaticOilBayCodeSet().has(u) || /lube/i.test(model)) return true;
+        return isCustomNonFleetArea && !/\b(washpad|washing|washman)\b/i.test(ketStr);
     }
     if (scope === 'washingman') {
-        return /^WT[\s\-0-9]/i.test(u) || getStaticWashBayCodeSet().has(u) || /water|wash/i.test(model);
+        if (/^WT[\s\-0-9]/i.test(u) || getStaticWashBayCodeSet().has(u) || /water|wash/i.test(model)) return true;
+        return isCustomNonFleetArea && !/\b(oil\s*storage|oilman|lube)\b/i.test(ketStr);
     }
     if (scope === 'operator-lt-wt') {
         return /^(LT|WT)[\s\-0-9]/i.test(u) || (unitObj && (unitObj.kategori_unit === 'lt_wt' || /lube|water/i.test(model)));
@@ -3192,19 +3259,35 @@ function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '') {
     return false;
 }
 
+function getScopedValidationRowUnit(rowOrScope) {
+    if (!rowOrScope || typeof rowOrScope !== 'object') return '';
+    const ym = (typeof getRosterActiveMonthYear === 'function') ? getRosterActiveMonthYear().ymKey : '';
+    return (typeof getRosterRowUnitForMonth === 'function' && ym)
+        ? String(getRosterRowUnitForMonth(rowOrScope, ym) || '')
+        : String(rowOrScope.unit || '');
+}
+
 function isMasterRosterItemAllowedForScope(item, rowOrScope = null) {
     if (!item || typeof item !== 'object') return false;
     const targets = getMasterKodeRosterUnitTargets(item);
     if (!targets.length) return true;
     const scope = resolveRosterScopeKeyForValidation(rowOrScope);
     if (scope === 'all') return true;
-    const rowUnit = (rowOrScope && typeof rowOrScope === 'object') ? String(rowOrScope.unit || '') : '';
-    return targets.some(t => doesUnitTargetMatchRosterScope(t, scope, rowUnit));
+    const rowUnit = getScopedValidationRowUnit(rowOrScope);
+    return targets.some(t => doesUnitTargetMatchRosterScope(t, scope, rowUnit, item.keterangan || ''));
 }
 
 function getAllowedMasterRosterItemsForScope(rowOrScope = null) {
+    ensureRosterMasterLookupCache();
+    const scope = resolveRosterScopeKeyForValidation(rowOrScope);
+    const normRowUnit = getScopedValidationRowUnit(rowOrScope).trim().toUpperCase();
+    const cacheKey = `${scope}|${normRowUnit}`;
+    let cached = _rosterAllowedItemsCache.get(cacheKey);
+    if (cached) return cached;
     const src = Array.isArray(masterKodeRosterState) ? masterKodeRosterState : [];
-    return src.filter(item => isMasterRosterItemAllowedForScope(item, rowOrScope));
+    cached = src.filter(item => isMasterRosterItemAllowedForScope(item, rowOrScope));
+    _rosterAllowedItemsCache.set(cacheKey, cached);
+    return cached;
 }
 
 function validateScopedMasterRosterCode(rawCode, rowOrScope = null) {
@@ -3212,26 +3295,47 @@ function validateScopedMasterRosterCode(rawCode, rowOrScope = null) {
     if (!clean || clean === '-') {
         return { valid: true, normalized: '', rule: null, reason: '', scopeKey: '', scopeLabel: '', unitTargets: [] };
     }
+    ensureRosterMasterLookupCache();
     const scopeKey = resolveRosterScopeKeyForValidation(rowOrScope);
+    const normRowUnit = getScopedValidationRowUnit(rowOrScope).trim().toUpperCase();
+    const cacheKey = `${clean}|${scopeKey}|${normRowUnit}`;
+    const cached = _rosterScopedValidateCache.get(cacheKey);
+    if (cached) return cached;
     const scopeLabel = (typeof ROSTER_SUBMENU_CONFIG !== 'undefined' && ROSTER_SUBMENU_CONFIG[scopeKey]?.label)
         ? ROSTER_SUBMENU_CONFIG[scopeKey].label
         : scopeKey;
-    const exact = resolveRosterCodeExactRule(clean);
+    const exact = _rosterExactRuleMap.get(clean) || null;
+    let res;
     if (!exact) {
-        return { valid: false, normalized: clean, rule: null, reason: 'not_registered', scopeKey, scopeLabel, unitTargets: [] };
+        res = { valid: false, normalized: clean, rule: null, reason: 'not_registered', scopeKey, scopeLabel, unitTargets: [] };
+    } else {
+        const unitTargets = getMasterKodeRosterUnitTargets(exact);
+        if (!isMasterRosterItemAllowedForScope(exact, rowOrScope)) {
+            res = { valid: false, normalized: clean, rule: exact, reason: 'wrong_roster', scopeKey, scopeLabel, unitTargets };
+        } else {
+            res = { valid: true, normalized: clean, rule: exact, reason: '', scopeKey, scopeLabel, unitTargets };
+        }
     }
-    const unitTargets = getMasterKodeRosterUnitTargets(exact);
-    if (!isMasterRosterItemAllowedForScope(exact, rowOrScope)) {
-        return { valid: false, normalized: clean, rule: exact, reason: 'wrong_roster', scopeKey, scopeLabel, unitTargets };
-    }
-    return { valid: true, normalized: clean, rule: exact, reason: '', scopeKey, scopeLabel, unitTargets };
+    _rosterScopedValidateCache.set(cacheKey, res);
+    return res;
 }
 
 function isScopedMasterRosterPrefixValid(rawCode, rowOrScope = null) {
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean || clean === '-') return true;
-    const allowed = getAllowedMasterRosterItemsForScope(rowOrScope);
-    return allowed.some(item => String(item.kode || '').trim().toUpperCase().startsWith(clean));
+    ensureRosterMasterLookupCache();
+    const scope = resolveRosterScopeKeyForValidation(rowOrScope);
+    const normRowUnit = getScopedValidationRowUnit(rowOrScope).trim().toUpperCase();
+    const cacheKey = `${scope}|${normRowUnit}`;
+    let codes = _rosterAllowedCodesCache.get(cacheKey);
+    if (!codes) {
+        codes = getAllowedMasterRosterItemsForScope(rowOrScope).map(item => String(item.kode || '').trim().toUpperCase()).filter(Boolean);
+        _rosterAllowedCodesCache.set(cacheKey, codes);
+    }
+    for (let i = 0; i < codes.length; i++) {
+        if (codes[i].startsWith(clean)) return true;
+    }
+    return false;
 }
 
 function formatRosterCodeRejectionToast(rawCode, check) {
@@ -3314,6 +3418,7 @@ function nextIdFor(arr) {
 }
 
 function syncMasterDropdownOptions() {
+    if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
     if (Array.isArray(masterJabatanState) && typeof normalizeMasterJabatanList === 'function') {
         masterJabatanState = normalizeMasterJabatanList(masterJabatanState);
     }

@@ -3878,7 +3878,7 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main .bg-white\/95:not
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main span.bg-white.border,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main label.bg-white.border,
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main .bg-gray-50:not(tr):not(td):not(th):not(table),
-html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] div.bg-white:not(.pantau-theme-option-card),
+html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] div.bg-white:not(.pantau-theme-option-card):not(.p2h-a4-paper),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-white\/80:not(.pantau-theme-option-card),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-white\/85:not(.pantau-theme-option-card),
 html[data-pantau-theme="obsidian-glass"] body.theme-glass div[id^="modal-"] .bg-white\/90:not(.pantau-theme-option-card),
@@ -7714,7 +7714,7 @@ html[data-pantau-theme] body.theme-glass #app-main-shell > header {
     box-shadow: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    transition: background 220ms ease, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, backdrop-filter 220ms ease;
+    transition: background 220ms ease, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
 body.theme-glass #app-main-shell > header.is-header-scrolled,
@@ -7772,7 +7772,8 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.ro
     contain: layout style;
 }
 
-#table-roster td.roster-cell-selected {
+#table-roster td.roster-cell-selected,
+#table-roster td[data-rsel="1"] {
     --roster-sel-color: #0284c7;
     background-image: linear-gradient(rgba(14, 165, 233, 0.16), rgba(14, 165, 233, 0.16)) !important;
     box-shadow:
@@ -7782,29 +7783,37 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.ro
         var(--sel-l, inset 0 0 0 0 transparent) !important;
 }
 
-#table-roster td.roster-cell-selected.roster-sel-top {
+#table-roster td.roster-cell-selected.roster-sel-top,
+#table-roster td[data-rsel="1"][data-rsel-t="1"] {
     --sel-t: inset 0 2px 0 0 var(--roster-sel-color);
 }
-#table-roster td.roster-cell-selected.roster-sel-right {
+#table-roster td.roster-cell-selected.roster-sel-right,
+#table-roster td[data-rsel="1"][data-rsel-r="1"] {
     --sel-r: inset -2px 0 0 0 var(--roster-sel-color);
 }
-#table-roster td.roster-cell-selected.roster-sel-bottom {
+#table-roster td.roster-cell-selected.roster-sel-bottom,
+#table-roster td[data-rsel="1"][data-rsel-b="1"] {
     --sel-b: inset 0 -2px 0 0 var(--roster-sel-color);
 }
-#table-roster td.roster-cell-selected.roster-sel-left {
+#table-roster td.roster-cell-selected.roster-sel-left,
+#table-roster td[data-rsel="1"][data-rsel-l="1"] {
     --sel-l: inset 2px 0 0 0 var(--roster-sel-color);
 }
 
-#table-roster td.roster-cell-active {
+#table-roster td.roster-cell-active,
+#table-roster td[data-ract="1"] {
     z-index: 2;
 }
 
 #table-roster td.roster-cell-active:not(.roster-cell-selected),
-#table-roster td.roster-cell-active.roster-cell-single {
+#table-roster td.roster-cell-active.roster-cell-single,
+#table-roster td[data-ract="1"]:not([data-rsel="1"]),
+#table-roster td[data-ract="1"][data-rsng="1"] {
     box-shadow: inset 0 0 0 2px #0284c7 !important;
 }
 
-#table-roster td.roster-cell-copied::after {
+#table-roster td.roster-cell-copied::after,
+#table-roster td[data-rcpy="1"]::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -7817,15 +7826,26 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.ro
     border-left-width: var(--copy-l, 0px);
 }
 
-#table-roster td.roster-cell-copied.roster-copy-top { --copy-t: 2px; }
-#table-roster td.roster-cell-copied.roster-copy-right { --copy-r: 2px; }
-#table-roster td.roster-cell-copied.roster-copy-bottom { --copy-b: 2px; }
-#table-roster td.roster-cell-copied.roster-copy-left { --copy-l: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-top,
+#table-roster td[data-rcpy="1"][data-rcpy-t="1"] { --copy-t: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-right,
+#table-roster td[data-rcpy="1"][data-rcpy-r="1"] { --copy-r: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-bottom,
+#table-roster td[data-rcpy="1"][data-rcpy-b="1"] { --copy-b: 2px; }
+#table-roster td.roster-cell-copied.roster-copy-left,
+#table-roster td[data-rcpy="1"][data-rcpy-l="1"] { --copy-l: 2px; }
 
-#table-roster td.roster-cell-fill-preview {
+#table-roster td.roster-cell-fill-preview,
+#table-roster td[data-rfill="1"] {
     background-image: linear-gradient(rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.14)) !important;
     outline: 1.5px dashed #0284c7;
     outline-offset: -1.5px;
+}
+
+#table-roster input.roster-grid-input[data-rinvalid="1"] {
+    background-color: #fef2f2 !important;
+    color: #b91c1c !important;
+    box-shadow: inset 0 0 0 1.5px #ef4444 !important;
 }
 
 #table-roster .roster-fill-handle {
@@ -7853,13 +7873,16 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #table-roster input.ro
     cursor: crosshair !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-selected {
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-selected,
+html[data-pantau-theme="obsidian-glass"] #table-roster td[data-rsel="1"] {
     --roster-sel-color: #38bdf8;
     background-image: linear-gradient(rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.22)) !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-active:not(.roster-cell-selected),
-html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-active.roster-cell-single {
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-active.roster-cell-single,
+html[data-pantau-theme="obsidian-glass"] #table-roster td[data-ract="1"]:not([data-rsel="1"]),
+html[data-pantau-theme="obsidian-glass"] #table-roster td[data-ract="1"][data-rsng="1"] {
     box-shadow: inset 0 0 0 2px #38bdf8 !important;
 }
 
@@ -7868,7 +7891,8 @@ html[data-pantau-theme="obsidian-glass"] #table-roster .roster-fill-handle {
     border-color: #18181b;
 }
 
-html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-copied::after {
+html[data-pantau-theme="obsidian-glass"] #table-roster td.roster-cell-copied::after,
+html[data-pantau-theme="obsidian-glass"] #table-roster td[data-rcpy="1"]::after {
     border-color: #34d399;
 }
 
@@ -7877,6 +7901,13 @@ html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[d
     color: #FFFFFF !important;
     --tw-ring-color: transparent !important;
     box-shadow: none !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-day][data-rinvalid="1"],
+html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-day][data-rinvalid="1"]:focus {
+    background-color: rgba(127, 29, 29, 0.85) !important;
+    color: #fecaca !important;
+    box-shadow: inset 0 0 0 1.5px #f87171 !important;
 }
 
 #table-roster input.roster-grid-input[data-day]:focus {

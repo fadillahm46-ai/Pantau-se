@@ -896,7 +896,8 @@ const OILMAN_REQUIRED_AREA_UNITS = [
     { no_unit: 'PR', model_tipe: 'Pitstop Track KGU Tengah', minMp: 1, isArea: true },
     { no_unit: 'PS', model_tipe: 'Pitstop KGU Selatan', minMp: 1, isArea: true },
     { no_unit: 'SP', model_tipe: 'WS Support Temp', minMp: 1, isArea: true },
-    { no_unit: 'TA', model_tipe: 'WS Track Assembly', minMp: 2, isArea: true }
+    { no_unit: 'TA', model_tipe: 'WS Track Assembly', minMp: 2, isArea: true },
+    { no_unit: 'TU', model_tipe: 'Pitstop Track KGU Utara', minMp: 1, isArea: true }
 ];
 
 function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
@@ -1146,7 +1147,8 @@ const ROSTER_COMPARE_OILMAN_LS_QUOTA = {
     'HL': 2,
     'PR': 1,
     'HU': 1,
-    'SP': 1
+    'SP': 1,
+    'TU': 1
 };
 
 function isKnownStaticBayQuota(uKey, role) {
@@ -1916,7 +1918,7 @@ function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr
         });
     }
     if (!reorderRosterRowsForMonth(sourceId, targetId, dropPos, ymKey, visIds)) return false;
-    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache({ scope: 'roster', skipBeranda: true });
 
     const tbody = document.getElementById('roster-table-body');
     if (tbody && sourceTr && targetTr && sourceTr.parentElement === tbody && targetTr.parentElement === tbody) {
@@ -4285,7 +4287,7 @@ async function confirmExecuteGenerateRosterSpare() {
         const { year, monthIdx, ymKey, daysInMonth, subMenuKey, scopeLabel, periodLabel, editableSpareRowIds } = ctx;
         const spareIdSet = new Set((editableSpareRowIds || []).map(Number));
         const editableSpareRows = rosterState.filter(r =>
-            r && spareIdSet.has(Number(r.id)) && hasRosterRowEditAccess(r).allowed && isExplicitRosterSpareUnit(r.unit)
+            r && spareIdSet.has(Number(r.id)) && hasRosterRowEditAccess(r).allowed && isExplicitRosterSpareUnit(getRosterRowUnitForMonth(r, ymKey))
         );
         if (!editableSpareRows.length) {
             closeGenerateRosterSpareModal();
@@ -5042,7 +5044,7 @@ const ROSTER_UNIT_QUOTA_FALLBACK = {
         'LT2515': 2, 'LT2510': 2, 'LT2525': 2, 'LT2541': 2, 'LT2514': 2, 'LT2518': 2, 'LT52506': 2,
         'LT2622': 2, 'LT2535': 2, 'LT2530': 2, 'LT2536': 2, 'LT52507': 2,
         'LT52605': 1, 'LT2540': 1, 'LT52604': 1, 'LT2612': 1, 'LT2615': 1,
-        'W1': 4, 'W2': 4, 'HL': 2, 'PU': 3, 'HU': 2, 'PT': 3, 'PR': 2, 'PS': 2, 'SP': 2, 'TA': 2
+        'W1': 4, 'W2': 4, 'HL': 2, 'PU': 3, 'HU': 2, 'PT': 3, 'PR': 2, 'PS': 2, 'SP': 2, 'TA': 2, 'TU': 2
     },
     washingman: {
         'WT2640': 2, 'WT52534': 2, 'WT2645': 2, 'WT2520': 2, 'WT2623': 2, 'WT2636': 2, 'WT2620': 2, 'WT2638': 2, 'WT2644': 2,
@@ -5087,6 +5089,7 @@ function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
         if (/^(PITSTOP(?:KGU)?TENGAH|WASHPADPITSTOPTENGAH)$/.test(clean)) return 'PT';
         if (/^(PITSTOP(?:KGU)?SELATAN|WASHPADPITSTOPSELATAN)$/.test(clean)) return 'PS';
         if (/^(PITSTOPHAULING(?:KGU)?UTARA)$/.test(clean)) return 'HU';
+        if (/^(PITSTOPTRACK(?:KGU)?UTARA)$/.test(clean)) return 'TU';
         if (/^(PITSTOPTRACK(?:KGU)?TENGAH)$/.test(clean)) return 'PR';
         if (/^(?:WORKSHOP|WS)?WHEEL0?1/.test(clean)) return 'W1';
         if (/^(?:WORKSHOP|WS)?WHEEL0?2/.test(clean)) return 'W2';
@@ -5188,6 +5191,7 @@ function getRosterUnitShiftQuota(unitKey, roleGroupKey) {
 }
 
 let rosterInfoPanelOpen = true;
+let _rosterInfoPanelDirty = false;
 const rosterInfoSwipeState = { active: false, startX: 0, moved: false, suppressClick: false };
 
 function setRosterInfoPanelOpen(isOpen) {
@@ -5218,6 +5222,10 @@ function setRosterInfoPanelOpen(isOpen) {
     }
     if (toggleBtn) {
         toggleBtn.classList.toggle('bg-amber-50', rosterInfoPanelOpen);
+    }
+    if (rosterInfoPanelOpen && _rosterInfoPanelDirty) {
+        _rosterInfoPanelDirty = false;
+        renderRosterInfoPanel();
     }
 }
 
@@ -5683,6 +5691,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
 }
 
 function renderRosterInfoPanel() {
+    _rosterInfoPanelDirty = false;
     const listEl = document.getElementById('roster-info-alert-list');
     if (!listEl) return;
 
@@ -6696,43 +6705,33 @@ function refreshRosterSelectionStyles() {
     rosterFillPreviewCells.forEach(k => dirtyKeys.add(k));
 
     const nextStyledKeys = new Set();
+    const sf = (el, k, on) => {
+        if (on) { if (el.getAttribute(k) !== '1') el.setAttribute(k, '1'); }
+        else if (el.hasAttribute(k)) el.removeAttribute(k);
+    };
     dirtyKeys.forEach(key => {
         const cell = rosterGridCellMap.get(key);
         if (!cell || !cell.tdEl || !cell.tdEl.isConnected) return;
-        const td = cell.tdEl;
-        const r = cell.rowIdx;
-        const d = cell.day;
-
+        const td = cell.tdEl, r = cell.rowIdx, d = cell.day;
         const inSel = hasSelection && rosterGridSelection.has(key);
         const isActive = hasSelection && key === anchorKey;
         const inCopy = rosterCopiedCells.has(key);
         const inFillPreview = rosterFillPreviewCells.has(key);
-
-        td.classList.toggle('roster-cell-selected', isMulti && inSel);
-        td.classList.toggle('roster-cell-active', isActive);
-        td.classList.toggle('roster-cell-single', isActive && !isMulti);
-        td.classList.toggle('roster-cell-anchor', isMulti && isActive);
-
-        // Outline luar persegi panjang persis Microsoft Excel / Google Sheets
         const showEdge = isMulti && inSel;
-        td.classList.toggle('roster-sel-top', showEdge && !rosterGridSelection.has(`${r - 1}:${d}`));
-        td.classList.toggle('roster-sel-bottom', showEdge && !rosterGridSelection.has(`${r + 1}:${d}`));
-        td.classList.toggle('roster-sel-left', showEdge && !rosterGridSelection.has(`${r}:${d - 1}`));
-        td.classList.toggle('roster-sel-right', showEdge && !rosterGridSelection.has(`${r}:${d + 1}`));
-
-        // Outline putus-putus untuk area sumber yang baru di-Copy (Ctrl+C)
-        td.classList.toggle('roster-cell-copied', inCopy);
-        td.classList.toggle('roster-copy-top', inCopy && !rosterCopiedCells.has(`${r - 1}:${d}`));
-        td.classList.toggle('roster-copy-bottom', inCopy && !rosterCopiedCells.has(`${r + 1}:${d}`));
-        td.classList.toggle('roster-copy-left', inCopy && !rosterCopiedCells.has(`${r}:${d - 1}`));
-        td.classList.toggle('roster-copy-right', inCopy && !rosterCopiedCells.has(`${r}:${d + 1}`));
-
-        // Preview Fill Handle
-        td.classList.toggle('roster-cell-fill-preview', inFillPreview);
-
-        if (inSel || isActive || inCopy || inFillPreview) {
-            nextStyledKeys.add(key);
-        }
+        sf(td, 'data-rsel', showEdge);
+        sf(td, 'data-ract', isActive);
+        sf(td, 'data-rsng', isActive && !isMulti);
+        sf(td, 'data-rsel-t', showEdge && !rosterGridSelection.has(`${r - 1}:${d}`));
+        sf(td, 'data-rsel-b', showEdge && !rosterGridSelection.has(`${r + 1}:${d}`));
+        sf(td, 'data-rsel-l', showEdge && !rosterGridSelection.has(`${r}:${d - 1}`));
+        sf(td, 'data-rsel-r', showEdge && !rosterGridSelection.has(`${r}:${d + 1}`));
+        sf(td, 'data-rcpy', inCopy);
+        sf(td, 'data-rcpy-t', inCopy && !rosterCopiedCells.has(`${r - 1}:${d}`));
+        sf(td, 'data-rcpy-b', inCopy && !rosterCopiedCells.has(`${r + 1}:${d}`));
+        sf(td, 'data-rcpy-l', inCopy && !rosterCopiedCells.has(`${r}:${d - 1}`));
+        sf(td, 'data-rcpy-r', inCopy && !rosterCopiedCells.has(`${r}:${d + 1}`));
+        sf(td, 'data-rfill', inFillPreview);
+        if (inSel || isActive || inCopy || inFillPreview) nextStyledKeys.add(key);
     });
 
     // Satu elemen Fill Handle yang dipindahkan langsung tanpa querySelector massal
@@ -7152,10 +7151,15 @@ function scheduleRosterPostEditRefresh() {
     }, 70);
 
     if (rosterInfoRefreshTimer) clearTimeout(rosterInfoRefreshTimer);
-    rosterInfoRefreshTimer = setTimeout(() => {
-        rosterInfoRefreshTimer = 0;
-        renderRosterInfoPanel();
-    }, 260);
+    if (!rosterInfoPanelOpen) {
+        _rosterInfoPanelDirty = true;
+    } else {
+        rosterInfoRefreshTimer = setTimeout(() => {
+            rosterInfoRefreshTimer = 0;
+            _rosterInfoPanelDirty = false;
+            renderRosterInfoPanel();
+        }, 380);
+    }
 
     const personalView = document.getElementById('roster-view-personal');
     if (personalView && !personalView.classList.contains('hidden') && typeof renderRosterPersonalCalendar === 'function') {
@@ -7258,7 +7262,7 @@ function applyRosterBatchChanges(changeSpecs, recordUndo = true) {
     }
 
     if (undoBatch.length > 0) {
-        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache({ scope: 'roster', skipBeranda: true });
         const touchedRows = Array.from(touchedIds).map(id => rowByIdMap.get(id)).filter(Boolean);
         if (touchedRows.length) {
             if (touchedRows.length >= 25 && typeof pushRosterRowsToSupabase === 'function') {
@@ -7308,7 +7312,7 @@ function syncRosterInputDomValue(inputId, val) {
     if (!el) return;
     el.value = val;
     el.dataset.prev = val;
-    el.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+    el.removeAttribute('data-rinvalid');
 }
 
 function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
@@ -7907,7 +7911,7 @@ function handleRosterNamaDirectInput(inputEl) {
     if (!inputEl) return;
     const raw = String(inputEl.value || '').trim().toLowerCase();
     if (!raw || raw === '-') {
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
         return;
     }
     const cleanName = (v) => (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(v) : String(v || '').trim()).toLowerCase();
@@ -7985,7 +7989,7 @@ function handleRosterNamaDirectKeydown(event, inputEl) {
     } else if (event.key === 'Escape') {
         event.preventDefault();
         inputEl.value = inputEl.dataset.prev || '';
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
         inputEl.blur();
     }
 }
@@ -8054,6 +8058,9 @@ function commitRosterNamaDirectInput(inputEl) {
             const { ymKey } = getRosterActiveMonthYear();
 
             const executeSwap = () => {
+                snapshotOtherMonthsMeta(rowA, ymKey);
+                snapshotOtherMonthsMeta(rowB, ymKey);
+                snapshotUnorderedOtherMonthsOrder(ymKey);
                 rowA.nrp = beforeB.nrp;
                 rowA.nama = beforeB.nama;
                 rowA.jabatan = beforeB.jabatan;
@@ -8104,7 +8111,7 @@ function commitRosterNamaDirectInput(inputEl) {
                 rosterRedoStack.length = 0;
                 updateRosterUndoButton();
 
-                saveRosterCustomOrderLocal(rosterState);
+                saveRosterCustomOrderLocal(rosterState, ymKey);
                 if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([rowA, rowB]);
                 if (typeof recordRosterChangeLog === 'function') {
                     recordRosterChangeLog({
@@ -8226,12 +8233,12 @@ function handleRosterUnitDirectInput(inputEl) {
     if (!inputEl) return;
     const val = String(inputEl.value || '').trim().toUpperCase();
     if (!val || val === '-' || 'SPARE'.startsWith(val) || 'CADANGAN'.startsWith(val) || 'STANDBY'.startsWith(val)) {
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
         return;
     }
     const bayCodes = getKnownRosterBayCodes();
     if (Array.from(bayCodes).some(b => b.startsWith(val))) {
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
         return;
     }
     const norm = normalizeUnitKey(val);
@@ -8299,7 +8306,7 @@ function handleRosterUnitDirectKeydown(event, inputEl) {
     } else if (event.key === 'Escape') {
         event.preventDefault();
         inputEl.value = inputEl.dataset.prev || '-';
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
         inputEl.blur();
     }
 }
@@ -8498,9 +8505,11 @@ function handleRosterGridInput(inputEl) {
     const val = String(inputEl.value || '').trim().toUpperCase();
     const row = rosterState.find(r => Number(r.id) === Number(inputEl.dataset.rowId));
     const isPrefixOk = isValidMasterRosterPrefix(val, row);
-    inputEl.classList.toggle('!bg-red-50', !isPrefixOk);
-    inputEl.classList.toggle('!text-red-700', !isPrefixOk);
-    inputEl.classList.toggle('!ring-red-500', !isPrefixOk);
+    if (!isPrefixOk) {
+        if (inputEl.getAttribute('data-rinvalid') !== '1') inputEl.setAttribute('data-rinvalid', '1');
+    } else if (inputEl.hasAttribute('data-rinvalid')) {
+        inputEl.removeAttribute('data-rinvalid');
+    }
 }
 
 function updateRosterDayCellVisual(tdEl, inputEl, row, ymKey, dayNum, code, cachedStyle = null) {
@@ -8514,13 +8523,8 @@ function updateRosterDayCellVisual(tdEl, inputEl, row, ymKey, dayNum, code, cach
     const cellTitle = hasCustomUnit ? `${st.tooltip} • ${customLabel}` : st.tooltip;
 
     if (tdEl) {
-        const keepClasses = [
-            'roster-cell-selected', 'roster-cell-anchor', 'roster-cell-active', 'roster-cell-single',
-            'roster-sel-top', 'roster-sel-bottom', 'roster-sel-left', 'roster-sel-right',
-            'roster-cell-copied', 'roster-copy-top', 'roster-copy-bottom', 'roster-copy-left', 'roster-copy-right',
-            'roster-cell-fill-preview'
-        ].filter(c => tdEl.classList.contains(c));
-        tdEl.className = `p-0 text-center whitespace-nowrap relative ${st.cellCls}${keepClasses.length ? ' ' + keepClasses.join(' ') : ''}`;
+        const nextCls = `p-0 text-center whitespace-nowrap relative ${st.cellCls}`;
+        if (tdEl.className !== nextCls) tdEl.className = nextCls;
         let dot = tdEl.querySelector('[data-custom-unit-dot="1"]');
         if (hasCustomUnit) {
             if (!dot) {
@@ -8538,7 +8542,7 @@ function updateRosterDayCellVisual(tdEl, inputEl, row, ymKey, dayNum, code, cach
         inputEl.value = code;
         inputEl.dataset.prev = code;
         inputEl.title = cellTitle;
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
     }
 }
 
@@ -8550,7 +8554,7 @@ function commitRosterGridInput(inputEl, keepFocusOnError = false) {
     const prevVal = String(inputEl.dataset.prev || '').trim().toUpperCase();
     const rawVal = String(inputEl.value || '').trim().toUpperCase();
 
-    inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+    inputEl.removeAttribute('data-rinvalid');
 
     // Tidak ada perubahan -> tidak perlu proses ulang
     if (rawVal === prevVal) {
@@ -8887,7 +8891,7 @@ function handleRosterGridKeydown(event, inputEl) {
     if (event.key === 'Escape') {
         event.preventDefault();
         inputEl.value = inputEl.dataset.prev || '';
-        inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+        inputEl.removeAttribute('data-rinvalid');
         exitRosterCellTextEditMode();
         rosterCopiedCells.clear();
         if (rosterGridSelection.size > 1) {

@@ -133,7 +133,14 @@ function openAuthIdb() {
                     db.createObjectStore(PANTAU_AUTH_IDB_STORE);
                 }
             };
-            req.onsuccess = () => finish(req.result);
+            req.onsuccess = () => {
+                const db = req.result;
+                if (settled) {
+                    try { db.close(); } catch (_) { }
+                    return;
+                }
+                finish(db);
+            };
             req.onerror = () => finish(null);
             req.onblocked = () => finish(null);
         } catch (_) {
@@ -146,21 +153,26 @@ async function readAuthFromIndexedDb() {
     const db = await openAuthIdb();
     if (!db) return null;
     return new Promise((resolve) => {
+        let settled = false;
+        const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try { db.close(); } catch (_) { }
+            resolve(val);
+        };
+        const timer = setTimeout(() => finish(null), 1500);
         try {
             const tx = db.transaction(PANTAU_AUTH_IDB_STORE, 'readonly');
             const req = tx.objectStore(PANTAU_AUTH_IDB_STORE).get(PANTAU_AUTH_IDB_KEY);
             req.onsuccess = () => {
                 const val = req.result;
-                db.close();
-                resolve(val && val.loggedIn && val.profileKey ? val : null);
+                finish(val && val.loggedIn && val.profileKey ? val : null);
             };
-            req.onerror = () => {
-                db.close();
-                resolve(null);
-            };
+            req.onerror = () => finish(null);
+            tx.onabort = () => finish(null);
         } catch (_) {
-            try { db.close(); } catch (__) { }
-            resolve(null);
+            finish(null);
         }
     });
 }
@@ -1047,9 +1059,9 @@ async function handlePantauLoginSubmit(event) {
         applyAuthenticatedSessionToApp(res.session);
         if (typeof navigateTo === 'function') {
             if (String(res.session?.type || '').toLowerCase() === 'srj') {
-                navigateTo('dashboard', 'dokumen-analisis');
+                navigateTo('dashboard', 'dokumen-analisis', { forceRender: true });
             } else {
-                navigateTo('informasi');
+                navigateTo('informasi', null, { forceRender: true });
             }
         }
 
@@ -1097,40 +1109,50 @@ function closePantauLogoutModal() {
 async function executePantauLogout() {
     closePantauLogoutModal();
     if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
+    if (typeof window.cancelPendingCloudWorkForLogout === 'function') window.cancelPendingCloudWorkForLogout();
     if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
     if (typeof resetAllAppSearchInputsOnAccountSwitch === 'function') resetAllAppSearchInputsOnAccountSwitch();
     if (typeof resetLastAppliedAccessUserSig === 'function') resetLastAppliedAccessUserSig();
     try {
         localStorage.removeItem('pantau_se_cloud_cache_v3');
+        localStorage.removeItem('pantau_se_sync_watermarks_v4');
         localStorage.removeItem('pantau_se_cloud_wm_v2');
         localStorage.removeItem('pantau_se_beranda_cache_v1');
+        localStorage.removeItem('pantau_se_roster_month_order_v2');
         if (typeof P2H_STORAGE_KEY !== 'undefined') localStorage.removeItem(P2H_STORAGE_KEY);
     } catch (_) { }
     try {
         if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
-            indexedDB.deleteDatabase('pantau_se_cache_db');
+            const delReq = indexedDB.deleteDatabase('pantau_se_cache_db');
+            delReq.onerror = () => { };
+            delReq.onblocked = () => { };
         }
     } catch (_) { }
-    if (typeof _pantauWatermarks === 'object' && _pantauWatermarks) {
-        Object.keys(_pantauWatermarks).forEach(k => delete _pantauWatermarks[k]);
-    }
-    if (typeof _pantauSyncedGroups !== 'undefined' && _pantauSyncedGroups?.clear) _pantauSyncedGroups.clear();
-    if (typeof _pantauStaleGroups !== 'undefined' && _pantauStaleGroups?.clear) _pantauStaleGroups.clear();
-    if (typeof _pantauBootstrapped !== 'undefined') _pantauBootstrapped = false;
-    if (typeof _pantauIdbHydratedOnce !== 'undefined') _pantauIdbHydratedOnce = false;
-    if (typeof _pantauIdbHydratePromise !== 'undefined') _pantauIdbHydratePromise = null;
-    if (typeof _pantauOpsIdbHydratedOnce !== 'undefined') _pantauOpsIdbHydratedOnce = false;
-    if (typeof _pantauOpsRawCounts === 'object' && _pantauOpsRawCounts) {
-        _pantauOpsRawCounts.operasional_lt_wt = null;
-        _pantauOpsRawCounts.operasional_lifting = null;
-    }
     if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) manpowerState.length = 0;
     if (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) informasiState.length = 0;
     if (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) rosterState.length = 0;
+    if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) komisioningState.length = 0;
     if (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) opsLtWtState.length = 0;
     if (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) opsLiftingState.length = 0;
+    if (typeof punishmentHistoryState !== 'undefined' && Array.isArray(punishmentHistoryState)) punishmentHistoryState.length = 0;
+    if (typeof hmUaRecordsState !== 'undefined' && Array.isArray(hmUaRecordsState)) hmUaRecordsState.length = 0;
+    if (typeof rentalBibState !== 'undefined' && Array.isArray(rentalBibState)) rentalBibState.length = 0;
+    if (typeof bigCraneTimeframeState !== 'undefined' && Array.isArray(bigCraneTimeframeState)) bigCraneTimeframeState.length = 0;
+    if (typeof absensiRecordsState === 'object' && absensiRecordsState) absensiRecordsState = {};
+    if (typeof atrWeeklyState === 'object' && atrWeeklyState) atrWeeklyState = {};
+    if (typeof atrMonthlyState === 'object' && atrMonthlyState) atrMonthlyState = {};
+    if (typeof uaWeeklyUploadState === 'object' && uaWeeklyUploadState) uaWeeklyUploadState = {};
+    if (typeof uaMtdUploadState === 'object' && uaMtdUploadState) uaMtdUploadState = {};
+    if (typeof kpiPengawasStore === 'object' && kpiPengawasStore) kpiPengawasStore = {};
+    if (typeof masterJabatanState !== 'undefined' && Array.isArray(masterJabatanState)) masterJabatanState.length = 0;
+    if (typeof masterPerusahaanState !== 'undefined' && Array.isArray(masterPerusahaanState)) masterPerusahaanState.length = 0;
+    if (typeof masterKodeRosterState !== 'undefined' && Array.isArray(masterKodeRosterState)) masterKodeRosterState.length = 0;
+    if (typeof masterKodeSpiState !== 'undefined' && Array.isArray(masterKodeSpiState)) masterKodeSpiState.length = 0;
+    if (typeof masterTglMerahState !== 'undefined' && Array.isArray(masterTglMerahState)) masterTglMerahState.length = 0;
     if (typeof recycleBinState !== 'undefined' && Array.isArray(recycleBinState)) recycleBinState.length = 0;
     if (typeof p2hRecordsState !== 'undefined' && Array.isArray(p2hRecordsState)) p2hRecordsState.length = 0;
+    if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
+    if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
     try {
         await persistAuthSession(null);
     } catch (_) {

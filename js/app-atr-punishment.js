@@ -1000,8 +1000,8 @@ async function handlePunishmentFormSubmit(event) {
     let finalPhotoUrl = cleanSafeUrl(rawPhotoData);
     let localOnlyPreview = '';
     let finalPhotoName = punishModalPhotoName;
-    let finalMediaCode = existingRec?.evidenMediaCode || '';
-    let finalDriveFileId = existingRec?.evidenDriveFileId || '';
+    let finalMediaCode = finalPhotoUrl ? (existingRec?.evidenMediaCode || '') : '';
+    let finalDriveFileId = finalPhotoUrl ? (existingRec?.evidenDriveFileId || '') : '';
     let gasUploadFailed = false;
 
     // Jika ada foto baru (data:image/...), WAJIB unggah ke Google Drive + catat link di Spreadsheet (ZERO base64 ke Supabase!)

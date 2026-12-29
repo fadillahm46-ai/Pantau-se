@@ -174,7 +174,11 @@ function ensureP2hRecordsLoaded() {
         const raw = localStorage.getItem(P2H_STORAGE_KEY);
         if (raw) {
             const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) p2hRecordsState = parsed;
+            if (Array.isArray(parsed)) {
+                p2hRecordsState = parsed.map(r => (r && typeof r === 'object')
+                    ? { ...r, items: sanitizeP2hItemsForTemplate(r.items, r.templateKey, r.unitCode) }
+                    : r);
+            }
         }
     } catch (_) { /* abaikan */ }
 }
@@ -379,7 +383,7 @@ function resolveP2hTemplateKeyForUnit(unitCode, category, jabatanCanon = '') {
     // Deteksi template berdasarkan kode unit yang dipilih agar tetap akurat saat semua unit ditampilkan
     if (/^WT/.test(u)) return 'WT';
     if (/^LT/.test(u)) return 'LT';
-    if (/^(ELF|TS|TT|TF|TH02|LV|BUS)/.test(u)) return 'TS';
+    if (/^(?:ELF|TS|TT|TF|LV|BUS)|^TH02$/.test(u)) return 'TS';
     if (/^THD/.test(u) || (/^TH/.test(u) && category !== 'driver')) return 'TH';
     if (/^FL/.test(u)) return 'FL';
     if (/^(CT|MC|CR|LB|GR)/.test(u)) return 'CT';
@@ -921,6 +925,12 @@ function hydrateP2hRealtimeEvent(op, record, oldRecord) {
         return;
     }
     if (role === 'gl' && !isP2hRecordAssignedToGl(norm)) {
+        const staleIdx = p2hRecordsState.findIndex(x => String(x.id) === String(norm.id));
+        if (staleIdx >= 0) {
+            p2hRecordsState.splice(staleIdx, 1);
+            saveP2hRecordsLocal();
+            refreshP2hActiveViews();
+        }
         return;
     }
     const idx = p2hRecordsState.findIndex(x => String(x.id) === String(norm.id));
@@ -1169,8 +1179,8 @@ async function deleteOwnP2hRecord(recordId) {
     ensureP2hRecordsLoaded();
     const rec = p2hRecordsState.find(r => String(r.id) === String(recordId));
     if (!rec) return;
-    if (rec.approvalStatus === 'FULL_APPROVED') {
-        if (typeof showToast === 'function') showToast('P2H yang sudah Full Approved tidak dapat dihapus.', 'info');
+    if (rec.approvalStatus === 'FULL_APPROVED' || rec.approvalStatus === 'REJECTED') {
+        if (typeof showToast === 'function') showToast('P2H yang sudah selesai / ditolak tidak dapat dihapus.', 'info');
         return;
     }
     const confirmed = await openP2hConfirmDialog({
@@ -1526,6 +1536,13 @@ async function submitP2hSiagaForm() {
         updatedAt: nowIso
     };
 
+    const isExpiredNow = isP2hApprovalExpired(record);
+    if (isExpiredNow) {
+        record.approvalStatus = 'REJECTED';
+        record.approvedBy = `AUTO REJECT (Lewat ${Number(record.shift) === 2 ? '03:00' : '15:00'} WITA)`;
+        record.approvedAt = nowIso;
+    }
+
     const existingIdx = p2hRecordsState.findIndex(r => String(r.id) === String(record.id));
     if (existingIdx >= 0) p2hRecordsState[existingIdx] = record;
     else p2hRecordsState.unshift(record);
@@ -1538,7 +1555,9 @@ async function submitP2hSiagaForm() {
 
     const syncRes = await pushP2hRecordToSupabase(record);
     if (typeof showToast === 'function') {
-        if (syncRes.ok) {
+        if (isExpiredNow) {
+            showToast(`P2H unit ${unitCode} tersimpan sebagai Auto Reject karena melewati batas jam ${Number(record.shift) === 2 ? '03:00' : '15:00'} WITA.`, 'warning');
+        } else if (syncRes.ok) {
             showToast(`P2H unit ${unitCode} berhasil dikirim · Menunggu Approval GL ${record.glNama}.`, 'success');
         } else {
             showToast(`P2H unit ${unitCode} tersimpan lokal. Jalankan SQL p2h_siaga untuk sinkron cloud.`, 'info');
@@ -1630,7 +1649,7 @@ function renderP2hSiagaOperatorPage() {
                                     ${getP2hPreviewIconSvg('w-4 h-4')}
                                     <span>Pratinjau</span>
                                 </button>
-                                ${!isApproved ? `
+                                ${!isApproved && !isRejected ? `
                                 <button type="button" onclick="openP2hOwnCardKebabMenu(this, event, '${idSafe}')" title="Opsi P2H" aria-label="Opsi P2H"
                                     class="w-7 h-7 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-700 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0">
                                     <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
@@ -2327,6 +2346,7 @@ window.remindGlForP2hApproval = remindGlForP2hApproval;
 
 function getUtilitasP2hBuckets() {
     ensureP2hRecordsLoaded();
+    enforceP2hAutoRejectExpired({ syncCloud: true, rerender: false });
     const role = (typeof getNormalizedAccessRole === 'function') ? getNormalizedAccessRole() : '';
     const activeGl = getCurrentActiveGlIdentity();
 

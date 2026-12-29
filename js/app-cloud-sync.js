@@ -1250,6 +1250,7 @@ async function pushDocLinksConfigToSupabase(configObj) {
     }
 
     if (savedDedicated || savedMirror) {
+        if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
         if (typeof persistLocalCacheNow === 'function') {
             try { persistLocalCacheNow(); } catch (_) { schedulePersistLocalCache(); }
         } else {
@@ -1613,7 +1614,7 @@ async function pushRosterRowsToSupabase(rows = null, options = {}) {
         } else {
             emitPantauRealtimeBroadcast('roster_bulanan', 'REFRESH', { count: payload.length });
         }
-        schedulePersistLocalCache();
+        schedulePersistLocalCache({ scope: 'roster', skipBeranda: true });
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan roster_bulanan ke Supabase:', err);
@@ -1638,7 +1639,7 @@ async function deleteRosterRowsFromSupabase(nrpList = []) {
         } else {
             emitPantauRealtimeBroadcast('roster_bulanan', 'REFRESH', { count: cleanNrps.length });
         }
-        schedulePersistLocalCache();
+        schedulePersistLocalCache({ scope: 'roster', skipBeranda: true });
         return true;
     } catch (err) {
         console.warn('Gagal menghapus baris roster_bulanan di Supabase:', err);
@@ -3599,7 +3600,52 @@ function hydrateLazyCacheFromIdb() {
     return _pantauIdbHydratePromise;
 }
 
+let _pantauCacheDirty = false;
+let _pantauCacheIdleHandle = 0;
+
+function cancelPendingCloudWorkForLogout() {
+    if (_pantauCacheSaveTimer) {
+        clearTimeout(_pantauCacheSaveTimer);
+        _pantauCacheSaveTimer = null;
+    }
+    if (_pantauCacheIdleHandle && typeof cancelIdleCallback === 'function') {
+        try { cancelIdleCallback(_pantauCacheIdleHandle); } catch (_) { }
+        _pantauCacheIdleHandle = 0;
+    }
+    _pantauCacheDirty = false;
+    if (typeof _pantauRtPullTimers !== 'undefined' && _pantauRtPullTimers?.forEach) {
+        _pantauRtPullTimers.forEach((t) => { try { clearTimeout(t); } catch (_) { } });
+        _pantauRtPullTimers.clear();
+    }
+    if (typeof _pantauCoreBurstTimers === 'object' && _pantauCoreBurstTimers) {
+        Object.keys(_pantauCoreBurstTimers).forEach((k) => {
+            if (_pantauCoreBurstTimers[k]) {
+                try { clearTimeout(_pantauCoreBurstTimers[k]); } catch (_) { }
+                _pantauCoreBurstTimers[k] = null;
+            }
+            if (typeof _pantauCoreBurstCounts === 'object' && _pantauCoreBurstCounts) {
+                _pantauCoreBurstCounts[k] = 0;
+            }
+        });
+    }
+    if (typeof _pantauWatermarks === 'object' && _pantauWatermarks) {
+        Object.keys(_pantauWatermarks).forEach(k => delete _pantauWatermarks[k]);
+    }
+    if (typeof _pantauSyncedGroups !== 'undefined' && _pantauSyncedGroups?.clear) _pantauSyncedGroups.clear();
+    if (typeof _pantauStaleGroups !== 'undefined' && _pantauStaleGroups?.clear) _pantauStaleGroups.clear();
+    _pantauBootstrapped = false;
+    _pantauIdbHydratedOnce = false;
+    _pantauIdbHydratePromise = null;
+    _pantauOpsIdbHydratedOnce = false;
+    if (typeof _pantauOpsRawCounts === 'object' && _pantauOpsRawCounts) {
+        _pantauOpsRawCounts.operasional_lt_wt = null;
+        _pantauOpsRawCounts.operasional_lifting = null;
+    }
+}
+window.cancelPendingCloudWorkForLogout = cancelPendingCloudWorkForLogout;
+
 function persistLocalCacheNow() {
+    _pantauCacheDirty = false;
     persistBerandaCacheNow();
     try {
         const snapshot = {
@@ -3627,7 +3673,7 @@ function persistLocalCacheNow() {
             absensiRecordsState: typeof absensiRecordsState !== 'undefined' ? absensiRecordsState : {},
             atrWeeklyState: typeof atrWeeklyState !== 'undefined' ? atrWeeklyState : {},
             atrMonthlyState: typeof atrMonthlyState !== 'undefined' ? atrMonthlyState : {},
-            punishmentHistoryState: typeof punishmentHistoryState !== 'undefined' ? punishmentHistoryState : [],
+            punishmentHistoryState: typeof punishmentHistoryState !== 'undefined' ? stripTransientFromArray(punishmentHistoryState, 'punishment') : [],
             hmUaRecordsState: typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : [],
             uaWeeklyUploadState: typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {},
             uaMtdUploadState: typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {},
@@ -3640,16 +3686,30 @@ function persistLocalCacheNow() {
     }
 }
 
-function schedulePersistLocalCache() {
+function schedulePersistLocalCache(opts = null) {
+    const scope = (opts && typeof opts === 'object' && opts.scope) ? opts.scope : 'all';
+    const skipBeranda = Boolean(opts && typeof opts === 'object' && opts.skipBeranda);
     if (typeof window.invalidatePantauRenderCache === 'function') {
-        window.invalidatePantauRenderCache();
+        window.invalidatePantauRenderCache(scope);
     }
-    persistBerandaCacheNow();
+    if (!skipBeranda) persistBerandaCacheNow();
+    _pantauCacheDirty = true;
     if (_pantauCacheSaveTimer) clearTimeout(_pantauCacheSaveTimer);
+    if (_pantauCacheIdleHandle && typeof cancelIdleCallback === 'function') {
+        try { cancelIdleCallback(_pantauCacheIdleHandle); } catch (_) { }
+        _pantauCacheIdleHandle = 0;
+    }
     _pantauCacheSaveTimer = setTimeout(() => {
         _pantauCacheSaveTimer = null;
-        persistLocalCacheNow();
-    }, 1500);
+        if (typeof requestIdleCallback === 'function') {
+            _pantauCacheIdleHandle = requestIdleCallback(() => {
+                _pantauCacheIdleHandle = 0;
+                if (_pantauCacheDirty) persistLocalCacheNow();
+            }, { timeout: 1500 });
+        } else {
+            persistLocalCacheNow();
+        }
+    }, 2500);
 }
 
 function hydrateStateFromLocalCache() {
@@ -3835,6 +3895,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     };
                 });
                 masterKodeRosterState = isDelta ? mergeArrayByKey(masterKodeRosterState, mapped, x => x.id) : mapped;
+                if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             }
             return true;
         case 'master_kode_spi':
@@ -3882,6 +3943,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
             if (rows.length || !isDelta) {
                 const mapped = rows.map(mapSupabaseToKomisioning);
                 komisioningState = isDelta ? mergeArrayByKey(komisioningState, mapped, x => String(x.no_unit || x.id)) : mapped;
+                if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             }
             return true;
         case 'roster_bulanan':
@@ -3891,6 +3953,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 if (typeof applySavedRosterCustomOrder === 'function') {
                     rosterState = applySavedRosterCustomOrder(rosterState);
                 }
+                if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('roster');
             }
             return true;
         case 'roster_pic':
@@ -5117,10 +5180,10 @@ function scheduleRealtimeTablePull(table, needFullCheck = false) {
             _pantauWatermarks._masterSavedAt = 0;
             syncTableGroupFromSupabase('core', { deltaOnly: true, forceMaster: true }).catch(() => { });
         } else if (bucket === 'core') {
-            syncTableGroupFromSupabase('core', { deltaOnly: true, forceMaster: false }).catch(() => { });
+            syncTableGroupFromSupabase('core', { deltaOnly: !needFullCheck, forceMaster: false }).catch(() => { });
         } else if (bucket === 'komisioning_unit') {
             if (_pantauSyncedGroups.has('utilitas')) {
-                syncTableGroupFromSupabase('utilitas', { deltaOnly: true }).catch(() => { });
+                syncTableGroupFromSupabase('utilitas', { deltaOnly: !needFullCheck }).catch(() => { });
             } else {
                 syncKomisioningUnitQuickFromSupabase().catch(() => { });
             }
@@ -5435,6 +5498,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
     if (table === 'master_link_dokumen') {
         if (record && record.doc_key && typeof hydrateMasterDocLinksFromTable === 'function') {
             hydrateMasterDocLinksFromTable([record]);
+            if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
+            schedulePersistLocalCache({ skipBeranda: true });
             safeCallView('renderMasterDocLinksTab');
             safeCallView('renderProfilSection');
             safeCallView('renderGlobalSearchResults');
@@ -5453,6 +5518,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         } else if (record && record.sub_key && typeof hydratePengajuanPermitFromTable === 'function') {
             hydratePengajuanPermitFromTable([record], false);
         }
+        if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
+        schedulePersistLocalCache({ skipBeranda: true });
         safeCallView('renderManpowerPengajuanPermitTab');
         safeCallView('renderProfilSection');
         return;
@@ -5603,9 +5670,11 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
         const delId = Number(record?.id || oldRecord?.id);
         if (cleanOp === 'DELETE' && (unitCode || delId)) {
             komisioningState = komisioningState.filter(u => unitCode ? String(u.no_unit) !== unitCode : Number(u.id) !== delId);
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
         } else if (record && record.no_unit) {
             advanceWatermarkFromRows('komisioning_unit', [record]);
             komisioningState = mergeArrayByKey(komisioningState, [mapSupabaseToKomisioning(record)], x => String(x.no_unit));
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull('komisioning_unit');
             return;
@@ -6036,29 +6105,22 @@ function bindRealtimeLifecycleListeners() {
         }
     });
 
-    window.addEventListener('pagehide', () => {
+    const flushCacheOnLeave = () => {
         _pantauRtWasDisconnected = true;
         stopRealtimeFallbackPoller();
         persistBerandaCacheNow();
-        if (_pantauCacheSaveTimer) {
-            clearTimeout(_pantauCacheSaveTimer);
-            _pantauCacheSaveTimer = null;
+        if (_pantauCacheSaveTimer || _pantauCacheIdleHandle || _pantauCacheDirty) {
+            if (_pantauCacheSaveTimer) { clearTimeout(_pantauCacheSaveTimer); _pantauCacheSaveTimer = null; }
+            if (_pantauCacheIdleHandle && typeof cancelIdleCallback === 'function') {
+                try { cancelIdleCallback(_pantauCacheIdleHandle); } catch (_) { }
+                _pantauCacheIdleHandle = 0;
+            }
             persistLocalCacheNow();
         }
         closeRealtimeSocketOnly();
-    });
-
-    window.addEventListener('beforeunload', () => {
-        _pantauRtWasDisconnected = true;
-        stopRealtimeFallbackPoller();
-        persistBerandaCacheNow();
-        if (_pantauCacheSaveTimer) {
-            clearTimeout(_pantauCacheSaveTimer);
-            _pantauCacheSaveTimer = null;
-            persistLocalCacheNow();
-        }
-        closeRealtimeSocketOnly();
-    });
+    };
+    window.addEventListener('pagehide', flushCacheOnLeave);
+    window.addEventListener('beforeunload', flushCacheOnLeave);
 }
 
 function closeRealtimeSocketOnly() {

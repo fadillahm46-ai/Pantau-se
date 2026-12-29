@@ -651,7 +651,11 @@ function renderFormSeDynamicBuilderModal() {
         overlay.id = 'modal-form-se-dyn-builder';
         overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4';
         overlay.style.cssText = `position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:12px;background:${p.overlayBg};backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);`;
-        const onKey = (e) => { if (e.key === 'Escape') closeFormSeDynamicBuilderModal(); };
+        const onKey = (e) => {
+            if (e.key !== 'Escape') return;
+            if (document.getElementById('modal-form-se-confirm') || document.getElementById('modal-form-se-evidence-lightbox')) return;
+            closeFormSeDynamicBuilderModal();
+        };
         overlay._escHandler = onKey;
         overlay.addEventListener('click', (e) => { if (e.target === overlay) closeFormSeDynamicBuilderModal(); });
         document.addEventListener('keydown', onKey);

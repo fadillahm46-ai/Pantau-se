@@ -12,14 +12,14 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=429';
+    p2hScript.src = 'js/app-p2h.js?v=434';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=327';
+    formSeScript.src = 'js/app-form-se.js?v=434';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=326';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=434';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -1389,6 +1389,9 @@ let _pantauExitConfirmUntil = 0;
 let _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
 
 function isPantauOnHomeRoot() {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        return currentSection === 'dashboard' && currentSubSection === 'dokumen-analisis';
+    }
     return currentSection === 'informasi' && (typeof activeInfoChatId === 'undefined' || activeInfoChatId === null);
 }
 
@@ -1675,7 +1678,16 @@ let _pantauNavRenderToken = 0;
 window._pantauDataRev = 1;
 const _pantauRenderedViewMap = new Map();
 
-function invalidatePantauRenderCache() {
+function invalidatePantauRenderCache(scope = 'all') {
+    if (scope === 'roster') {
+        if (typeof invalidateRosterOutLookupCache === 'function') invalidateRosterOutLookupCache();
+        for (const k of Array.from(_pantauRenderedViewMap.keys())) {
+            if (k.startsWith('roster::') || k.startsWith('manpower::') || k.startsWith('master::') || k.startsWith('searching::')) {
+                _pantauRenderedViewMap.delete(k);
+            }
+        }
+        return;
+    }
     window._pantauDataRev = (window._pantauDataRev || 1) + 1;
     _pantauRenderedViewMap.clear();
 }
@@ -1791,7 +1803,7 @@ function navigateTo(section, subSection = null, opts = {}) {
     const isChanged = (section !== prevSection) || (nextSubSection !== prevSubSection) || (nextChatId !== prevChatId);
 
     // Jika pengguna sudah berada di Beranda dan mengetuk tombol Beranda (Home) lagi -> gulir mulus ke atas postingan terbaru
-    if (section === 'informasi' && nextChatId === null && !isChanged && !opts.fromPopState) {
+    if (section === 'informasi' && nextChatId === null && !isChanged && !opts.fromPopState && !opts.forceRender) {
         try {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             const scrollTargets = [
@@ -2028,6 +2040,8 @@ function navigateTo(section, subSection = null, opts = {}) {
         } else {
             document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
                 const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
+                if (btn.dataset.rosterAct === (isAct ? '1' : '0')) return;
+                btn.dataset.rosterAct = isAct ? '1' : '0';
                 btn.className = isAct
                     ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
                     : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';

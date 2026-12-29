@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.431';
+const CACHE_VERSION = 'v1.0.434';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -116,7 +116,7 @@ self.addEventListener('fetch', (event) => {
           return networkResponse;
         })
         .catch(async () => {
-          const cached = await caches.match(request, { ignoreSearch: true });
+          const cached = (await caches.match(request)) || (await caches.match(request, { ignoreSearch: true }));
           if (cached) return cached;
           if (request.mode === 'navigate') {
             const shellPage = await caches.match('./index.html');

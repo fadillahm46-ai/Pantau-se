@@ -716,7 +716,8 @@ function dedupOpsLtWtRows(rows) {
     const map = new Map();
     rows.forEach((r) => {
         if (!r || typeof r !== 'object') return;
-        const key = getOpsLtWtDedupKey(r) || String(r.dedupKey || r.id || '');
+        const rawDk = String(r.dedupKey || '').trim();
+        const key = /#\d+$/.test(rawDk) ? rawDk : (getOpsLtWtDedupKey(r) || rawDk || String(r.id || ''));
         if (!key) return;
         const prev = map.get(key);
         if (!prev || scoreRow(r) > scoreRow(prev)) {

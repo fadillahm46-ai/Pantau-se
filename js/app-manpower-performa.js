@@ -2783,6 +2783,7 @@ function downloadAtrMonthlyExcel() {
 }
 
 function downloadAtrPunishmentExcel() {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
     if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
     const query = (document.getElementById('punishment-history-search')?.value || '').trim().toLowerCase();
     const catFilter = document.getElementById('punishment-filter-category')?.value || 'all';
@@ -3253,12 +3254,13 @@ function renderAbsensiMonthlyTable() {
             if (!rec) {
                 return `<td class="py-2 px-1.5 text-center border-b border-gray-100"><button type="button" onclick="openEditAbsensiModal(${Number(mp.id)}, '${dateIso}')" class="text-gray-300 hover:text-teal-600 font-mono text-[9px] cursor-pointer">-</button></td>`;
             }
-            const isOk = rec.status === 'Sesuai';
-            const isRed = ['Telat Absensi', 'NC', 'Sakit', 'Izin', 'Alpha'].includes(rec.status);
-            const isHr = ['HR / Dirumahkan', 'HR', 'Dirumahkan'].includes(rec.status);
+            const effStatus = typeof resolveMonitoringAbsensiStatus === 'function' ? resolveMonitoringAbsensiStatus(rec) : String(rec.status || '-');
+            const isOk = effStatus === 'Sesuai';
+            const isRed = ['Telat Absensi', 'NC', 'Sakit', 'Izin', 'Alpha'].includes(effStatus);
+            const isHr = ['HR / Dirumahkan', 'HR', 'Dirumahkan'].includes(effStatus);
             const cls = isOk ? 'text-emerald-600 font-semibold' : (isRed ? 'text-red-600 font-semibold' : (isHr ? 'text-indigo-600 font-semibold' : 'text-gray-400'));
-            const label = rec.cekin ? rec.cekin.slice(0, 5) : (rec.status === 'OFF' || rec.status === '-' ? '-' : (isHr ? 'HR' : rec.status));
-            return `<td class="py-2 px-1.5 text-center border-b border-gray-100 whitespace-nowrap"><button type="button" onclick="openEditAbsensiModal(${Number(mp.id)}, '${dateIso}')" title="${escapeHtml(rec.status)}" class="font-mono text-[9px] ${cls} hover:underline cursor-pointer">${escapeHtml(label)}</button></td>`;
+            const label = isHr ? 'HR' : (rec.cekin ? rec.cekin.slice(0, 5) : (effStatus === 'OFF' || effStatus === '-' ? '-' : effStatus));
+            return `<td class="py-2 px-1.5 text-center border-b border-gray-100 whitespace-nowrap"><button type="button" onclick="openEditAbsensiModal(${Number(mp.id)}, '${dateIso}')" title="${escapeHtml(effStatus)}" class="font-mono text-[9px] ${cls} hover:underline cursor-pointer">${escapeHtml(label)}</button></td>`;
         }).join('')}
                     </tr>
                 `;
@@ -3498,9 +3500,11 @@ function downloadAbsensiMonthlyExcel() {
                 ? resolveMonitoringAbsensiStatus(rec)
                 : String(rec.status || '-');
             const isHr = ['HR / Dirumahkan', 'HR', 'Dirumahkan'].includes(resolvedStatus);
-            const label = rec.cekin
-                ? String(rec.cekin).slice(0, 5)
-                : (resolvedStatus === 'OFF' || resolvedStatus === '-' ? '-' : (isHr ? 'HR' : resolvedStatus));
+            const label = isHr
+                ? 'HR'
+                : (rec.cekin
+                    ? String(rec.cekin).slice(0, 5)
+                    : (resolvedStatus === 'OFF' || resolvedStatus === '-' ? '-' : resolvedStatus));
             const isRed = isAbsensiTelatOrNcStatus(resolvedStatus);
             const isEmpty = label === '-' || label === '';
             dayValues.push(label);
@@ -3706,6 +3710,9 @@ function normalizeAbsensiExcelDate(rawVal) {
 
 function evaluateAbsensiByShiftAndTime(shiftCode, cekinStr) {
     const shift = String(shiftCode || '-').trim().toUpperCase();
+    if (shift === 'HR' || shift === 'DIRUMAHKAN' || shift.includes('DIRUMAHKAN')) {
+        return { shift: '-', cekin: '', status: 'HR / Dirumahkan' };
+    }
     if (shift !== 'S1' && shift !== 'S2') {
         return { shift: '-', cekin: '', status: '-' };
     }
@@ -4048,7 +4055,9 @@ function openEditAbsensiModal(mpId, dateIso) {
     setVal('edit-absensi-date', dateIso);
     setVal('edit-absensi-shift', rec.shift || '-');
     setVal('edit-absensi-cekin', rec.cekin || '');
-    setVal('edit-absensi-status', rec.status || 'NC');
+    const rawStatus = String(rec.status || 'NC').trim();
+    const normStatus = (rawStatus === 'HR' || rawStatus === 'Dirumahkan') ? 'HR / Dirumahkan' : rawStatus;
+    setVal('edit-absensi-status', normStatus);
     setVal('edit-absensi-note', rec.note || '');
 
     const subEl = document.getElementById('edit-absensi-subtitle');
@@ -4075,13 +4084,14 @@ function handleEditAbsensiSubmit(event) {
     if (!mpId || !dateIso) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     const key = `${mpId}::${dateIso}`;
+    const isHrStatus = ['HR / Dirumahkan', 'HR', 'Dirumahkan'].includes(status);
     const rec = {
         mpId: Number(mpId),
         nrp: mp?.nrp || '',
         date: dateIso,
         code: shift === 'S1' ? 'DWS' : (shift === 'S2' ? 'NWS' : '-'),
         shift,
-        cekin: (shift === 'S1' || shift === 'S2') ? (parseExcelTimeToHHMMSS(cekin) || cekin) : '',
+        cekin: (!isHrStatus && (shift === 'S1' || shift === 'S2')) ? (parseExcelTimeToHHMMSS(cekin) || cekin) : '',
         status,
         note
     };
@@ -5054,6 +5064,7 @@ function isMobileUploadDevice() {
 }
 
 function openManpowerDocSourceSheet(mpId, docKey) {
+    if (!canAccessManpowerDocMedia(docKey)) return false;
     const sheet = document.getElementById('modal-mp-doc-source');
     if (!sheet) return false;
     const labelEl = document.getElementById('mp-doc-source-label');
@@ -5330,6 +5341,7 @@ window.appendFilesToManpowerDocReviewModal = appendFilesToManpowerDocReviewModal
 function triggerManpowerDocReviewAddFile(replaceExisting = false) {
     if (!_mpDocReviewState) return;
     const { mpId, docKey } = _mpDocReviewState;
+    _mpDocReviewState.pendingReplaceExisting = Boolean(replaceExisting);
     if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
         return;
     }
@@ -5412,7 +5424,9 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     }
 
     if (_mpDocReviewState && Number(_mpDocReviewState.mpId) === Number(mpId) && _mpDocReviewState.docKey === docKey) {
-        await appendFilesToManpowerDocReviewModal(validFiles, false);
+        const shouldReplace = Boolean(_mpDocReviewState.pendingReplaceExisting);
+        _mpDocReviewState.pendingReplaceExisting = false;
+        await appendFilesToManpowerDocReviewModal(validFiles, shouldReplace);
         return;
     }
 
@@ -5420,6 +5434,7 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
 }
 
 async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
+    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!mp || !Array.isArray(prepared) || !prepared.length) return;
     if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
@@ -6090,6 +6105,7 @@ window.appendFilesToKomisioningDocReviewModal = appendFilesToKomisioningDocRevie
 function triggerKomisioningDocReviewAddFile(replaceStaged = false) {
     if (!_komDocReviewState) return;
     const { unitId, mediaKey, mode } = _komDocReviewState;
+    _komDocReviewState.pendingReplaceStaged = Boolean(replaceStaged);
     if (isMobileUploadDevice() && openKomisioningDocSourceSheet(unitId, mediaKey, mode)) {
         return;
     }
@@ -6172,7 +6188,9 @@ async function handleKomisioningPhotoFileSelect(event, unitId, mediaKey, mode = 
     }
 
     if (_komDocReviewState && Number(_komDocReviewState.unitId) === Number(unitId) && _komDocReviewState.mediaKey === mediaKey) {
-        await appendFilesToKomisioningDocReviewModal(validFiles, false);
+        const shouldReplace = Boolean(_komDocReviewState.pendingReplaceStaged);
+        _komDocReviewState.pendingReplaceStaged = false;
+        await appendFilesToKomisioningDocReviewModal(validFiles, shouldReplace);
         return;
     }
 

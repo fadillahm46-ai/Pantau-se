@@ -456,7 +456,12 @@ function buildKpiSeRenderSignature(tabKey) {
     const ltwtLen = (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) ? opsLtWtState.length : 0;
     const komLen = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState.length : 0;
     const mpLen = (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) ? manpowerState.length : 0;
-    return `${tabKey}|${weekVal}|${themeVal}|r${rev}|${liftLen}|${ltwtLen}|${komLen}|${mpLen}`;
+    const hmLen = (typeof hmUaRecordsState !== 'undefined' && Array.isArray(hmUaRecordsState)) ? hmUaRecordsState.length : 0;
+    const uaWLen = (typeof uaWeeklyUploadState === 'object' && uaWeeklyUploadState) ? Object.keys(uaWeeklyUploadState).length : 0;
+    const uaMLen = (typeof uaMtdUploadState === 'object' && uaMtdUploadState) ? Object.keys(uaMtdUploadState).length : 0;
+    const atrWLen = (typeof atrWeeklyState === 'object' && atrWeeklyState) ? Object.keys(atrWeeklyState).length : 0;
+    const atrMLen = (typeof atrMonthlyState === 'object' && atrMonthlyState) ? Object.keys(atrMonthlyState).length : 0;
+    return `${tabKey}|${weekVal}|${themeVal}|r${rev}|${liftLen}|${ltwtLen}|${komLen}|${mpLen}|${hmLen}|${uaWLen}|${uaMLen}|${atrWLen}|${atrMLen}`;
 }
 
 function renderAllKpiSeSubDashboards(forceRender = false) {
@@ -2621,21 +2626,25 @@ function hideKpiPengawasFromBoard(mpList) {
 function restoreAllHiddenKpiPengawas() {
     const map = getKpiPengawasBoardMap();
     const allMps = typeof getGroupLeaderManpowerList === 'function' ? getGroupLeaderManpowerList(true) : [];
-    const restored = [];
+    const pendingEntries = [];
     allMps.forEach((mp, idx) => {
         const key = normalizeKpiGlBoardKey(mp.nrp || mp.id);
         const cur = map[key];
         if (cur && cur.is_visible === false) {
+            pendingEntries.push({ cur, mp, idx });
+        }
+    });
+    if (!pendingEntries.length) return;
+    const applyRestore = () => {
+        const restored = [];
+        pendingEntries.forEach(({ cur, mp, idx }) => {
             cur.is_visible = true;
             cur.mp_id = Number(mp.id) || cur.mp_id || null;
             cur.nrp = String(mp.nrp || cur.nrp || '').trim();
             cur.nama = String(mp.nama || cur.nama || '').trim();
             if (!Number.isFinite(Number(cur.display_order))) cur.display_order = idx;
             restored.push({ ...cur });
-        }
-    });
-    if (!restored.length) return;
-    const applyRestore = () => {
+        });
         saveKpiPengawasBoardLocal();
         if (typeof pushKpiPengawasBoardToSupabase === 'function') {
             pushKpiPengawasBoardToSupabase(restored);
@@ -2647,7 +2656,7 @@ function restoreAllHiddenKpiPengawas() {
     if (typeof openConfirmDeleteModal === 'function') {
         openConfirmDeleteModal({
             title: 'Pulihkan Semua Pengawas Tersembunyi?',
-            message: `Tampilkan kembali <strong>${restored.length} kartu pengawas</strong> yang sebelumnya disembunyikan?`,
+            message: `Tampilkan kembali <strong>${pendingEntries.length} kartu pengawas</strong> yang sebelumnya disembunyikan?`,
             confirmText: 'Ya, Pulihkan',
             confirmIcon: 'fa-eye',
             danger: false,
@@ -2655,7 +2664,7 @@ function restoreAllHiddenKpiPengawas() {
         });
         return;
     }
-    if (window.confirm(`Pulihkan ${restored.length} pengawas yang disembunyikan ke papan KPI?`)) applyRestore();
+    if (window.confirm(`Pulihkan ${pendingEntries.length} pengawas yang disembunyikan ke papan KPI?`)) applyRestore();
 }
 
 function readKpiGlPhotosMap() {
