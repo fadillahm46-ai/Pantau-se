@@ -104,7 +104,7 @@ function doGet(e) {
         ok: true,
         version: '2.2',
         service: 'PANTAU SE Media Gateway',
-        supportedModules: ['PUNISHMENT', 'MANPOWER_DOCS', 'KOMISIONING', 'INFORMASI', 'KPI_PENGAWAS_PHOTO', 'GENERAL'],
+        supportedModules: ['PUNISHMENT', 'MANPOWER_DOCS', 'KOMISIONING', 'INFORMASI', 'KPI_PENGAWAS_PHOTO', 'FORM_SE', 'FORM_SE_BANNER', 'FORM_SE_RESPONSE', 'PERMIT_PROOF', 'GENERAL'],
         timestamp: new Date().toISOString()
       });
     }

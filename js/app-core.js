@@ -12,14 +12,14 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=435';
+    p2hScript.src = 'js/app-p2h.js?v=436';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=435';
+    formSeScript.src = 'js/app-form-se.js?v=436';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=435';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=436';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -1694,10 +1694,16 @@ function invalidatePantauRenderCache(scope = 'all') {
 }
 window.invalidatePantauRenderCache = invalidatePantauRenderCache;
 
+function isPantauStaffRoleAllowed() {
+    const role = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin';
+    return role === 'admin' || role === 'gl' || role === 'section';
+}
+window.isPantauStaffRoleAllowed = isPantauStaffRoleAllowed;
+
 function isCachedViewDomReady(section, subSection) {
     if (section === 'informasi') {
         if (activeInfoChatId !== null) return false;
-        const feed = document.getElementById('informasi-feed-list');
+        const feed = document.getElementById('informasi-list-container') || document.getElementById('informasi-feed-list');
         return Boolean(feed && feed.children.length > 0);
     }
     if (section === 'dashboard') {
@@ -3004,6 +3010,7 @@ function switchHmUaSubView(view) {
 }
 
 function openHmUaUploadModal() {
+    if (!isPantauStaffRoleAllowed()) return;
     const modeEl = document.getElementById('hmua-upload-mode');
     if (modeEl) modeEl.value = activeHmUaSubView || 'hm';
 
@@ -5910,6 +5917,7 @@ function formatUploadResultToast(label, { added = 0, updated = 0, skipped = 0 },
 }
 
 async function applyPendingHmUaUpload() {
+    if (!isPantauStaffRoleAllowed()) return;
     if (!pendingHmUaUpload.length) return;
     const mode = getHmUaUploadMode();
     const saveMode = document.getElementById('hmua-upload-save-mode')?.value || 'overwrite';
@@ -6884,6 +6892,7 @@ function recalcRentalModalFields(syncChargeFromHm = false) {
 }
 
 function openRentalModal() {
+    if (!isPantauStaffRoleAllowed()) return;
     const form = document.getElementById('form-rental-bib');
     if (form) form.reset();
     populateRentalModalDatalists();
@@ -7345,6 +7354,7 @@ function renderBigCraneTimeframeTable() {
 }
 
 function openCraneScheduleModal() {
+    if (!isPantauStaffRoleAllowed()) return;
     const form = document.getElementById('form-crane-schedule');
     if (form) form.reset();
 
@@ -7641,6 +7651,7 @@ function resetKomisioningExcelPanelState() {
 }
 
 function openKomisioningModal(initialMode = 'manual') {
+    if (!isPantauStaffRoleAllowed()) return;
     const form = document.getElementById('form-komisioning');
     if (form) form.reset();
 
@@ -8012,6 +8023,7 @@ function handleKomisioningExcelFileChange(event) {
 }
 
 async function handleKomisioningExcelImport() {
+    if (!isPantauStaffRoleAllowed()) return;
     if (!pendingExcelKomisioning.length) return;
     const saveMode = document.getElementById('kom-excel-save-mode')?.value || 'overwrite';
 

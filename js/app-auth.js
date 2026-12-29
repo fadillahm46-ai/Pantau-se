@@ -1114,11 +1114,28 @@ async function executePantauLogout() {
     if (typeof resetAllAppSearchInputsOnAccountSwitch === 'function') resetAllAppSearchInputsOnAccountSwitch();
     if (typeof resetLastAppliedAccessUserSig === 'function') resetLastAppliedAccessUserSig();
     try {
-        localStorage.removeItem('pantau_se_cloud_cache_v3');
-        localStorage.removeItem('pantau_se_sync_watermarks_v4');
-        localStorage.removeItem('pantau_se_cloud_wm_v2');
-        localStorage.removeItem('pantau_se_beranda_cache_v1');
-        localStorage.removeItem('pantau_se_roster_month_order_v2');
+        [
+            'pantau_se_cloud_cache_v2',
+            'pantau_se_cloud_cache_v3',
+            'pantau_se_sync_watermarks_v3',
+            'pantau_se_sync_watermarks_v4',
+            'pantau_se_cloud_wm_v2',
+            'pantau_se_beranda_cache_v1',
+            'pantau_se_roster_month_order_v2',
+            'pantau_se_form_se_cache_v1',
+            'pantau_se_ops_ltwt_v1',
+            'pantau_se_ops_lifting_v1',
+            'pantau_se_recycle_bin_v1',
+            'pantau_se_roster_change_logs_v1',
+            'pantau_se_p2h_siaga_v1',
+            'pantau_se_p2h_sync_meta_v1',
+            'pantau_se_p2h_notified_ids_v1',
+            'pantau_se_permit_submissions_v1',
+            'pantau_se_roster_daily_saved_v1',
+            'pantau_se_roster_daily_wm_v1',
+            'pantau_se_hm_status_note_v1',
+            'pantau_se_hm_tambahan_v1'
+        ].forEach((k) => localStorage.removeItem(k));
         if (typeof P2H_STORAGE_KEY !== 'undefined') localStorage.removeItem(P2H_STORAGE_KEY);
     } catch (_) { }
     try {
@@ -1151,6 +1168,9 @@ async function executePantauLogout() {
     if (typeof masterTglMerahState !== 'undefined' && Array.isArray(masterTglMerahState)) masterTglMerahState.length = 0;
     if (typeof recycleBinState !== 'undefined' && Array.isArray(recycleBinState)) recycleBinState.length = 0;
     if (typeof p2hRecordsState !== 'undefined' && Array.isArray(p2hRecordsState)) p2hRecordsState.length = 0;
+    if (typeof formSeState !== 'undefined' && Array.isArray(formSeState)) formSeState.length = 0;
+    if (typeof formSeItemsState !== 'undefined' && Array.isArray(formSeItemsState)) formSeItemsState.length = 0;
+    if (typeof formSeResponsesState !== 'undefined' && Array.isArray(formSeResponsesState)) formSeResponsesState.length = 0;
     if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
     if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
     try {

@@ -898,6 +898,7 @@ function switchAtrSubView(view) {
 }
 
 function openAtrUploadModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
         if (typeof showToast === 'function') showToast('Akses SRJ bersifat view-only pada Data ATR.', 'warning');
         return;
@@ -1037,6 +1038,7 @@ function switchAbsensiSubView(view) {
 }
 
 function openAbsensiUploadModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     resetAbsensiUploadState();
     const modal = document.getElementById('modal-absensi-upload');
     if (modal) {
@@ -3071,6 +3073,7 @@ function resetAtrUploadState() {
 }
 
 async function applyPendingAtrUpload() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!pendingAtrUpload.length) return;
     seedInitialPerformaHistory();
     const mode = document.getElementById('atr-upload-mode')?.value || 'weekly';
@@ -3980,6 +3983,7 @@ function resetAbsensiUploadState() {
 }
 
 async function applyPendingAbsensiUpload() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!pendingAbsensiUpload.length) return;
     const saveMode = document.getElementById('absensi-upload-save-mode')?.value || 'overwrite';
 

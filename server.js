@@ -59,7 +59,7 @@ const BLOCKED_BASENAMES = new Set([
   '.gitignore'
 ]);
 
-const BLOCKED_EXTENSIONS = new Set(['.sql', '.gs', '.env', '.bak', '.ts', '.md']);
+const BLOCKED_EXTENSIONS = new Set(['.sql', '.gs', '.env', '.bak', '.ts', '.md', '.code-workspace']);
 const BLOCKED_PREFIXES = ['supabase/', 'docs/', '.vscode/'];
 
 function getContentType(filePath) {
@@ -184,6 +184,7 @@ const server = http.createServer((req, res) => {
       'Content-Length': stats.size,
       'Cache-Control': getCacheHeader(resolvedPath),
       'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
       'Referrer-Policy': 'strict-origin-when-cross-origin'
     };
 

@@ -5729,6 +5729,7 @@ function switchMasterItemModalMode(mode = 'manual') {
 }
 
 function openMasterItemModal(type, editId = null, initialMode = 'manual') {
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin') !== 'admin') return;
     const modal = document.getElementById('modal-master-item');
     const form = document.getElementById('form-master-item');
     if (!modal || !form) return;
@@ -6593,6 +6594,7 @@ function handleMasterItemExcelFileChange(event) {
 }
 
 async function handleMasterItemExcelImport() {
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin') !== 'admin') return;
     const { type, rows } = pendingMasterExcelUpload || {};
     if (!type || !Array.isArray(rows) || !rows.length) return;
     const saveMode = document.getElementById('master-excel-save-mode')?.value || 'overwrite';

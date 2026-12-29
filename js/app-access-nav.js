@@ -5669,14 +5669,15 @@ if (typeof window !== 'undefined') {
             const modalOpen = document.querySelector('div[id^="modal-"]:not(.hidden)');
             if (modalOpen) return true;
             const overlays = [
-                'mobile-submenu-drawer-overlay',
-                'mob-filter-sheet-overlay',
+                'mobile-submenu-drawer',
+                'mob-filter-sheet-portal',
                 'pantau-notif-drawer'
             ];
             for (let i = 0; i < overlays.length; i++) {
                 const el = document.getElementById(overlays[i]);
                 if (el && !el.classList.contains('hidden') && el.style.display !== 'none') return true;
             }
+            if (document.querySelector('.mob-act-tray.is-floating-open')) return true;
             return false;
         };
 

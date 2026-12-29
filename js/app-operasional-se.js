@@ -505,6 +505,7 @@ function renderOpsLtWtTable() {
 }
 
 function openOpsLtWtUploadModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     resetOpsLtWtUploadState();
     const modal = document.getElementById('modal-ops-ltwt-upload');
@@ -729,6 +730,7 @@ function dedupOpsLtWtRows(rows) {
 if (typeof window !== 'undefined') window.dedupOpsLtWtRows = dedupOpsLtWtRows;
 
 async function applyPendingOpsLtWtUpload() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     if (!pendingOpsLtWtUpload.length) return;
     const saveMode = document.getElementById('ops-ltwt-upload-save-mode')?.value || 'overwrite';
@@ -1004,6 +1006,7 @@ function renderOpsLiftingTable() {
 }
 
 function openOpsLiftingUploadModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     resetOpsLiftingUploadState();
     const modal = document.getElementById('modal-ops-lifting-upload');
@@ -1155,6 +1158,7 @@ function getOpsLiftingDedupKey(r) {
 }
 
 async function applyPendingOpsLiftingUpload() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     if (!pendingOpsLiftingUpload.length) return;
     const saveMode = document.getElementById('ops-lifting-upload-save-mode')?.value || 'overwrite';
@@ -1215,6 +1219,7 @@ async function applyPendingOpsLiftingUpload() {
             );
             if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
                 showToast('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
+                alert('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
             }
         }
 
