@@ -3222,17 +3222,23 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                             if (!chosen.scheduleByMonth) chosen.scheduleByMonth = {};
                             if (!chosen.scheduleByMonth[ymKey]) chosen.scheduleByMonth[ymKey] = {};
 
-                            const resolvedCode = resolveRosterCodeForUnitAndShift(u.no_unit, shiftNum, chosen.jabatan, catKey);
+                            const codeUnitTarget = (catKey === 'oilman' && uKey === 'LT52605') ? 'SP' : u.no_unit;
+                            const resolvedCode = resolveRosterCodeForUnitAndShift(codeUnitTarget, shiftNum, chosen.jabatan, catKey);
                             if (resolvedCode) {
                                 chosen.scheduleByMonth[ymKey][d] = resolvedCode;
                                 if (chosen.unitByMonth?.[ymKey]?.[d] !== undefined) delete chosen.unitByMonth[ymKey][d];
                             } else if (typeof setRosterUnitForDate === 'function') {
-                                setRosterUnitForDate(chosen, ymKey, d, u.no_unit);
+                                setRosterUnitForDate(chosen, ymKey, d, codeUnitTarget);
                             }
 
                             usedSpareIdsToday.add(chosen.id);
                             if (!coverageCount[uKey]) coverageCount[uKey] = { 1: 0, 2: 0 };
                             coverageCount[uKey][shiftNum] += 1;
+                            if (catKey === 'oilman' && (uKey === 'LT52605' || uKey === 'SP')) {
+                                const pairKey = uKey === 'LT52605' ? 'SP' : 'LT52605';
+                                if (!coverageCount[pairKey]) coverageCount[pairKey] = { 1: 0, 2: 0 };
+                                coverageCount[pairKey][shiftNum] += 1;
+                            }
                             curCount += 1;
                             assignCountByRowId.set(chosen.id, (assignCountByRowId.get(chosen.id) || 0) + 1);
                             lastAssignedByRowId.set(chosen.id, { day: d, shiftNum, uKey });
@@ -5072,6 +5078,14 @@ function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
     const rawUpper = String(unitStr || '').trim().toUpperCase();
     if (!rawUpper || rawUpper === '-') return '';
 
+    const role = normalizeRosterQuotaRole(roleGroupKey);
+    if (role === 'oilman') {
+        const rawCompact = rawUpper.replace(/[\s\-_\.]+/g, '');
+        if (/^(?:WS)?SUPPORT(?:TEMP|TEMPORARY)?$/.test(rawCompact) || (rawCompact.includes('LT52605') && (rawCompact.includes('SUPPORT') || rawCompact.includes('&SP')))) {
+            return 'SP';
+        }
+    }
+
     // Tangani penulisan gabungan seperti "LT52605 & SP" -> ambil no lambung unit utama
     const primaryToken = rawUpper.includes('&') && /^(LT|WT|CT|MC|GR|LB)\d+/i.test(rawUpper)
         ? rawUpper.split('&')[0].trim()
@@ -5084,7 +5098,6 @@ function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
     if (aliasMap[clean]) return aliasMap[clean];
 
     // Samakan penulisan nama panjang area Pitstop / Workshop ke kode area baku
-    const role = normalizeRosterQuotaRole(roleGroupKey);
     if (role === 'washingman' || role === 'oilman') {
         if (/^(WHS|HAULING&?SUPP|WORKSHOPHAULING&?SUPP|WASHPADHAULING)/.test(clean)) return 'HS';
         if (/^(WSBARU|WORKSHOPBARU|WASHPADWORKSHOPBARU)/.test(clean)) return 'WB';
@@ -5098,7 +5111,6 @@ function canonicalizeRosterUnitKey(unitStr, roleGroupKey = '') {
         if (/^(?:WORKSHOP|WS)?WHEEL0?2/.test(clean)) return 'W2';
         if (role === 'washingman' && /^(TRACK|WORKSHOPTRACK|WASHPADTRACK)/.test(clean)) return 'TF';
         if (role === 'oilman' && /^(WORKSHOPHAULING|WSHAULING)$/.test(clean)) return 'HL';
-        if (role === 'oilman' && /^(?:WS)?SUPPORTTEMP/.test(clean)) return 'SP';
         if (role === 'oilman' && /^(?:WS)?TRACKASSEMBL/.test(clean)) return 'TA';
     }
 

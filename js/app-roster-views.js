@@ -2976,8 +2976,8 @@ function resolveRosterDailyTargetsForRow(row, ymKey, dayNum, roleSlot, formatKey
     // 1. Oilman di area Oil Storage / kombinasi unit+bay
     const isLineUnit = /^(LT|WT|MC|CT|FL|TH|CR)\s*\d+/i.test(rawUnit);
     if (formatKey === 'ltwt' && roleSlot === 'oilman') {
-        if (uCompact === 'WSSUPPORT&LT52605' || (uCompact.includes('WSSUPPORT') && uCompact.includes('LT52605'))) {
-            return { targets: ['LT52605', 'SP'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
+        if (uCompact === 'WSSUPPORT&LT52605' || uCompact === 'LT52605&SP' || (uCompact.includes('LT52605') && (uCompact.includes('WSSUPPORT') || uCompact.includes('SUPPORT') || uCompact.includes('&SP')))) {
+            return { targets: ['SP'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         }
         if (uCompact.includes('WORKSHOPWHEEL') || uCompact === 'WSWHEEL') {
             if (!isLineUnit && /\bLS0?1\b|BAY\s*1|WHEEL\s*0?1|\bW1\b/.test(lUpper)) {
@@ -2995,7 +2995,7 @@ function resolveRosterDailyTargetsForRow(row, ymKey, dayNum, roleSlot, formatKey
         if (uCompact === 'PITSTOPTENGAHTRACK' || /\bLS0?5\b/.test(lUpper)) return { targets: ['PR'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'PITSTOPTENGAH' || /\bLS0?3\b/.test(lUpper)) return { targets: ['PT'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'PITSTOPSELATAN' || /\bLS0?9\b/.test(lUpper)) return { targets: ['PS'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
-        if (uCompact === 'WSSUPPORT' || uCompact === 'WSSUPPORTTEMPORARY') return { targets: ['SP'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
+        if (uCompact === 'SP' || uCompact === 'WSSUPPORT' || uCompact === 'WSSUPPORTTEMP' || uCompact === 'WSSUPPORTTEMPORARY') return { targets: ['SP'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
         if (uCompact === 'WSTRACKASSEMBLING' || /\bLS0?4\b/.test(lUpper)) return { targets: ['TA'], isSpare: false, priority: 3, source: 'batangan', code: assign.code };
     }
 
@@ -3205,6 +3205,21 @@ function collectRosterDailySnapshotForFormat(formatKey) {
             crew.helpers.sort(sortByPriorityAndRosterOrder);
         }
     });
+
+    // Khusus Oilman LT52605: jika slot OM LT52605 masih kosong, otomatis terisi dari settingan SP (batangan SP maupun SPARE DSP/NSP)
+    if (formatKey === 'ltwt' && crewByUnit.SP && Array.isArray(crewByUnit.SP.oilmen) && crewByUnit.SP.oilmen.length > 0) {
+        if (!crewByUnit.LT52605) {
+            crewByUnit.LT52605 = { operators: [], oilmen: [], washmen: [], helpers: [] };
+        }
+        const ltQuota = getDailyRoleSlotQuota('LT52605', 'oilman');
+        for (const spEntry of crewByUnit.SP.oilmen) {
+            if (crewByUnit.LT52605.oilmen.length >= ltQuota) break;
+            if (crewByUnit.LT52605.oilmen.some(x => x.personKey === spEntry.personKey)) continue;
+            crewByUnit.LT52605.oilmen.push(spEntry);
+            crewByUnit.LT52605.helpers.push(spEntry);
+            assignedPersonKeys.add(spEntry.personKey);
+        }
+    }
 
     // Double settingan yang belum diubah: nama di bawahnya otomatis masuk sementara ke A. STANDBY / A. DRIVER STANDBY
     overflowEntries.forEach(e => {
@@ -6251,6 +6266,20 @@ function collectLinkedCrossRosterDayHits(scopeKey, monthRoster, ymKey, dayNum) {
 }
 
 function applyLinkedCrossRosterToAlerts(scopeKey, monthRoster, scopedUnits, ymKey, dayNum, roleWord, unitCoverageByShift, unitConflictByGroup) {
+    if (scopeKey === 'oilman') {
+        const spCov = unitCoverageByShift.SP;
+        if (spCov) {
+            if (!unitCoverageByShift.LT52605) {
+                unitCoverageByShift.LT52605 = { unitNo: 'LT52605', 'Shift 1': [], 'Shift 2': [] };
+            }
+            ['Shift 1', 'Shift 2'].forEach(sh => {
+                const dst = unitCoverageByShift.LT52605[sh];
+                (spCov[sh] || []).forEach(r => {
+                    if (!dst.some(x => x.id === r.id)) dst.push(r);
+                });
+            });
+        }
+    }
     if (!getLinkedCrossRosterScopeKey(scopeKey)) return;
     const hits = collectLinkedCrossRosterDayHits(scopeKey, monthRoster, ymKey, dayNum);
     if (!hits.length) return;
@@ -6284,6 +6313,11 @@ function applyLinkedCrossRosterToAlerts(scopeKey, monthRoster, scopedUnits, ymKe
 }
 
 function applyLinkedCrossRosterToCoverageCount(catKey, monthRoster, scopedUnits, ymKey, dayNum, coverageCount) {
+    if (catKey === 'oilman' && coverageCount.SP) {
+        if (!coverageCount.LT52605) coverageCount.LT52605 = { 1: 0, 2: 0 };
+        coverageCount.LT52605[1] = Math.max(coverageCount.LT52605[1] || 0, coverageCount.SP[1] || 0);
+        coverageCount.LT52605[2] = Math.max(coverageCount.LT52605[2] || 0, coverageCount.SP[2] || 0);
+    }
     if (!getLinkedCrossRosterScopeKey(catKey)) return;
     const hits = collectLinkedCrossRosterDayHits(catKey, monthRoster, ymKey, dayNum);
     if (!hits.length) return;
