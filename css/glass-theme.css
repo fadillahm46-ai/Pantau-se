@@ -7903,8 +7903,8 @@ html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[d
     box-shadow: none !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-day][data-rinvalid="1"],
-html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-day][data-rinvalid="1"]:focus {
+html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-rinvalid="1"],
+html[data-pantau-theme="obsidian-glass"] #table-roster input.roster-grid-input[data-rinvalid="1"]:focus {
     background-color: rgba(127, 29, 29, 0.85) !important;
     color: #fecaca !important;
     box-shadow: inset 0 0 0 1.5px #f87171 !important;

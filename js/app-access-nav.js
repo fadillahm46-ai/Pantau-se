@@ -354,7 +354,8 @@ function getSectionSubMenusForRole(section, role = getNormalizedAccessRole()) {
                 { key: 'manpower', label: 'Nama Manpower', icon: 'fa-users' },
                 { key: 'jabatan', label: 'Jabatan', icon: 'fa-briefcase' },
                 { key: 'perusahaan', label: 'Perusahaan', icon: 'fa-building' },
-                { key: 'unit', label: 'Unit, HM & Rental Rate', icon: 'fa-truck-monster' },
+                { key: 'unit', label: 'Unit & Area', icon: 'fa-truck-monster' },
+                { key: 'hm-rental', label: 'HM Charge & Rental Rate', icon: 'fa-file-invoice-dollar' },
                 { key: 'kode-roster', label: 'Kode Roster', icon: 'fa-calendar-check' },
                 { key: 'kode-spi', label: 'Kode SPI', icon: 'fa-shield' },
                 { key: 'tgl-merah', label: 'Tgl Merah', icon: 'fa-calendar-xmark' },
@@ -957,7 +958,8 @@ function getSearchableMenuCatalog(role = getNormalizedAccessRole()) {
             { title: 'Master Nama Manpower', parent: 'Master Data', keywords: 'master data manpower karyawan password', icon: 'fa-users', action: () => navigateTo('master', 'manpower') },
             { title: 'Master Jabatan', parent: 'Master Data', keywords: 'master data jabatan role posisi', icon: 'fa-briefcase', action: () => navigateTo('master', 'jabatan') },
             { title: 'Master Perusahaan', parent: 'Master Data', keywords: 'master data perusahaan kontraktor ppa bjm srj', icon: 'fa-building', action: () => navigateTo('master', 'perusahaan') },
-            { title: 'Master Unit, HM Charge & Rental Rate', parent: 'Master Data', keywords: 'master data unit hm charge rate rental', icon: 'fa-truck-monster', action: () => navigateTo('master', 'unit') },
+            { title: 'Master Unit & Area Workshop', parent: 'Master Data', keywords: 'master data unit area workshop pitstop lokasi roster', icon: 'fa-truck-monster', action: () => navigateTo('master', 'unit') },
+            { title: 'Master HM Charge & Rental Rate', parent: 'Master Data', keywords: 'master data hm charge rate rental tarif unit', icon: 'fa-file-invoice-dollar', action: () => navigateTo('master', 'hm-rental') },
             { title: 'Master Kode Roster', parent: 'Master Data', keywords: 'master data kode roster dws nws off cuti mcu', icon: 'fa-calendar-check', action: () => navigateTo('master', 'kode-roster') },
             { title: 'Master Kode SPI', parent: 'Master Data', keywords: 'master data kode spi pengawas operator', icon: 'fa-shield', action: () => navigateTo('master', 'kode-spi') },
             { title: 'Master Tanggal Merah', parent: 'Master Data', keywords: 'master data tanggal merah tgl merah libur nasional lembur indeks 25', icon: 'fa-calendar-xmark', action: () => navigateTo('master', 'tgl-merah') },
@@ -2369,6 +2371,7 @@ const MOBILE_ACTION_GROUP_SPECS = [
     { key: 'master-jab-actions', selectors: ['#master-tab-jabatan button[onclick="openMasterItemModal(\'jabatan\')"]'] },
     { key: 'master-comp-actions', selectors: ['#master-tab-perusahaan button[onclick="openMasterItemModal(\'perusahaan\')"]'] },
     { key: 'master-unit-actions', selectors: ['#master-tab-unit button[onclick="openMasterItemModal(\'unit\')"]'] },
+    { key: 'master-hm-rental-actions', selectors: ['#master-tab-hm-rental button[onclick="navigateTo(\'master\', \'unit\')"]'] },
     { key: 'master-koderoster-actions', selectors: ['#master-tab-kode-roster button[onclick="downloadMasterKodeRosterExcel()"]', '#master-tab-kode-roster button[onclick="openMasterItemModal(\'kode-roster\')"]'] },
     { key: 'master-kodespi-actions', selectors: ['#master-tab-kode-spi button[onclick="downloadMasterKodeSpiExcel()"]', '#master-tab-kode-spi button[onclick="openMasterItemModal(\'kode-spi\')"]'] },
     { key: 'master-tglmerah-actions', selectors: ['#master-tab-tgl-merah button[onclick="openMasterItemModal(\'tgl-merah\')"]'] }
@@ -2606,10 +2609,18 @@ const MOBILE_FILTER_GROUP_SPECS = [
     },
     {
         key: 'master-unit-filter',
-        title: 'Filter Master Unit',
+        title: 'Filter Master Unit & Area',
         items: [
             { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true },
-            { selector: '#master-unit-cat-filter', label: 'Kategori Unit' }
+            { selector: '#master-unit-cat-filter', label: 'Kategori' }
+        ]
+    },
+    {
+        key: 'master-hm-rental-filter',
+        title: 'Filter HM Charge & Rental Rate',
+        items: [
+            { selector: '#master-subtab-bar', label: 'Menu Master Data', isBarMenu: true },
+            { selector: '#master-hm-rental-cat-filter', label: 'Kategori Unit' }
         ]
     },
     {

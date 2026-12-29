@@ -433,6 +433,8 @@ function getP2hUnitOptionsForCategory(category) {
     const seen = new Set();
     pool.forEach(u => {
         if (!u) return;
+        if (typeof isAreaWorkshopUnit === 'function' && isAreaWorkshopUnit(u)) return;
+        if (typeof isKomisioningUnitActive === 'function' && !isKomisioningUnitActive(u)) return;
         const code = String(u.no_unit || u.unit || u.name || u.kode || '').trim().toUpperCase();
         const model = String(u.model_tipe || u.type || '').trim();
         if (!code || seen.has(code)) return;

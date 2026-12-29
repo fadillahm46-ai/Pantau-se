@@ -904,7 +904,7 @@ function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
     const normKey = normalizeRosterSubMenuKey(subMenuKey);
     const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
     const activeUnits = typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState;
-    if (normKey === 'all') return activeUnits;
+    if (normKey === 'all') return activeUnits.filter(u => !(typeof isAreaWorkshopUnit === 'function' && isAreaWorkshopUnit(u)));
     if (!cfg.usesUnit) return [];
 
     const assignedKeys = new Set(
@@ -915,6 +915,9 @@ function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
 
     const matched = activeUnits.filter(u => {
         const uKey = normalizeUnitKey(u.no_unit);
+        if (typeof isAreaWorkshopUnit === 'function' && isAreaWorkshopUnit(u)) {
+            return (normKey === 'oilman' || normKey === 'washingman') && assignedKeys.has(uKey);
+        }
         return assignedKeys.has(uKey) || (typeof cfg.unitMatch === 'function' && cfg.unitMatch(u));
     });
 
@@ -8231,23 +8234,9 @@ function commitRosterNamaDirectInput(inputEl) {
 
 function handleRosterUnitDirectInput(inputEl) {
     if (!inputEl) return;
-    const val = String(inputEl.value || '').trim().toUpperCase();
-    if (!val || val === '-' || 'SPARE'.startsWith(val) || 'CADANGAN'.startsWith(val) || 'STANDBY'.startsWith(val)) {
-        inputEl.removeAttribute('data-rinvalid');
-        return;
-    }
-    const bayCodes = getKnownRosterBayCodes();
-    if (Array.from(bayCodes).some(b => b.startsWith(val))) {
-        inputEl.removeAttribute('data-rinvalid');
-        return;
-    }
-    const norm = normalizeUnitKey(val);
-    const isPrefixOk = (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).some(u =>
-        normalizeUnitKey(u.no_unit).startsWith(norm) || String(u.no_unit || '').toUpperCase().startsWith(val)
-    );
-    inputEl.classList.toggle('!bg-red-50', !isPrefixOk);
-    inputEl.classList.toggle('!text-red-700', !isPrefixOk);
-    inputEl.classList.toggle('!ring-red-500', !isPrefixOk);
+    const isPrefixOk = typeof isMasterUnitPrefixValid === 'function' ? isMasterUnitPrefixValid(inputEl.value) : true;
+    if (isPrefixOk) inputEl.removeAttribute('data-rinvalid');
+    else inputEl.setAttribute('data-rinvalid', '1');
 }
 
 function handleRosterUnitDirectKeydown(event, inputEl) {
@@ -8421,7 +8410,7 @@ function commitRosterLokasiDirectInput(inputEl) {
 
 function commitRosterUnitDirectInput(inputEl) {
     if (!inputEl) return false;
-    inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
+    inputEl.removeAttribute('data-rinvalid');
     const rowId = Number(inputEl.dataset.rowId);
     const prevVal = String(inputEl.dataset.prev || '-').trim() || '-';
     const rawVal = String(inputEl.value || '').trim();
@@ -8439,8 +8428,7 @@ function commitRosterUnitDirectInput(inputEl) {
         if (check.inactive) {
             showToast(`Unit "${rawVal.toUpperCase()}" sedang nonaktif di Master Data Unit.`, 'error');
         } else {
-            const validUnits = (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).map(u => u.no_unit).join(', ');
-            showToast(`Unit "${rawVal.toUpperCase()}" ditolak · tidak ada di Master Data Unit (${validUnits || '-'}).`, 'error');
+            showToast(`Unit/Area "${rawVal.toUpperCase()}" ditolak · belum terdaftar di Master Data Unit & Area Workshop.`, 'error');
         }
         return false;
     }

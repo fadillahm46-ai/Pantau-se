@@ -12,14 +12,14 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=434';
+    p2hScript.src = 'js/app-p2h.js?v=435';
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
     document.head.appendChild(p2hScript);
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=434';
+    formSeScript.src = 'js/app-form-se.js?v=435';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=434';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=435';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -1358,7 +1358,8 @@ const PAGE_META = {
     'master:manpower': { title: 'Master Data › Nama Manpower', subtitle: 'Atur master personil terhubung ke seluruh tabel, filter, & dropdown aplikasi' },
     'master:jabatan': { title: 'Master Data › Jabatan', subtitle: 'Atur daftar jabatan/role yang terhubung ke filter & pemetaan dokumen wajib' },
     'master:perusahaan': { title: 'Master Data › Perusahaan', subtitle: 'Atur daftar perusahaan mitra/kontraktor terhubung ke data manpower' },
-    'master:unit': { title: 'Master Data › Unit, HM Charge & Rental Rate', subtitle: 'Atur nama unit, type unit, standar HM charge, & harga rental per unit' },
+    'master:unit': { title: 'Master Data › Unit & Area Workshop', subtitle: 'Atur daftar unit armada serta lokasi/area workshop & pitstop yang terhubung ke Roster' },
+    'master:hm-rental': { title: 'Master Data › HM Charge & Rental Rate', subtitle: 'Atur standar HM charge & harga rental per jam untuk unit yang terdaftar di Master Unit' },
     'master:kode-roster': { title: 'Master Data › Kode Roster', subtitle: 'Atur kode roster & keterangan sistem (DWS, NWS, OFF, CCUTI, dll.)' },
     'master:kode-spi': { title: 'Master Data › Kode SPI', subtitle: 'Atur Kode SPI Pengawas & Operator tiap bulan (terhubung otomatis ke Roster Daily)' },
     'master:tgl-merah': { title: 'Master Data › Tanggal Merah', subtitle: 'Atur tanggal merah lemburan perusahaan per tahun (otomatis menghitung indeks 25 di Roster Personal)' },
@@ -2058,7 +2059,7 @@ function navigateTo(section, subSection = null, opts = {}) {
         }
     } else if (section === 'master') {
         if (typeof ensureMasterDocLinksTabDom === 'function') ensureMasterDocLinksTabDom();
-        ['manpower', 'jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah', 'link-dokumen'].forEach(tab => {
+        ['manpower', 'jabatan', 'perusahaan', 'unit', 'hm-rental', 'kode-roster', 'kode-spi', 'tgl-merah', 'link-dokumen'].forEach(tab => {
             setFastFlexVisibility(document.getElementById(`master-tab-${tab}`), tab === currentSubSection);
         });
         document.querySelectorAll('.master-subtab-btn').forEach(btn => {
@@ -2357,7 +2358,7 @@ function computeKpiSeWeekMetrics(weekObjOrNum) {
     Object.values(hmUaRecordsState).forEach(rec => {
         if (rec.date === todayIso) operatingUnitsToday.add(normalizeUnitKey(rec.unit));
     });
-    const standbyUnits = Math.max(0, (Array.isArray(komisioningState) ? komisioningState.length : 0) - operatingUnitsToday.size);
+    const standbyUnits = Math.max(0, (Array.isArray(komisioningState) ? komisioningState.filter(isFleetEquipmentUnit).length : 0) - operatingUnitsToday.size);
 
     return {
         lt, wt, wash, ua, avgKpi,
@@ -3756,6 +3757,7 @@ function commitHmStatusEdit(recordKey, unit, dateIso, shift, rowUid, nextNoteRaw
 function normalizeMasterUnitKategori(rawCat) {
     const clean = String(rawCat || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
     if (!clean) return '';
+    if (clean === 'area_workshop' || clean === 'area' || clean === 'workshop' || clean === 'lokasi' || clean === 'pitstop' || clean === 'lokasi_area' || clean === 'area_&_workshop' || clean === 'area_workshop_pitstop') return 'area_workshop';
     if (clean === 'lt_wt' || clean === 'ltwt' || clean === 'lt_&_wt') return 'lt_wt';
     if (clean === 'driver_elf' || clean === 'elf' || (clean.includes('driver') && clean.includes('elf'))) return 'driver_elf';
     if (clean === 'lifting') return 'lifting';
@@ -3770,12 +3772,27 @@ function getUnitCategoryGroup(noUnit, modelTipe = '', explicitCat = '') {
     if (normObjCat) return normObjCat;
     const u = String(noUnit || '').trim().toUpperCase();
     const m = String(modelTipe || '').trim().toUpperCase();
+    const isAreaWorkshop = /^(?:WS\b|WORKSHOP\b|PIT\s*STOP|PITSTOP|WASHPAD|OIL\s*STORAGE|AREA\b|FMC\b)/.test(u);
+    if (isAreaWorkshop) return 'area_workshop';
     const isLtOrWt = /^(LT|WT)([\s\-_0-9]|$)/.test(u) || m.includes('LUBE TRUCK') || m.includes('WATER TRUCK') || /\b(LT|WT)\b/.test(m);
     if (isLtOrWt) return 'lt_wt';
     const isDriverElf = /^(ELF)([\s\-_0-9]|$)/.test(u) || /\bELF\b|MICROBUS|MANHAUL/.test(m);
     if (isDriverElf) return 'driver_elf';
     return 'lifting';
 }
+
+function isAreaWorkshopUnit(unit) {
+    if (!unit) return false;
+    return getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit) === 'area_workshop';
+}
+
+function isFleetEquipmentUnit(unit) {
+    if (!unit) return false;
+    return !isAreaWorkshopUnit(unit);
+}
+
+window.isAreaWorkshopUnit = isAreaWorkshopUnit;
+window.isFleetEquipmentUnit = isFleetEquipmentUnit;
 
 // Rekap UA hanya untuk unit Lifting dan LT/WT (unit ELF dikecualikan)
 function isUaEligibleUnit(unit) {
@@ -3815,7 +3832,7 @@ function renderHmUaTables(targetScope = 'all') {
     const countBadge = document.getElementById('hmua-unit-count');
     const hmDateEl = document.getElementById('hm-unit-date-label');
     const uaDateEl = document.getElementById('ua-unit-date-label');
-    if (countBadge) countBadge.textContent = `Total Unit: ${komisioningState.length}`;
+    if (countBadge) countBadge.textContent = `Total Unit: ${komisioningState.filter(isFleetEquipmentUnit).length}`;
     if (hmDateEl) hmDateEl.textContent = activeDateLabel;
     if (uaDateEl) uaDateEl.textContent = activeDateLabel;
 
@@ -3846,7 +3863,8 @@ function renderHmUaTables(targetScope = 'all') {
         const result = [];
 
         komisioningState.forEach(unit => {
-            const unitCat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe);
+            const unitCat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit);
+            if (unitCat === 'area_workshop') return;
             if (isHmDailyMode && unitCat !== 'lifting' && unitCat !== 'lt_wt') {
                 return;
             }
@@ -4424,7 +4442,7 @@ function refreshHmDailyReportPanelLive(dateIsoOverride = '') {
     const rows = [];
 
     komisioningState.forEach(unit => {
-        const unitCat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe);
+        const unitCat = getUnitCategoryGroup(unit.no_unit, unit.model_tipe, unit.kategori_unit);
         if (unitCat !== 'lifting' && unitCat !== 'lt_wt') return;
         if (categoryFilter !== 'all' && unitCat !== categoryFilter) return;
 
@@ -6790,6 +6808,7 @@ function populateRentalModalDatalists() {
     const unitList = document.getElementById('rental-unit-options');
     if (unitList) {
         unitList.innerHTML = komisioningState
+            .filter(isFleetEquipmentUnit)
             .map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe)} • HM Charge ${Number(u.hm_rate || 0).toFixed(2)} Jam • ${formatRupiah(u.rental_rate || 0)}/jam</option>`)
             .join('');
     }

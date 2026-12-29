@@ -636,7 +636,7 @@
     </style>
 
     <!-- Stylesheet Tema Glassmorphism PANTAU SE -->
-    <link rel="stylesheet" href="css/glass-theme.css?v=434">
+    <link rel="stylesheet" href="css/glass-theme.css?v=435">
 </head>
 
 <body
@@ -4135,7 +4135,11 @@
                             </button>
                             <button type="button" onclick="navigateTo('master', 'unit')" data-master-tab="unit"
                                 class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5">
-                                <i class="fa-solid fa-truck-monster"></i><span>Unit, HM Charge &amp; Rental Rate</span>
+                                <i class="fa-solid fa-truck-monster"></i><span>Unit &amp; Area</span>
+                            </button>
+                            <button type="button" onclick="navigateTo('master', 'hm-rental')" data-master-tab="hm-rental"
+                                class="master-subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all inline-flex items-center gap-1.5">
+                                <i class="fa-solid fa-file-invoice-dollar"></i><span>HM Charge &amp; Rental Rate</span>
                             </button>
                             <button type="button" onclick="navigateTo('master', 'kode-roster')"
                                 data-master-tab="kode-roster"
@@ -4275,7 +4279,7 @@
                         </div>
                     </div>
 
-                    <!-- Sub-View M4: Master Unit, Type Unit, HM Charge & Rental Rate -->
+                    <!-- Sub-View M4: Master Unit & Area Workshop -->
                     <div id="master-tab-unit"
                         class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                         <div
@@ -4285,10 +4289,55 @@
                                     <i
                                         class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
                                     <input id="master-unit-search" type="text" oninput="renderMasterUnitTable()"
-                                        placeholder="Cari nama unit, type unit..."
+                                        placeholder="Cari nama unit, area workshop, type..."
                                         class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                                 </div>
                                 <select id="master-unit-cat-filter" onchange="renderMasterUnitTable()"
+                                    class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+                                    <option value="all">Semua Kategori</option>
+                                    <option value="lifting">Lifting</option>
+                                    <option value="lt_wt">LT &amp; WT</option>
+                                    <option value="driver_elf">Driver Elf</option>
+                                    <option value="area_workshop">Area / Workshop</option>
+                                </select>
+                            </div>
+                            <button type="button" onclick="openMasterItemModal('unit')"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
+                                <i class="fa-solid fa-plus"></i><span>Tambah Unit / Area</span>
+                            </button>
+                        </div>
+                        <div class="flex-1 overflow-x-auto">
+                            <table id="table-master-unit" class="w-full text-left border-collapse min-w-[640px]">
+                                <thead>
+                                    <tr
+                                        class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap w-12 text-center">NO</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">NAMA / NO UNIT / AREA</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">TYPE UNIT / KETERANGAN</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap">KATEGORI</th>
+                                        <th class="py-3 px-4 font-normal whitespace-nowrap text-center">AKSI</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="master-unit-tbody"
+                                    class="divide-y divide-gray-100/80 text-[10px] font-normal"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Sub-View M4B: Master HM Charge & Rental Rate (Tersinkron dari Master Unit) -->
+                    <div id="master-tab-hm-rental"
+                        class="hidden flex-1 flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div
+                            class="px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <div class="relative w-52 sm:w-64 max-w-full">
+                                    <i
+                                        class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                                    <input id="master-hm-rental-search" type="text" oninput="renderMasterHmRentalTable()"
+                                        placeholder="Cari nama unit, type unit..."
+                                        class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-gray-200 bg-gray-50 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                                </div>
+                                <select id="master-hm-rental-cat-filter" onchange="renderMasterHmRentalTable()"
                                     class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                                     <option value="all">Semua Kategori Unit</option>
                                     <option value="lifting">Lifting</option>
@@ -4296,13 +4345,13 @@
                                     <option value="driver_elf">Driver Elf</option>
                                 </select>
                             </div>
-                            <button type="button" onclick="openMasterItemModal('unit')"
-                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors">
-                                <i class="fa-solid fa-plus"></i><span>Tambah Unit &amp; Tarif</span>
+                            <button type="button" onclick="navigateTo('master', 'unit')"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold shadow-sm transition-colors">
+                                <i class="fa-solid fa-truck-monster text-teal-600"></i><span>Kelola Daftar Unit</span>
                             </button>
                         </div>
                         <div class="flex-1 overflow-x-auto">
-                            <table id="table-master-unit" class="w-full text-left border-collapse min-w-[760px]">
+                            <table id="table-master-hm-rental" data-no-bulk-select="1" class="w-full text-left border-collapse min-w-[760px]">
                                 <thead>
                                     <tr
                                         class="bg-gray-50/80 border-b border-gray-100 text-[10px] font-normal text-gray-600">
@@ -4317,7 +4366,7 @@
                                         <th class="py-3 px-4 font-normal whitespace-nowrap text-center">AKSI</th>
                                     </tr>
                                 </thead>
-                                <tbody id="master-unit-tbody"
+                                <tbody id="master-hm-rental-tbody"
                                     class="divide-y divide-gray-100/80 text-[10px] font-normal"></tbody>
                             </table>
                         </div>
@@ -6131,48 +6180,54 @@
                     </div>
                 </div>
 
-                <!-- Fields: Unit, Type Unit, HM Charge & Rental Rate -->
+                <!-- Fields: Unit & Area Workshop -->
                 <div id="master-fields-unit" class="hidden space-y-3">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label for="master-unit-no" class="block text-xs font-semibold text-gray-700 mb-1">Nama / No
-                                Unit *</label>
-                            <input id="master-unit-no" type="text" placeholder="Contoh: CR-80A"
+                                Unit / Area *</label>
+                            <input id="master-unit-no" type="text" placeholder="Contoh: CR-80A atau WORKSHOP WHEEL"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                         <div>
                             <label for="master-unit-kategori"
-                                class="block text-xs font-semibold text-gray-700 mb-1">Kategori Unit *</label>
-                            <select id="master-unit-kategori"
+                                class="block text-xs font-semibold text-gray-700 mb-1">Kategori *</label>
+                            <select id="master-unit-kategori" onchange="onMasterUnitKategoriChange()"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
                                 <option value="lifting">Lifting (Crane / Telehandler)</option>
                                 <option value="lt_wt">LT &amp; WT (Support Truck)</option>
                                 <option value="driver_elf">Driver Elf</option>
+                                <option value="area_workshop">Area / Workshop / Pitstop (Lokasi Roster)</option>
                             </select>
                         </div>
                     </div>
                     <div>
-                        <label for="master-unit-type" class="block text-xs font-semibold text-gray-700 mb-1">Type Unit /
-                            Model *</label>
+                        <label for="master-unit-type" class="block text-xs font-semibold text-gray-700 mb-1"><span
+                                id="master-unit-type-label">Type Unit / Model *</span></label>
                         <input id="master-unit-type" type="text" placeholder="Contoh: Tadano GR-800EX (80T)"
                             class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500">
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-gray-100">
+                </div>
+
+                <!-- Fields: HM Charge & Rental Rate -->
+                <div id="master-fields-hm-rental" class="hidden space-y-3">
+                    <div id="master-hm-rental-unit-info"
+                        class="px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-700"></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label for="master-unit-hm-rate" class="block text-xs font-semibold text-gray-700 mb-1">HM
+                            <label for="master-hm-rental-hm-rate" class="block text-xs font-semibold text-gray-700 mb-1">HM
                                 Charge (Jam) *</label>
-                            <input id="master-unit-hm-rate" type="number" step="0.01" min="0" value="8" placeholder="8"
+                            <input id="master-hm-rental-hm-rate" type="number" step="any" min="0" value="8" placeholder="8"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                         <div>
-                            <label for="master-unit-rental-rate"
+                            <label for="master-hm-rental-rental-rate"
                                 class="block text-xs font-semibold text-gray-700 mb-1">Rental Rate (Rp / Jam) *</label>
-                            <input id="master-unit-rental-rate" type="number" step="any" min="0" value="0"
+                            <input id="master-hm-rental-rental-rate" type="number" step="any" min="0" value="0"
                                 placeholder="1500000"
                                 class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500">
                         </div>
                     </div>
-
                 </div>
 
                 <!-- Fields: Kode Roster -->
@@ -6497,69 +6552,6 @@
                     <label for="roster-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode
                         Simpan Data</label>
                     <select id="roster-upload-save-mode" onchange="renderRosterUploadPreview()"
-                        class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
-                        <option value="overwrite">Timpa &amp; Perbarui Data Bulan Ini (Update sama + Tambah baru)
-                        </option>
-                        <option value="append">Tambah Data Baru Bulan Ini (Data bulan ini dipertahankan)</option>
-                        <option value="replace_all">Ganti Semua Data Bulan Ini (Bulan lain tetap aman)</option>
-                    </select>
-                </div>
-            </div>
-            <div
-                class="px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex items-center justify-between gap-2 shrink-0">
-                <span id="roster-upload-footer-hint" class="text-[10px] text-gray-500 truncate">Belum ada file
-                    dipilih.</span>
-                <div class="flex items-center gap-2 shrink-0">
-                    <button type="button" onclick="closeRosterUploadModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">Batal</button>
-                    <button type="button" id="btn-apply-roster-upload" disabled
-                        onclick="applyPendingRosterExcelUpload()"
-                        class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-all">
-                        <i class="fa-solid fa-file-import"></i>
-                        <span>Import &amp; Simpan</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4K-2. MODAL VERIFIKASI PASSWORD PIC UNTUK IZIN EDIT ROSTER            -->
-    <!-- ===================================================================== -->
-    <div id="modal-roster-pic-password" onclick="if (event.target === this) closeRosterPicPasswordModal()"
-        class="fixed inset-0 z-[65] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xs overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
-                <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                    <span
-                        class="w-7 h-7 rounded-xl bg-teal-50 border border-teal-200 text-teal-600 flex items-center justify-center shrink-0">
-                        <i class="fa-solid fa-lock text-xs"></i>
-                    </span>
-                    <span>Izin ke PIC Roster</span>
-                </h3>
-                <button type="button" onclick="closeRosterPicPasswordModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <form id="form-roster-pic-password" onsubmit="handleRosterPicPasswordSubmit(event)" autocomplete="off" class="p-5 space-y-3.5">
-                <div class="px-3 py-2.5 rounded-xl bg-teal-50/70 border border-teal-100 space-y-0.5">
-                    <p id="roster-pic-pwd-scope" class="text-[11px] font-bold text-teal-800 truncate">Roster</p>
-                    <p id="roster-pic-pwd-pic-name" class="text-[10.5px] font-medium text-teal-700 truncate">PIC : -</p>
-                </div>
-                <div id="roster-pic-pwd-error"
-                    class="hidden px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-[10.5px] font-semibold text-red-700 flex items-start gap-2">
-                    <i class="fa-solid fa-circle-exclamation mt-0.5 shrink-0"></i>
-                    <span id="roster-pic-pwd-error-text"></span>
-                </div>
-                <div>
-                    <label for="roster-pic-pwd-input" class="block text-xs font-semibold text-gray-700 mb-1.5">Password
-                        PIC</label>
-                    <div class="relative">
-                        <input id="roster-pic-pwd-input" type="text" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off"
-                            data-lpignore="true" data-1p-ignore="true" data-form-type="other" required
-                            placeholder="Masukkan password..."
-                            class="pantau-masked-input w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
                         <button type="button" onclick="toggleRosterPicPwdVisibility()"
                             title="Tampilkan / sembunyikan password"
                             aria-label="Tampilkan atau sembunyikan password"
@@ -7470,19 +7462,19 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js?v=434"></script>
-    <script src="js/app-manpower-performa.js?v=434"></script>
-    <script src="js/app-atr-punishment.js?v=434"></script>
-    <script src="js/app-roster-info-master.js?v=434"></script>
-    <script src="js/app-info-master.js?v=434"></script>
-    <script src="js/app-roster-views.js?v=434"></script>
-    <script src="js/app-operasional-se.js?v=434"></script>
-    <script src="js/app-kpi-dashboards.js?v=434"></script>
-    <script src="js/app-table-bulk-select.js?v=434"></script>
-    <script src="js/app-recycle-bin.js?v=434"></script>
-    <script src="js/app-cloud-sync.js?v=434"></script>
-    <script src="js/app-access-nav.js?v=434"></script>
-    <script src="js/app-auth.js?v=434"></script>
+    <script src="js/app-core.js?v=435"></script>
+    <script src="js/app-manpower-performa.js?v=435"></script>
+    <script src="js/app-atr-punishment.js?v=435"></script>
+    <script src="js/app-roster-info-master.js?v=435"></script>
+    <script src="js/app-info-master.js?v=435"></script>
+    <script src="js/app-roster-views.js?v=435"></script>
+    <script src="js/app-operasional-se.js?v=435"></script>
+    <script src="js/app-kpi-dashboards.js?v=435"></script>
+    <script src="js/app-table-bulk-select.js?v=435"></script>
+    <script src="js/app-recycle-bin.js?v=435"></script>
+    <script src="js/app-cloud-sync.js?v=435"></script>
+    <script src="js/app-access-nav.js?v=435"></script>
+    <script src="js/app-auth.js?v=435"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));

@@ -2177,7 +2177,7 @@ function renderKpiSeUaHmDashboard() {
     const allKom = Array.isArray(typeof komisioningState !== 'undefined' ? komisioningState : []) ? komisioningState : [];
     const liftingUnits = allKom.filter(u => {
         if (typeof getUnitCategoryGroup === 'function') {
-            return getUnitCategoryGroup(u.no_unit, u.model_tipe) === 'lifting';
+            return getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit) === 'lifting';
         }
         return String(u.kategori_unit || '').toLowerCase() === 'lifting';
     });

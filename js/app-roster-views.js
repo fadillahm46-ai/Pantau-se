@@ -6329,7 +6329,10 @@ function validateMasterUnitCode(rawUnit) {
         return { valid: true, canonical: clean };
     }
     const targetKey = normalizeUnitKey(clean);
-    const matched = komisioningState.find(u => normalizeUnitKey(u.no_unit) === targetKey);
+    const matched = komisioningState.find(u => {
+        const uUpper = String(u?.no_unit || '').trim().toUpperCase();
+        return uUpper === clean || (targetKey && normalizeUnitKey(uUpper) === targetKey);
+    });
     if (matched) {
         if (typeof isKomisioningUnitActive === 'function' && !isKomisioningUnitActive(matched)) {
             return { valid: false, canonical: matched.no_unit, inactive: true };
@@ -6339,8 +6342,26 @@ function validateMasterUnitCode(rawUnit) {
     return { valid: false, canonical: clean };
 }
 
+function isMasterUnitPrefixValid(rawUnit) {
+    const val = String(rawUnit || '').trim().toUpperCase();
+    if (!val || val === '-' || 'SPARE'.startsWith(val) || 'CADANGAN'.startsWith(val) || 'STANDBY'.startsWith(val)) {
+        return true;
+    }
+    const bayCodes = getKnownRosterBayCodes();
+    if (Array.from(bayCodes).some(b => b.startsWith(val))) {
+        return true;
+    }
+    const norm = normalizeUnitKey(val);
+    const activeUnits = typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState;
+    return activeUnits.some(u => {
+        const uUpper = String(u?.no_unit || '').trim().toUpperCase();
+        return uUpper.startsWith(val) || (norm && normalizeUnitKey(uUpper).startsWith(norm));
+    });
+}
+
 window.getKnownRosterBayCodes = getKnownRosterBayCodes;
 window.validateMasterUnitCode = validateMasterUnitCode;
+window.isMasterUnitPrefixValid = isMasterUnitPrefixValid;
 
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);

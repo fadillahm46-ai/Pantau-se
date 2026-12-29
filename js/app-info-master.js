@@ -3222,7 +3222,7 @@ function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '', item
     const unitObj = _rosterKomUnitMap.get(uKey) || null;
     const model = String(unitObj?.model_tipe || '');
     const ketStr = String(itemKeterangan || '');
-    const isCustomNonFleetArea = !unitObj
+    const isCustomNonFleetArea = (!unitObj || (typeof isAreaWorkshopUnit === 'function' && isAreaWorkshopUnit(unitObj)))
         && /^[A-Z][A-Z0-9]{1,3}$/.test(uKey)
         && !/^(LT|WT|CT|MC|GR|CR|LB|THD|FL|FKL|EX|DZ|PC|TT|TF|TS|TH02|ELF|DT|FT)(?:\d|$)/.test(uKey);
 
@@ -3491,6 +3491,7 @@ function renderMasterDataSection(activeTab = '') {
     if (!tab || tab === 'jabatan') renderMasterJabatanTable();
     if (!tab || tab === 'perusahaan') renderMasterPerusahaanTable();
     if (!tab || tab === 'unit') renderMasterUnitTable();
+    if (!tab || tab === 'hm-rental') renderMasterHmRentalTable();
     if (!tab || tab === 'kode-roster') renderMasterKodeRosterTable();
     if (!tab || tab === 'kode-spi') renderMasterKodeSpiTable();
     if (!tab || tab === 'tgl-merah') renderMasterTglMerahTable();
@@ -5382,7 +5383,7 @@ function renderMasterUnitTable() {
     });
 
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada data unit yang cocok.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="py-10 text-center text-xs text-gray-400">Tidak ada data unit atau area workshop yang cocok.</td></tr>';
         return;
     }
 
@@ -5392,8 +5393,64 @@ function renderMasterUnitTable() {
         const catBadgeMap = {
             lt_wt: '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>',
             driver_elf: '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Driver Elf</span>',
+            area_workshop: '<span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-semibold">Area / Workshop</span>',
             lifting: '<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold">Lifting</span>'
         };
+        const catBadge = catBadgeMap[cat] || catBadgeMap.lifting;
+        const rowCls = isActive
+            ? 'bg-white even:bg-gray-50/60 hover:bg-teal-50/30 transition-colors'
+            : 'master-unit-row-inactive bg-red-50/95 hover:bg-red-100/80 text-red-900 transition-colors';
+        const inactiveBadge = isActive
+            ? ''
+            : '<span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-bold uppercase tracking-wide align-middle">Nonaktif</span>';
+        return `
+                    <tr class="${rowCls}">
+                        <td class="py-2.5 px-4 text-center font-mono ${isActive ? 'text-gray-500' : 'text-red-700 font-semibold'}">${idx + 1}</td>
+                        <td class="py-2.5 px-4 font-mono font-bold ${isActive ? 'text-gray-800' : 'text-red-700'} whitespace-nowrap">${escapeHtml(u.no_unit)}${inactiveBadge}</td>
+                        <td class="py-2.5 px-4 ${isActive ? 'text-gray-700' : 'text-red-800 font-medium'} whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
+                        <td class="py-2.5 px-4 whitespace-nowrap">${catBadge}</td>
+                        <td class="py-2.5 px-4 text-center whitespace-nowrap">
+                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'unit', ${Number(u.id)})" title="Menu Opsi" aria-label="Menu Opsi"
+                                class="w-7 h-7 rounded-full hover:bg-gray-100 ${isActive ? 'text-gray-400 hover:text-gray-700' : 'text-red-600 hover:bg-red-200/70'} inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+    }).join('');
+}
+
+function renderMasterHmRentalTable() {
+    const tbody = document.getElementById('master-hm-rental-tbody');
+    if (!tbody) return;
+    const query = (document.getElementById('master-hm-rental-search')?.value || '').trim().toLowerCase();
+    const catFilter = document.getElementById('master-hm-rental-cat-filter')?.value || 'all';
+
+    const rows = komisioningState.filter(u => {
+        const isFleet = typeof isFleetEquipmentUnit === 'function'
+            ? isFleetEquipmentUnit(u)
+            : getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit) !== 'area_workshop';
+        if (!isFleet) return false;
+        const cat = getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit);
+        if (catFilter !== 'all' && cat !== catFilter) return false;
+        if (!query) return true;
+        return `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query);
+    });
+
+    if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-xs text-gray-400">Tidak ada unit armada yang cocok. Tambahkan unit melalui menu Unit &amp; Area.</td></tr>';
+        return;
+    }
+
+    const catBadgeMap = {
+        lt_wt: '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>',
+        driver_elf: '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Driver Elf</span>',
+        lifting: '<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 font-semibold">Lifting</span>'
+    };
+
+    tbody.innerHTML = rows.map((u, idx) => {
+        const cat = getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit);
+        const isActive = isKomisioningUnitActive(u);
         const catBadge = catBadgeMap[cat] || catBadgeMap.lifting;
         const hmCharge = Number(u.hm_rate ?? 0);
         const rentalRate = Number(u.rental_rate ?? 0);
@@ -5412,15 +5469,31 @@ function renderMasterUnitTable() {
                         <td class="py-2.5 px-4 text-right font-mono font-semibold ${isActive ? 'text-gray-700' : 'text-red-800'} whitespace-nowrap">${hmCharge.toFixed(2)} Jam</td>
                         <td class="py-2.5 px-4 text-right font-mono font-semibold ${isActive ? 'text-teal-700' : 'text-red-800'} whitespace-nowrap">${formatRupiah(rentalRate)} / Jam</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap">
-                            <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'unit', ${Number(u.id)})" title="Menu Opsi" aria-label="Menu Opsi"
-                                class="w-7 h-7 rounded-full hover:bg-gray-100 ${isActive ? 'text-gray-400 hover:text-gray-700' : 'text-red-600 hover:bg-red-200/70'} inline-flex items-center justify-center transition-colors cursor-pointer">
-                                <i class="fa-solid fa-ellipsis-vertical text-xs"></i>
+                            <button type="button" onclick="openMasterItemModal('hm-rental', ${Number(u.id)})" title="Atur HM Charge & Rental Rate" aria-label="Atur HM Charge & Rental Rate"
+                                class="w-7 h-7 rounded-full hover:bg-teal-50 ${isActive ? 'text-teal-600 hover:text-teal-800' : 'text-red-600 hover:bg-red-200/70'} inline-flex items-center justify-center transition-colors cursor-pointer">
+                                <i class="fa-solid fa-pen-to-square text-xs"></i>
                             </button>
                         </td>
                     </tr>
                 `;
     }).join('');
 }
+
+function onMasterUnitKategoriChange() {
+    const kat = document.getElementById('master-unit-kategori')?.value || 'lifting';
+    const labelEl = document.getElementById('master-unit-type-label');
+    const typeInp = document.getElementById('master-unit-type');
+    if (kat === 'area_workshop') {
+        if (labelEl) labelEl.textContent = 'Keterangan / Lokasi (Opsional)';
+        if (typeInp) typeInp.placeholder = 'Contoh: Oil Storage / Pitstop / Workshop Oilman';
+    } else {
+        if (labelEl) labelEl.textContent = 'Type Unit / Model *';
+        if (typeInp) typeInp.placeholder = 'Contoh: Tadano GR-800EX (80T)';
+    }
+}
+
+window.renderMasterHmRentalTable = renderMasterHmRentalTable;
+window.onMasterUnitKategoriChange = onMasterUnitKategoriChange;
 
 function populateMasterKodeUnitDatalist() {
     const dl = document.getElementById('master-kode-unit-datalist');
@@ -5583,6 +5656,8 @@ function toggleMasterUnitActiveStatus(unitId) {
         }
         window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         renderMasterUnitTable();
+        if (typeof renderMasterHmRentalTable === 'function') renderMasterHmRentalTable();
+        if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
         if (typeof populateRosterDatalists === 'function') populateRosterDatalists();
         if (typeof populateMasterKodeUnitDatalist === 'function') populateMasterKodeUnitDatalist();
         if (typeof syncMasterDropdownOptions === 'function') syncMasterDropdownOptions();
@@ -5663,7 +5738,7 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
     document.getElementById('master-item-type').value = type;
     document.getElementById('master-item-edit-id').value = editId ? String(editId) : '';
 
-    ['jabatan', 'perusahaan', 'unit', 'kode-roster', 'kode-spi', 'tgl-merah'].forEach(panelType => {
+    ['jabatan', 'perusahaan', 'unit', 'hm-rental', 'kode-roster', 'kode-spi', 'tgl-merah'].forEach(panelType => {
         document.getElementById(`master-fields-${panelType}`)?.classList.toggle('hidden', panelType !== type);
     });
 
@@ -5683,7 +5758,8 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
     const titles = {
         jabatan: editId ? 'Edit Master Jabatan' : 'Tambah Jabatan Baru',
         perusahaan: editId ? 'Edit Master Perusahaan' : 'Tambah Perusahaan Baru',
-        unit: editId ? 'Edit Unit, Type, HM Charge & Rental Rate' : 'Tambah Unit & Tarif Baru',
+        unit: editId ? 'Edit Unit / Area Workshop' : 'Tambah Unit / Area Workshop',
+        'hm-rental': 'Atur HM Charge & Rental Rate',
         'kode-roster': editId ? 'Edit Kode Roster' : 'Tambah / Upload Kode Roster',
         'kode-spi': editId ? 'Edit Kode SPI Harian' : 'Tambah / Upload Kode SPI Harian',
         'tgl-merah': editId ? 'Edit Tanggal Merah' : 'Tambah Tanggal Merah'
@@ -5703,23 +5779,33 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
             document.getElementById('master-perusahaan-nama').value = item.keterangan || '';
         }
     } else if (type === 'unit') {
-        const hmRateInp = document.getElementById('master-unit-hm-rate');
-        const rentalRateInp = document.getElementById('master-unit-rental-rate');
-        if (hmRateInp) hmRateInp.setAttribute('step', 'any');
-        if (rentalRateInp) rentalRateInp.setAttribute('step', 'any');
         if (editId) {
             const item = komisioningState.find(u => Number(u.id) === Number(editId));
             if (item) {
                 document.getElementById('master-unit-no').value = item.no_unit;
                 document.getElementById('master-unit-type').value = item.model_tipe || '';
                 document.getElementById('master-unit-kategori').value = getUnitCategoryGroup(item.no_unit, item.model_tipe, item.kategori_unit);
-                if (hmRateInp) hmRateInp.value = String(item.hm_rate ?? 8);
-                if (rentalRateInp) rentalRateInp.value = String(item.rental_rate ?? 0);
             }
         } else {
-            if (hmRateInp) hmRateInp.value = '8';
-            if (rentalRateInp) rentalRateInp.value = '0';
+            document.getElementById('master-unit-kategori').value = 'lifting';
         }
+        onMasterUnitKategoriChange();
+    } else if (type === 'hm-rental') {
+        const hmRateInp = document.getElementById('master-hm-rental-hm-rate');
+        const rentalRateInp = document.getElementById('master-hm-rental-rental-rate');
+        const infoBox = document.getElementById('master-hm-rental-unit-info');
+        const item = editId ? komisioningState.find(u => Number(u.id) === Number(editId)) : null;
+        if (!item) {
+            showToast('Data unit tidak ditemukan di Master Unit.', 'error');
+            return;
+        }
+        const cat = getUnitCategoryGroup(item.no_unit, item.model_tipe, item.kategori_unit);
+        const catLabelMap = { lifting: 'Lifting', lt_wt: 'LT & WT', driver_elf: 'Driver Elf' };
+        if (infoBox) {
+            infoBox.innerHTML = `<div class="font-mono font-bold text-gray-900">${escapeHtml(item.no_unit)}</div><div class="text-[11px] text-gray-600 mt-0.5">${escapeHtml(item.model_tipe || '-')} · <span class="font-semibold text-teal-700">${escapeHtml(catLabelMap[cat] || cat)}</span></div>`;
+        }
+        if (hmRateInp) hmRateInp.value = String(item.hm_rate ?? 8);
+        if (rentalRateInp) rentalRateInp.value = String(item.rental_rate ?? 0);
     } else if (type === 'kode-roster') {
         populateMasterKodeUnitDatalist();
         const unitTargetInput = document.getElementById('master-kode-roster-unit-target');
@@ -5873,15 +5959,20 @@ function handleMasterItemSubmit(event) {
         }
     } else if (type === 'unit') {
         const noUnit = document.getElementById('master-unit-no').value.trim().toUpperCase();
-        const modelTipe = document.getElementById('master-unit-type').value.trim();
         const kategoriUnit = document.getElementById('master-unit-kategori').value || 'lifting';
-        const hmRate = Math.max(0, parseFloat(document.getElementById('master-unit-hm-rate').value) || 0);
-        const rawRentalVal = String(document.getElementById('master-unit-rental-rate').value || '').replace(',', '.');
-        const rentalRate = Math.max(0, parseFloat(rawRentalVal) || 0);
-        if (!noUnit || !modelTipe) { showToast('Nama/No Unit dan Type Unit wajib diisi.', 'error'); return; }
+        const isArea = kategoriUnit === 'area_workshop';
+        const rawModelTipe = document.getElementById('master-unit-type').value.trim();
+        const modelTipe = isArea ? (rawModelTipe || 'Area / Workshop') : rawModelTipe;
+        if (!noUnit || (!isArea && !modelTipe)) {
+            showToast(isArea ? 'Nama Area / Workshop wajib diisi.' : 'Nama/No Unit dan Type Unit wajib diisi.', 'error');
+            return;
+        }
 
-        const dup = komisioningState.some(u => normalizeUnitKey(u.no_unit) === normalizeUnitKey(noUnit) && Number(u.id) !== editId);
-        if (dup) { showToast(`Unit "${noUnit}" sudah ada di Master Unit.`, 'error'); return; }
+        const dup = komisioningState.some(u =>
+            (normalizeUnitKey(u.no_unit) === normalizeUnitKey(noUnit) || String(u.no_unit || '').trim().toUpperCase() === noUnit)
+            && Number(u.id) !== editId
+        );
+        if (dup) { showToast(`Unit/Area "${noUnit}" sudah ada di Master Unit & Area.`, 'error'); return; }
 
         let oldUnitToDelete = '';
         let savedUnit = null;
@@ -5889,56 +5980,81 @@ function handleMasterItemSubmit(event) {
             const item = komisioningState.find(u => Number(u.id) === editId);
             if (!item) return;
             const oldKey = normalizeUnitKey(item.no_unit);
-            if (item.no_unit && normalizeUnitKey(item.no_unit) !== normalizeUnitKey(noUnit)) {
-                oldUnitToDelete = String(item.no_unit).trim().toUpperCase();
+            const oldUpper = String(item.no_unit || '').trim().toUpperCase();
+            if (oldUpper && oldUpper !== noUnit) {
+                oldUnitToDelete = oldUpper;
             }
             item.no_unit = noUnit;
             item.model_tipe = modelTipe;
             item.kategori_unit = kategoriUnit;
-            item.hm_rate = hmRate;
-            item.rental_rate = rentalRate;
             savedUnit = item;
             Object.values(hmUaRecordsState).forEach(rec => {
                 if (normalizeUnitKey(rec.unit) === oldKey) rec.unit = noUnit;
             });
-            // Sinkronkan tarif/HM Charge yang masih kosong (0) pada Rental BIB untuk unit ini
-            if (Array.isArray(rentalBibState)) {
+            if (Array.isArray(rentalBibState) && oldUpper !== noUnit) {
                 rentalBibState.forEach(r => {
                     const rKey = normalizeUnitKey(typeof extractCleanUnitCodeForRental === 'function' ? extractCleanUnitCodeForRental(r.no_unit) : r.no_unit);
-                    if (rKey === oldKey || rKey === normalizeUnitKey(noUnit)) {
-                        let changed = false;
-                        if (rKey === oldKey && normalizeUnitKey(noUnit) !== oldKey) { r.no_unit = noUnit; changed = true; }
-                        if ((Number(r.hm_charge) || 0) <= 0 && hmRate > 0) { r.hm_charge = Number(hmRate.toFixed(2)); changed = true; }
-                        if ((Number(r.rental_rate) || 0) <= 0 && rentalRate > 0) { r.rental_rate = rentalRate; changed = true; }
-                        if (changed) {
-                            r.total = Math.round((Number(r.hm_charge) || 0) * (Number(r.rental_rate) || 0));
-                            if (typeof pushRentalBibRowToSupabase === 'function') pushRentalBibRowToSupabase(r, { skipRerender: true });
-                        }
+                    if (rKey === oldKey) {
+                        r.no_unit = noUnit;
+                        if (typeof pushRentalBibRowToSupabase === 'function') pushRentalBibRowToSupabase(r, { skipRerender: true });
                     }
                 });
             }
-            showToast(`Unit ${noUnit} (HM Charge: ${hmRate} Jam, Rental: ${formatRupiah(rentalRate)}) diperbarui & tersinkron.`, 'success');
+            showToast(isArea ? `Area/Workshop "${noUnit}" diperbarui & tersedia di Roster.` : `Unit ${noUnit} diperbarui & tersinkron.`, 'success');
         } else {
             savedUnit = {
                 id: nextIdFor(komisioningState),
                 no_unit: noUnit,
                 model_tipe: modelTipe,
                 kategori_unit: kategoriUnit,
-                hm_rate: hmRate,
-                rental_rate: rentalRate,
+                hm_rate: isArea ? 0 : 8,
+                rental_rate: 0,
                 KOMISIONING_BIB: '',
                 KOMISIONING_TIA: '',
                 KOMISIONING_TMA: ''
             };
             komisioningState.push(savedUnit);
-            showToast(`Unit ${noUnit} ditambahkan & otomatis terhubung ke HM & UA, Komisioning, & Rental BIB.`, 'success');
+            showToast(
+                isArea
+                    ? `Area/Workshop "${noUnit}" ditambahkan & langsung dapat digunakan di kolom UNIT Roster.`
+                    : `Unit ${noUnit} ditambahkan & otomatis terhubung ke HM Charge & Rental Rate, Roster, Komisioning, & HM/UA.`,
+                'success'
+            );
         }
+        if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
         if (oldUnitToDelete && typeof deleteKomisioningRowsFromSupabase === 'function') {
             deleteKomisioningRowsFromSupabase([oldUnitToDelete]);
         }
         if (savedUnit && typeof pushKomisioningRowsToSupabase === 'function') {
             pushKomisioningRowsToSupabase([savedUnit]);
         }
+    } else if (type === 'hm-rental') {
+        const item = komisioningState.find(u => Number(u.id) === editId);
+        if (!item) { showToast('Data unit tidak ditemukan di Master Unit.', 'error'); return; }
+        const hmRate = Math.max(0, parseFloat(document.getElementById('master-hm-rental-hm-rate').value) || 0);
+        const rawRentalVal = String(document.getElementById('master-hm-rental-rental-rate').value || '').replace(',', '.');
+        const rentalRate = Math.max(0, parseFloat(rawRentalVal) || 0);
+        item.hm_rate = hmRate;
+        item.rental_rate = rentalRate;
+        const unitKey = normalizeUnitKey(item.no_unit);
+        if (Array.isArray(rentalBibState)) {
+            rentalBibState.forEach(r => {
+                const rKey = normalizeUnitKey(typeof extractCleanUnitCodeForRental === 'function' ? extractCleanUnitCodeForRental(r.no_unit) : r.no_unit);
+                if (rKey === unitKey) {
+                    let changed = false;
+                    if ((Number(r.hm_charge) || 0) <= 0 && hmRate > 0) { r.hm_charge = Number(hmRate.toFixed(2)); changed = true; }
+                    if ((Number(r.rental_rate) || 0) <= 0 && rentalRate > 0) { r.rental_rate = rentalRate; changed = true; }
+                    if (changed) {
+                        r.total = Math.round((Number(r.hm_charge) || 0) * (Number(r.rental_rate) || 0));
+                        if (typeof pushRentalBibRowToSupabase === 'function') pushRentalBibRowToSupabase(r, { skipRerender: true });
+                    }
+                }
+            });
+        }
+        if (typeof pushKomisioningRowsToSupabase === 'function') {
+            pushKomisioningRowsToSupabase([item]);
+        }
+        showToast(`Tarif ${item.no_unit} (HM Charge: ${hmRate} Jam, Rental: ${formatRupiah(rentalRate)}) diperbarui & tersinkron.`, 'success');
     } else if (type === 'kode-roster') {
         const kode = document.getElementById('master-kode-roster-code').value.trim().toUpperCase();
         const artiSistem = document.getElementById('master-kode-roster-action').value || 'SHIFT_1';
