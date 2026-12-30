@@ -6436,9 +6436,88 @@ window.getKnownRosterBayCodes = getKnownRosterBayCodes;
 window.validateMasterUnitCode = validateMasterUnitCode;
 window.isMasterUnitPrefixValid = isMasterUnitPrefixValid;
 
+let _rosterViewportHeightRaf = 0;
+
+function syncRosterViewportHeight() {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const sec = document.getElementById('section-roster');
+    const viewAll = document.getElementById('roster-view-all');
+    const card = document.getElementById('roster-table-card');
+    const drawer = document.getElementById('roster-info-drawer-wrap');
+    if (!card || !sec || !viewAll) return;
+
+    const isVisible = !sec.classList.contains('hidden') && !viewAll.classList.contains('hidden');
+    if (!isVisible) return;
+
+    if (window.innerWidth < 1024) {
+        card.style.height = '';
+        card.style.maxHeight = '';
+        if (drawer) {
+            drawer.style.height = '';
+            drawer.style.maxHeight = '';
+        }
+        return;
+    }
+
+    const rect = card.getBoundingClientRect();
+    const topY = Math.max(72, Math.round(rect.top + (window.scrollY || window.pageYOffset || 0)));
+    const vh = window.visualViewport?.height || window.innerHeight || 768;
+    const availH = Math.max(280, Math.floor(vh - topY - 10));
+    card.style.height = `${availH}px`;
+    card.style.maxHeight = `${availH}px`;
+
+    if (drawer) {
+        if (window.innerWidth >= 1280) {
+            drawer.style.height = `${availH}px`;
+            drawer.style.maxHeight = `${availH}px`;
+        } else {
+            drawer.style.height = '';
+            drawer.style.maxHeight = '';
+        }
+    }
+}
+
+function scheduleSyncRosterViewportHeight() {
+    if (_rosterViewportHeightRaf) cancelAnimationFrame(_rosterViewportHeightRaf);
+    _rosterViewportHeightRaf = requestAnimationFrame(() => {
+        _rosterViewportHeightRaf = 0;
+        syncRosterViewportHeight();
+    });
+}
+
+function initRosterViewportHeightSync() {
+    if (typeof window === 'undefined' || window._rosterViewportHeightSyncBound) return;
+    window._rosterViewportHeightSyncBound = true;
+
+    window.addEventListener('resize', scheduleSyncRosterViewportHeight, { passive: true });
+    window.addEventListener('orientationchange', scheduleSyncRosterViewportHeight, { passive: true });
+
+    if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(scheduleSyncRosterViewportHeight);
+        const barCard = document.getElementById('roster-all-barmenu-card');
+        const headerEl = document.querySelector('header');
+        if (barCard) ro.observe(barCard);
+        if (headerEl) ro.observe(headerEl);
+    }
+
+    if (typeof MutationObserver === 'function') {
+        const mo = new MutationObserver(scheduleSyncRosterViewportHeight);
+        const sec = document.getElementById('section-roster');
+        const viewAll = document.getElementById('roster-view-all');
+        if (sec) mo.observe(sec, { attributes: true, attributeFilter: ['class'] });
+        if (viewAll) mo.observe(viewAll, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    scheduleSyncRosterViewportHeight();
+    setTimeout(scheduleSyncRosterViewportHeight, 120);
+}
+
+window.syncRosterViewportHeight = syncRosterViewportHeight;
+
 function initRosterSubViews() {
     populateRosterPersonalSelect(false);
     renderRosterPersonalCalendar();
     renderRosterDailyView();
     initRosterTableZoomControls();
+    initRosterViewportHeightSync();
 }

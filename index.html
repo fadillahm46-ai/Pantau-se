@@ -636,7 +636,7 @@
     </style>
 
     <!-- Stylesheet Tema Glassmorphism PANTAU SE -->
-    <link rel="stylesheet" href="css/glass-theme.css?v=439">
+    <link rel="stylesheet" href="css/glass-theme.css?v=440">
 </head>
 
 <body
@@ -3534,7 +3534,7 @@
                         <div class="flex-1 flex flex-col xl:flex-row gap-3 min-h-0">
                             <!-- Panel Kiri: Tabel Roster Bulanan -->
                             <div id="roster-table-card"
-                                class="flex-1 min-w-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden lg:h-[calc(100vh-90px)] lg:min-h-[440px]">
+                                class="flex-1 min-w-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden lg:h-[calc(100dvh-152px)] lg:min-h-[300px]">
                                 <div
                                     class="shrink-0 px-4 py-2.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2.5">
                                     <div class="flex flex-wrap items-center gap-2">
@@ -3694,7 +3694,7 @@
                                 <datalist id="roster-lokasi-datalist"></datalist>
 
                                 <div id="roster-table-scroll-wrap"
-                                    class="flex-1 min-h-0 overflow-auto max-h-[70vh] lg:max-h-none">
+                                    class="flex-1 min-h-0 overflow-x-scroll overflow-y-auto max-h-[calc(100dvh-220px)] lg:max-h-none">
                                     <table id="table-roster" class="w-full text-left border-separate border-spacing-0">
                                         <thead id="roster-table-head">
                                             <!-- Dirender dinamis 2 baris: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF, Tgl 1..28/29/30/31 + Hari -->
@@ -3711,7 +3711,7 @@
 
                             <!-- Panel Kanan: Layar Informasi Settingan Lapangan (Freeze di Kanan + Slide Tutup/Buka) -->
                             <div id="roster-info-drawer-wrap"
-                                class="relative xl:sticky xl:top-[36px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[75vh] xl:h-[calc(100vh-90px)] xl:min-h-[440px] xl:max-h-[calc(100vh-44px)]">
+                                class="relative xl:sticky xl:top-[36px] xl:self-start shrink-0 flex flex-col xl:flex-row items-stretch max-h-[75vh] xl:h-[calc(100dvh-152px)] xl:min-h-[300px] xl:max-h-[calc(100dvh-96px)]">
                                 <!-- Handle Geser / Klik di Sisi Kiri Panel (atau Dock Kanan saat Tertutup) -->
                                 <button type="button" id="roster-info-slide-handle"
                                     onmousedown="handleRosterInfoSlideStart(event)"
@@ -6546,7 +6546,6 @@
                             class="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
                             <span class="text-[10.5px] font-bold text-gray-700 flex items-center gap-1.5">
                                 <i class="fa-solid fa-eye text-teal-600"></i>
-                                <span>Review Data Roster Sebelum Disimpan</span>
                         class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                         <option value="overwrite">Timpa Data Lama (Update personil sama + Tambah baru)</option>
                         <option value="append">Tambah Data Baru Saja (Personil lama dipertahankan)</option>
@@ -7515,19 +7514,19 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js?v=439"></script>
-    <script src="js/app-manpower-performa.js?v=439"></script>
-    <script src="js/app-atr-punishment.js?v=439"></script>
-    <script src="js/app-roster-info-master.js?v=439"></script>
-    <script src="js/app-info-master.js?v=439"></script>
-    <script src="js/app-roster-views.js?v=439"></script>
-    <script src="js/app-operasional-se.js?v=439"></script>
-    <script src="js/app-kpi-dashboards.js?v=439"></script>
-    <script src="js/app-table-bulk-select.js?v=439"></script>
-    <script src="js/app-recycle-bin.js?v=439"></script>
-    <script src="js/app-cloud-sync.js?v=439"></script>
-    <script src="js/app-access-nav.js?v=439"></script>
-    <script src="js/app-auth.js?v=439"></script>
+    <script src="js/app-core.js?v=440"></script>
+    <script src="js/app-manpower-performa.js?v=440"></script>
+    <script src="js/app-atr-punishment.js?v=440"></script>
+    <script src="js/app-roster-info-master.js?v=440"></script>
+    <script src="js/app-info-master.js?v=440"></script>
+    <script src="js/app-roster-views.js?v=440"></script>
+    <script src="js/app-operasional-se.js?v=440"></script>
+    <script src="js/app-kpi-dashboards.js?v=440"></script>
+    <script src="js/app-table-bulk-select.js?v=440"></script>
+    <script src="js/app-recycle-bin.js?v=440"></script>
+    <script src="js/app-cloud-sync.js?v=440"></script>
+    <script src="js/app-access-nav.js?v=440"></script>
+    <script src="js/app-auth.js?v=440"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
