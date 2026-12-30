@@ -6091,13 +6091,6 @@ function handleMasterItemSubmit(event) {
                     touchedMpJab.push(m);
                 }
             });
-            const touchedRosterJab = [];
-            rosterState.forEach(r => {
-                if (r.jabatan === oldName) {
-                    r.jabatan = nama;
-                    touchedRosterJab.push(r);
-                }
-            });
             informasiState.forEach(info => {
                 if (Array.isArray(info.audiens)) {
                     info.audiens = info.audiens.map(a => a === oldName ? nama : a);
@@ -6106,10 +6099,7 @@ function handleMasterItemSubmit(event) {
             if (touchedMpJab.length && typeof pushManpowerRowsToSupabase === 'function') {
                 pushManpowerRowsToSupabase(touchedMpJab);
             }
-            if (touchedRosterJab.length && typeof pushRosterRowsToSupabase === 'function') {
-                pushRosterRowsToSupabase(touchedRosterJab);
-            }
-            showToast(`Jabatan diperbarui ke "${nama}" & tersinkron.`, 'success');
+            showToast(`Jabatan diperbarui ke "${nama}" (Data Manpower tersinkron; riwayat Roster tetap terisolasi per bulan).`, 'success');
         } else {
             savedJabatan = { id: nextIdFor(masterJabatanState), nama };
             masterJabatanState.push(savedJabatan);
@@ -6233,28 +6223,7 @@ function handleMasterItemSubmit(event) {
                 'success'
             );
         }
-        if (lokasiVal && lokasiVal !== '-' && typeof rosterState !== 'undefined' && Array.isArray(rosterState) && typeof setRosterRowMetaForMonth === 'function') {
-            const activeYm = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '';
-            const normNo = normalizeUnitKey(noUnit);
-            const touchedRoster = [];
-            rosterState.forEach(r => {
-                if (!r) return;
-                const rUnit = typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, activeYm) : String(r.unit || '');
-                const rUnitNorm = normalizeUnitKey(rUnit);
-                if (!rUnitNorm || rUnitNorm !== normNo) return;
-                const rawCurLok = activeYm && r.unitByMonth?.[activeYm]?._lokasi !== undefined
-                    ? String(r.unitByMonth[activeYm]._lokasi || '').trim()
-                    : String(r.lokasi || '').trim();
-                const cleanCurLok = normalizeUnitLokasiText(rawCurLok);
-                if (!cleanCurLok || cleanCurLok === '-' || (oldLokasi && cleanCurLok === oldLokasi && cleanCurLok !== lokasiVal)) {
-                    setRosterRowMetaForMonth(r, activeYm, { lokasi: lokasiVal });
-                    touchedRoster.push(r);
-                }
-            });
-            if (touchedRoster.length && typeof pushRosterRowsToSupabase === 'function') {
-                pushRosterRowsToSupabase(touchedRoster);
-            }
-        }
+        // Jangan menimpa lokasi Roster secara massal agar data bulan sebelumnya maupun berjalan tetap terisolasi.
         if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
         window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         if (oldUnitToDelete && typeof deleteKomisioningRowsFromSupabase === 'function') {

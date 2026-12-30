@@ -509,14 +509,45 @@ window.syncRosterDatalistsCached = function (ymKey, subMenuKey) {
 
     const lokasiDatalist = document.getElementById('roster-lokasi-datalist');
     if (lokasiDatalist) {
-        const lokSig = `${revNow}|${rArr.length}`;
+        const kArr = typeof komisioningState !== 'undefined' && Array.isArray(komisioningState) ? komisioningState : [];
+        const lokSig = `${revNow}|${rArr.length}|${kArr.length}`;
         if (lokasiDatalist.dataset.dlSig !== lokSig) {
-            const uniqLokasi = Array.from(new Set(
-                rArr.map(r => String(r?.lokasi || '').trim()).filter(v => v && v !== '-')
-            )).sort((a, b) => a.localeCompare(b, 'id'));
+            const lokSet = new Set();
+            kArr.forEach(u => {
+                const lv = String(u?.lokasi || u?.media_links?._unit_meta?.lokasi || '').trim();
+                if (lv && lv !== '-') lokSet.add(lv);
+            });
+            rArr.forEach(r => {
+                const lv = String(r?.lokasi || '').trim();
+                if (lv && lv !== '-') lokSet.add(lv);
+            });
+            const uniqLokasi = Array.from(lokSet).sort((a, b) => a.localeCompare(b, 'id'));
             lokasiDatalist.innerHTML = uniqLokasi.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
             lokasiDatalist.dataset.dlSig = lokSig;
         }
+    }
+    const jabDatalist = document.getElementById('roster-jabatan-datalist');
+    if (jabDatalist) {
+        const jArr = typeof masterJabatanState !== 'undefined' && Array.isArray(masterJabatanState) ? masterJabatanState : [];
+        const jabSig = `${revNow}|${jArr.length}`;
+        if (jabDatalist.dataset.dlSig !== jabSig) {
+            const uniqJab = Array.from(new Set(
+                jArr.map(j => String(j?.nama || j || '').trim()).filter(v => v && v !== '-')
+            )).sort((a, b) => a.localeCompare(b, 'id'));
+            jabDatalist.innerHTML = uniqJab.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+            jabDatalist.dataset.dlSig = jabSig;
+        }
+    }
+    const offDatalist = document.getElementById('roster-off-datalist');
+    if (offDatalist && !offDatalist.dataset.dlSig) {
+        const offOpts = [
+            'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu',
+            'Senin 1', 'Senin 2', 'Selasa 1', 'Selasa 2', 'Rabu 1', 'Rabu 2',
+            'Kamis 1', 'Kamis 2', 'Jumat 1', 'Jumat 2', 'Sabtu 1', 'Sabtu 2',
+            'Minggu 1', 'Minggu 2', '-'
+        ];
+        offDatalist.innerHTML = offOpts.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+        offDatalist.dataset.dlSig = 'static';
     }
 };
 
@@ -560,13 +591,19 @@ function ensureMpRowLookupCache() {
     return _mpRowLookupCache;
 }
 
-function findManpowerForRosterRow(row) {
+function findManpowerForRosterRow(row, ymKey = '') {
     if (!row || !Array.isArray(manpowerState)) return null;
     const cache = ensureMpRowLookupCache();
-    const nrpKey = String(row.nrp || '').trim().toLowerCase();
+    const effYm = ymKey || (typeof window !== 'undefined' ? (window._rosterActiveRenderYmKey || '') : '');
+    const effNrp = (typeof getRosterRowNrpForMonth === 'function')
+        ? getRosterRowNrpForMonth(row, effYm)
+        : String(row.nrp || '').trim();
+    const effNama = (typeof getRosterRowNamaForMonth === 'function')
+        ? getRosterRowNamaForMonth(row, effYm)
+        : (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '').trim());
+    const nrpKey = String(effNrp || '').trim().toLowerCase();
     const hasRowNrp = Boolean(nrpKey && nrpKey !== '-');
-    const rawName = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '');
-    const nameKey = rawName.trim().toLowerCase();
+    const nameKey = String(effNama || '').trim().toLowerCase();
 
     if (hasRowNrp) {
         const byNrp = cache.byNrp.get(nrpKey);
@@ -6243,6 +6280,40 @@ function compareRosterYmKeys(a, b) {
     return ma - mb;
 }
 
+function getRosterRowNrpForMonth(row, ymKey) {
+    if (!row) return '-';
+    if (ymKey) {
+        const mv = row.unitByMonth?.[ymKey]?._nrp;
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+            return String(mv).trim();
+        }
+    }
+    return String(row.nrp || '-').trim() || '-';
+}
+
+function getRosterRowNamaForMonth(row, ymKey) {
+    if (!row) return '-';
+    const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (v) => String(v || '').trim();
+    if (ymKey) {
+        const mv = row.unitByMonth?.[ymKey]?._nama;
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+            return stripFn(mv) || '-';
+        }
+    }
+    return stripFn(row.nama) || '-';
+}
+
+function getRosterRowJabatanForMonth(row, ymKey) {
+    if (!row) return '-';
+    if (ymKey) {
+        const mv = row.unitByMonth?.[ymKey]?._jabatan;
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+            return String(mv).trim();
+        }
+    }
+    return String(row.jabatan || '-').trim() || '-';
+}
+
 function getRosterRowUnitForMonth(row, ymKey) {
     if (!row) return '-';
     if (ymKey) {
@@ -6258,18 +6329,12 @@ function getRosterRowLokasiForMonth(row, ymKey) {
     if (!row) return '-';
     if (ymKey) {
         const mv = row.unitByMonth?.[ymKey]?._lokasi;
-        if (mv !== undefined && mv !== null && String(mv).trim() !== '' && String(mv).trim() !== '-') {
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
             return String(mv).trim();
         }
     }
     const rootLok = String(row.lokasi || '').trim();
-    if (rootLok && rootLok !== '-') return rootLok;
-    if (typeof getMasterUnitLokasiForCode === 'function') {
-        const rowUnit = getRosterRowUnitForMonth(row, ymKey);
-        const masterLok = getMasterUnitLokasiForCode(rowUnit);
-        if (masterLok) return masterLok;
-    }
-    return '-';
+    return rootLok || '-';
 }
 
 function applyRosterUnitAndAutoLokasi(row, ymKey, newUnit) {
@@ -6312,6 +6377,7 @@ function getRosterRowOffDayForMonth(row, ymKey) {
 function snapshotOtherMonthsMeta(row, excludeYmKey) {
     if (!row || !row.scheduleByMonth || typeof row.scheduleByMonth !== 'object') return false;
     let changed = false;
+    const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (v) => String(v || '').trim();
     const keys = Object.keys(row.scheduleByMonth);
     for (let i = 0; i < keys.length; i++) {
         const ok = keys[i];
@@ -6319,6 +6385,18 @@ function snapshotOtherMonthsMeta(row, excludeYmKey) {
         if (!row.unitByMonth || typeof row.unitByMonth !== 'object') row.unitByMonth = {};
         if (!row.unitByMonth[ok] || typeof row.unitByMonth[ok] !== 'object') row.unitByMonth[ok] = {};
         const bucket = row.unitByMonth[ok];
+        if (bucket._nrp === undefined && row.nrp !== undefined) {
+            bucket._nrp = String(row.nrp || '-').trim() || '-';
+            changed = true;
+        }
+        if (bucket._nama === undefined && row.nama !== undefined) {
+            bucket._nama = stripFn(row.nama) || '-';
+            changed = true;
+        }
+        if (bucket._jabatan === undefined && row.jabatan !== undefined) {
+            bucket._jabatan = String(row.jabatan || '-').trim() || '-';
+            changed = true;
+        }
         if (bucket._unit === undefined && row.unit !== undefined) {
             bucket._unit = String(row.unit || '-').trim() || '-';
             changed = true;
@@ -6338,16 +6416,32 @@ function snapshotOtherMonthsMeta(row, excludeYmKey) {
 function setRosterRowMetaForMonth(row, ymKey, meta = {}) {
     if (!row || !meta || typeof meta !== 'object') return false;
     let changed = false;
+    const hasNrp = Object.prototype.hasOwnProperty.call(meta, 'nrp');
+    const hasNama = Object.prototype.hasOwnProperty.call(meta, 'nama');
+    const hasJabatan = Object.prototype.hasOwnProperty.call(meta, 'jabatan');
     const hasUnit = Object.prototype.hasOwnProperty.call(meta, 'unit');
     const hasLokasi = Object.prototype.hasOwnProperty.call(meta, 'lokasi');
     const hasOffDay = Object.prototype.hasOwnProperty.call(meta, 'offDay');
-    if (!hasUnit && !hasLokasi && !hasOffDay) return false;
+    if (!hasNrp && !hasNama && !hasJabatan && !hasUnit && !hasLokasi && !hasOffDay) return false;
+    const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (v) => String(v || '').trim();
 
     if (ymKey) {
         if (snapshotOtherMonthsMeta(row, ymKey)) changed = true;
         if (!row.unitByMonth || typeof row.unitByMonth !== 'object') row.unitByMonth = {};
         if (!row.unitByMonth[ymKey] || typeof row.unitByMonth[ymKey] !== 'object') row.unitByMonth[ymKey] = {};
         const bucket = row.unitByMonth[ymKey];
+        if (hasNrp) {
+            const v = String(meta.nrp || '-').trim() || '-';
+            if (bucket._nrp !== v) { bucket._nrp = v; changed = true; }
+        }
+        if (hasNama) {
+            const v = stripFn(meta.nama) || '-';
+            if (bucket._nama !== v) { bucket._nama = v; changed = true; }
+        }
+        if (hasJabatan) {
+            const v = String(meta.jabatan || '-').trim() || '-';
+            if (bucket._jabatan !== v) { bucket._jabatan = v; changed = true; }
+        }
         if (hasUnit) {
             const v = String(meta.unit || '-').trim() || '-';
             if (bucket._unit !== v) { bucket._unit = v; changed = true; }
@@ -6363,16 +6457,30 @@ function setRosterRowMetaForMonth(row, ymKey, meta = {}) {
     }
 
     let isLatestMonth = true;
+    let hasOtherMonths = false;
     if (ymKey && row.scheduleByMonth && typeof row.scheduleByMonth === 'object') {
         const mKeys = Object.keys(row.scheduleByMonth).filter(Boolean);
         for (let i = 0; i < mKeys.length; i++) {
+            if (mKeys[i] !== ymKey) hasOtherMonths = true;
             if (compareRosterYmKeys(mKeys[i], ymKey) > 0) {
                 isLatestMonth = false;
-                break;
             }
         }
     }
     if (!ymKey || isLatestMonth) {
+        // Jangan ubah row.nrp (kunci UNIQUE DB Supabase) jika baris masih dipakai oleh bulan lain.
+        if (hasNrp && !hasOtherMonths) {
+            const v = String(meta.nrp || '-').trim() || '-';
+            if (row.nrp !== v) { row.nrp = v; changed = true; }
+        }
+        if (hasNama) {
+            const v = stripFn(meta.nama) || '-';
+            if (row.nama !== v) { row.nama = v; changed = true; }
+        }
+        if (hasJabatan) {
+            const v = String(meta.jabatan || '-').trim() || '-';
+            if (row.jabatan !== v) { row.jabatan = v; changed = true; }
+        }
         if (hasUnit) {
             const v = String(meta.unit || '-').trim() || '-';
             if (row.unit !== v) { row.unit = v; changed = true; }
@@ -6392,11 +6500,703 @@ function setRosterRowMetaForMonth(row, ymKey, meta = {}) {
 function applyUploadedRosterRowMetaForMonth(existing, item, ymKey) {
     if (!existing || !item) return false;
     const meta = {};
+    if (item.nrp && item.nrp !== '-') meta.nrp = item.nrp;
+    if (item.nama && item.nama !== '-') meta.nama = item.nama;
+    if (item.jabatan && item.jabatan !== '-') meta.jabatan = item.jabatan;
     if (item.unit && item.unit !== '-') meta.unit = item.unit;
     if (item.lokasi && item.lokasi !== '-') meta.lokasi = item.lokasi;
     if (item.offDay && item.offDay !== '-') meta.offDay = item.offDay;
     return setRosterRowMetaForMonth(existing, ymKey, meta);
 }
+
+/* ----- VALIDASI MERAH NON-REJECTING & FULL 1-CLICK SPREADSHEET EDITING ----- */
+const _rosterMasterLokSetCache = { ref: null, len: -1, rev: -1, set: new Set() };
+let _rosterSideUiRefreshTimer = 0;
+
+function normalizeRosterLokasiKey(val) {
+    return String(val || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+function getMasterUnitLokasiSetCached() {
+    const arr = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState : [];
+    const rev = (typeof window !== 'undefined' && window._pantauDataRev) ? window._pantauDataRev : 0;
+    if (_rosterMasterLokSetCache.ref === arr && _rosterMasterLokSetCache.len === arr.length && _rosterMasterLokSetCache.rev === rev) {
+        return _rosterMasterLokSetCache.set;
+    }
+    const set = new Set();
+    for (let i = 0; i < arr.length; i++) {
+        const u = arr[i];
+        const lv = u?.lokasi || u?.media_links?._unit_meta?.lokasi || '';
+        const norm = normalizeRosterLokasiKey(lv);
+        if (norm && norm !== '-') set.add(norm);
+    }
+    _rosterMasterLokSetCache.ref = arr;
+    _rosterMasterLokSetCache.len = arr.length;
+    _rosterMasterLokSetCache.rev = rev;
+    _rosterMasterLokSetCache.set = set;
+    return set;
+}
+
+function checkRosterNrpMasterStatus(rawNrp) {
+    const clean = String(rawNrp || '').trim();
+    if (!clean || clean === '-') return { registered: true, mp: null, reason: '' };
+    const cache = ensureMpRowLookupCache();
+    const mp = cache.byNrp.get(clean.toLowerCase()) || null;
+    return mp
+        ? { registered: true, mp, reason: '' }
+        : { registered: false, mp: null, reason: `NRP "${clean}" belum terdaftar di Data Manpower` };
+}
+
+function checkRosterUnitMasterStatus(rawUnit) {
+    const clean = String(rawUnit || '').trim().toUpperCase();
+    if (!clean || clean === '-') return { registered: true, canonical: '-', reason: '' };
+    if (typeof isRosterSpareUnit === 'function' && isRosterSpareUnit(clean)) {
+        return { registered: true, canonical: clean, reason: '' };
+    }
+    if (typeof validateMasterUnitCode === 'function') {
+        const chk = validateMasterUnitCode(clean);
+        if (chk.valid) return { registered: true, canonical: chk.canonical || clean, reason: '' };
+        return {
+            registered: false,
+            canonical: clean,
+            reason: chk.inactive
+                ? `Unit "${clean}" sedang nonaktif di Master Data Unit`
+                : `Unit "${clean}" belum terdaftar di Master Data Unit`
+        };
+    }
+    return { registered: true, canonical: clean, reason: '' };
+}
+
+function checkRosterLokasiMasterStatus(rawLokasi) {
+    const clean = String(rawLokasi || '').trim();
+    if (!clean || clean === '-') return { registered: true, reason: '' };
+    const lokSet = getMasterUnitLokasiSetCached();
+    if (!lokSet.size) return { registered: true, reason: '' };
+    const norm = normalizeRosterLokasiKey(clean);
+    return lokSet.has(norm)
+        ? { registered: true, reason: '' }
+        : { registered: false, reason: `Lokasi "${clean}" belum terdaftar di Master Data Unit` };
+}
+
+function syncRosterRowValidationClassesInDom(rowId, ymKey) {
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === Number(rowId)) : null;
+    if (!row) return;
+    const effYm = ymKey || (typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '');
+    const nrpTd = document.getElementById(`roster-nrp-cell-${rowId}`);
+    const nrpInp = document.getElementById(`roster-nrp-input-${rowId}`);
+    if (nrpTd) {
+        const st = checkRosterNrpMasterStatus(getRosterRowNrpForMonth(row, effYm));
+        nrpTd.classList.toggle('roster-cell-unregistered', !st.registered);
+        if (nrpInp) nrpInp.title = st.registered ? 'Klik untuk ubah NRP (otomatis isi Nama bila terdaftar di Data Manpower)' : `${st.reason} (tetap tersimpan)`;
+    }
+    const unitTd = document.getElementById(`roster-unit-cell-${rowId}`);
+    const unitInp = document.getElementById(`roster-unit-input-${rowId}`);
+    if (unitTd) {
+        const st = checkRosterUnitMasterStatus(getRosterRowUnitForMonth(row, effYm));
+        unitTd.classList.toggle('roster-cell-unregistered', !st.registered);
+        if (unitInp) unitInp.title = st.registered ? 'Klik untuk ubah Unit' : `${st.reason} (tetap tersimpan)`;
+    }
+    const lokTd = document.getElementById(`roster-lokasi-cell-${rowId}`);
+    const lokInp = document.getElementById(`roster-lokasi-input-${rowId}`);
+    if (lokTd) {
+        const st = checkRosterLokasiMasterStatus(getRosterRowLokasiForMonth(row, effYm));
+        lokTd.classList.toggle('roster-cell-unregistered', !st.registered);
+        if (lokInp) lokInp.title = st.registered ? 'Klik untuk ubah Lokasi' : `${st.reason} (tetap tersimpan)`;
+    }
+}
+
+function updateRosterRowIdentityBadgesInDom(rowId, mp, jabatanVal) {
+    const nrpTd = document.getElementById(`roster-nrp-cell-${rowId}`);
+    if (nrpTd) {
+        const wrap = nrpTd.firstElementChild;
+        if (wrap) {
+            let slot = wrap.querySelector('[data-domisili-slot="1"]');
+            const domVal = String(mp?.domisili || '').trim();
+            const hasDom = Boolean(domVal && domVal !== '-');
+            if (hasDom) {
+                if (!slot) {
+                    slot = document.createElement('span');
+                    slot.dataset.domisiliSlot = '1';
+                    slot.className = 'domisili-badge-gray inline-flex items-center px-1.5 py-0.5 rounded bg-gray-500 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none';
+                    wrap.appendChild(slot);
+                }
+                slot.textContent = domVal;
+                slot.title = `Domisili: ${domVal}`;
+                wrap.classList.add('pr-1.5');
+            } else {
+                if (slot) slot.remove();
+                wrap.classList.remove('pr-1.5');
+            }
+        }
+    }
+    const namaTd = document.getElementById(`roster-nama-cell-${rowId}`);
+    if (namaTd) {
+        const wrap = namaTd.firstElementChild;
+        if (wrap) {
+            let slot = wrap.querySelector('[data-tia-slot="1"]');
+            const tiaType = typeof getManpowerTiaBadgeType === 'function' ? getManpowerTiaBadgeType(mp, jabatanVal) : '';
+            if (tiaType) {
+                if (!slot) {
+                    slot = document.createElement('span');
+                    slot.dataset.tiaSlot = '1';
+                    slot.className = 'tia-badge-blue inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[8.5px] font-bold tracking-wide uppercase shrink-0 leading-none';
+                    wrap.appendChild(slot);
+                }
+                slot.textContent = tiaType;
+                wrap.classList.add('pr-1.5');
+            } else {
+                if (slot) slot.remove();
+                wrap.classList.remove('pr-1.5');
+            }
+        }
+    }
+}
+
+function scheduleRosterSideUiRefresh(opts = {}) {
+    if (_rosterSideUiRefreshTimer) clearTimeout(_rosterSideUiRefreshTimer);
+    _rosterSideUiRefreshTimer = setTimeout(() => {
+        _rosterSideUiRefreshTimer = 0;
+        if (opts.footer && typeof renderRosterShiftSummaryFooter === 'function') renderRosterShiftSummaryFooter();
+        if (opts.info && typeof renderRosterInfoPanel === 'function') renderRosterInfoPanel();
+        if (opts.calendar && typeof renderRosterPersonalCalendar === 'function') {
+            const pv = document.getElementById('roster-view-personal');
+            if (pv && !pv.classList.contains('hidden')) renderRosterPersonalCalendar();
+        }
+        if (opts.daily && typeof renderRosterDailyView === 'function') {
+            const dv = document.getElementById('roster-view-daily');
+            if (dv && !dv.classList.contains('hidden')) renderRosterDailyView();
+        }
+    }, 180);
+}
+
+const ROSTER_IDENTITY_COL_ORDER = ['nrp', 'nama', 'jabatan', 'unit', 'lokasi', 'off', '__first_day__'];
+
+function moveRosterIdentityCell(inputEl, colName, dir) {
+    if (!inputEl) return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    if (dir === 'up' || dir === 'down') {
+        const delta = dir === 'down' ? 1 : -1;
+        const list = Array.from(document.querySelectorAll(`#roster-table-body input[id^="roster-${colName}-input-"]`));
+        const idx = list.indexOf(inputEl);
+        const nextEl = (idx >= 0) ? list[idx + delta] : null;
+        if (nextEl && !nextEl.readOnly) {
+            nextEl.focus();
+            try { nextEl.select(); } catch (_) { }
+            return true;
+        }
+        return false;
+    }
+    const colIdx = ROSTER_IDENTITY_COL_ORDER.indexOf(colName);
+    if (colIdx < 0) return false;
+    const step = dir === 'prev' ? -1 : 1;
+    for (let i = colIdx + step; i >= 0 && i < ROSTER_IDENTITY_COL_ORDER.length; i += step) {
+        const targetCol = ROSTER_IDENTITY_COL_ORDER[i];
+        if (targetCol === '__first_day__') {
+            const dayEl = document.querySelector(`#roster-table-body input.roster-grid-input[data-row-id="${rowId}"][data-day]`);
+            if (dayEl && !dayEl.readOnly) {
+                if (typeof enterRosterCellTextEditMode === 'function') enterRosterCellTextEditMode(dayEl, true);
+                else { dayEl.focus(); try { dayEl.select(); } catch (_) { } }
+                return true;
+            }
+            return false;
+        }
+        const el = document.getElementById(`roster-${targetCol}-input-${rowId}`);
+        if (el && !el.readOnly) {
+            el.focus();
+            try { el.select(); } catch (_) { }
+            return true;
+        }
+    }
+    return false;
+}
+
+function handleRosterIdentityKeydownCommon(event, inputEl, colName, commitFn) {
+    event.stopPropagation();
+    const isCtrl = Boolean(event.ctrlKey || event.metaKey);
+    const low = String(event.key || '').toLowerCase();
+    const unchanged = String(inputEl.value || '').trim() === String(inputEl.dataset.prev || '').trim();
+    if (isCtrl && (low === 'y' || (low === 'z' && event.shiftKey)) && unchanged) {
+        event.preventDefault();
+        if (typeof redoRosterGridChange === 'function') redoRosterGridChange();
+        return true;
+    }
+    if (isCtrl && low === 'z' && unchanged) {
+        event.preventDefault();
+        if (typeof undoRosterGridChange === 'function') undoRosterGridChange();
+        return true;
+    }
+    if (event.key === 'Enter' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        commitFn(inputEl);
+        if (!moveRosterIdentityCell(inputEl, colName, 'down')) inputEl.blur();
+        return true;
+    }
+    if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        commitFn(inputEl);
+        moveRosterIdentityCell(inputEl, colName, 'up');
+        return true;
+    }
+    if (event.key === 'Tab') {
+        commitFn(inputEl);
+        if (moveRosterIdentityCell(inputEl, colName, event.shiftKey ? 'prev' : 'next')) {
+            event.preventDefault();
+        }
+        return true;
+    }
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        inputEl.value = inputEl.dataset.prev || '';
+        inputEl.blur();
+        return true;
+    }
+    return false;
+}
+
+function pushRosterRowMetaUndo(ymKey, row, before, after) {
+    if (typeof rosterUndoStack === 'undefined' || !Array.isArray(rosterUndoStack)) return;
+    rosterUndoStack.push({
+        kind: 'row_meta',
+        ymKey,
+        rowId: Number(row.id),
+        before,
+        after
+    });
+    const maxLen = typeof ROSTER_UNDO_MAX !== 'undefined' ? ROSTER_UNDO_MAX : 40;
+    if (rosterUndoStack.length > maxLen) rosterUndoStack.shift();
+    if (typeof rosterRedoStack !== 'undefined' && Array.isArray(rosterRedoStack)) rosterRedoStack.length = 0;
+    if (typeof updateRosterUndoButton === 'function') updateRosterUndoButton();
+}
+
+function applyRosterRowMetaChangesInPlace(rowId, ymKey, meta) {
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === Number(rowId)) : null;
+    if (!row) return false;
+    setRosterRowMetaForMonth(row, ymKey, meta);
+    const setInp = (col, val) => {
+        const el = document.getElementById(`roster-${col}-input-${rowId}`);
+        if (el) { el.value = val; el.dataset.prev = val; }
+    };
+    if (Object.prototype.hasOwnProperty.call(meta, 'nrp')) setInp('nrp', getRosterRowNrpForMonth(row, ymKey));
+    if (Object.prototype.hasOwnProperty.call(meta, 'nama')) setInp('nama', getRosterRowNamaForMonth(row, ymKey));
+    if (Object.prototype.hasOwnProperty.call(meta, 'jabatan')) setInp('jabatan', getRosterRowJabatanForMonth(row, ymKey));
+    if (Object.prototype.hasOwnProperty.call(meta, 'unit')) setInp('unit', getRosterRowUnitForMonth(row, ymKey));
+    if (Object.prototype.hasOwnProperty.call(meta, 'lokasi')) setInp('lokasi', getRosterRowLokasiForMonth(row, ymKey));
+    if (Object.prototype.hasOwnProperty.call(meta, 'offDay')) {
+        const ov = getRosterRowOffDayForMonth(row, ymKey);
+        const ovDisplay = (typeof formatRosterOffDayShort === 'function') ? formatRosterOffDayShort(ov) : (ov || '-');
+        const oEl = document.getElementById(`roster-off-input-${rowId}`);
+        const oTd = document.getElementById(`roster-off-cell-${rowId}`);
+        if (oEl) {
+            oEl.value = ovDisplay;
+            oEl.dataset.prev = ovDisplay;
+            oEl.title = `${ov !== '-' ? `Hari OFF: ${ov}` : 'Hari OFF belum diatur'} · Klik untuk ubah Hari OFF bulan aktif`;
+            oEl.classList.toggle('text-red-700', ovDisplay !== '-');
+            oEl.classList.toggle('text-gray-400', ovDisplay === '-');
+        }
+        if (oTd) oTd.classList.toggle('bg-red-50/70', ovDisplay !== '-');
+    }
+    const mp = findManpowerForRosterRow(row, ymKey);
+    updateRosterRowIdentityBadgesInDom(rowId, mp, getRosterRowJabatanForMonth(row, ymKey));
+    syncRosterRowValidationClassesInDom(rowId, ymKey);
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+    if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+    scheduleRosterSideUiRefresh({ footer: true, info: true, calendar: true, daily: true });
+    return true;
+}
+
+function handleRosterNrpDirectFocus(inputEl) {
+    if (!inputEl || inputEl.readOnly) return;
+    if (!inputEl.dataset.prev) inputEl.dataset.prev = String(inputEl.value || '').trim();
+    try { inputEl.select(); } catch (_) { }
+}
+
+function handleRosterNrpDirectInput(inputEl) {
+    if (!inputEl) return;
+    const td = inputEl.closest('td');
+    if (td) {
+        const st = checkRosterNrpMasterStatus(inputEl.value);
+        td.classList.toggle('roster-cell-unregistered', !st.registered);
+    }
+}
+
+function handleRosterNrpDirectKeydown(event, inputEl) {
+    handleRosterIdentityKeydownCommon(event, inputEl, 'nrp', commitRosterNrpDirectInput);
+}
+
+function commitRosterNrpDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly || inputEl.dataset.committing === '1') return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === rowId) : null;
+    if (!row) return false;
+    const { ymKey } = getRosterActiveMonthYear();
+    const prevNrp = getRosterRowNrpForMonth(row, ymKey);
+    if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevNrp;
+        return false;
+    }
+    const rawNrp = String(inputEl.value || '').trim();
+    const nextNrp = rawNrp || '-';
+    if (nextNrp === prevNrp) {
+        inputEl.value = prevNrp;
+        inputEl.dataset.prev = prevNrp;
+        syncRosterRowValidationClassesInDom(rowId, ymKey);
+        return true;
+    }
+    inputEl.dataset.committing = '1';
+    try {
+        const prevNama = getRosterRowNamaForMonth(row, ymKey);
+        const nrpStatus = checkRosterNrpMasterStatus(nextNrp);
+        const matchedMp = nrpStatus.mp;
+        const finalNrp = matchedMp ? String(matchedMp.nrp || nextNrp).trim() : nextNrp;
+        const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (v) => String(v || '').trim();
+        const nextNama = matchedMp ? (stripFn(matchedMp.nama) || prevNama) : prevNama;
+
+        const before = { nrp: prevNrp, nama: prevNama };
+        const after = { nrp: finalNrp, nama: nextNama };
+        setRosterRowMetaForMonth(row, ymKey, matchedMp ? { nrp: finalNrp, nama: nextNama } : { nrp: finalNrp });
+
+        inputEl.value = finalNrp;
+        inputEl.dataset.prev = finalNrp;
+        if (matchedMp) {
+            const namaEl = document.getElementById(`roster-nama-input-${rowId}`);
+            if (namaEl) {
+                namaEl.value = nextNama;
+                namaEl.dataset.prev = nextNama;
+            }
+        }
+        updateRosterRowIdentityBadgesInDom(rowId, matchedMp, getRosterRowJabatanForMonth(row, ymKey));
+        syncRosterRowValidationClassesInDom(rowId, ymKey);
+        pushRosterRowMetaUndo(ymKey, row, before, after);
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'nrp',
+                targetNrp: finalNrp,
+                targetNama: nextNama,
+                summary: `Ubah NRP (${ymKey}) · ${prevNrp} -> ${finalNrp}${matchedMp ? ` (Nama: ${nextNama})` : ' (belum di Data Manpower)'}`,
+                details: { kind: 'row_meta', ymKey, before, after }
+            });
+        }
+        scheduleRosterSideUiRefresh({ calendar: true, daily: true });
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) delete inputEl.dataset.committing;
+    }
+}
+
+function handleRosterNamaDirectFocus(inputEl) {
+    if (!inputEl || inputEl.readOnly) return;
+    if (!inputEl.dataset.prev) inputEl.dataset.prev = String(inputEl.value || '').trim();
+    try { inputEl.select(); } catch (_) { }
+}
+
+function handleRosterNamaDirectInput() { /* Nama bebas diedit langsung tanpa penolakan */ }
+
+function handleRosterNamaDirectKeydown(event, inputEl) {
+    handleRosterIdentityKeydownCommon(event, inputEl, 'nama', commitRosterNamaDirectInput);
+}
+
+function commitRosterNamaDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly || inputEl.dataset.committing === '1') return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === rowId) : null;
+    if (!row) return false;
+    const { ymKey } = getRosterActiveMonthYear();
+    const prevNama = getRosterRowNamaForMonth(row, ymKey);
+    if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevNama;
+        return false;
+    }
+    const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (v) => String(v || '').trim();
+    const nextNama = stripFn(inputEl.value) || '-';
+    inputEl.value = nextNama;
+    inputEl.dataset.prev = nextNama;
+    if (nextNama === prevNama) return true;
+
+    inputEl.dataset.committing = '1';
+    try {
+        setRosterRowMetaForMonth(row, ymKey, { nama: nextNama });
+        pushRosterRowMetaUndo(ymKey, row, { nama: prevNama }, { nama: nextNama });
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'nama',
+                targetNrp: getRosterRowNrpForMonth(row, ymKey),
+                targetNama: nextNama,
+                summary: `Ubah Nama (${ymKey}) · ${prevNama} -> ${nextNama}`,
+                details: { kind: 'row_meta', ymKey, before: { nama: prevNama }, after: { nama: nextNama } }
+            });
+        }
+        scheduleRosterSideUiRefresh({ calendar: true, daily: true });
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) delete inputEl.dataset.committing;
+    }
+}
+
+function handleRosterJabatanDirectFocus(inputEl) {
+    if (!inputEl || inputEl.readOnly) return;
+    if (!inputEl.dataset.prev) inputEl.dataset.prev = String(inputEl.value || '').trim();
+    try { inputEl.select(); } catch (_) { }
+}
+
+function handleRosterJabatanDirectKeydown(event, inputEl) {
+    handleRosterIdentityKeydownCommon(event, inputEl, 'jabatan', commitRosterJabatanDirectInput);
+}
+
+function commitRosterJabatanDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly || inputEl.dataset.committing === '1') return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === rowId) : null;
+    if (!row) return false;
+    const { ymKey } = getRosterActiveMonthYear();
+    const prevJab = getRosterRowJabatanForMonth(row, ymKey);
+    if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevJab;
+        return false;
+    }
+    const nextJab = String(inputEl.value || '').trim().toUpperCase() || '-';
+    inputEl.value = nextJab;
+    inputEl.dataset.prev = nextJab;
+    if (nextJab === prevJab) return true;
+
+    inputEl.dataset.committing = '1';
+    try {
+        setRosterRowMetaForMonth(row, ymKey, { jabatan: nextJab });
+        updateRosterRowIdentityBadgesInDom(rowId, findManpowerForRosterRow(row, ymKey), nextJab);
+        pushRosterRowMetaUndo(ymKey, row, { jabatan: prevJab }, { jabatan: nextJab });
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'jabatan',
+                targetNrp: getRosterRowNrpForMonth(row, ymKey),
+                targetNama: getRosterRowNamaForMonth(row, ymKey),
+                summary: `Ubah Jabatan (${ymKey}) · ${prevJab} -> ${nextJab}`,
+                details: { kind: 'row_meta', ymKey, before: { jabatan: prevJab }, after: { jabatan: nextJab } }
+            });
+        }
+        scheduleRosterSideUiRefresh({ footer: true, info: true, daily: true });
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) delete inputEl.dataset.committing;
+    }
+}
+
+function handleRosterUnitDirectInput(inputEl) {
+    if (!inputEl) return;
+    const td = inputEl.closest('td');
+    if (td) {
+        const st = checkRosterUnitMasterStatus(inputEl.value);
+        td.classList.toggle('roster-cell-unregistered', !st.registered);
+    }
+}
+
+function handleRosterUnitDirectKeydown(event, inputEl) {
+    handleRosterIdentityKeydownCommon(event, inputEl, 'unit', commitRosterUnitDirectInput);
+}
+
+function commitRosterUnitDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly || inputEl.dataset.committing === '1') return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === rowId) : null;
+    if (!row) return false;
+    const { ymKey } = getRosterActiveMonthYear();
+    const prevUnit = getRosterRowUnitForMonth(row, ymKey);
+    if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevUnit;
+        return false;
+    }
+    const status = checkRosterUnitMasterStatus(inputEl.value);
+    const nextUnit = status.canonical;
+    inputEl.value = nextUnit;
+    inputEl.dataset.prev = nextUnit;
+    if (String(prevUnit).toUpperCase() === String(nextUnit).toUpperCase()) {
+        syncRosterRowValidationClassesInDom(rowId, ymKey);
+        return true;
+    }
+    inputEl.dataset.committing = '1';
+    try {
+        const prevLok = getRosterRowLokasiForMonth(row, ymKey);
+        const before = { unit: prevUnit };
+        const after = { unit: nextUnit };
+        const metaUpdate = { unit: nextUnit };
+        if (status.registered && (!prevLok || prevLok === '-') && typeof getMasterUnitLokasiForCode === 'function') {
+            const masterLok = getMasterUnitLokasiForCode(nextUnit);
+            if (masterLok) {
+                metaUpdate.lokasi = masterLok;
+                before.lokasi = prevLok;
+                after.lokasi = masterLok;
+                const lokEl = document.getElementById(`roster-lokasi-input-${rowId}`);
+                if (lokEl) { lokEl.value = masterLok; lokEl.dataset.prev = masterLok; }
+            }
+        }
+        setRosterRowMetaForMonth(row, ymKey, metaUpdate);
+        syncRosterRowValidationClassesInDom(rowId, ymKey);
+        pushRosterRowMetaUndo(ymKey, row, before, after);
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'unit',
+                targetNrp: getRosterRowNrpForMonth(row, ymKey),
+                targetNama: getRosterRowNamaForMonth(row, ymKey),
+                summary: `Ubah Unit (${ymKey}) · ${prevUnit} -> ${nextUnit}${status.registered ? '' : ' (belum di Master Unit)'}`,
+                details: { kind: 'row_meta', ymKey, before, after }
+            });
+        }
+        scheduleRosterSideUiRefresh({ footer: true, info: true, calendar: true, daily: true });
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) delete inputEl.dataset.committing;
+    }
+}
+
+function handleRosterLokasiDirectInput(inputEl) {
+    if (!inputEl) return;
+    const td = inputEl.closest('td');
+    if (td) {
+        const st = checkRosterLokasiMasterStatus(inputEl.value);
+        td.classList.toggle('roster-cell-unregistered', !st.registered);
+    }
+}
+
+function handleRosterLokasiDirectKeydown(event, inputEl) {
+    handleRosterIdentityKeydownCommon(event, inputEl, 'lokasi', commitRosterLokasiDirectInput);
+}
+
+function commitRosterLokasiDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly || inputEl.dataset.committing === '1') return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === rowId) : null;
+    if (!row) return false;
+    const { ymKey } = getRosterActiveMonthYear();
+    const prevLok = getRosterRowLokasiForMonth(row, ymKey);
+    if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevLok;
+        return false;
+    }
+    const nextLok = String(inputEl.value || '').trim() || '-';
+    inputEl.value = nextLok;
+    inputEl.dataset.prev = nextLok;
+    if (nextLok === prevLok) {
+        syncRosterRowValidationClassesInDom(rowId, ymKey);
+        return true;
+    }
+    inputEl.dataset.committing = '1';
+    try {
+        setRosterRowMetaForMonth(row, ymKey, { lokasi: nextLok });
+        syncRosterRowValidationClassesInDom(rowId, ymKey);
+        pushRosterRowMetaUndo(ymKey, row, { lokasi: prevLok }, { lokasi: nextLok });
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        if (typeof recordRosterChangeLog === 'function') {
+            const st = checkRosterLokasiMasterStatus(nextLok);
+            recordRosterChangeLog({
+                actionType: 'lokasi',
+                targetNrp: getRosterRowNrpForMonth(row, ymKey),
+                targetNama: getRosterRowNamaForMonth(row, ymKey),
+                summary: `Ubah Lokasi (${ymKey}) · ${prevLok} -> ${nextLok}${st.registered ? '' : ' (belum di Master Unit)'}`,
+                details: { kind: 'row_meta', ymKey, before: { lokasi: prevLok }, after: { lokasi: nextLok } }
+            });
+        }
+        scheduleRosterSideUiRefresh({ calendar: true, daily: true });
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) delete inputEl.dataset.committing;
+    }
+}
+
+function handleRosterOffDirectFocus(inputEl) {
+    if (!inputEl || inputEl.readOnly) return;
+    if (!inputEl.dataset.prev) inputEl.dataset.prev = String(inputEl.value || '').trim();
+    try { inputEl.select(); } catch (_) { }
+}
+
+function handleRosterOffDirectKeydown(event, inputEl) {
+    handleRosterIdentityKeydownCommon(event, inputEl, 'off', commitRosterOffDirectInput);
+}
+
+function commitRosterOffDirectInput(inputEl) {
+    if (!inputEl || inputEl.readOnly || inputEl.dataset.committing === '1') return false;
+    const rowId = Number(inputEl.dataset.rowId);
+    const row = Array.isArray(rosterState) ? rosterState.find(r => Number(r.id) === rowId) : null;
+    if (!row) return false;
+    const { ymKey } = getRosterActiveMonthYear();
+    const prevOff = getRosterRowOffDayForMonth(row, ymKey);
+    const prevDisplay = (typeof formatRosterOffDayShort === 'function') ? formatRosterOffDayShort(prevOff) : (prevOff || '-');
+    if (typeof hasRosterRowEditAccess === 'function' && !hasRosterRowEditAccess(row).allowed) {
+        inputEl.value = prevDisplay;
+        return false;
+    }
+    const rawInput = String(inputEl.value || '').trim() || '-';
+    if (rawInput === prevDisplay || rawInput === prevOff) {
+        inputEl.value = prevDisplay;
+        inputEl.dataset.prev = prevDisplay;
+        return true;
+    }
+    const nextOff = rawInput;
+    const nextDisplay = (typeof formatRosterOffDayShort === 'function') ? formatRosterOffDayShort(nextOff) : nextOff;
+    inputEl.value = nextDisplay;
+    inputEl.dataset.prev = nextDisplay;
+    inputEl.title = `${nextOff !== '-' ? `Hari OFF: ${nextOff}` : 'Hari OFF belum diatur'} · Klik untuk ubah Hari OFF bulan aktif`;
+    const td = inputEl.closest('td');
+    inputEl.classList.toggle('text-red-700', nextDisplay !== '-');
+    inputEl.classList.toggle('text-gray-400', nextDisplay === '-');
+    if (td) td.classList.toggle('bg-red-50/70', nextDisplay !== '-');
+
+    inputEl.dataset.committing = '1';
+    try {
+        setRosterRowMetaForMonth(row, ymKey, { offDay: nextOff });
+        pushRosterRowMetaUndo(ymKey, row, { offDay: prevOff }, { offDay: nextOff });
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
+        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
+        if (typeof recordRosterChangeLog === 'function') {
+            recordRosterChangeLog({
+                actionType: 'off',
+                targetNrp: getRosterRowNrpForMonth(row, ymKey),
+                targetNama: getRosterRowNamaForMonth(row, ymKey),
+                summary: `Ubah OFF (${ymKey}) · ${prevOff} -> ${nextOff}`,
+                details: { kind: 'row_meta', ymKey, before: { offDay: prevOff }, after: { offDay: nextOff } }
+            });
+        }
+        scheduleRosterSideUiRefresh({ daily: true });
+        return true;
+    } finally {
+        if (inputEl && document.body.contains(inputEl)) delete inputEl.dataset.committing;
+    }
+}
+
+window.getRosterRowNrpForMonth = getRosterRowNrpForMonth;
+window.getRosterRowNamaForMonth = getRosterRowNamaForMonth;
+window.getRosterRowJabatanForMonth = getRosterRowJabatanForMonth;
+window.checkRosterNrpMasterStatus = checkRosterNrpMasterStatus;
+window.checkRosterUnitMasterStatus = checkRosterUnitMasterStatus;
+window.checkRosterLokasiMasterStatus = checkRosterLokasiMasterStatus;
+window.syncRosterRowValidationClassesInDom = syncRosterRowValidationClassesInDom;
+window.applyRosterRowMetaChangesInPlace = applyRosterRowMetaChangesInPlace;
+window.handleRosterNrpDirectFocus = handleRosterNrpDirectFocus;
+window.handleRosterNrpDirectInput = handleRosterNrpDirectInput;
+window.handleRosterNrpDirectKeydown = handleRosterNrpDirectKeydown;
+window.commitRosterNrpDirectInput = commitRosterNrpDirectInput;
+window.handleRosterNamaDirectFocus = handleRosterNamaDirectFocus;
+window.handleRosterNamaDirectInput = handleRosterNamaDirectInput;
+window.handleRosterNamaDirectKeydown = handleRosterNamaDirectKeydown;
+window.commitRosterNamaDirectInput = commitRosterNamaDirectInput;
+window.handleRosterJabatanDirectFocus = handleRosterJabatanDirectFocus;
+window.handleRosterJabatanDirectKeydown = handleRosterJabatanDirectKeydown;
+window.commitRosterJabatanDirectInput = commitRosterJabatanDirectInput;
+window.handleRosterUnitDirectInput = handleRosterUnitDirectInput;
+window.handleRosterUnitDirectKeydown = handleRosterUnitDirectKeydown;
+window.commitRosterUnitDirectInput = commitRosterUnitDirectInput;
+window.handleRosterLokasiDirectInput = handleRosterLokasiDirectInput;
+window.handleRosterLokasiDirectKeydown = handleRosterLokasiDirectKeydown;
+window.commitRosterLokasiDirectInput = commitRosterLokasiDirectInput;
+window.handleRosterOffDirectFocus = handleRosterOffDirectFocus;
+window.handleRosterOffDirectKeydown = handleRosterOffDirectKeydown;
+window.commitRosterOffDirectInput = commitRosterOffDirectInput;
 
 function readAllRosterMonthOrdersLocal() {
     try {

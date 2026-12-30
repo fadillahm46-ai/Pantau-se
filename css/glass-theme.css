@@ -8071,6 +8071,16 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfo
     font-size: var(--rz-font-base) !important;
 }
 
+#table-roster[data-roster-zoomed="1"] #roster-table-body td.p-0[data-roster-col="jabatan"],
+#table-roster[data-roster-zoomed="1"] #roster-table-body td.p-0[id^="roster-off-cell-"] {
+    padding: 0 !important;
+}
+
+#table-roster[data-roster-zoomed="1"] #roster-table-body input.roster-grid-input[id^="roster-off-input-"] {
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+}
+
 #table-roster[data-roster-zoomed="1"] #roster-table-body tr,
 #table-roster[data-roster-zoomed="1"] #roster-table-body td {
     height: var(--rz-row-h) !important;
@@ -8171,6 +8181,37 @@ html[data-pantau-theme="obsidian-glass"] #table-roster tbody td.roster-cell-unre
     box-shadow: inset 0 0 0 1.5px #EF4444 !important;
 }
 html[data-pantau-theme="obsidian-glass"] #table-roster tbody td.roster-cell-unregistered input.roster-grid-input {
+    color: #FCA5A5 !important;
+}
+
+/* Highlight merah non-rejecting untuk NRP / UNIT / LOKASI belum terdaftar di Master Data (menang atas background frozen) */
+#table-roster tbody#roster-table-body tr > td.roster-cell-unregistered,
+#table-roster[data-rf-nrp="1"] tbody#roster-table-body tr:nth-child(odd) > td.roster-cell-unregistered,
+#table-roster[data-rf-nrp="1"] tbody#roster-table-body tr:nth-child(even) > td.roster-cell-unregistered,
+#table-roster[data-rf-unit="1"] tbody#roster-table-body tr:nth-child(odd) > td.roster-cell-unregistered,
+#table-roster[data-rf-unit="1"] tbody#roster-table-body tr:nth-child(even) > td.roster-cell-unregistered,
+#table-roster[data-rf-lokasi="1"] tbody#roster-table-body tr:nth-child(odd) > td.roster-cell-unregistered,
+#table-roster[data-rf-lokasi="1"] tbody#roster-table-body tr:nth-child(even) > td.roster-cell-unregistered {
+    background-color: #FEE2E2 !important;
+    color: #B91C1C !important;
+    box-shadow: inset 0 0 0 1.5px #EF4444 !important;
+}
+#table-roster tbody#roster-table-body tr > td.roster-cell-unregistered input.roster-grid-input {
+    color: #B91C1C !important;
+    font-weight: 600 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster tbody#roster-table-body tr > td.roster-cell-unregistered,
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-nrp="1"] tbody#roster-table-body tr:nth-child(odd) > td.roster-cell-unregistered,
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-nrp="1"] tbody#roster-table-body tr:nth-child(even) > td.roster-cell-unregistered,
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-unit="1"] tbody#roster-table-body tr:nth-child(odd) > td.roster-cell-unregistered,
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-unit="1"] tbody#roster-table-body tr:nth-child(even) > td.roster-cell-unregistered,
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-lokasi="1"] tbody#roster-table-body tr:nth-child(odd) > td.roster-cell-unregistered,
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-lokasi="1"] tbody#roster-table-body tr:nth-child(even) > td.roster-cell-unregistered {
+    background-color: #5A1E24 !important;
+    color: #FCA5A5 !important;
+    box-shadow: inset 0 0 0 1.5px #EF4444 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster tbody#roster-table-body tr > td.roster-cell-unregistered input.roster-grid-input {
     color: #FCA5A5 !important;
 }
 
