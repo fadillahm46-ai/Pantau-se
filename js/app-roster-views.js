@@ -1116,9 +1116,15 @@ function resolvePersonalCalendarDisplayUnit(row, ymKey, dayNum, unitAssign) {
     const resolvedUnitRaw = unitAssign.isSpare ? monthBaseUnit : unitAssign.unit;
 
     if (!isOw) {
-        const isStandby = unitAssign.isSpare || !resolvedUnitRaw || resolvedUnitRaw === '-' || /^SPARE$/i.test(resolvedUnitRaw);
+        const isDayOnlyNightStandby = !unitAssign.isSpare
+            && resolvedUnitRaw
+            && typeof isDayOnlyLiftingUnit === 'function'
+            && isDayOnlyLiftingUnit(resolvedUnitRaw)
+            && typeof resolveRosterCodeRule === 'function'
+            && resolveRosterCodeRule(unitAssign.code || '')?.artiSistem === 'SHIFT_2';
+        const isStandby = unitAssign.isSpare || isDayOnlyNightStandby || !resolvedUnitRaw || resolvedUnitRaw === '-' || /^SPARE$/i.test(resolvedUnitRaw);
         const display = isStandby ? 'STANDBY' : resolvedUnitRaw;
-        return { label: display, fullDesc: display, isAreaCode: false };
+        return { label: display, fullDesc: isDayOnlyNightStandby ? `STANDBY (Shift 2 · ${resolvedUnitRaw} hanya Shift 1)` : display, isAreaCode: false };
     }
 
     const isWashman = String(row?.jabatan || '').toLowerCase().includes('wash');
@@ -5782,12 +5788,45 @@ function getRosterRowLokasiForMonth(row, ymKey) {
     if (!row) return '-';
     if (ymKey) {
         const mv = row.unitByMonth?.[ymKey]?._lokasi;
-        if (mv !== undefined && mv !== null && String(mv).trim() !== '') {
+        if (mv !== undefined && mv !== null && String(mv).trim() !== '' && String(mv).trim() !== '-') {
             return String(mv).trim();
         }
     }
-    return String(row.lokasi || '-').trim() || '-';
+    const rootLok = String(row.lokasi || '').trim();
+    if (rootLok && rootLok !== '-') return rootLok;
+    if (typeof getMasterUnitLokasiForCode === 'function') {
+        const rowUnit = getRosterRowUnitForMonth(row, ymKey);
+        const masterLok = getMasterUnitLokasiForCode(rowUnit);
+        if (masterLok) return masterLok;
+    }
+    return '-';
 }
+
+function applyRosterUnitAndAutoLokasi(row, ymKey, newUnit) {
+    if (!row) return '';
+    const unitClean = String(newUnit || '-').trim() || '-';
+    const masterLok = typeof getMasterUnitLokasiForCode === 'function' ? getMasterUnitLokasiForCode(unitClean) : '';
+    setRosterRowMetaForMonth(row, ymKey, masterLok ? { unit: unitClean, lokasi: masterLok } : { unit: unitClean });
+    if (masterLok && typeof document !== 'undefined') {
+        const lokInput = document.getElementById(`roster-lokasi-input-${row.id}`);
+        if (lokInput) {
+            lokInput.value = masterLok;
+            lokInput.dataset.prev = masterLok;
+        }
+    }
+    return masterLok;
+}
+
+function onAddRosterUnitChange() {
+    const unitSel = document.getElementById('roster-add-unit');
+    const lokasiInp = document.getElementById('roster-add-lokasi');
+    if (!unitSel || !lokasiInp) return;
+    const masterLok = typeof getMasterUnitLokasiForCode === 'function' ? getMasterUnitLokasiForCode(unitSel.value) : '';
+    if (masterLok) lokasiInp.value = masterLok;
+}
+
+window.applyRosterUnitAndAutoLokasi = applyRosterUnitAndAutoLokasi;
+window.onAddRosterUnitChange = onAddRosterUnitChange;
 
 function getRosterRowOffDayForMonth(row, ymKey) {
     if (!row) return '-';

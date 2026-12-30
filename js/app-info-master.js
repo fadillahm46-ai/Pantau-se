@@ -5369,27 +5369,113 @@ function getActiveKomisioningUnits() {
 window.isKomisioningUnitActive = isKomisioningUnitActive;
 window.getActiveKomisioningUnits = getActiveKomisioningUnits;
 
+function normalizeUnitLokasiText(raw) {
+    return String(raw || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+function inferRosterLokasiForUnitCode(unitCode) {
+    const clean = String(unitCode || '').trim().toUpperCase();
+    if (!clean || clean === '-' || /^(SPARE|CADANGAN|STANDBY|STB|BACKUP)$/.test(clean)) return '';
+    if (typeof rosterState === 'undefined' || !Array.isArray(rosterState) || !rosterState.length) return '';
+    const normTarget = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(clean) : clean.replace(/[^A-Z0-9]/g, '');
+    const matchKeys = new Set([normTarget]);
+    if (normTarget === 'CT52508') matchKeys.add('CT25508');
+    if (normTarget === 'CT25508') matchKeys.add('CT52508');
+    if (normTarget === 'LT52506') matchKeys.add('LT2506');
+    if (normTarget === 'WT52654') matchKeys.add('WT2654');
+
+    const counts = new Map();
+    const recordPair = (uRaw, lRaw) => {
+        const uStr = String(uRaw || '').trim().toUpperCase();
+        const lStr = normalizeUnitLokasiText(lRaw);
+        if (!uStr || uStr === '-' || !lStr || lStr === '-') return;
+        const uk = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(uStr) : uStr.replace(/[^A-Z0-9]/g, '');
+        if (!matchKeys.has(uk)) return;
+        counts.set(lStr, (counts.get(lStr) || 0) + 1);
+    };
+
+    for (let i = 0; i < rosterState.length; i++) {
+        const r = rosterState[i];
+        if (!r) continue;
+        if (r.unitByMonth && typeof r.unitByMonth === 'object') {
+            Object.values(r.unitByMonth).forEach(mv => {
+                if (mv && typeof mv === 'object') recordPair(mv._unit, mv._lokasi);
+            });
+        }
+        recordPair(r.unit, r.lokasi);
+    }
+
+    let bestLok = '';
+    let bestCount = 0;
+    counts.forEach((cnt, lok) => {
+        if (cnt > bestCount) { bestCount = cnt; bestLok = lok; }
+    });
+    return bestLok;
+}
+
+function resolveMasterUnitLokasi(unitObj) {
+    if (!unitObj || typeof unitObj !== 'object') return '';
+    const stored = normalizeUnitLokasiText(unitObj.lokasi || unitObj.media_links?._unit_meta?.lokasi || '');
+    if (stored && stored !== '-') return stored;
+    return inferRosterLokasiForUnitCode(unitObj.no_unit);
+}
+
+function getMasterUnitLokasiForCode(unitCode) {
+    const clean = String(unitCode || '').trim().toUpperCase();
+    if (!clean || clean === '-' || /^(SPARE|CADANGAN|STANDBY|STB|BACKUP)$/.test(clean)) return '';
+    if (typeof komisioningState === 'undefined' || !Array.isArray(komisioningState)) return '';
+    const normTarget = typeof normalizeUnitKey === 'function' ? normalizeUnitKey(clean) : clean.replace(/[^A-Z0-9]/g, '');
+    const found = komisioningState.find(u => {
+        if (typeof isKomisioningUnitActive === 'function' && !isKomisioningUnitActive(u)) return false;
+        const uUpper = String(u?.no_unit || '').trim().toUpperCase();
+        return uUpper === clean || (normTarget && (typeof normalizeUnitKey === 'function' ? normalizeUnitKey(uUpper) : uUpper.replace(/[^A-Z0-9]/g, '')) === normTarget);
+    });
+    return found ? resolveMasterUnitLokasi(found) : '';
+}
+
+window.inferRosterLokasiForUnitCode = inferRosterLokasiForUnitCode;
+window.resolveMasterUnitLokasi = resolveMasterUnitLokasi;
+window.getMasterUnitLokasiForCode = getMasterUnitLokasiForCode;
+
 function renderMasterUnitTable() {
     const tbody = document.getElementById('master-unit-tbody');
     if (!tbody) return;
     const query = (document.getElementById('master-unit-search')?.value || '').trim().toLowerCase();
     const catFilter = document.getElementById('master-unit-cat-filter')?.value || 'all';
 
+    const lokDatalist = document.getElementById('roster-lokasi-datalist');
+    if (lokDatalist) {
+        const uniqLok = new Set();
+        komisioningState.forEach(u => {
+            const lk = resolveMasterUnitLokasi(u);
+            if (lk && lk !== '-') uniqLok.add(lk);
+        });
+        if (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) {
+            rosterState.forEach(r => {
+                const lk = normalizeUnitLokasiText(r?.lokasi);
+                if (lk && lk !== '-') uniqLok.add(lk);
+            });
+        }
+        lokDatalist.innerHTML = Array.from(uniqLok).sort((a, b) => a.localeCompare(b, 'id')).map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+    }
+
     const rows = komisioningState.filter(u => {
         const cat = getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit);
         if (catFilter !== 'all' && cat !== catFilter) return false;
         if (!query) return true;
-        return `${u.no_unit} ${u.model_tipe}`.toLowerCase().includes(query);
+        const lok = resolveMasterUnitLokasi(u);
+        return `${u.no_unit} ${u.model_tipe} ${lok}`.toLowerCase().includes(query);
     });
 
     if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-10 text-center text-xs text-gray-400">Tidak ada data unit atau area workshop yang cocok.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="py-10 text-center text-xs text-gray-400">Tidak ada data unit atau area workshop yang cocok.</td></tr>';
         return;
     }
 
     tbody.innerHTML = rows.map((u, idx) => {
         const cat = getUnitCategoryGroup(u.no_unit, u.model_tipe, u.kategori_unit);
         const isActive = isKomisioningUnitActive(u);
+        const lok = resolveMasterUnitLokasi(u);
         const catBadgeMap = {
             lt_wt: '<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">LT &amp; WT</span>',
             driver_elf: '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold">Driver Elf</span>',
@@ -5409,6 +5495,7 @@ function renderMasterUnitTable() {
                         <td class="py-2.5 px-4 font-mono font-bold ${isActive ? 'text-gray-800' : 'text-red-700'} whitespace-nowrap">${escapeHtml(u.no_unit)}${inactiveBadge}</td>
                         <td class="py-2.5 px-4 ${isActive ? 'text-gray-700' : 'text-red-800 font-medium'} whitespace-nowrap">${escapeHtml(u.model_tipe || '-')}</td>
                         <td class="py-2.5 px-4 whitespace-nowrap">${catBadge}</td>
+                        <td class="py-2.5 px-4 ${isActive ? (lok ? 'text-gray-700' : 'text-gray-400 italic') : 'text-red-800'} whitespace-nowrap">${escapeHtml(lok || '-')}</td>
                         <td class="py-2.5 px-4 text-center whitespace-nowrap">
                             <button type="button" onclick="openMasterItemRowKebabMenu(this, event, 'unit', ${Number(u.id)})" title="Menu Opsi" aria-label="Menu Opsi"
                                 class="w-7 h-7 rounded-full hover:bg-gray-100 ${isActive ? 'text-gray-400 hover:text-gray-700' : 'text-red-600 hover:bg-red-200/70'} inline-flex items-center justify-center transition-colors cursor-pointer">
@@ -5780,15 +5867,18 @@ function openMasterItemModal(type, editId = null, initialMode = 'manual') {
             document.getElementById('master-perusahaan-nama').value = item.keterangan || '';
         }
     } else if (type === 'unit') {
+        const lokasiInp = document.getElementById('master-unit-lokasi');
         if (editId) {
             const item = komisioningState.find(u => Number(u.id) === Number(editId));
             if (item) {
                 document.getElementById('master-unit-no').value = item.no_unit;
                 document.getElementById('master-unit-type').value = item.model_tipe || '';
                 document.getElementById('master-unit-kategori').value = getUnitCategoryGroup(item.no_unit, item.model_tipe, item.kategori_unit);
+                if (lokasiInp) lokasiInp.value = resolveMasterUnitLokasi(item);
             }
         } else {
             document.getElementById('master-unit-kategori').value = 'lifting';
+            if (lokasiInp) lokasiInp.value = '';
         }
         onMasterUnitKategoriChange();
     } else if (type === 'hm-rental') {
@@ -5964,6 +6054,7 @@ function handleMasterItemSubmit(event) {
         const isArea = kategoriUnit === 'area_workshop';
         const rawModelTipe = document.getElementById('master-unit-type').value.trim();
         const modelTipe = isArea ? (rawModelTipe || 'Area / Workshop') : rawModelTipe;
+        const lokasiVal = normalizeUnitLokasiText(document.getElementById('master-unit-lokasi')?.value || '');
         if (!noUnit || (!isArea && !modelTipe)) {
             showToast(isArea ? 'Nama Area / Workshop wajib diisi.' : 'Nama/No Unit dan Type Unit wajib diisi.', 'error');
             return;
@@ -5976,10 +6067,12 @@ function handleMasterItemSubmit(event) {
         if (dup) { showToast(`Unit/Area "${noUnit}" sudah ada di Master Unit & Area.`, 'error'); return; }
 
         let oldUnitToDelete = '';
+        let oldLokasi = '';
         let savedUnit = null;
         if (editId) {
             const item = komisioningState.find(u => Number(u.id) === editId);
             if (!item) return;
+            oldLokasi = resolveMasterUnitLokasi(item);
             const oldKey = normalizeUnitKey(item.no_unit);
             const oldUpper = String(item.no_unit || '').trim().toUpperCase();
             if (oldUpper && oldUpper !== noUnit) {
@@ -5988,6 +6081,10 @@ function handleMasterItemSubmit(event) {
             item.no_unit = noUnit;
             item.model_tipe = modelTipe;
             item.kategori_unit = kategoriUnit;
+            item.lokasi = lokasiVal;
+            if (!item.media_links || typeof item.media_links !== 'object') item.media_links = {};
+            if (lokasiVal && lokasiVal !== '-') item.media_links._unit_meta = { lokasi: lokasiVal };
+            else delete item.media_links._unit_meta;
             savedUnit = item;
             Object.values(hmUaRecordsState).forEach(rec => {
                 if (normalizeUnitKey(rec.unit) === oldKey) rec.unit = noUnit;
@@ -6008,11 +6105,13 @@ function handleMasterItemSubmit(event) {
                 no_unit: noUnit,
                 model_tipe: modelTipe,
                 kategori_unit: kategoriUnit,
+                lokasi: lokasiVal,
                 hm_rate: isArea ? 0 : 8,
                 rental_rate: 0,
                 KOMISIONING_BIB: '',
                 KOMISIONING_TIA: '',
-                KOMISIONING_TMA: ''
+                KOMISIONING_TMA: '',
+                media_links: (lokasiVal && lokasiVal !== '-') ? { _unit_meta: { lokasi: lokasiVal } } : {}
             };
             komisioningState.push(savedUnit);
             showToast(
@@ -6021,6 +6120,28 @@ function handleMasterItemSubmit(event) {
                     : `Unit ${noUnit} ditambahkan & otomatis terhubung ke HM Charge & Rental Rate, Roster, Komisioning, & HM/UA.`,
                 'success'
             );
+        }
+        if (lokasiVal && lokasiVal !== '-' && typeof rosterState !== 'undefined' && Array.isArray(rosterState) && typeof setRosterRowMetaForMonth === 'function') {
+            const activeYm = typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '';
+            const normNo = normalizeUnitKey(noUnit);
+            const touchedRoster = [];
+            rosterState.forEach(r => {
+                if (!r) return;
+                const rUnit = typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, activeYm) : String(r.unit || '');
+                const rUnitNorm = normalizeUnitKey(rUnit);
+                if (!rUnitNorm || rUnitNorm !== normNo) return;
+                const rawCurLok = activeYm && r.unitByMonth?.[activeYm]?._lokasi !== undefined
+                    ? String(r.unitByMonth[activeYm]._lokasi || '').trim()
+                    : String(r.lokasi || '').trim();
+                const cleanCurLok = normalizeUnitLokasiText(rawCurLok);
+                if (!cleanCurLok || cleanCurLok === '-' || (oldLokasi && cleanCurLok === oldLokasi && cleanCurLok !== lokasiVal)) {
+                    setRosterRowMetaForMonth(r, activeYm, { lokasi: lokasiVal });
+                    touchedRoster.push(r);
+                }
+            });
+            if (touchedRoster.length && typeof pushRosterRowsToSupabase === 'function') {
+                pushRosterRowsToSupabase(touchedRoster);
+            }
         }
         if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
         if (oldUnitToDelete && typeof deleteKomisioningRowsFromSupabase === 'function') {

@@ -113,6 +113,13 @@ function sanitizeMediaLinksMap(rawMap) {
             }
             return;
         }
+        if (docKey === '_unit_meta') {
+            const lok = String(entry.lokasi || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+            if (lok && lok !== '-') {
+                clean._unit_meta = { lokasi: lok };
+            }
+            return;
+        }
         const rawPhotos = Array.isArray(entry.photos) ? entry.photos : [];
         const maxPhotos = docKey === 'FOTO_UNIT' ? 6 : 3;
         const cleanPhotos = rawPhotos.map(sanitizeSingle).filter(Boolean).slice(0, maxPhotos);
@@ -580,6 +587,7 @@ function mapSupabaseToKomisioning(r) {
         KOMISIONING_TIA: r.komisioning_tia || '',
         KOMISIONING_TMA: r.komisioning_tma || '',
         is_active: !(cleanMedia && cleanMedia._unit_status && cleanMedia._unit_status.inactive === true),
+        lokasi: String(cleanMedia?._unit_meta?.lokasi || r.lokasi || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim(),
         media_links: cleanMedia
     };
 }
@@ -1801,6 +1809,12 @@ function mapKomisioningRowToSupabase(u, includeHmTambahan = _pantauKomisioningHm
         cleanMedia._unit_status = { inactive: true };
     } else {
         delete cleanMedia._unit_status;
+    }
+    const cleanLokasi = String(u.lokasi || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (cleanLokasi && cleanLokasi !== '-') {
+        cleanMedia._unit_meta = { lokasi: cleanLokasi };
+    } else {
+        delete cleanMedia._unit_meta;
     }
     const row = {
         no_unit: String(u.no_unit || '').trim().toUpperCase(),

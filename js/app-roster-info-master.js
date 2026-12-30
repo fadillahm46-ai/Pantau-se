@@ -4955,7 +4955,7 @@ const ROSTER_ALERT_UNIT_ALIASES = {
 };
 
 // Unit parkir pada Shift 2 (hanya beroperasi Shift 1, sehingga tidak ada keterangan Unit Kosong Shift 2)
-const ROSTER_ALERT_SHIFT1_ONLY_UNITS = new Set(['GR501', 'MC7001']);
+const ROSTER_ALERT_SHIFT1_ONLY_UNITS = new Set(['GR501', 'MC7001', 'LB5801', 'LB8501']);
 
 /**
  * Mendeteksi unit Lowboy (Helper Lowboy hanya ada di Shift 1 / siang, tidak ada manpower malam Shift 2)
@@ -5550,6 +5550,7 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
                 : { key: scopeKey, label: roleWord };
             const uKey = canonicalizeRosterUnitKey(cleanUnit, conflictGrp?.key || scopeKey);
             if (!uKey) return;
+            if (shiftName === 'Shift 2' && ROSTER_ALERT_SHIFT1_ONLY_UNITS.has(uKey)) return;
 
             const countsForUnitCoverage = isAll ? isOperatorOrDriverRole(r.jabatan) : true;
             if (countsForUnitCoverage) {
@@ -5998,7 +5999,7 @@ function commitRosterUnitEdit(rowId, unitVal) {
     const row = rosterState.find(r => Number(r.id) === Number(rowId));
     if (row && !hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
     if (row) {
-        setRosterRowMetaForMonth(row, getRosterActiveMonthYear().ymKey, { unit: unitVal || '-' });
+        applyRosterUnitAndAutoLokasi(row, getRosterActiveMonthYear().ymKey, unitVal || '-');
         if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
     }
     renderRosterTable();
@@ -8450,7 +8451,7 @@ function commitRosterUnitDirectInput(inputEl) {
     inputEl.value = check.canonical;
     inputEl.dataset.prev = check.canonical;
     if (normalizeUnitKey(oldUnit) !== normalizeUnitKey(check.canonical)) {
-        setRosterRowMetaForMonth(row, ymKey, { unit: check.canonical });
+        applyRosterUnitAndAutoLokasi(row, ymKey, check.canonical);
         rosterUndoStack.push({
             kind: 'field',
             field: 'unit',
@@ -9538,7 +9539,8 @@ function handleAddRosterRowSubmit(event) {
     event.preventDefault();
     const mpId = Number(document.getElementById('roster-add-mp')?.value);
     const unitVal = document.getElementById('roster-add-unit')?.value || '-';
-    const lokasiVal = String(document.getElementById('roster-add-lokasi')?.value || '').trim() || '-';
+    const rawLokasiVal = String(document.getElementById('roster-add-lokasi')?.value || '').trim();
+    const lokasiVal = rawLokasiVal || (typeof getMasterUnitLokasiForCode === 'function' ? getMasterUnitLokasiForCode(unitVal) : '') || '-';
     const offDayVal = document.getElementById('roster-add-off-day')?.value || 'Senin 1';
     const mp = manpowerState.find(m => Number(m.id) === mpId);
     if (!mp) return;
