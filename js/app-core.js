@@ -12,27 +12,59 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=440';
+    p2hScript.src = 'js/app-p2h.js?v=441';
+    p2hScript.async = false;
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
+    p2hScript.onload = () => {
+        if (typeof currentSection !== 'undefined' && currentSection === 'utilitas' && typeof currentSubSection !== 'undefined' && currentSubSection === 'p2h' && typeof renderUtilitasP2hTab === 'function') {
+            renderUtilitasP2hTab();
+        }
+    };
     document.head.appendChild(p2hScript);
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=440';
+    formSeScript.src = 'js/app-form-se.js?v=441';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
+    formSeScript.onload = () => {
+        if (typeof currentSection !== 'undefined' && currentSection === 'form-se' && typeof renderFormSeSection === 'function') {
+            renderFormSeSection();
+        }
+    };
     document.head.appendChild(formSeScript);
 }
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=440';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=441';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
     document.head.appendChild(formSeTypesScript);
+}
+
+// Self-healing guard: pastikan seluruh modal top-level selalu menjadi direct child <body>
+function ensureAllModalsMountedOnBody() {
+    if (typeof document === 'undefined' || !document.body) return 0;
+    let moved = 0;
+    document.querySelectorAll('div[id^="modal-"].fixed.inset-0').forEach((el) => {
+        if (el.parentElement && el.parentElement !== document.body) {
+            document.body.appendChild(el);
+            moved++;
+        }
+    });
+    return moved;
+}
+if (typeof window !== 'undefined') window.ensureAllModalsMountedOnBody = ensureAllModalsMountedOnBody;
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureAllModalsMountedOnBody);
+    } else {
+        setTimeout(ensureAllModalsMountedOnBody, 0);
+    }
 }
 
 /* =====================================================================
@@ -1462,8 +1494,11 @@ function initPantauSpaHistory() {
     if (_pantauHistoryInitialized || typeof window === 'undefined') return;
     _pantauHistoryInitialized = true;
 
-    const exitSentinel = { pantauNav: true, depth: 0, exitSentinel: true, section: 'informasi', subSection: '', chatId: null };
-    const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: 'informasi', subSection: '', chatId: null };
+    const isSrjHome = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
+    const homeSec = isSrjHome ? 'dashboard' : 'informasi';
+    const homeSub = isSrjHome ? 'dokumen-analisis' : '';
+    const exitSentinel = { pantauNav: true, depth: 0, exitSentinel: true, section: homeSec, subSection: homeSub, chatId: null };
+    const homeGuard = { pantauNav: true, depth: 1, isHomeRoot: true, section: homeSec, subSection: homeSub, chatId: null };
     try {
         window.history.replaceState(exitSentinel, '');
         if (isPantauMobileBackMode()) {
@@ -1477,13 +1512,19 @@ function initPantauSpaHistory() {
         _pantauHistoryPushSupported = false;
         _pantauHistoryDepth = 0;
     }
-    _pantauNavFallbackStack = [{ section: 'informasi', subSection: '', chatId: null }];
+    _pantauNavFallbackStack = [{ section: homeSec, subSection: homeSub, chatId: null }];
 
     window.addEventListener('popstate', (event) => {
-        // Tutup drawer/modal ringan yang mungkin sedang terbuka saat back gesture
+        // Tutup drawer/modal yang mungkin sedang terbuka saat back gesture
         if (typeof closeMobileSubmenuDrawer === 'function') closeMobileSubmenuDrawer();
         if (typeof closeMobileFilterDrawer === 'function') closeMobileFilterDrawer(true);
         if (typeof closePantauThemeModal === 'function') closePantauThemeModal();
+        if (typeof closePantauNotifDrawer === 'function') closePantauNotifDrawer();
+        document.querySelectorAll('div[id^="modal-"].fixed.inset-0:not(.hidden)').forEach((el) => {
+            if (el.id === 'pantau-auth-gate') return;
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        });
 
         const st = event.state;
 
@@ -1502,6 +1543,7 @@ function initPantauSpaHistory() {
             if (stDepth > 0 && _pantauHistoryPushSupported) {
                 // Pastikan posisi history langsung ke dasar (depth 0 / exitSentinel) agar gesekan ke-2 langsung keluar app
                 _pantauRewindingToHome = true;
+                setTimeout(() => { _pantauRewindingToHome = false; }, 450);
                 try { window.history.go(-stDepth); } catch (_) { _pantauRewindingToHome = false; }
                 _pantauHistoryDepth = 0;
             }
@@ -3488,6 +3530,7 @@ function renderHmAktualDisplayHtml(recordKey, unit, dateIso, shift, rowUid, hmAk
 }
 
 function startEditHmAktualCell(recordKey, unit, dateIso, shift, rowUid) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const cellEl = document.getElementById(`hm-act-cell-${rowUid}`);
     if (!cellEl) return;
 
@@ -3563,6 +3606,7 @@ function handleHmAktualKeydown(event, recordKey, unit, dateIso, shift, rowUid) {
 }
 
 function commitHmAktualEdit(recordKey, unit, dateIso, shift, rowUid) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const inputEl = document.getElementById(`hm-act-input-${rowUid}`);
     if (!inputEl || inputEl.dataset.cancelled === '1') return;
 
@@ -3710,6 +3754,7 @@ function cancelHmStatusEdit(recordKey, unit, dateIso, shift, rowUid) {
 }
 
 function commitHmStatusEdit(recordKey, unit, dateIso, shift, rowUid, nextNoteRaw) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const selEl = document.getElementById(`hm-stat-select-${rowUid}`);
     if (selEl) selEl.dataset.committed = '1';
 
@@ -5805,6 +5850,10 @@ function handleHmUaRawFileUpload(event) {
             event.target.value = '';
         }
     };
+    reader.onerror = () => {
+        showToast('Gagal membaca file HM & UA.', 'error');
+        event.target.value = '';
+    };
     reader.readAsArrayBuffer(file);
 }
 
@@ -6516,6 +6565,7 @@ function updateRentalRowDomIdReferences(trEl, oldIdStr, newIdStr) {
 }
 
 function startRentalInlineEdit(td) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!td || td.querySelector('input')) return;
     const field = td.dataset.rentalEdit;
     const rowId = td.dataset.rentalId || td.closest('tr')?.dataset.rentalRowId || '';
@@ -6575,6 +6625,7 @@ function handleRentalInlineKeydown(event, inputEl) {
 }
 
 function commitRentalInlineField(inputEl) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!inputEl) return;
     const trEl = inputEl.closest('tr');
     const rawId = String(inputEl.dataset.rentalId || trEl?.dataset.rentalRowId || '');
@@ -6645,6 +6696,7 @@ function commitRentalInlineField(inputEl) {
             }
         }
         pushRentalBibRowToSupabase(targetRec, { rowEl: trEl, skipRerender: true });
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
         return;
     } else if (field === 'hm_awal') {
         targetRec.hm_awal = cleanNum;
@@ -6692,6 +6744,7 @@ function commitRentalInlineField(inputEl) {
     }
 
     pushRentalBibRowToSupabase(targetRec, { rowEl: trEl, skipRerender: true });
+    if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
 }
 
 async function deleteRentalBibRowFromSupabase(id) {
@@ -6926,6 +6979,7 @@ function openRentalModal() {
 }
 
 function openRentalDetailModal(id) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const idStr = String(id ?? '');
     const allRecs = getMergedRentalBibRecords();
     const rec = allRecs.find(item => String(item.id) === idStr);
@@ -6980,6 +7034,7 @@ function closeRentalModal() {
 
 function handleRentalSubmit(event) {
     event.preventDefault();
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('rental-edit-id');
     const tanggal = getVal('rental-tanggal');
@@ -7035,6 +7090,7 @@ function handleRentalSubmit(event) {
             rentalBibState[idx] = { ...rentalBibState[idx], ...payload };
             pushRentalBibRowToSupabase(rentalBibState[idx]);
         }
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
         closeRentalModal();
         syncFilterAndRefresh();
         showToast(`Data rental ${noUnit} berhasil diperbarui.`, 'success');
@@ -7048,6 +7104,7 @@ function handleRentalSubmit(event) {
         }
         rentalBibState.push(newRec);
         pushRentalBibRowToSupabase(newRec);
+        if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
         closeRentalModal();
         syncFilterAndRefresh();
         showToast(isFromAutoLifting
@@ -7057,6 +7114,7 @@ function handleRentalSubmit(event) {
 }
 
 function deleteRentalFromModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const editId = String(document.getElementById('rental-edit-id')?.value || '');
     const rec = getMergedRentalBibRecords().find(item => String(item.id) === editId);
     if (!rec) return;
@@ -7083,6 +7141,7 @@ function deleteRentalFromModal() {
                 rentalBibState = rentalBibState.filter(item => Number(item.id) !== Number(editId));
                 deleteRentalBibRowFromSupabase(editId);
             }
+            if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
             closeRentalModal();
             renderRentalBibTable();
             showToast(`Data rental ${rec.no_unit} telah dihapus.`, 'info');
@@ -7164,6 +7223,7 @@ window.pushBigCraneRowToSupabase = pushBigCraneRowToSupabase;
 window.deleteBigCraneRowsFromSupabase = deleteBigCraneRowsFromSupabase;
 
 function cycleCraneRowStatus(scheduleId) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const sched = bigCraneTimeframeState.find(item => Number(item.id) === Number(scheduleId));
     if (!sched) return;
 
@@ -7191,6 +7251,7 @@ function toggleCraneSort(column) {
  * Baris Aktual berurutan: kosong -> A -> R -> C -> P -> kosong.
  */
 function cycleCraneCellCode(scheduleId, rowType, dayNum) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const sched = bigCraneTimeframeState.find(item => Number(item.id) === Number(scheduleId));
     if (!sched) return;
 
@@ -7385,6 +7446,7 @@ function openCraneScheduleModal() {
 }
 
 function openCraneScheduleDetailModal(id) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const sched = bigCraneTimeframeState.find(item => Number(item.id) === Number(id));
     if (!sched) return;
 
@@ -7423,6 +7485,7 @@ function closeCraneScheduleModal() {
 
 function handleCraneScheduleSubmit(event) {
     event.preventDefault();
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('crane-edit-id');
     const noUnit = getVal('crane-no-unit');
@@ -7500,6 +7563,7 @@ function handleCraneScheduleSubmit(event) {
 }
 
 function deleteCraneScheduleFromModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const editId = document.getElementById('crane-edit-id')?.value;
     const sched = bigCraneTimeframeState.find(item => Number(item.id) === Number(editId));
     if (!sched) return;
@@ -7683,6 +7747,7 @@ function openKomisioningModal(initialMode = 'manual') {
 }
 
 function openKomisioningDetailModal(id) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const unit = komisioningState.find(u => Number(u.id) === Number(id));
     if (!unit) return;
 
@@ -7727,6 +7792,7 @@ function closeKomisioningModal() {
 
 function handleKomisioningSubmit(event) {
     event.preventDefault();
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const getVal = (id) => (document.getElementById(id)?.value || '').trim();
     const editId = getVal('kom-edit-id');
     const noUnit = getVal('kom-no-unit').toUpperCase();
@@ -7786,6 +7852,7 @@ function handleKomisioningSubmit(event) {
 }
 
 function deleteKomisioningFromModal() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const editId = document.getElementById('kom-edit-id')?.value;
     const unit = komisioningState.find(u => Number(u.id) === Number(editId));
     if (!unit) return;
@@ -8017,7 +8084,15 @@ function handleKomisioningExcelFileChange(event) {
             if (previewEl) { previewEl.innerHTML = ''; previewEl.classList.add('hidden'); }
             if (importBtn) importBtn.disabled = true;
             showToast('File Excel Komisioning Unit gagal dibaca.', 'error');
+        } finally {
+            event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        pendingExcelKomisioning = [];
+        if (importBtn) importBtn.disabled = true;
+        showToast('File Excel Komisioning Unit gagal dibaca.', 'error');
+        event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }

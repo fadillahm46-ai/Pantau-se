@@ -249,6 +249,10 @@ function getBulkDeleteLabel(tbodyId) {
 }
 
 async function executeBulkDeleteForTable(tableEl, selectedKeys) {
+    if ((typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) || (typeof isSrjAdminRole === 'function' && isSrjAdminRole())) {
+        if (typeof showToast === 'function') showToast('Akses ditolak: akun Anda tidak memiliki izin hapus massal.', 'warning');
+        return;
+    }
     const tbodyId = getBulkTbodyId(tableEl);
     const activeRole = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '';
     const isAdminOnlyTable = tbodyId === 'manpower-table-body' || tbodyId === 'recycle-bin-tbody' || tbodyId.startsWith('master-');
@@ -1152,6 +1156,9 @@ function refreshBulkSelectForTable(tableEl) {
     decorateTableHeaderWithBulkSelect(tableEl);
     decorateTableBodyWithBulkSelect(tableEl);
     decorateTableFooterWithBulkSelect(tableEl);
+    if (tableEl.dataset.bulkSelectAttached !== '1' && typeof window._pantauAttachBulkSelectTable === 'function') {
+        window._pantauAttachBulkSelectTable(tableEl);
+    }
 }
 
 function initUniversalTableBulkSelect() {
@@ -1191,6 +1198,7 @@ function initUniversalTableBulkSelect() {
 
         refreshBulkSelectForTable(tableEl);
     };
+    window._pantauAttachBulkSelectTable = attachTable;
 
     document.querySelectorAll('table').forEach(attachTable);
 }

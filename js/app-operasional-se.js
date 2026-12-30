@@ -175,10 +175,9 @@ function formatOpsExcelTimeCell(raw) {
         return `${hh}:${mm}`;
     }
     if (typeof raw === 'number' && raw >= 1 && raw < 10) {
-        const totalMin = Math.round(raw * 24 * 60);
-        const hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
-        const mm = String(totalMin % 60).padStart(2, '0');
-        return `${hh}:${mm}`;
+        const hh = Math.floor(raw);
+        const mm = Math.round((raw - hh) * 60);
+        return `${String(hh + Math.floor(mm / 60)).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`;
     }
     return String(raw).trim();
 }
@@ -371,6 +370,7 @@ function renderOpsTableHeader(theadId, columns, sortFnName, sortAttr, sortState)
 }
 
 function renderOpsLtWtTable() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     opsLtWtState = dedupOpsLtWtRows(opsLtWtState);
     window.opsLtWtState = opsLtWtState;
@@ -691,7 +691,13 @@ function handleOpsLtWtFileUpload(event) {
         } catch (err) {
             console.error('Gagal membaca file Excel LT/WT:', err);
             showToast('Format file Excel LT/WT tidak dapat dibaca.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File Excel LT/WT gagal dibaca.', 'error');
+        if (event?.target) event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -729,79 +735,90 @@ function dedupOpsLtWtRows(rows) {
 }
 if (typeof window !== 'undefined') window.dedupOpsLtWtRows = dedupOpsLtWtRows;
 
+let _opsLtWtUploadInFlight = false;
 async function applyPendingOpsLtWtUpload() {
     if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
+    if (_opsLtWtUploadInFlight) return;
     initOperasionalSeState();
     if (!pendingOpsLtWtUpload.length) return;
     const saveMode = document.getElementById('ops-ltwt-upload-save-mode')?.value || 'overwrite';
 
     const task = async () => {
-        let added = 0;
-        let updated = 0;
-        let skipped = 0;
-        const affectedRows = [];
+        _opsLtWtUploadInFlight = true;
+        try {
+            let added = 0;
+            let updated = 0;
+            let skipped = 0;
+            const affectedRows = [];
+            const prevState = opsLtWtState.slice();
 
-        if (saveMode === 'replace_all') {
-            const rawMapped = pendingOpsLtWtUpload.map((r, i) => ({
-                ...r,
-                id: `ltwt-${Date.now()}-${i}`,
-                dedupKey: getOpsLtWtDedupKey(r)
-            }));
-            opsLtWtState = dedupOpsLtWtRows(rawMapped);
-            added = opsLtWtState.length;
-            affectedRows.push(...opsLtWtState);
-        } else {
-            const indexMap = new Map();
-            opsLtWtState.forEach((item, idx) => indexMap.set(getOpsLtWtDedupKey(item), idx));
+            if (saveMode === 'replace_all') {
+                const rawMapped = pendingOpsLtWtUpload.map((r, i) => ({
+                    ...r,
+                    id: `ltwt-${Date.now()}-${i}`,
+                    dedupKey: getOpsLtWtDedupKey(r)
+                }));
+                opsLtWtState = dedupOpsLtWtRows(rawMapped);
+                added = opsLtWtState.length;
+                affectedRows.push(...opsLtWtState);
+            } else {
+                const indexMap = new Map();
+                opsLtWtState.forEach((item, idx) => indexMap.set(getOpsLtWtDedupKey(item), idx));
 
-            pendingOpsLtWtUpload.forEach((item, i) => {
-                const key = getOpsLtWtDedupKey(item);
-                if (indexMap.has(key)) {
-                    if (saveMode === 'append') {
-                        skipped++;
+                pendingOpsLtWtUpload.forEach((item, i) => {
+                    const key = getOpsLtWtDedupKey(item);
+                    if (indexMap.has(key)) {
+                        if (saveMode === 'append') {
+                            skipped++;
+                        } else {
+                            const targetIdx = indexMap.get(key);
+                            const merged = { ...item, id: opsLtWtState[targetIdx].id, dedupKey: key };
+                            opsLtWtState[targetIdx] = merged;
+                            affectedRows.push(merged);
+                            updated++;
+                        }
                     } else {
-                        const targetIdx = indexMap.get(key);
-                        const merged = { ...item, id: opsLtWtState[targetIdx].id, dedupKey: key };
-                        opsLtWtState[targetIdx] = merged;
-                        affectedRows.push(merged);
-                        updated++;
+                        const created = { ...item, id: `ltwt-${Date.now()}-${i}`, dedupKey: key };
+                        opsLtWtState.push(created);
+                        indexMap.set(key, opsLtWtState.length - 1);
+                        affectedRows.push(created);
+                        added++;
                     }
-                } else {
-                    const created = { ...item, id: `ltwt-${Date.now()}-${i}`, dedupKey: key };
-                    opsLtWtState.push(created);
-                    indexMap.set(key, opsLtWtState.length - 1);
-                    affectedRows.push(created);
-                    added++;
-                }
-            });
-            opsLtWtState = dedupOpsLtWtRows(opsLtWtState);
-        }
-
-        const sheetCount = pendingOpsLtWtSheets.length || 1;
-        persistOpsLtWtState();
-
-        if (typeof pushOpsLtWtRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
-            const ok = await pushOpsLtWtRowsToSupabase(
-                saveMode === 'replace_all' ? opsLtWtState : affectedRows,
-                { replaceAll: saveMode === 'replace_all' }
-            );
-            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                alert('Peringatan: Data LT/WT gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                });
+                opsLtWtState = dedupOpsLtWtRows(opsLtWtState);
             }
-        }
 
-        resetOpsLtWtUploadState();
-        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data LT/WT tersimpan!');
-        closeOpsLtWtUploadModal();
-        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
-        renderOpsLtWtTable();
-        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
-        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
+            const sheetCount = pendingOpsLtWtSheets.length || 1;
+            const supaConfigured = typeof isSupabaseConfigured === 'function' && isSupabaseConfigured();
+            if (typeof pushOpsLtWtRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
+                const ok = await pushOpsLtWtRowsToSupabase(
+                    saveMode === 'replace_all' ? opsLtWtState : affectedRows,
+                    { replaceAll: saveMode === 'replace_all' }
+                );
+                if (ok === null && supaConfigured) {
+                    opsLtWtState = prevState;
+                    showToast('Data LT/WT gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.', 'error');
+                    return false;
+                }
+            }
 
-        if (saveMode === 'replace_all') {
-            showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
-        } else {
-            showToast(formatUploadResultToast(`LT/WT (${sheetCount} sheet digabung)`, { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            await persistOpsLtWtState();
+            resetOpsLtWtUploadState();
+            if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data LT/WT tersimpan!');
+            closeOpsLtWtUploadModal();
+            window._pantauDataRev = (window._pantauDataRev || 0) + 1;
+            renderOpsLtWtTable();
+            if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
+
+            if (saveMode === 'replace_all') {
+                showToast(`Data Lubetruck / Watertruck diganti (${added} baris dari ${sheetCount} sheet).`, 'success');
+            } else {
+                showToast(formatUploadResultToast(`LT/WT (${sheetCount} sheet digabung)`, { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            }
+            return true;
+        } finally {
+            _opsLtWtUploadInFlight = false;
         }
     };
 
@@ -827,6 +844,7 @@ async function applyPendingOpsLtWtUpload() {
 }
 
 function downloadSampleOpsLtWtExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -845,6 +863,7 @@ function downloadSampleOpsLtWtExcel() {
 }
 
 function exportOpsLtWtExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
@@ -878,6 +897,7 @@ function toggleOpsLiftingSort(key) {
 }
 
 function renderOpsLiftingTable() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     renderOpsTableHeader('ops-lifting-thead', OPS_LIFTING_COLUMNS, 'toggleOpsLiftingSort', 'data-ops-lifting-sort', opsLiftingSortState);
     const tbody = document.getElementById('ops-lifting-tbody');
@@ -1098,8 +1118,8 @@ function parseOpsLiftingWorkbook(workbook) {
                 kendalaLapangan: formatOpsTextCell(getRaw('kendalaLapangan'))
             });
         }
-        // Single-sheet: berhenti pada sheet pertama yang cocok
-        break;
+        // Single-sheet: berhenti pada sheet pertama yang menghasilkan baris valid
+        if (rowsOut.length > 0) break;
     }
 
     return { rowsOut, totalDataRows, skippedRows };
@@ -1146,7 +1166,13 @@ function handleOpsLiftingFileUpload(event) {
         } catch (err) {
             console.error('Gagal membaca file Excel Lifting:', err);
             showToast('Format file Excel Lifting tidak dapat dibaca.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File Excel Lifting gagal dibaca.', 'error');
+        if (event?.target) event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -1157,84 +1183,94 @@ function getOpsLiftingDedupKey(r) {
     return `row::${String(r.timestamp || '').trim().toLowerCase()}|${String(r.namaPemohon || '').trim().toLowerCase()}|${String(r.tglPelaksanaan || '').trim()}|${String(r.unit || '').trim().toLowerCase()}`;
 }
 
+let _opsLiftingUploadInFlight = false;
 async function applyPendingOpsLiftingUpload() {
     if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
+    if (_opsLiftingUploadInFlight) return;
     initOperasionalSeState();
     if (!pendingOpsLiftingUpload.length) return;
     const saveMode = document.getElementById('ops-lifting-upload-save-mode')?.value || 'overwrite';
 
     const task = async () => {
-        let added = 0;
-        let updated = 0;
-        let skipped = 0;
-        const affectedRows = [];
+        _opsLiftingUploadInFlight = true;
+        try {
+            let added = 0;
+            let updated = 0;
+            let skipped = 0;
+            const affectedRows = [];
+            const prevState = opsLiftingState.slice();
 
-        if (saveMode === 'replace_all') {
-            const liftDedupMap = new Map();
-            pendingOpsLiftingUpload.forEach((r, i) => {
-                const key = getOpsLiftingDedupKey(r);
-                liftDedupMap.set(key, {
-                    ...r,
-                    id: `lift-${Date.now()}-${i}`,
-                    dedupKey: key
+            if (saveMode === 'replace_all') {
+                const liftDedupMap = new Map();
+                pendingOpsLiftingUpload.forEach((r, i) => {
+                    const key = getOpsLiftingDedupKey(r);
+                    liftDedupMap.set(key, {
+                        ...r,
+                        id: `lift-${Date.now()}-${i}`,
+                        dedupKey: key
+                    });
                 });
-            });
-            opsLiftingState = Array.from(liftDedupMap.values());
-            added = opsLiftingState.length;
-            affectedRows.push(...opsLiftingState);
-        } else {
-            const indexMap = new Map();
-            opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
-            const batchDedupMap = new Map();
-            pendingOpsLiftingUpload.forEach(item => batchDedupMap.set(getOpsLiftingDedupKey(item), item));
+                opsLiftingState = Array.from(liftDedupMap.values());
+                added = opsLiftingState.length;
+                affectedRows.push(...opsLiftingState);
+            } else {
+                const indexMap = new Map();
+                opsLiftingState.forEach((item, idx) => indexMap.set(getOpsLiftingDedupKey(item), idx));
+                const batchDedupMap = new Map();
+                pendingOpsLiftingUpload.forEach(item => batchDedupMap.set(getOpsLiftingDedupKey(item), item));
 
-            let seq = 0;
-            batchDedupMap.forEach((item, key) => {
-                if (indexMap.has(key)) {
-                    if (saveMode === 'append') {
-                        skipped++;
+                let seq = 0;
+                batchDedupMap.forEach((item, key) => {
+                    if (indexMap.has(key)) {
+                        if (saveMode === 'append') {
+                            skipped++;
+                        } else {
+                            const targetIdx = indexMap.get(key);
+                            const merged = { ...item, id: opsLiftingState[targetIdx].id, dedupKey: key };
+                            opsLiftingState[targetIdx] = merged;
+                            affectedRows.push(merged);
+                            updated++;
+                        }
                     } else {
-                        const targetIdx = indexMap.get(key);
-                        const merged = { ...item, id: opsLiftingState[targetIdx].id, dedupKey: key };
-                        opsLiftingState[targetIdx] = merged;
-                        affectedRows.push(merged);
-                        updated++;
+                        const created = { ...item, id: `lift-${Date.now()}-${seq++}`, dedupKey: key };
+                        opsLiftingState.push(created);
+                        indexMap.set(key, opsLiftingState.length - 1);
+                        affectedRows.push(created);
+                        added++;
                     }
-                } else {
-                    const created = { ...item, id: `lift-${Date.now()}-${seq++}`, dedupKey: key };
-                    opsLiftingState.push(created);
-                    indexMap.set(key, opsLiftingState.length - 1);
-                    affectedRows.push(created);
-                    added++;
-                }
-            });
-        }
-
-        persistOpsLiftingState();
-
-        if (typeof pushOpsLiftingRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
-            const ok = await pushOpsLiftingRowsToSupabase(
-                saveMode === 'replace_all' ? opsLiftingState : affectedRows,
-                { replaceAll: saveMode === 'replace_all' }
-            );
-            if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                showToast('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
-                alert('Peringatan: Data Lifting gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                });
             }
-        }
 
-        resetOpsLiftingUploadState();
-        if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Lifting tersimpan!');
-        closeOpsLiftingUploadModal();
-        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
-        renderOpsLiftingTable();
-        if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
-        if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
+            const supaConfigured = typeof isSupabaseConfigured === 'function' && isSupabaseConfigured();
+            if (typeof pushOpsLiftingRowsToSupabase === 'function' && (saveMode === 'replace_all' || affectedRows.length > 0)) {
+                const ok = await pushOpsLiftingRowsToSupabase(
+                    saveMode === 'replace_all' ? opsLiftingState : affectedRows,
+                    { replaceAll: saveMode === 'replace_all' }
+                );
+                if (ok === null && supaConfigured) {
+                    opsLiftingState = prevState;
+                    showToast('Data Lifting gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.', 'error');
+                    return false;
+                }
+            }
 
-        if (saveMode === 'replace_all') {
-            showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
-        } else {
-            showToast(formatUploadResultToast('Data Lifting', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            await persistOpsLiftingState();
+            resetOpsLiftingUploadState();
+            if (typeof finishUploadProgressVisual === 'function') await finishUploadProgressVisual('Data Lifting tersimpan!');
+            closeOpsLiftingUploadModal();
+            window._pantauDataRev = (window._pantauDataRev || 0) + 1;
+            renderOpsLiftingTable();
+            if (typeof applyDashboardFilters === 'function') applyDashboardFilters(true);
+            if (typeof renderAllKpiSeSubDashboards === 'function') renderAllKpiSeSubDashboards(true);
+
+            if (saveMode === 'replace_all') {
+                showToast(`Data Lifting diganti (${added} WO tersimpan).`, 'success');
+            } else {
+                showToast(formatUploadResultToast('Data Lifting', { added, updated, skipped }, saveMode), (added + updated) > 0 ? 'success' : 'info');
+            }
+            return true;
+        } finally {
+            _opsLiftingUploadInFlight = false;
         }
     };
 
@@ -1260,6 +1296,7 @@ async function applyPendingOpsLiftingUpload() {
 }
 
 function downloadSampleOpsLiftingExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -1274,6 +1311,7 @@ function downloadSampleOpsLiftingExcel() {
 }
 
 function exportOpsLiftingExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     initOperasionalSeState();
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
@@ -1722,8 +1760,8 @@ function initUniversalTableDragScroll() {
         const isRosterWrap = Boolean(wrap.querySelector('#table-roster'));
         if (isRosterWrap) return;
 
-        // Hormati kontrol form interaktif pada tabel lainnya
-        if (target.closest('input, textarea, select, option, [contenteditable="true"]')) {
+        // Hormati kontrol form & tombol interaktif pada tabel lainnya
+        if (target.closest('input, textarea, select, option, button, a, label, [role="button"], [contenteditable="true"]')) {
             return;
         }
 
@@ -1759,7 +1797,7 @@ function initUniversalTableDragScroll() {
         const dy = e.clientY - dragState.startY;
 
         if (!dragState.moved) {
-            if (Math.abs(dx) < 5) return;
+            if (Math.abs(dx) < 8) return;
             // Bila gerakan jauh lebih dominan vertikal, jangan paksa drag horizontal
             if (Math.abs(dy) > Math.abs(dx) * 1.35) {
                 dragState = null;

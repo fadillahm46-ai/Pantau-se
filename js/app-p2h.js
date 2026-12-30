@@ -966,10 +966,24 @@ function refreshP2hActiveViews() {
 /* =====================================================================
  * OPERATOR VIEW: HALAMAN "P2H SIAGA" (INLINE DI TAB CARI, BUKAN POP-UP)
  * ===================================================================== */
+function isOwnP2hRecord(rec, op) {
+    if (!rec || !op) return false;
+    const role = typeof getNormalizedAccessRole === 'function' ? String(getNormalizedAccessRole() || '').toLowerCase() : '';
+    if (role === 'admin') return true;
+    const recNrp = String(rec.operatorNrp || '').trim().toUpperCase();
+    const opNrp = String(op.nrp || '').trim().toUpperCase();
+    return Boolean(recNrp && opNrp && recNrp === opNrp);
+}
+
 function openP2hSiagaPage(subMode = null) {
     ensureP2hRecordsLoaded();
-    p2hSiagaViewActive = true;
     const op = getP2hOperatorProfile();
+    const role = typeof getNormalizedAccessRole === 'function' ? String(getNormalizedAccessRole() || '').toLowerCase() : '';
+    if (role !== 'admin' && !op.isEligible) {
+        if (typeof showToast === 'function') showToast('Menu P2H Siaga hanya untuk Operator/Driver terdaftar.', 'warning');
+        return;
+    }
+    p2hSiagaViewActive = true;
     const todayIso = getP2hTodayIso();
     const myToday = p2hRecordsState.filter(r =>
         String(r.operatorNrp || '').toUpperCase() === String(op.nrp || '').toUpperCase()
@@ -1067,6 +1081,16 @@ function editOwnP2hRecord(recordId) {
     ensureP2hRecordsLoaded();
     const rec = p2hRecordsState.find(r => String(r.id) === String(recordId));
     if (!rec) return;
+    const op = getP2hOperatorProfile();
+    const role = typeof getNormalizedAccessRole === 'function' ? String(getNormalizedAccessRole() || '').toLowerCase() : '';
+    if (!isOwnP2hRecord(rec, op)) {
+        if (typeof showToast === 'function') showToast('Anda hanya dapat mengedit P2H milik sendiri.', 'warning');
+        return;
+    }
+    if (role !== 'admin' && String(rec.approvalStatus || '').toUpperCase() !== 'PENDING') {
+        if (typeof showToast === 'function') showToast('P2H yang sudah diproses tidak dapat diedit.', 'info');
+        return;
+    }
     if (rec.approvalStatus === 'FULL_APPROVED') {
         if (typeof showToast === 'function') showToast('P2H yang sudah Full Approved tidak dapat diedit.', 'info');
         return;
@@ -1181,6 +1205,11 @@ async function deleteOwnP2hRecord(recordId) {
     ensureP2hRecordsLoaded();
     const rec = p2hRecordsState.find(r => String(r.id) === String(recordId));
     if (!rec) return;
+    const op = getP2hOperatorProfile();
+    if (!isOwnP2hRecord(rec, op)) {
+        if (typeof showToast === 'function') showToast('Anda hanya dapat menghapus P2H milik sendiri.', 'warning');
+        return;
+    }
     if (rec.approvalStatus === 'FULL_APPROVED' || rec.approvalStatus === 'REJECTED') {
         if (typeof showToast === 'function') showToast('P2H yang sudah selesai / ditolak tidak dapat dihapus.', 'info');
         return;
@@ -1423,8 +1452,18 @@ function setP2hItemKet(idx, val) {
 }
 window.setP2hItemKet = setP2hItemKet;
 
-function setAllP2hItemsNormal() {
+async function setAllP2hItemsNormal() {
     if (!p2hDraftState) return;
+    const confirmed = await openP2hConfirmDialog({
+        title: 'Reset Semua Item ke Normal?',
+        message: 'Seluruh item checklist P2H pada formulir ini akan diubah menjadi <strong>NORMAL</strong> dan keterangan/alasan dikosongkan.',
+        subtext: 'Pastikan Anda sudah memeriksa kondisi unit secara langsung.',
+        confirmLabel: 'Ya, Set Normal',
+        cancelLabel: 'Batal',
+        iconClass: 'fa-check-double',
+        danger: false
+    });
+    if (!confirmed) return;
     p2hDraftState.items.forEach(it => {
         it.status = 'NORMAL';
         it.ket = '';
@@ -1459,6 +1498,22 @@ async function submitP2hSiagaForm() {
     ensureP2hRecordsLoaded();
     if (!p2hDraftState) return;
     const op = getP2hOperatorProfile();
+    const role = typeof getNormalizedAccessRole === 'function' ? String(getNormalizedAccessRole() || '').toLowerCase() : '';
+    if (role !== 'admin' && !op.isEligible) {
+        if (typeof showToast === 'function') showToast('Akun Anda tidak memiliki akses mengirim P2H.', 'warning');
+        return;
+    }
+    if (p2hEditingRecordId) {
+        const editTarget = p2hRecordsState.find(r => String(r.id) === String(p2hEditingRecordId));
+        if (editTarget && !isOwnP2hRecord(editTarget, op)) {
+            if (typeof showToast === 'function') showToast('Anda tidak memiliki izin mengubah P2H ini.', 'warning');
+            return;
+        }
+        if (editTarget && role !== 'admin' && String(editTarget.approvalStatus || '').toUpperCase() !== 'PENDING') {
+            if (typeof showToast === 'function') showToast('P2H yang sudah diproses tidak dapat dikirim ulang.', 'info');
+            return;
+        }
+    }
 
     const unitInp = document.getElementById('p2h-unit-input');
     const unitCode = String(unitInp ? unitInp.value : p2hDraftState.unitCode).trim().toUpperCase();
@@ -1806,7 +1861,7 @@ function renderP2hChecklistSectionOnly() {
             <div data-p2h-item-row="${idx}" class="py-2.5 flex flex-col gap-2">
                 <div class="flex items-start justify-between gap-2">
                     <div class="flex items-start gap-2 min-w-0 flex-1">
-                        <span class="w-5 text-[10.5px] font-mono font-bold text-gray-400 shrink-0 pt-0.5">${it.no}.</span>
+                        <span class="w-5 text-[10.5px] font-mono font-bold text-gray-400 shrink-0 pt-0.5">${Number(it.no) || (idx + 1)}.</span>
                         <span class="text-[11.5px] font-semibold text-gray-800 leading-snug">${escapeHtml(it.label)}</span>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
@@ -1891,11 +1946,11 @@ function buildP2hOfficialDocumentHtml(rec) {
     const ppaLogoHtml = `<img src="${escapeHtml(logoSrc)}" onerror="this.onerror=null;this.src='https://lh3.googleusercontent.com/d/1haRMrQywYO-EoFGTs45ZyTZzmq5I-Emq'" alt="Logo Perusahaan" style="width:44px;height:44px;object-fit:contain;display:block;margin:0 auto;">`;
 
     const cleanItems = sanitizeP2hItemsForTemplate(rec.items, tpl.key, rec.unitCode);
-    const rowsHtml = cleanItems.map(it => {
+    const rowsHtml = cleanItems.map((it, idx) => {
         const st = String(it.status || 'NORMAL').toUpperCase();
         return `
             <tr>
-                <td style="text-align:center;width:24px;padding:1.5px 3px;">${it.no}</td>
+                <td style="text-align:center;width:24px;padding:1.5px 3px;">${Number(it.no) || (idx + 1)}</td>
                 <td style="padding:1.5px 4px;">${escapeHtml(it.label)}</td>
                 <td style="text-align:center;width:46px;font-weight:700;padding:1.5px 3px;">${st === 'NORMAL' ? '&#10004;' : ''}</td>
                 <td class="${st === 'ABNORMAL' ? 'p2h-mark-abnormal' : ''}" style="text-align:center;width:54px;font-weight:700;color:#B45309;padding:1.5px 3px;">${st === 'ABNORMAL' ? '&#10004;' : ''}</td>

@@ -105,6 +105,7 @@ function sanitizeMediaLinksMap(rawMap) {
 
     const clean = {};
     Object.keys(rawMap).forEach((docKey) => {
+        if (docKey === '__proto__' || docKey === 'constructor' || docKey === 'prototype') return;
         const entry = rawMap[docKey];
         if (!entry || typeof entry !== 'object') return;
         if (docKey === '_unit_status') {
@@ -276,7 +277,8 @@ async function supabaseUpsert(table, rows, onConflict = '', options = {}) {
         headers: buildSupabaseHeaders({ Prefer: prefer }),
         body: bodyStr
     };
-    if (options && options.keepalive && bodyStr.length < 60000) {
+    const isKeepaliveSafe = (s) => (typeof Blob === 'function' ? new Blob([s]).size : s.length * 3) < 55000;
+    if (options && options.keepalive && isKeepaliveSafe(bodyStr)) {
         fetchOpts.keepalive = true;
     }
     const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}${qs}`, fetchOpts);
@@ -301,7 +303,8 @@ async function supabasePatch(table, filterQuery, patchObj, options = {}) {
         }),
         body: bodyStr
     };
-    if (options && options.keepalive && bodyStr.length < 60000) {
+    const isKeepaliveSafePatch = (s) => (typeof Blob === 'function' ? new Blob([s]).size : s.length * 3) < 55000;
+    if (options && options.keepalive && isKeepaliveSafePatch(bodyStr)) {
         fetchOpts.keepalive = true;
     }
     const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/${encodeURIComponent(table)}?${filterQuery}`, fetchOpts);
@@ -1491,7 +1494,11 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
         if (nextLabel && labelEl) labelEl.textContent = String(nextLabel);
     };
 
-    if (btn) btn.disabled = true;
+    if (btn && btn.dataset.uploading === '1') return null;
+    if (btn) {
+        btn.disabled = true;
+        btn.dataset.uploading = '1';
+    }
 
     if (footerEl) {
         Array.from(footerEl.children).forEach(child => {
@@ -1557,8 +1564,8 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
 
     try {
         const res = await asyncTask();
-        succeeded = true;
-        if (!completedVisually && progressWrap && document.body.contains(progressWrap)) {
+        succeeded = !(res === false || res === null || (res && typeof res === 'object' && res.ok === false));
+        if (succeeded && !completedVisually && progressWrap && document.body.contains(progressWrap)) {
             await _pantauUploadProgressController.complete('Selesai tersimpan!');
         }
         return res;
@@ -1575,8 +1582,9 @@ async function runWithUploadButtonLoading(btnId, asyncTask, loadingLabel = 'Meny
         hiddenChildren.forEach(({ el, prevDisplay }) => {
             el.style.display = prevDisplay;
         });
-        if (btn && !succeeded) {
-            btn.disabled = prevDisabled;
+        if (btn) {
+            delete btn.dataset.uploading;
+            if (!succeeded) btn.disabled = prevDisabled;
         }
     }
 }
@@ -3642,6 +3650,14 @@ function cancelPendingCloudWorkForLogout() {
             }
         });
     }
+    if (typeof _pantauInfoSocialDebounceTimers !== 'undefined' && _pantauInfoSocialDebounceTimers?.forEach) {
+        _pantauInfoSocialDebounceTimers.forEach((t) => { try { clearTimeout(t); } catch (_) { } });
+        _pantauInfoSocialDebounceTimers.clear();
+    }
+    if (typeof _pantauRtViewRefreshTimers !== 'undefined' && _pantauRtViewRefreshTimers?.forEach) {
+        _pantauRtViewRefreshTimers.forEach((t) => { try { clearTimeout(t); } catch (_) { } });
+        _pantauRtViewRefreshTimers.clear();
+    }
     if (typeof _pantauWatermarks === 'object' && _pantauWatermarks) {
         Object.keys(_pantauWatermarks).forEach(k => delete _pantauWatermarks[k]);
     }
@@ -3688,7 +3704,7 @@ function persistLocalCacheNow() {
             atrWeeklyState: typeof atrWeeklyState !== 'undefined' ? atrWeeklyState : {},
             atrMonthlyState: typeof atrMonthlyState !== 'undefined' ? atrMonthlyState : {},
             punishmentHistoryState: typeof punishmentHistoryState !== 'undefined' ? stripTransientFromArray(punishmentHistoryState, 'punishment') : [],
-            hmUaRecordsState: typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : [],
+            hmUaRecordsState: typeof hmUaRecordsState !== 'undefined' ? hmUaRecordsState : {},
             uaWeeklyUploadState: typeof uaWeeklyUploadState !== 'undefined' ? uaWeeklyUploadState : {},
             uaMtdUploadState: typeof uaMtdUploadState !== 'undefined' ? uaMtdUploadState : {},
             rentalBibState: typeof rentalBibState !== 'undefined' ? rentalBibState : [],
@@ -4077,10 +4093,11 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     status_note: rawNote
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'ua_weekly_upload':
+            if (!isDelta) Object.keys(uaWeeklyUploadState).forEach(k => delete uaWeeklyUploadState[k]);
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 const prev = uaWeeklyUploadState[r.record_key];
                 const nextTotal = Number(r.total ?? 0);
                 const hasServerDay = r.day_hm !== null && r.day_hm !== undefined && Number.isFinite(Number(r.day_hm));
@@ -4094,17 +4111,18 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                         : (keepLocalSplit ? { day_hm: Number(prev.day_hm || 0), night_hm: Number(prev.night_hm || 0) } : {}))
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'ua_mtd_upload':
+            if (!isDelta) Object.keys(uaMtdUploadState).forEach(k => delete uaMtdUploadState[k]);
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 uaMtdUploadState[r.record_key] = {
                     total: Number(r.total ?? 0),
                     days: Number(r.days ?? 0),
                     shifts: Number(r.shifts ?? 0)
                 };
             });
-            return rows.length > 0;
+            return rows.length > 0 || !isDelta;
         case 'rental_bib':
             if (rows.length || !isDelta) {
                 const mapped = rows.map((r) => ({
@@ -4198,8 +4216,8 @@ function refreshViewsForGroup(group) {
     if (group === 'beranda') {
         if (activeSec === 'informasi') {
             renderInformasiPreservingComposer();
-        } else if (typeof updateInformasiUnreadBadges === 'function') {
-            safeCallView('updateInformasiUnreadBadges');
+        } else if (typeof syncInformasiUnreadBadges === 'function') {
+            safeCallView('syncInformasiUnreadBadges');
         }
         safeCallView('scheduleMobileUserNotificationCheck');
         return;
@@ -4475,7 +4493,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             if (tbl === 'roster_bulanan') return Array.isArray(rosterState) && rosterState.length > 0;
             if (tbl === 'roster_pic') return typeof rosterPicState !== 'undefined' && Object.keys(rosterPicState || {}).length > 0;
             if (tbl === 'master_link_dokumen') return typeof docLinksConfigState !== 'undefined' && Object.keys(docLinksConfigState || {}).length > 0;
-            if (tbl === 'pengajuan_permit') return typeof permitSubmissionsState !== 'undefined' && permitSubmissionsState !== null;
+            if (tbl === 'pengajuan_permit') return typeof permitSubmissionsState === 'object' && permitSubmissionsState !== null && Object.keys(permitSubmissionsState).length > 0;
             if (tbl === 'kpi_pengawas_board') return typeof getKpiPengawasBoardMap === 'function' && Object.keys(getKpiPengawasBoardMap()).length > 0;
             if (tbl === 'kpi_pengawas') return typeof kpiPengawasStore !== 'undefined' && Object.keys(kpiPengawasStore).length > 0;
             if (tbl === 'komisioning_unit') return Array.isArray(komisioningState) && komisioningState.length > 0;
@@ -5045,7 +5063,7 @@ function nextRtRef() {
 function getRealtimeWatchTables() {
     const role = getActiveRoleTypeForSync();
     if (role === 'srj') {
-        return ['master_jabatan', 'master_perusahaan', 'manpower', 'atr_weekly', 'atr_monthly'];
+        return ['master_jabatan', 'master_perusahaan', 'atr_weekly', 'atr_monthly'];
     }
     let canAccessKpi = role !== 'karyawan';
     if (!canAccessKpi && typeof getManpowerTeamInfo === 'function') {
@@ -5056,10 +5074,13 @@ function getRealtimeWatchTables() {
     const pool = _pantauRtPgSchemaTier === 'legacy'
         ? PANTAU_RT_LEGACY_DB_TABLES
         : [...PANTAU_RT_LEGACY_DB_TABLES, ...PANTAU_RT_EXTRA_DB_TABLES];
+    // Keamanan: client non-Admin TIDAK boleh berlangganan postgres_changes tabel manpower
+    // agar kolom password plaintext dari WAL tidak pernah terkirim ke browser non-Admin
+    const safePool = role === 'admin' ? pool : pool.filter(tbl => tbl !== 'manpower');
     if (role === 'karyawan' && !canAccessKpi) {
-        return pool.filter(tbl => PANTAU_RT_DRIVER_TABLES.has(tbl));
+        return safePool.filter(tbl => PANTAU_RT_DRIVER_TABLES.has(tbl));
     }
-    return pool;
+    return safePool;
 }
 
 function buildRealtimeWsUrl() {
@@ -5147,7 +5168,6 @@ async function syncKomisioningUnitQuickFromSupabase() {
         if (Array.isArray(rows) && applyFetchedTableRows('komisioning_unit', rows, hasLocal)) {
             safeCallView('syncMasterDropdownOptions');
             safeCallView('renderMasterUnitTable');
-            safeCallView('renderMasterDataAll');
             safeCallView('renderMasterDataSection');
             safeCallView('renderKomisioningTable');
             safeCallView('renderHmUaTables');
@@ -5834,14 +5854,19 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             scheduleRealtimeTablePull(table, true);
             return;
         }
-        if (record) {
-            if (cleanOp === 'DELETE') {
-                const delId = Number(record?.id || oldRecord?.id);
+        if (cleanOp === 'DELETE') {
+            const delId = Number(record?.id || oldRecord?.id);
+            if (delId) {
                 if (table === 'rental_bib') rentalBibState = rentalBibState.filter(x => Number(x.id) !== delId);
                 else bigCraneTimeframeState = bigCraneTimeframeState.filter(x => Number(x.id) !== delId);
+                scheduleRealtimeViewRefresh('utilitas');
             } else {
-                applyFetchedTableRows(table, [record], true);
+                scheduleRealtimeTablePull(table, true);
             }
+            return;
+        }
+        if (record) {
+            applyFetchedTableRows(table, [record], true);
             scheduleRealtimeViewRefresh('utilitas');
         } else if (sourceChannel === 'postgres_changes') {
             scheduleRealtimeTablePull(table);
@@ -6319,7 +6344,7 @@ async function pushCurrentStateToSupabase(showFeedback = true) {
 
         await supabaseUpsert('komisioning_unit', komisioningState.map(u => mapKomisioningRowToSupabase(u, _pantauKomisioningHmTambahanSupported)).filter(x => x.no_unit), 'no_unit');
 
-        await supabaseUpsert('roster_bulanan', rosterState.map(mapRosterRowToSupabase).filter(x => x.nrp && x.nrp !== '-'), 'nrp');
+        await supabaseUpsert('roster_bulanan', rosterState.map(r => mapRosterRowToSupabase(r)).filter(x => x.nrp && x.nrp !== '-'), 'nrp');
 
         await pushRosterPicToSupabase();
 
@@ -6334,20 +6359,28 @@ async function pushCurrentStateToSupabase(showFeedback = true) {
         }
 
         if (typeof opsLiftingState !== 'undefined' && opsLiftingState.length) {
-            await supabaseUpsert('operasional_lifting', opsLiftingState.map((r, i) => ({
-                dedup_key: `${r.noWo || i}|${r.tglPelaksanaan || ''}|${r.unit || ''}`,
-                no_wo: r.noWo || '', timestamp_raw: r.timestamp || '', kategori: r.kategori || '',
-                nrp_pemohon: r.nrpPemohon || '', nama_pemohon: r.namaPemohon || '',
-                perusahaan: r.perusahaan || '', departemen: r.departemen || '', section: r.section || '',
-                no_wa: r.noWa || '', tgl_pelaksanaan: r.tglPelaksanaan || '', jam_pelaksanaan: r.jamPelaksanaan || '',
-                shift: r.shift || '', durasi_request: r.durasiRequest || '',
-                lokasi_asal: r.lokasiAsal || '', lokasi_tujuan: r.lokasiTujuan || '',
-                deskripsi: r.deskripsi || '', status: r.status || '', gl: r.gl || '',
-                unit: r.unit || '', operator: r.operator || '', rigger_1: r.rigger1 || '', rigger_2: r.rigger2 || '',
-                jam_start_aktual: r.jamStartAktual || '', jam_end_aktual: r.jamEndAktual || '',
-                durasi_aktual: r.durasiAktual || '', final_inspeksi: r.finalInspeksi || '',
-                kendala_lapangan: r.kendalaLapangan || ''
-            })), 'dedup_key');
+            const liftingPayload = dedupSupabaseRowsByKey(
+                opsLiftingState.map((r, i) => (typeof buildOpsLiftingSupabaseRow === 'function'
+                    ? buildOpsLiftingSupabaseRow(r, i)
+                    : {
+                        dedup_key: `${r.noWo || i}|${r.tglPelaksanaan || ''}|${r.unit || ''}`,
+                        no_wo: r.noWo || '', timestamp_raw: r.timestamp || '', kategori: r.kategori || '',
+                        nrp_pemohon: r.nrpPemohon || '', nama_pemohon: r.namaPemohon || '',
+                        perusahaan: r.perusahaan || '', departemen: r.departemen || '', section: r.section || '',
+                        no_wa: r.noWa || '', tgl_pelaksanaan: r.tglPelaksanaan || '', jam_pelaksanaan: r.jamPelaksanaan || '',
+                        shift: r.shift || '', durasi_request: r.durasiRequest || '',
+                        lokasi_asal: r.lokasiAsal || '', lokasi_tujuan: r.lokasiTujuan || '',
+                        deskripsi: r.deskripsi || '', status: r.status || '', gl: r.gl || '',
+                        unit: r.unit || '', operator: r.operator || '', rigger_1: r.rigger1 || '', rigger_2: r.rigger2 || '',
+                        jam_start_aktual: r.jamStartAktual || '', jam_end_aktual: r.jamEndAktual || '',
+                        durasi_aktual: r.durasiAktual || '', final_inspeksi: r.finalInspeksi || '',
+                        kendala_lapangan: r.kendalaLapangan || ''
+                    })),
+                'dedup_key'
+            );
+            if (liftingPayload.length) {
+                await supabaseUpsert('operasional_lifting', liftingPayload, 'dedup_key');
+            }
         }
 
         if (showFeedback && typeof showToast === 'function') {

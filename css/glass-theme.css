@@ -604,7 +604,7 @@ body.theme-glass #desktop-sidebar [id$="-submenu"] {
         padding 220ms ease;
 }
 
-body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) [id$="-submenu"] {
+body.theme-glass:not(.sidebar-pinned-open) #desktop-sidebar:not(.is-sidebar-expanded) [id$="-submenu"] {
     max-height: 0 !important;
     opacity: 0 !important;
     margin-top: 0 !important;
@@ -750,8 +750,8 @@ body.theme-glass #desktop-sidebar .sidebar-logout-btn {
     transition: opacity 130ms ease 0ms, max-width 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms ease;
 }
 
-body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-user-meta,
-body.theme-glass #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-logout-btn {
+body.theme-glass:not(.sidebar-pinned-open) #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-user-meta,
+body.theme-glass:not(.sidebar-pinned-open) #desktop-sidebar:not(.is-sidebar-expanded) .sidebar-logout-btn {
     max-width: 0;
     width: 0;
     opacity: 0;
@@ -8533,4 +8533,57 @@ html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive:hover > td 
 
 html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive > td:first-child {
     box-shadow: inset 3px 0 0 #F87171;
+}
+
+/* Roster ALL — Pastikan garis bantu geser kiri-kanan (scrollbar horizontal) selalu tampil jelas di bawah layar */
+#roster-table-scroll-wrap {
+    overflow-x: scroll !important;
+    overflow-y: auto !important;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+}
+
+#roster-table-scroll-wrap::-webkit-scrollbar,
+body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar {
+    width: 9px;
+    height: 11px;
+}
+
+#roster-table-scroll-wrap::-webkit-scrollbar-track,
+body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.06);
+    border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+#roster-table-scroll-wrap::-webkit-scrollbar-thumb,
+body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar-thumb {
+    background: rgba(71, 85, 105, 0.42);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+
+#roster-table-scroll-wrap::-webkit-scrollbar-thumb:hover,
+body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar-thumb:hover {
+    background: rgba(15, 118, 110, 0.72);
+    background-clip: padding-box;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-table-scroll-wrap::-webkit-scrollbar-track,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.07);
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-table-scroll-wrap::-webkit-scrollbar-thumb,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar-thumb {
+    background: rgba(226, 232, 240, 0.42);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-table-scroll-wrap::-webkit-scrollbar-thumb:hover,
+html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-table-scroll-wrap::-webkit-scrollbar-thumb:hover {
+    background: rgba(94, 234, 212, 0.78);
+    background-clip: padding-box;
 }

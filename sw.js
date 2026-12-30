@@ -6,7 +6,7 @@
  * - Stale-While-Revalidate untuk aset statis / CDN agar tetap responsif saat koneksi lemah
  */
 
-const CACHE_VERSION = 'v1.0.440';
+const CACHE_VERSION = 'v1.0.441';
 const SHELL_CACHE = `pantau-se-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantau-se-runtime-${CACHE_VERSION}`;
 
@@ -104,18 +104,20 @@ self.addEventListener('fetch', (event) => {
 
   const isSameOrigin = url.origin === self.location.origin;
 
-  // Same-origin (HTML, JS, JSON, SVG): Network-First dengan fallback Cache
+  // Same-origin (HTML, JS, JSON, SVG): Network-First dengan timeout 5s & fallback Cache
   if (isSameOrigin) {
     event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
+      (async () => {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+        try {
+          const networkResponse = await fetch(request, ctrl ? { signal: ctrl.signal } : undefined);
           if (networkResponse && networkResponse.ok && networkResponse.type === 'basic') {
             const copy = networkResponse.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => { });
+            event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => { }));
           }
           return networkResponse;
-        })
-        .catch(async () => {
+        } catch (_) {
           const cached = (await caches.match(request)) || (await caches.match(request, { ignoreSearch: true }));
           if (cached) return cached;
           if (request.mode === 'navigate') {
@@ -127,7 +129,10 @@ self.addEventListener('fetch', (event) => {
             statusText: 'Service Unavailable',
             headers: { 'Content-Type': 'text/plain; charset=utf-8' }
           });
-        })
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      })()
     );
     return;
   }
@@ -193,18 +198,22 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
-          client.focus();
           client.postMessage({
             type: 'PANTAU_NOTIF_CLICK',
             targetSection: payload.targetSection || 'informasi',
             infoId: payload.infoId || 0,
             docKey: payload.docKey || ''
           });
-          return;
+          return client.focus();
         }
       }
       if (self.clients.openWindow) {
-        return self.clients.openWindow('./');
+        const hashPayload = encodeURIComponent(JSON.stringify({
+          targetSection: payload.targetSection || 'informasi',
+          infoId: payload.infoId || 0,
+          docKey: payload.docKey || ''
+        }));
+        return self.clients.openWindow(`./#notif=${hashPayload}`);
       }
     })
   );

@@ -85,6 +85,7 @@ function getCacheHeader(filePath) {
 
 function isBlockedPath(relPath) {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (/[:\x00-\x1f]/.test(normalized)) return true;
   const normLower = normalized.toLowerCase();
   if (BLOCKED_PREFIXES.some(pref => normLower.startsWith(pref))) return true;
   const segments = normalized.split('/');
@@ -162,7 +163,9 @@ const server = http.createServer((req, res) => {
   }
 
   const resolvedPath = path.resolve(ROOT_DIR, '.' + relativePath);
-  if (!resolvedPath.startsWith(ROOT_DIR + path.sep) && resolvedPath !== ROOT_DIR) {
+  const rootCmp = process.platform === 'win32' ? ROOT_DIR.toLowerCase() : ROOT_DIR;
+  const resCmp = process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath;
+  if (!resCmp.startsWith(rootCmp + path.sep) && resCmp !== rootCmp) {
     sendError(res, 403, 'Forbidden');
     return;
   }
@@ -199,6 +202,9 @@ const server = http.createServer((req, res) => {
     }
 
     const stream = fs.createReadStream(resolvedPath);
+    res.on('close', () => {
+      if (!res.writableEnded) stream.destroy();
+    });
     stream.on('error', () => {
       if (!res.headersSent) {
         sendError(res, 500, 'Internal Server Error');

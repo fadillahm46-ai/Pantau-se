@@ -167,7 +167,17 @@ const INFO_CATEGORY_BADGE = {
 };
 
 function getActiveUserProfile() {
-    return USER_ACCESS_PROFILES[activeUserProfileKey] || USER_ACCESS_PROFILES.admin;
+    if (typeof getPantauAuthSession === 'function' && !getPantauAuthSession()) {
+        return {
+            type: 'karyawan',
+            nrp: '',
+            nama: 'Guest',
+            jabatan: '',
+            avatar: 'SE',
+            roleLabel: 'Belum Login'
+        };
+    }
+    return USER_ACCESS_PROFILES[activeUserProfileKey] || USER_ACCESS_PROFILES.karyawan || USER_ACCESS_PROFILES.admin;
 }
 
 function sanitizeExternalUrl(rawUrl) {
@@ -1978,35 +1988,54 @@ function getBerandaPinTimestamp(pinKey) {
 }
 
 function toggleBerandaPin(pinKey) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: khusus Admin.', 'error');
+        return;
+    }
     const key = String(pinKey || '').trim();
     if (!key) return;
     ensureBerandaPinsLoaded();
     const active = getActiveValidBerandaPins();
     const existsIdx = active.findIndex(p => p.key === key);
 
-    let nextPins;
-    let actionMsg = '';
-    if (existsIdx >= 0) {
-        nextPins = active.filter(p => p.key !== key);
-        actionMsg = 'Pin postingan dilepas.';
-    } else {
-        if (active.length >= MAX_BERANDA_PINS) {
-            if (typeof showToast === 'function') {
-                showToast(`Maksimal hanya ${MAX_BERANDA_PINS} postingan yang bisa di-pin. Lepas salah satu pin terlebih dahulu.`, 'warning');
+    const execToggle = () => {
+        let nextPins;
+        let actionMsg = '';
+        if (existsIdx >= 0) {
+            nextPins = active.filter(p => p.key !== key);
+            actionMsg = 'Pin postingan dilepas.';
+        } else {
+            if (active.length >= MAX_BERANDA_PINS) {
+                if (typeof showToast === 'function') {
+                    showToast(`Maksimal hanya ${MAX_BERANDA_PINS} postingan yang bisa di-pin. Lepas salah satu pin terlebih dahulu.`, 'warning');
+                }
+                return;
             }
-            return;
+            nextPins = [{ key, pinnedAt: Date.now() }, ...active].slice(0, MAX_BERANDA_PINS);
+            actionMsg = `Postingan disematkan ke paling atas (${nextPins.length}/${MAX_BERANDA_PINS}).`;
         }
-        nextPins = [{ key, pinnedAt: Date.now() }, ...active].slice(0, MAX_BERANDA_PINS);
-        actionMsg = `Postingan disematkan ke paling atas (${nextPins.length}/${MAX_BERANDA_PINS}).`;
-    }
 
-    berandaPinnedItemsState = nextPins;
-    saveBerandaPinsLocal();
-    if (typeof pushBerandaPinsToSupabase === 'function') {
-        pushBerandaPinsToSupabase(berandaPinnedItemsState);
+        berandaPinnedItemsState = nextPins;
+        saveBerandaPinsLocal();
+        if (typeof pushBerandaPinsToSupabase === 'function') {
+            pushBerandaPinsToSupabase(nextPins);
+        }
+        if (typeof renderInformasiSection === 'function') renderInformasiSection();
+        if (typeof showToast === 'function' && actionMsg) showToast(actionMsg, 'success');
+    };
+
+    if (existsIdx >= 0 && typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Lepas Pin Postingan?',
+            message: 'Postingan ini akan diturunkan dari posisi teratas Beranda. Lanjutkan?',
+            confirmText: 'Ya, Lepas Pin',
+            confirmIcon: 'fa-thumbtack',
+            danger: false,
+            onConfirm: execToggle
+        });
+    } else {
+        execToggle();
     }
-    if (typeof renderInformasiSection === 'function') renderInformasiSection();
-    if (typeof showToast === 'function') showToast(actionMsg, 'success');
 }
 window.toggleBerandaPin = toggleBerandaPin;
 
@@ -2546,7 +2575,7 @@ function openInformasiModal(infoId = null) {
     if (!modal || !form) return;
     form.reset();
 
-    const item = infoId ? informasiState.find(i => i.id === infoId) : null;
+    const item = infoId ? informasiState.find(i => Number(i.id) === Number(infoId)) : null;
     document.getElementById('info-edit-id').value = item ? String(item.id) : '';
     document.getElementById('modal-info-title').textContent = item ? 'Edit Informasi' : 'Tambah Informasi Baru';
     document.getElementById('modal-info-subtitle').textContent = item
@@ -2573,7 +2602,9 @@ function openInformasiModal(infoId = null) {
         const isAllAud = Boolean(item.audiensAll);
         document.getElementById('info-audience-all').checked = isAllAud;
         document.querySelectorAll('.info-audience-checkbox').forEach(cb => {
-            cb.checked = isAllAud || (Array.isArray(item.audiens) && item.audiens.includes(cb.value));
+            cb.checked = isAllAud || (Array.isArray(item.audiens) && item.audiens.some(a =>
+                (typeof matchesMasterJabatan === 'function' ? matchesMasterJabatan(a, cb.value) : String(a || '').trim().toLowerCase() === String(cb.value || '').trim().toLowerCase())
+            ));
         });
         onSpecificInfoAudienceChange();
         infoModalPhotos = getInformasiPhotos(item).map(p => ({ ...p, isNew: false, dataUrl: '' }));
@@ -2746,6 +2777,8 @@ async function handleInformasiSubmit(event) {
 
         const primaryPhoto = finalPhotos[0] || null;
         const photoMeta = {
+            photoUrl: String(primaryPhoto?.url || ''),
+            photoDriveFileId: String(primaryPhoto?.fileId || ''),
             photoMediaCode: String(primaryPhoto?.mediaCode || ''),
             photoName: String(primaryPhoto?.fileName || ''),
             photos: finalPhotos
@@ -3670,7 +3703,8 @@ function hydrateMasterDocLinksFromTable(rows) {
             return;
         }
         if (!PERMIT_LINK_DOC_KEYS.includes(k)) return;
-        const incomingUrl = String(r.url || '').trim();
+        const rawIncomingUrl = String(r.url || '').trim();
+        const incomingUrl = rawIncomingUrl ? (typeof normalizeHttpLinkUrl === 'function' ? normalizeHttpLinkUrl(rawIncomingUrl) : (/^https?:\/\//i.test(rawIncomingUrl) ? rawIncomingUrl : '')) : '';
         const incomingNote = String(r.note || '').trim();
         const incomingTs = Date.parse(String(r.updated_at || r.created_at || '')) || 0;
         const current = docLinksConfigState[k] || {};
@@ -3769,7 +3803,8 @@ function hydrateDocumentLinkAndPermitRecords(cfgRows) {
                 if (parsed && typeof parsed === 'object') {
                     PERMIT_LINK_DOC_KEYS.forEach(k => {
                         if (parsed[k] && typeof parsed[k] === 'object') {
-                            const incomingUrl = String(parsed[k].url || '').trim();
+                            const rawIncomingUrl = String(parsed[k].url || '').trim();
+                            const incomingUrl = rawIncomingUrl ? (typeof normalizeHttpLinkUrl === 'function' ? normalizeHttpLinkUrl(rawIncomingUrl) : (/^https?:\/\//i.test(rawIncomingUrl) ? rawIncomingUrl : '')) : '';
                             const incomingNote = String(parsed[k].note || '').trim();
                             const incomingTs = Date.parse(String(parsed[k].updatedAt || r.updated_at || '')) || 0;
                             const current = docLinksConfigState[k] || {};
@@ -3914,6 +3949,10 @@ function normalizeHttpLinkUrl(rawUrl) {
 }
 
 async function saveMasterDocLinkForm(docKey) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: khusus Admin.', 'error');
+        return;
+    }
     ensureDocLinksAndPermitLoaded();
     const k = String(docKey || '').trim().toUpperCase();
     if (!PERMIT_LINK_DOC_KEYS.includes(k)) return;
@@ -3923,7 +3962,7 @@ async function saveMasterDocLinkForm(docKey) {
     const rawUrl = (urlInput?.value || '').trim();
     const cleanUrl = normalizeHttpLinkUrl(rawUrl);
 
-    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    if (rawUrl && (!cleanUrl || !/^https?:\/\//i.test(cleanUrl))) {
         if (typeof showToast === 'function') showToast('Format URL harus diawali https:// atau http://', 'error');
         return;
     }
@@ -3954,11 +3993,12 @@ async function saveMasterDocLinkForm(docKey) {
 
 function openMasterDocLinkTest(docKey) {
     const cfg = getPermitDocLinkConfig(docKey);
-    if (!cfg.url) {
-        if (typeof showToast === 'function') showToast('Link belum diisi.', 'info');
+    const safeUrl = normalizeHttpLinkUrl(cfg.url || '');
+    if (!safeUrl || !/^https?:\/\//i.test(safeUrl)) {
+        if (typeof showToast === 'function') showToast(cfg.url ? 'URL tidak valid (wajib http:// atau https://).' : 'Link belum diisi.', 'info');
         return;
     }
-    window.open(cfg.url, '_blank', 'noopener,noreferrer');
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
 }
 
 function updateQuickMenuLinkIconPreview(rawTitle) {
@@ -4088,6 +4128,10 @@ function closeMasterDocLinkModal() {
 }
 
 async function saveMasterDocLinkModal() {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: khusus Admin.', 'error');
+        return;
+    }
     ensureDocLinksAndPermitLoaded();
     const titleEl = document.getElementById('mdl-link-title');
     const urlEl = document.getElementById('mdl-link-url');
@@ -4159,6 +4203,10 @@ async function saveMasterDocLinkModal() {
 }
 
 async function deleteQuickMenuLink(linkId) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: khusus Admin.', 'error');
+        return;
+    }
     ensureDocLinksAndPermitLoaded();
     const idStr = String(linkId || '');
     const nowIso = new Date().toISOString();
@@ -4419,6 +4467,10 @@ function autoClearUpdatedPermitSubmissions(targetMps = null, opts = {}) {
 }
 
 async function resetPermitSubmissionByAdmin(subKey) {
+    if (typeof getNormalizedAccessRole === 'function' && getNormalizedAccessRole() !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses ditolak: khusus Admin.', 'error');
+        return;
+    }
     ensureDocLinksAndPermitLoaded();
     const sub = subKey ? permitSubmissionsState[subKey] : null;
     if (!sub) return;
@@ -5729,6 +5781,10 @@ function openMasterItemRowKebabMenu(btn, event, typeKey, itemId) {
 window.openMasterItemRowKebabMenu = openMasterItemRowKebabMenu;
 
 function toggleMasterUnitActiveStatus(unitId) {
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin') !== 'admin') {
+        showToast('Akses terbatas: hanya Admin yang dapat mengubah status unit.', 'warning');
+        return;
+    }
     const u = komisioningState.find(x => Number(x.id) === Number(unitId));
     if (!u) return;
     const isActive = isKomisioningUnitActive(u);
@@ -5954,6 +6010,10 @@ function closeMasterItemModal() {
 
 function handleMasterItemSubmit(event) {
     event.preventDefault();
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin') !== 'admin') {
+        showToast('Akses terbatas: hanya Admin yang dapat mengubah Master Data.', 'warning');
+        return;
+    }
     const type = document.getElementById('master-item-type').value;
     const editId = Number(document.getElementById('master-item-edit-id').value) || 0;
 
@@ -6144,6 +6204,7 @@ function handleMasterItemSubmit(event) {
             }
         }
         if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
+        window._pantauDataRev = (window._pantauDataRev || 0) + 1;
         if (oldUnitToDelete && typeof deleteKomisioningRowsFromSupabase === 'function') {
             deleteKomisioningRowsFromSupabase([oldUnitToDelete]);
         }
@@ -6709,7 +6770,14 @@ function handleMasterItemExcelFileChange(event) {
             console.error('Gagal membaca Excel Master Data:', err);
             showToast('File Excel tidak dapat dibaca. Pastikan format .xlsx/.xls/.csv valid.', 'error');
             resetMasterItemExcelState();
+        } finally {
+            event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File Excel Master Data gagal dibaca.', 'error');
+        resetMasterItemExcelState();
+        event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -6891,6 +6959,10 @@ async function handleMasterItemExcelImport() {
 }
 
 function confirmDeleteMasterItem(type, id) {
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : 'admin') !== 'admin') {
+        showToast('Akses terbatas: hanya Admin yang dapat menghapus Master Data.', 'warning');
+        return;
+    }
     const labelMap = {
         jabatan: () => masterJabatanState.find(j => Number(j.id) === Number(id))?.nama,
         perusahaan: () => masterPerusahaanState.find(p => Number(p.id) === Number(id))?.kode,
@@ -7018,7 +7090,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof initUniversalTableBulkSelect === 'function') initUniversalTableBulkSelect();
     renderRosterTable();
     if (typeof initRosterSubViews === 'function') initRosterSubViews();
-    renderMasterDataSection();
+    if (typeof currentPantauSession !== 'undefined' && currentPantauSession) {
+        renderMasterDataSection();
+    }
     renderInformasiSection();
 
     // Tutup semua dropdown sidebar saat pertama kali masuk halaman Beranda utama

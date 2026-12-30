@@ -247,8 +247,11 @@ function getRosterPicSupabasePayload() {
 }
 
 function getCurrentRosterActor() {
-    const activeProf = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
     const authSess = (typeof getPantauAuthSession === 'function') ? getPantauAuthSession() : null;
+    if (typeof getPantauAuthSession === 'function' && !authSess) {
+        return { type: 'karyawan', nrp: '', nama: '', jabatan: '', isAdmin: false };
+    }
+    const activeProf = (typeof getActiveUserProfile === 'function') ? getActiveUserProfile() : null;
     const isRealAdmin = Boolean(authSess && String(authSess.type || '').toLowerCase() === 'admin');
     const src = (isRealAdmin && activeProf) ? activeProf : (authSess || activeProf || { type: 'karyawan', nrp: '', nama: '' });
     const roleType = String(src.type || 'karyawan').toLowerCase();
@@ -444,7 +447,10 @@ async function resolveExpectedPasswordForNrp(targetNrp) {
     // 1. Cek data terbaru dari Supabase bila dikonfigurasi (agar reset password terbaru selalu terbaca)
     if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseSelect === 'function') {
         try {
-            const remote = await supabaseSelect('manpower', `select=nrp,password&nrp=eq.${encodeURIComponent(cleanNrp)}&limit=1`);
+            const safeNrp = cleanNrp.replace(/["\\,()*%_]/g, '').trim();
+            const remote = safeNrp
+                ? await supabaseSelect('manpower', `select=nrp,password&nrp=ilike.${encodeURIComponent(safeNrp)}&limit=1`)
+                : [];
             if (Array.isArray(remote) && remote.length > 0) {
                 const remotePwd = String(remote[0].password || '').trim();
                 if (remotePwd) return remotePwd;
@@ -900,16 +906,17 @@ const OILMAN_REQUIRED_AREA_UNITS = [
     { no_unit: 'TU', model_tipe: 'Pitstop Track KGU Utara', minMp: 1, isArea: true }
 ];
 
-function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster) {
+function getScopedUnitsForRosterSubMenu(subMenuKey, scopedRoster, ymKey = '') {
     const normKey = normalizeRosterSubMenuKey(subMenuKey);
     const cfg = ROSTER_SUBMENU_CONFIG[normKey] || ROSTER_SUBMENU_CONFIG.all;
     const activeUnits = typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState;
     if (normKey === 'all') return activeUnits.filter(u => !(typeof isAreaWorkshopUnit === 'function' && isAreaWorkshopUnit(u)));
     if (!cfg.usesUnit) return [];
 
+    const effYm = ymKey || (typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '');
     const assignedKeys = new Set(
         (scopedRoster || [])
-            .map(r => normalizeUnitKey(r.unit))
+            .map(r => normalizeUnitKey(effYm && typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, effYm) : r.unit))
             .filter(k => k && k !== '-')
     );
 
@@ -1170,7 +1177,7 @@ function isKnownStaticBayQuota(uKey, role) {
     return false;
 }
 
-function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows = []) {
+function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows = [], ymKey = '') {
     const normKey = normalizeRosterSubMenuKey(scopeKey);
     const cfg = ROSTER_SUBMENU_CONFIG[normKey];
     if (!cfg || !cfg.usesUnit) {
@@ -1200,9 +1207,10 @@ function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows =
         ? getHaulingWtUnitKeysForRosterAlert(allMonthRows)
         : new Set();
 
+    const effYmReq = ymKey || (typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '');
     const itemMap = new Map();
     (Array.isArray(scopeRows) ? scopeRows : []).forEach(r => {
-        const rawUnit = String(r?.unit || '').trim();
+        const rawUnit = String((effYmReq && typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, effYmReq) : r?.unit) || '').trim();
         if (!rawUnit || rawUnit === '-' || (typeof isRosterSpareUnit === 'function' && isRosterSpareUnit(rawUnit))) return;
         const uKey = canonicalizeRosterUnitKey(rawUnit, quotaRole);
         if (!uKey) return;
@@ -1231,7 +1239,7 @@ function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows =
                 else if (/^WT\d+/i.test(uKey)) subType = 'WT';
             }
 
-            const cleanLok = String(r?.lokasi || '').trim();
+            const cleanLok = String((effYmReq && typeof getRosterRowLokasiForMonth === 'function' ? getRosterRowLokasiForMonth(r, effYmReq) : r?.lokasi) || '').trim();
             itemMap.set(uKey, {
                 uKey,
                 code: rawUnit.toUpperCase(),
@@ -1249,7 +1257,7 @@ function computeSingleRosterScopeRequirement(scopeKey, scopeRows, allMonthRows =
         const entry = itemMap.get(uKey);
         entry.assignedRows++;
         if (!entry.lokasi) {
-            const cleanLok = String(r?.lokasi || '').trim();
+            const cleanLok = String((effYmReq && typeof getRosterRowLokasiForMonth === 'function' ? getRosterRowLokasiForMonth(r, effYmReq) : r?.lokasi) || '').trim();
             if (cleanLok && cleanLok !== '-') entry.lokasi = cleanLok;
         }
     });
@@ -1955,6 +1963,8 @@ function commitRosterRowDragMove(sourceId, targetId, dropPos, sourceTr, targetTr
 function handleRosterRowReorderPointerDown(event, rowId) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (typeof getCurrentRosterActor === 'function' && getCurrentRosterActor().type === 'karyawan') return;
+    const dragRow = rosterState.find(r => Number(r.id) === Number(rowId));
+    if (!dragRow || !requireRosterEditAccess(null, dragRow)) return;
 
     event.stopPropagation();
     event.preventDefault();
@@ -2142,7 +2152,21 @@ function handleRosterRowReorderPointerDown(event, rowId) {
 
         if (wasDragging && targetTr && targetTr !== sourceTr) {
             const targetId = Number(targetTr.dataset.rosterRowId);
-            commitRosterRowDragMove(state.sourceId, targetId, dropPos, sourceTr, targetTr);
+            const runMove = () => commitRosterRowDragMove(state.sourceId, targetId, dropPos, sourceTr, targetTr);
+            if (typeof openConfirmDeleteModal === 'function') {
+                const sRow = rosterState.find(r => Number(r.id) === Number(state.sourceId));
+                const tRow = rosterState.find(r => Number(r.id) === targetId);
+                openConfirmDeleteModal({
+                    title: 'Pindahkan Urutan Baris Roster?',
+                    message: `Pindahkan urutan <strong>${escapeHtml(sRow?.nama || '')}</strong> ke ${dropPos === 'above' ? 'atas' : 'bawah'} <strong>${escapeHtml(tRow?.nama || '')}</strong>?`,
+                    confirmText: 'Ya, Pindahkan',
+                    confirmIcon: 'fa-arrows-up-down',
+                    danger: false,
+                    onConfirm: runMove
+                });
+            } else {
+                runMove();
+            }
         }
     };
 
@@ -2634,7 +2658,7 @@ function balanceShift1FirstPatternsForMonth(year, monthIdx, ymKey, daysInMonth, 
         const targetS1 = new Array(daysInMonth + 1).fill(0);
         const targetS2 = new Array(daysInMonth + 1).fill(0);
         if (cfg.usesUnit && typeof computeSingleRosterScopeRequirement === 'function') {
-            const req = computeSingleRosterScopeRequirement(catKey, catRows, monthRoster);
+            const req = computeSingleRosterScopeRequirement(catKey, catRows, monthRoster, ymKey);
             if (req && req.needS1 > 0) {
                 for (let d = 1; d <= daysInMonth; d++) {
                     targetS1[d] = req.needS1;
@@ -2966,7 +2990,7 @@ const ROSTER_UNIT_CLUSTER_FALLBACK = {
     UTARA: new Set(['LT2515', 'LT2510', 'LT2525', 'LT2541', 'WT2640', 'WT52534', 'PU', 'HU'])
 };
 
-function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = [], catKey = '') {
+function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = [], catKey = '', ymKey = '') {
     const parseClusterText = (txt) => {
         const up = String(txt || '').toUpperCase();
         if (!up) return '';
@@ -2981,13 +3005,16 @@ function resolveLtWtUnitCluster(unitObj, uKey, catRows = [], monthRoster = [], c
 
     // 1. Cek kolom lokasi baris batangan unit pada catRows lalu monthRoster
     const scanSources = [catRows, monthRoster];
+    const effYmCl = ymKey || (typeof getRosterActiveMonthYear === 'function' ? getRosterActiveMonthYear().ymKey : '');
     for (const src of scanSources) {
         if (!Array.isArray(src)) continue;
         for (const r of src) {
-            if (!r || isExplicitRosterSpareUnit(r.unit)) continue;
-            const rk = canonicalizeRosterUnitKey(r.unit, catKey);
+            const rUnit = effYmCl && typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, effYmCl) : r?.unit;
+            if (!r || isExplicitRosterSpareUnit(rUnit)) continue;
+            const rk = canonicalizeRosterUnitKey(rUnit, catKey);
             if (rk !== cleanKey) continue;
-            const hit = parseClusterText(r.lokasi);
+            const rLok = effYmCl && typeof getRosterRowLokasiForMonth === 'function' ? getRosterRowLokasiForMonth(r, effYmCl) : r?.lokasi;
+            const hit = parseClusterText(rLok);
             if (hit) return { cluster: hit, rank: ROSTER_CLUSTER_RANK_MAP[hit] };
         }
     }
@@ -3064,7 +3091,7 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
         const catRows = monthRoster.filter(r => matchesRosterSubMenu(r.jabatan, catKey));
         if (catRows.length === 0) return;
 
-        const scopedUnits = getScopedUnitsForRosterSubMenu(catKey, catRows);
+        const scopedUnits = getScopedUnitsForRosterSubMenu(catKey, catRows, ymKey);
         if (!Array.isArray(scopedUnits) || scopedUnits.length === 0) return;
 
         const useTiaClusterPriority = ROSTER_TIA_CLUSTER_CATEGORIES.has(catKey);
@@ -3072,14 +3099,15 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
         if (useTiaClusterPriority) {
             scopedUnits.forEach(u => {
                 const uk = canonicalizeRosterUnitKey(u.no_unit, catKey);
-                if (uk) unitClusterByKey.set(uk, resolveLtWtUnitCluster(u, uk, catRows, monthRoster, catKey));
+                if (uk) unitClusterByKey.set(uk, resolveLtWtUnitCluster(u, uk, catRows, monthRoster, catKey, ymKey));
             });
         }
 
         const spareTiaRankById = new Map();
         if (useTiaClusterPriority) {
             catRows.forEach(r => {
-                if (touchedRowsSet.has(r.id) && isExplicitRosterSpareUnit(r.unit)) {
+                const ru = typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, ymKey) : r.unit;
+                if (touchedRowsSet.has(r.id) && isExplicitRosterSpareUnit(ru)) {
                     spareTiaRankById.set(r.id, getSparePermitTiaRank(r, catKey));
                 }
             });
@@ -3089,8 +3117,9 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
         // dan untuk LTWT/Oilman/Washingman urutkan kluster Selatan -> Tengah -> Utara
         const batanganUnitKeys = new Set();
         catRows.forEach(r => {
-            if (!isExplicitRosterSpareUnit(r.unit)) {
-                const bk = canonicalizeRosterUnitKey(r.unit, catKey);
+            const ru = typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, ymKey) : r.unit;
+            if (!isExplicitRosterSpareUnit(ru)) {
+                const bk = canonicalizeRosterUnitKey(ru, catKey);
                 if (bk) batanganUnitKeys.add(bk);
             }
         });
@@ -3146,7 +3175,8 @@ function autoFillVacantUnitsWithSparesForMonth(year, monthIdx, ymKey, daysInMont
                 }
 
                 // Hanya tarik SPARE/STB yang termasuk baris baru hasil generate
-                if (touchedRowsSet.has(r.id) && isExplicitRosterSpareUnit(r.unit)) {
+                const rowUnitNow = typeof getRosterRowUnitForMonth === 'function' ? getRosterRowUnitForMonth(r, ymKey) : r.unit;
+                if (touchedRowsSet.has(r.id) && isExplicitRosterSpareUnit(rowUnitNow)) {
                     availableSparesByShift[shiftNum].push(r);
                 }
             });
@@ -3563,7 +3593,7 @@ function ensureRosterAutoGenModalDom() {
 
     modal = document.createElement('div');
     modal.id = 'modal-roster-autogen';
-    modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
+    modal.className = 'fixed inset-0 z-[90] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
     modal.innerHTML = `
         <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onclick="event.stopPropagation()">
             <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
@@ -3784,7 +3814,13 @@ function handleRosterCutiFileChange(event) {
         } catch (err) {
             console.error('Gagal membaca Excel cuti:', err);
             showToast('File Excel cuti gagal dibaca. Gunakan template yang tersedia.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File Excel cuti gagal dibaca.', 'error');
+        if (event?.target) event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -3997,6 +4033,9 @@ async function promptAutoGenerateRosterForActiveMonth() {
         showToast('Akses terbatas: hanya Admin, GL, atau PIC Roster yang dapat membuat roster otomatis.', 'warning');
         return;
     }
+    if (typeof requireRosterEditAccess === 'function' && !requireRosterEditAccess(activeRosterSubMenu, null, 'meng-generate roster otomatis')) {
+        return;
+    }
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     if (typeof isRosterMonthAllowedForCurrentUser === 'function' && !isRosterMonthAllowedForCurrentUser(year, monthIdx).allowed) {
@@ -4139,7 +4178,7 @@ function ensureGenerateRosterSpareModalDom() {
 
     modal = document.createElement('div');
     modal.id = 'modal-roster-generate-spare';
-    modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
+    modal.className = 'fixed inset-0 z-[90] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
     modal.innerHTML = `
         <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden" onclick="event.stopPropagation()">
             <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
@@ -4689,7 +4728,7 @@ function renderRosterTable() {
         const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
         const noCellHtml = isViewOnlyUser
             ? `<span class="font-mono text-gray-500 px-1">${displayNo}</span>`
-            : `<div class="inline-flex items-center justify-center gap-0.5 w-full"><button type="button" data-roster-drag-handle="1" data-roster-row-id="${Number(r.id)}" onpointerdown="handleRosterRowReorderPointerDown(event, ${Number(r.id)})" title="Tahan &amp; seret naik/turun untuk memindahkan urutan ${escapeHtml(cleanNama)}" aria-label="Geser urutan ${escapeHtml(cleanNama)}" class="roster-row-drag-handle inline-flex items-center justify-center w-3.5 h-5 rounded text-gray-400 hover:text-teal-600 hover:bg-gray-100/80 cursor-grab active:cursor-grabbing touch-none shrink-0"><i class="fa-solid fa-grip-vertical text-[8.5px] pointer-events-none"></i></button><button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, Number(this.dataset.rowSelect))" ontouchstart="handleRosterRowHeaderTouchStart(event, Number(this.dataset.rowSelect))" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-0.5">${displayNo}</button></div>`;
+            : `<div class="inline-flex items-center justify-center gap-0.5 w-full">${canEditRow ? `<button type="button" data-roster-drag-handle="1" data-roster-row-id="${Number(r.id)}" onpointerdown="handleRosterRowReorderPointerDown(event, ${Number(r.id)})" title="Tahan &amp; seret naik/turun untuk memindahkan urutan ${escapeHtml(cleanNama)}" aria-label="Geser urutan ${escapeHtml(cleanNama)}" class="roster-row-drag-handle inline-flex items-center justify-center w-3.5 h-5 rounded text-gray-400 hover:text-teal-600 hover:bg-gray-100/80 cursor-grab active:cursor-grabbing touch-none shrink-0"><i class="fa-solid fa-grip-vertical text-[8.5px] pointer-events-none"></i></button>` : ''}<button type="button" data-row-select="${idx}" onmousedown="handleRosterRowHeaderMouseDown(event, Number(this.dataset.rowSelect))" ontouchstart="handleRosterRowHeaderTouchStart(event, Number(this.dataset.rowSelect))" title="Klik atau seret (kursor/jari) untuk blok baris milik ${escapeHtml(r.nama)} (Ctrl/Shift untuk gabung)" class="roster-row-select-btn font-mono text-gray-500 hover:text-sky-700 hover:font-bold cursor-pointer px-0.5">${displayNo}</button></div>`;
 
         const linkedMp = typeof findManpowerForRosterRow === 'function'
             ? findManpowerForRosterRow(r)
@@ -5873,138 +5912,6 @@ function renderRosterInfoPanel() {
             ` : '');
 }
 
-function openRosterPersonInlineEdit(rowId) {
-    const row = rosterState.find(r => Number(r.id) === Number(rowId));
-    const cell = document.getElementById(`roster-nama-cell-${rowId}`);
-    if (!row || !cell) return;
-    if (!requireRosterEditAccess(null, row, () => openRosterPersonInlineEdit(rowId))) return;
-
-    const opts = manpowerState.map(mp => {
-        const selected = String(mp.nrp) === String(row.nrp) ? 'selected' : '';
-        return `<option value="${Number(mp.id)}" ${selected}>${escapeHtml(mp.nama)} (${escapeHtml(mp.nrp)})</option>`;
-    }).join('');
-
-    cell.innerHTML = `
-                <select
-                    id="roster-person-select-${rowId}"
-                    onchange="commitRosterPersonEdit(${Number(rowId)}, this.value)"
-                    onblur="renderRosterTable()"
-                    class="w-full px-1.5 py-1 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                >${opts}</select>
-            `;
-    document.getElementById(`roster-person-select-${rowId}`)?.focus();
-}
-
-function commitRosterPersonEdit(rowId, mpId) {
-    const row = rosterState.find(r => Number(r.id) === Number(rowId));
-    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (!row || !mp) { renderRosterTable(); return; }
-    if (!hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
-    const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp.nama) : mp.nama;
-    row.nrp = mp.nrp;
-    row.nama = cleanNama;
-    // Pertahankan kategori roster baris agar tidak otomatis berpindah tab saat ganti personil
-    const curRowJabatan = String(row.jabatan || '').trim();
-    if (!curRowJabatan || curRowJabatan === '-') {
-        row.jabatan = mp.jabatan;
-    }
-    if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
-    renderRosterTable();
-    renderManpowerTable();
-    showToast(`Baris roster diubah ke ${cleanNama} (${mp.nrp}).`, 'success');
-}
-
-function openRosterJabatanInlineEdit(rowId) {
-    const row = rosterState.find(r => Number(r.id) === Number(rowId));
-    const cell = document.getElementById(`roster-jabatan-cell-${rowId}`);
-    if (!row || !cell) return;
-    if (!requireRosterEditAccess(null, row, () => openRosterJabatanInlineEdit(rowId))) return;
-
-    const currentJab = String(row.jabatan || '').trim();
-    const jabatanList = Array.isArray(masterJabatanState)
-        ? masterJabatanState.map(j => String(j?.nama || j || '').trim()).filter(Boolean)
-        : [];
-    if (currentJab && !jabatanList.some(j => j.toLowerCase() === currentJab.toLowerCase())) {
-        jabatanList.unshift(currentJab);
-    }
-    const opts = ['<option value="">-</option>'].concat(
-        jabatanList.map(j => {
-            const selected = j.toLowerCase() === currentJab.toLowerCase() ? 'selected' : '';
-            return `<option value="${escapeHtml(j)}" ${selected}>${escapeHtml(j)}</option>`;
-        })
-    ).join('');
-
-    cell.innerHTML = `
-                <select
-                    id="roster-jabatan-select-${rowId}"
-                    onchange="commitRosterJabatanEdit(${Number(rowId)}, this.value)"
-                    onblur="renderRosterTable()"
-                    class="w-40 px-1.5 py-1 rounded-lg border border-teal-400 bg-white text-[10px] text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                >${opts}</select>
-            `;
-    document.getElementById(`roster-jabatan-select-${rowId}`)?.focus();
-}
-
-function commitRosterJabatanEdit(rowId, jabatanVal) {
-    const row = rosterState.find(r => Number(r.id) === Number(rowId));
-    if (row && !hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
-    if (row) {
-        const oldJabatan = String(row.jabatan || '').trim();
-        const newJabatan = String(jabatanVal || '').trim();
-        row.jabatan = newJabatan;
-        if (typeof isDriverElfRole === 'function' && isDriverElfRole(oldJabatan) && !isDriverElfRole(newJabatan)) {
-            const linkedMp = typeof findManpowerForRosterRow === 'function'
-                ? findManpowerForRosterRow(row)
-                : (Array.isArray(manpowerState) ? manpowerState.find(m => String(m.nrp || '').trim() === String(row.nrp || '').trim()) : null);
-            if (linkedMp && typeof isActivePermitTiaDate === 'function' && isActivePermitTiaDate(linkedMp.docs?.PERMIT_TIA)) {
-                const currentExplicit = typeof normalizeTiaJenisValue === 'function'
-                    ? normalizeTiaJenisValue(linkedMp.docs?.PERMIT_TIA_JENIS || linkedMp.docs?.tia_jenis || '')
-                    : '';
-                if (!currentExplicit) {
-                    linkedMp.docs = { ...(linkedMp.docs || {}), PERMIT_TIA_JENIS: 'TIA ELF' };
-                    if (typeof pushManpowerRowsToSupabase === 'function') pushManpowerRowsToSupabase([linkedMp]);
-                }
-            }
-        }
-        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
-    }
-    renderRosterTable();
-}
-
-function openRosterUnitInlineEdit(rowId) {
-    const row = rosterState.find(r => Number(r.id) === Number(rowId));
-    const cell = document.getElementById(`roster-unit-cell-${rowId}`);
-    if (!row || !cell) return;
-    if (!requireRosterEditAccess(null, row, () => openRosterUnitInlineEdit(rowId))) return;
-
-    const opts = ['<option value="-">-</option>', '<option value="SPARE">SPARE (MP Cadangan)</option>'].concat(
-        (typeof getActiveKomisioningUnits === 'function' ? getActiveKomisioningUnits() : komisioningState).map(u => {
-            const selected = normalizeUnitKey(u.no_unit) === normalizeUnitKey(row.unit) ? 'selected' : '';
-            return `<option value="${escapeHtml(u.no_unit)}" ${selected}>${escapeHtml(u.no_unit)} (${escapeHtml(u.model_tipe)})</option>`;
-        })
-    ).join('');
-
-    cell.innerHTML = `
-                <select
-                    id="roster-unit-select-${rowId}"
-                    onchange="commitRosterUnitEdit(${Number(rowId)}, this.value)"
-                    onblur="renderRosterTable()"
-                    class="w-28 px-1.5 py-1 rounded-lg border border-teal-400 bg-white text-[10px] font-mono text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                >${opts}</select>
-            `;
-    document.getElementById(`roster-unit-select-${rowId}`)?.focus();
-}
-
-function commitRosterUnitEdit(rowId, unitVal) {
-    const row = rosterState.find(r => Number(r.id) === Number(rowId));
-    if (row && !hasRosterRowEditAccess(row).allowed) { renderRosterTable(); return; }
-    if (row) {
-        applyRosterUnitAndAutoLokasi(row, getRosterActiveMonthYear().ymKey, unitVal || '-');
-        if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([row]);
-    }
-    renderRosterTable();
-}
-
 function openRosterOffInlineEdit(rowId) {
     const row = rosterState.find(r => Number(r.id) === Number(rowId));
     const cell = document.getElementById(`roster-off-cell-${rowId}`);
@@ -6022,8 +5929,8 @@ function openRosterOffInlineEdit(rowId) {
     cell.innerHTML = `
                 <select
                     id="roster-off-select-${rowId}"
-                    onchange="commitRosterOffEdit(${Number(rowId)}, this.value)"
-                    onblur="renderRosterTable()"
+                    onchange="this.dataset.confirming='1'; commitRosterOffEdit(${Number(rowId)}, this.value)"
+                    onblur="if(this.dataset.confirming!=='1') renderRosterTable()"
                     class="w-32 px-1.5 py-1 rounded-lg border border-red-400 bg-white text-[10px] font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >${opts}</select>
             `;
@@ -7448,7 +7355,7 @@ function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
             if (tmpA !== undefined) rowB.unitByMonth[mk] = tmpA; else delete rowB.unitByMonth[mk];
         });
 
-        saveRosterCustomOrderLocal(rosterState);
+        saveRosterCustomOrderLocal(rosterState, entry.ymKey || getRosterActiveMonthYear().ymKey);
         if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([rowA, rowB]);
         renderRosterTable();
         if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
@@ -7481,7 +7388,7 @@ function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
         row.jabatan = applyTarget.jabatan;
         if (applyTarget.domisili !== undefined) row.domisili = applyTarget.domisili;
 
-        saveRosterCustomOrderLocal(rosterState);
+        saveRosterCustomOrderLocal(rosterState, entry.ymKey || getRosterActiveMonthYear().ymKey);
         if (typeof pushRosterRowsToSupabase === 'function') {
             pushRosterRowsToSupabase([row]).then((ok) => {
                 if (ok !== null && removedNrp && removedNrp !== applyTarget.nrp && typeof deleteRosterRowsFromSupabase === 'function') {
@@ -7530,7 +7437,7 @@ function applyRosterUndoRedoAction(rawEntry, direction = 'undo') {
         if (applyTarget.jabatan !== undefined) row.jabatan = applyTarget.jabatan;
         if (applyTarget.domisili !== undefined) row.domisili = applyTarget.domisili;
 
-        saveRosterCustomOrderLocal(rosterState);
+        saveRosterCustomOrderLocal(rosterState, entry.ymKey || getRosterActiveMonthYear().ymKey);
         if (typeof pushRosterRowsToSupabase === 'function') {
             pushRosterRowsToSupabase([row]).then((ok) => {
                 if (ok !== null && removedNrp && removedNrp !== '-' && removedNrp.toLowerCase() !== targetNrpLower && typeof deleteRosterRowsFromSupabase === 'function') {
@@ -7798,7 +7705,7 @@ function handleRosterNrpDirectKeydown(event, inputEl) {
 
 function commitRosterNrpDirectInput(inputEl) {
     if (!inputEl || inputEl.readOnly) return false;
-    if (inputEl.dataset.committing === '1') return false;
+    if (inputEl.dataset.committing === '1' || inputEl.dataset.awaitingConfirm === '1') return false;
     inputEl.classList.remove('!bg-amber-50', '!text-amber-800', '!ring-amber-400');
 
     const rowId = Number(inputEl.dataset.rowId);
@@ -8012,7 +7919,7 @@ function handleRosterNamaDirectKeydown(event, inputEl) {
 
 function commitRosterNamaDirectInput(inputEl) {
     if (!inputEl || inputEl.readOnly) return false;
-    if (inputEl.dataset.committing === '1') return false;
+    if (inputEl.dataset.committing === '1' || inputEl.dataset.awaitingConfirm === '1') return false;
     inputEl.classList.remove('!bg-red-50', '!text-red-700', '!ring-red-500');
 
     const rowId = Number(inputEl.dataset.rowId);
@@ -8154,14 +8061,15 @@ function commitRosterNamaDirectInput(inputEl) {
             };
 
             if (typeof openConfirmDeleteModal === 'function') {
+                inputEl.dataset.awaitingConfirm = '1';
                 openConfirmDeleteModal({
                     title: 'Tukar Posisi Personil?',
                     message: `Tukar posisi/jadwal bulan aktif antara <strong>${escapeHtml(beforeA.nama)}</strong> (${escapeHtml(beforeA.nrp)}) dan <strong>${escapeHtml(beforeB.nama)}</strong> (${escapeHtml(beforeB.nrp)})?<br><span class="text-xs text-gray-500">Jadwal bulan sebelumnya milik masing-masing personil tetap aman.</span>`,
                     confirmText: 'Ya, Tukar Nama',
                     confirmIcon: 'fa-right-left',
                     danger: false,
-                    onConfirm: executeSwap,
-                    onCancel: () => { inputEl.value = prevVal; }
+                    onConfirm: () => { delete inputEl.dataset.awaitingConfirm; executeSwap(); },
+                    onCancel: () => { delete inputEl.dataset.awaitingConfirm; inputEl.value = prevVal; }
                 });
             } else if (window.confirm(`Tukar nama ${beforeA.nama} <-> ${beforeB.nama}?`)) {
                 executeSwap();
@@ -8200,7 +8108,7 @@ function commitRosterNamaDirectInput(inputEl) {
             rosterRedoStack.length = 0;
             updateRosterUndoButton();
 
-            saveRosterCustomOrderLocal(rosterState);
+            saveRosterCustomOrderLocal(rosterState, getRosterActiveMonthYear().ymKey);
             if (typeof pushRosterRowsToSupabase === 'function') pushRosterRowsToSupabase([rowA]);
             if (beforeA.nrp && beforeA.nrp !== after.nrp && typeof deleteRosterRowsFromSupabase === 'function') {
                 deleteRosterRowsFromSupabase([beforeA.nrp]);
@@ -8223,14 +8131,15 @@ function commitRosterNamaDirectInput(inputEl) {
         };
 
         if (typeof openConfirmDeleteModal === 'function') {
+            inputEl.dataset.awaitingConfirm = '1';
             openConfirmDeleteModal({
                 title: 'Ganti Personil Baris Roster?',
                 message: `Ganti personil baris dari <strong>${escapeHtml(beforeA.nama)}</strong> (${escapeHtml(beforeA.nrp)}) ke <strong>${escapeHtml(after.nama)}</strong> (${escapeHtml(after.nrp)})?`,
                 confirmText: 'Ya, Ganti Nama',
                 confirmIcon: 'fa-user-pen',
                 danger: false,
-                onConfirm: executeReplace,
-                onCancel: () => { inputEl.value = prevVal; }
+                onConfirm: () => { delete inputEl.dataset.awaitingConfirm; executeReplace(); },
+                onCancel: () => { delete inputEl.dataset.awaitingConfirm; inputEl.value = prevVal; }
             });
         } else if (window.confirm(`Ganti personil baris dari ${beforeA.nama} ke ${after.nama}?`)) {
             executeReplace();
@@ -9379,7 +9288,9 @@ function processRosterGridPasteText(pasted, startInputEl) {
 function isRosterGridShortcutContext() {
     if (rosterGridSelection.size === 0) return false;
     const rosterView = document.getElementById('section-roster');
-    if (!rosterView || rosterView.classList.contains('hidden')) return false;
+    const allView = document.getElementById('roster-view-all');
+    if (!rosterView || rosterView.classList.contains('hidden') || !allView || allView.classList.contains('hidden')) return false;
+    if (document.querySelector('div[id^="modal-"]:not(.hidden)')) return false;
     const ae = document.activeElement;
     if (ae && ae.matches && ae.matches('input.roster-grid-input[data-day]')) return false; // sudah ditangani handler input
     if (ae && ae.closest && ae.closest('input, textarea, select, [contenteditable="true"]')) return false;
@@ -9603,6 +9514,7 @@ function handleAddRosterRowSubmit(event) {
 function removePersonFromRosterById(rowId) {
     const person = rosterState.find(r => Number(r.id) === Number(rowId));
     if (!person) return;
+    if (!requireRosterEditAccess(null, person, () => removePersonFromRosterById(rowId))) return;
     const { monthIdx, year, ymKey } = getRosterActiveMonthYear();
     const periodLabel = `${MONTH_NAMES_ID[monthIdx] || ''} ${year}`.trim();
     const otherMonthsCount = (typeof getRosterRowMonthKeys === 'function')
@@ -10250,14 +10162,18 @@ async function applyPendingRosterExcelUpload() {
             parsedRows.forEach(item => {
                 const existing = rosterState.find(r => isSameRosterUploadPerson(r, item));
                 if (existing) {
+                    if (!hasRosterRowEditAccess(existing).allowed) { skipped++; return; }
                     existing.nama = item.nama;
-                    existing.jabatan = item.jabatan;
+                    const itemScope = typeof getRosterSubMenuKeyForJabatan === 'function' ? getRosterSubMenuKeyForJabatan(item.jabatan) : activeRosterSubMenu;
+                    if (hasRosterEditAccess(itemScope).allowed) existing.jabatan = item.jabatan;
                     if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                     existing.scheduleByMonth[ymKey] = item.monthSched;
                     applyUploadedRosterRowMetaForMonth(existing, item, ymKey);
                     touchedSet.add(existing);
                     pushUploadedOrder(existing);
                 } else {
+                    const itemScope = typeof getRosterSubMenuKeyForJabatan === 'function' ? getRosterSubMenuKeyForJabatan(item.jabatan) : activeRosterSubMenu;
+                    if (!hasRosterEditAccess(itemScope).allowed) { skipped++; return; }
                     const newRow = {
                         id: nextId++,
                         nrp: item.nrp,
@@ -10301,11 +10217,12 @@ async function applyPendingRosterExcelUpload() {
                     ? (typeof isRosterRowInMonth === 'function' ? isRosterRowInMonth(existing, ymKey) : true)
                     : false;
                 if (existing) {
-                    if (existsInThisMonth && saveMode === 'append') {
+                    if (!hasRosterRowEditAccess(existing).allowed || (existsInThisMonth && saveMode === 'append')) {
                         skipped++;
                     } else {
                         existing.nama = item.nama;
-                        existing.jabatan = item.jabatan;
+                        const itemScope = typeof getRosterSubMenuKeyForJabatan === 'function' ? getRosterSubMenuKeyForJabatan(item.jabatan) : activeRosterSubMenu;
+                        if (hasRosterEditAccess(itemScope).allowed) existing.jabatan = item.jabatan;
                         if (!existing.scheduleByMonth) existing.scheduleByMonth = {};
                         existing.scheduleByMonth[ymKey] = item.monthSched;
                         applyUploadedRosterRowMetaForMonth(existing, item, ymKey);
@@ -10315,6 +10232,8 @@ async function applyPendingRosterExcelUpload() {
                         else added++;
                     }
                 } else {
+                    const itemScope = typeof getRosterSubMenuKeyForJabatan === 'function' ? getRosterSubMenuKeyForJabatan(item.jabatan) : activeRosterSubMenu;
+                    if (!hasRosterEditAccess(itemScope).allowed) { skipped++; return; }
                     const newRow = {
                         id: nextId++,
                         nrp: item.nrp,
@@ -10370,9 +10289,10 @@ async function applyPendingRosterExcelUpload() {
 
     if (saveMode === 'replace_all' && typeof openConfirmDeleteModal === 'function') {
         const scopeLabel = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu]?.label || 'Semua';
+        const periodLabel = `${MONTH_NAMES_ID[staged.monthIdx] || ''} ${staged.year}`.trim() || ymKey;
         openConfirmDeleteModal({
             title: 'Ganti Semua Jadwal Bulan Ini?',
-            message: `Mode <strong>Ganti Semua</strong> akan menghapus seluruh jadwal bulan <strong>${escapeHtml(ymKey)}</strong> untuk kategori <strong>${escapeHtml(scopeLabel)}</strong> yang dapat Anda edit, lalu menggantinya dengan file Excel ini.`,
+            message: `Mode <strong>Ganti Semua</strong> akan menghapus seluruh jadwal bulan <strong>${escapeHtml(periodLabel)}</strong> untuk kategori <strong>${escapeHtml(scopeLabel)}</strong> yang dapat Anda edit, lalu menggantinya dengan file Excel ini.`,
             confirmText: 'Ya, Ganti Semua',
             confirmIcon: 'fa-triangle-exclamation',
             onConfirm: () => { runUpload(); }

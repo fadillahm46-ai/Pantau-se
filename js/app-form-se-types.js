@@ -1477,7 +1477,21 @@ async function submitFormSeDynamicResponse(event, formId) {
     const fields = getFormSeDynFields(formObj);
     const settings = getFormSeDynSettings(formObj);
     const actor = getFormSeLoginActor();
+    if (!isFormSeAdmin() && typeof isFormSeVisibleToActor === 'function' && !isFormSeVisibleToActor(formObj, actor)) {
+        if (typeof showToast === 'function') showToast('Anda tidak memiliki akses mengisi form ini.', 'warning');
+        return;
+    }
     const existingResp = findMyFormSeDynResponse(formObj, actor);
+    if (existingResp) {
+        if (isSoal && !settings.allow_retake) {
+            if (typeof showToast === 'function') showToast('Anda sudah mengerjakan form soal ini (retake tidak diizinkan).', 'warning');
+            return;
+        }
+        if (!isSoal && !settings.allow_edit) {
+            if (typeof showToast === 'function') showToast('Anda sudah mengirim jawaban form ini (edit tidak diizinkan).', 'warning');
+            return;
+        }
+    }
 
     const answers = {};
     let score = null;
@@ -2039,6 +2053,10 @@ function closeFormSeDynResponseDetailModal() {
 window.closeFormSeDynResponseDetailModal = closeFormSeDynResponseDetailModal;
 
 function openFormSeDynResponseDetailModal(respId) {
+    if (!isFormSeAdmin()) {
+        if (typeof showToast === 'function') showToast('Detail jawaban hanya dapat diakses Admin.', 'warning');
+        return;
+    }
     const resp = formSeResponsesState.find(r => r.id === String(respId));
     if (!resp) return;
     const formObj = formSeState.find(f => f.id === resp.form_id);
@@ -2132,6 +2150,10 @@ function confirmDeleteFormSeDynResponse(respId) {
 window.confirmDeleteFormSeDynResponse = confirmDeleteFormSeDynResponse;
 
 function exportFormSeDynamicToCsv(formObj) {
+    if (!isFormSeAdmin()) {
+        if (typeof showToast === 'function') showToast('Ekspor CSV hanya tersedia untuk Admin.', 'warning');
+        return;
+    }
     if (!formObj) return;
     const formType = normalizeFormSeType(formObj.form_type);
     const isSoal = formType === 'soal';
@@ -2139,7 +2161,11 @@ function exportFormSeDynamicToCsv(formObj) {
     const responses = getFormSeResponsesForForm(formObj.id);
     const todayParts = getFormSeTodayWitaParts();
     const rosterIndex = buildFormSeRosterLookupIndex();
-    const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const escCsv = (v) => {
+        const s = String(v ?? '');
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return `"${safe.replace(/"/g, '""')}"`;
+    };
 
     const headers = [
         'No', 'NRP', 'Nama', 'Jabatan', `Shift (${todayParts.fullLabel})`,

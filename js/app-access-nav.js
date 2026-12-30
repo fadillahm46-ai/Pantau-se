@@ -1573,6 +1573,12 @@ function openProfilePhotoIdb() {
             reject(new Error('IndexedDB tidak tersedia'));
             return;
         }
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            reject(new Error('Timeout membuka IndexedDB foto profil'));
+        }, 1500);
         const req = indexedDB.open(PANTAU_PROFILE_PHOTO_IDB_NAME, 1);
         req.onupgradeneeded = (e) => {
             const db = e.target.result;
@@ -1580,9 +1586,34 @@ function openProfilePhotoIdb() {
                 db.createObjectStore(PANTAU_PROFILE_PHOTO_IDB_STORE);
             }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error || new Error('Gagal membuka IndexedDB foto profil'));
+        req.onsuccess = () => {
+            const db = req.result;
+            if (settled) {
+                try { db.close(); } catch (_) { }
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            resolve(db);
+        };
+        req.onerror = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(req.error || new Error('Gagal membuka IndexedDB foto profil'));
+        };
+        req.onblocked = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            reject(new Error('IndexedDB foto profil sedang terblokir'));
+        };
     });
+}
+
+function isSafeProfilePhotoDataUrl(val) {
+    const s = String(val || '').trim();
+    return /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s);
 }
 
 async function readLocalProfilePhotoFromIdb(storageKey) {
@@ -1698,8 +1729,8 @@ function syncSidebarUserAvatarPhoto() {
     const session = typeof getPantauAuthSession === 'function' ? getPantauAuthSession() : null;
     const storageKey = getProfilePhotoStorageKey();
     const applyPhoto = (photoUrl) => {
-        if (photoUrl) {
-            sideAvatar.innerHTML = `<img src="${photoUrl}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
+        if (isSafeProfilePhotoDataUrl(photoUrl)) {
+            sideAvatar.innerHTML = `<img src="${escapeHtml(photoUrl)}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
             sideAvatar.classList.add('overflow-hidden', 'p-0');
         } else {
             const initials = session?.avatar || (typeof buildInitialsFromName === 'function' ? buildInitialsFromName(session?.nama || 'SE') : 'SE');
@@ -1766,8 +1797,8 @@ function updateProfilModalPhotoPreview(photoUrl) {
     const prevEl = document.getElementById('profil-modal-avatar-preview');
     const removeBtn = document.getElementById('btn-profil-remove-photo');
     if (prevEl) {
-        if (photoUrl) {
-            prevEl.innerHTML = `<img src="${photoUrl}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
+        if (isSafeProfilePhotoDataUrl(photoUrl)) {
+            prevEl.innerHTML = `<img src="${escapeHtml(photoUrl)}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
         } else {
             prevEl.innerHTML = `<i class="fa-solid fa-user-tie text-2xl"></i>`;
         }
@@ -1929,27 +1960,39 @@ async function handleSaveProfilContact(event) {
         }
 
         // 3. Sinkronkan HANYA kolom kontak & email ke Supabase untuk akun MP
+        let cloudSyncOk = true;
         if (ctx.isMpAccount && ctx.nrp && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof getPantauSeConfig === 'function') {
             try {
-                const cfg = getPantauSeConfig();
-                const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/manpower?nrp=eq.${encodeURIComponent(ctx.nrp)}`, {
-                    method: 'PATCH',
-                    headers: {
-                        apikey: cfg.SUPABASE_ANON_KEY,
-                        Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}`,
-                        'Content-Type': 'application/json',
-                        Prefer: 'return=minimal'
-                    },
-                    body: JSON.stringify({
+                if (typeof supabasePatch === 'function') {
+                    const patchRes = await supabasePatch('manpower', `nrp=eq.${encodeURIComponent(ctx.nrp)}`, {
                         kontak: kontakRaw,
                         email: emailRaw,
                         updated_at: new Date().toISOString()
-                    })
-                });
-                if (!res.ok) {
-                    console.warn('PATCH kontak/email ke Supabase merespons:', res.status);
+                    });
+                    if (!patchRes) cloudSyncOk = false;
+                } else {
+                    const cfg = getPantauSeConfig();
+                    const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/manpower?nrp=eq.${encodeURIComponent(ctx.nrp)}`, {
+                        method: 'PATCH',
+                        headers: {
+                            apikey: cfg.SUPABASE_ANON_KEY,
+                            Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}`,
+                            'Content-Type': 'application/json',
+                            Prefer: 'return=minimal'
+                        },
+                        body: JSON.stringify({
+                            kontak: kontakRaw,
+                            email: emailRaw,
+                            updated_at: new Date().toISOString()
+                        })
+                    });
+                    if (!res.ok) cloudSyncOk = false;
+                }
+                if (cloudSyncOk && typeof emitPantauRealtimeBroadcast === 'function') {
+                    emitPantauRealtimeBroadcast('manpower', 'UPSERT', { nrp: ctx.nrp, kontak: kontakRaw, email: emailRaw });
                 }
             } catch (err) {
+                cloudSyncOk = false;
                 console.warn('Update kontak/email ke Supabase gagal (tersimpan lokal):', err);
             }
         }
@@ -1965,7 +2008,10 @@ async function handleSaveProfilContact(event) {
         closeProfilEditContactModal();
 
         if (typeof showToast === 'function') {
-            showToast('No HP & Email berhasil diperbarui.', 'success');
+            showToast(
+                cloudSyncOk ? 'No HP & Email berhasil diperbarui.' : 'Tersimpan lokal, namun gagal sinkron ke server. Coba lagi saat online.',
+                cloudSyncOk ? 'success' : 'warning'
+            );
         }
     } finally {
         if (saveBtn) saveBtn.disabled = false;
@@ -2008,8 +2054,8 @@ function renderProfilSection() {
     const matchedMp = ctx.matchedMp;
 
     const savedPhoto = readLocalProfilePhotoSync(ctx.storageKey);
-    const avatarInnerHtml = savedPhoto
-        ? `<img src="${savedPhoto}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`
+    const avatarInnerHtml = isSafeProfilePhotoDataUrl(savedPhoto)
+        ? `<img src="${escapeHtml(savedPhoto)}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`
         : `<i class="fa-solid fa-user-tie text-[44px] lg:text-[34px] text-zinc-100"></i>`;
 
     const metaTokens = [ctx.jabatan || roleMeta.label, ctx.perusahaan, ctx.domisili].filter(Boolean);
@@ -2310,8 +2356,8 @@ function renderProfilSection() {
             _pantauProfilePhotoMemCache.set(ctx.storageKey, idbPhoto);
             writeLocalProfilePhotoLS(ctx.storageKey, idbPhoto);
             const mediaHost = document.getElementById('profil-hero-avatar-media');
-            if (mediaHost) {
-                mediaHost.innerHTML = `<img src="${idbPhoto}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
+            if (mediaHost && isSafeProfilePhotoDataUrl(idbPhoto)) {
+                mediaHost.innerHTML = `<img src="${escapeHtml(idbPhoto)}" alt="Foto Profil" class="w-full h-full object-cover rounded-full">`;
             }
             syncSidebarUserAvatarPhoto();
         });
@@ -3889,8 +3935,8 @@ function resetAllAppSearchInputsOnAccountSwitch() {
     try { if (typeof formSeDynDetailSearch !== 'undefined') formSeDynDetailSearch = ''; } catch (_) { /* ignore */ }
     try { if (typeof formSeBuilderMpSearch !== 'undefined') formSeBuilderMpSearch = ''; } catch (_) { /* ignore */ }
 
-    if (typeof applyDesktopSidebarMenuSearch === 'function') {
-        try { applyDesktopSidebarMenuSearch(''); } catch (_) { /* ignore */ }
+    if (typeof clearDesktopSidebarMenuSearch === 'function') {
+        try { clearDesktopSidebarMenuSearch(false); } catch (_) { /* ignore */ }
     }
     if (typeof document !== 'undefined') {
         const gsRes = document.getElementById('global-search-results');
@@ -4159,8 +4205,9 @@ function buildPermitStepperInnerHtml(mp, docKey, docLabel, dt, ev) {
         : String(subRec?.proofUrl || subRec?._localProofPreview || '').trim();
     const proofDriveId = String(subRec?.proofDriveFileId || '').trim()
         || (typeof extractGoogleDriveFileIdFromUrl === 'function' ? extractGoogleDriveFileIdFromUrl(proofDisplayUrl) : '');
-    const proofThumbFallbackAttr = proofDriveId
-        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${encodeURIComponent(proofDriveId)}&sz=w1200';}"`
+    const safeProofDriveId = /^[A-Za-z0-9_-]{6,128}$/.test(proofDriveId) ? proofDriveId : '';
+    const proofThumbFallbackAttr = safeProofDriveId
+        ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${escapeJsString(encodeURIComponent(safeProofDriveId))}&sz=w1200';}"`
         : '';
 
     const progressStep = (subRec && (Number(subRec.step) >= 3 || subRec.proofUploadedAt || proofDisplayUrl))
@@ -4443,9 +4490,14 @@ function handlePermitStepLinkClick(mpId, docKey) {
         return;
     }
 
-    // Buka link pengajuan di tab baru
+    // Buka link pengajuan di tab baru hanya jika protokol aman http(s)
+    const safeLinkUrl = String(linkCfg.url || '').trim();
+    if (!/^https?:\/\//i.test(safeLinkUrl)) {
+        if (typeof showToast === 'function') showToast(`Format link ${docLabel} tidak valid (wajib http:// atau https://).`, 'error');
+        return;
+    }
     try {
-        window.open(linkCfg.url, '_blank', 'noopener,noreferrer');
+        window.open(safeLinkUrl, '_blank', 'noopener,noreferrer');
     } catch (_) { /* abaikan */ }
 
     const subKey = typeof normalizePermitSubKey === 'function'
@@ -4873,10 +4925,28 @@ function handlePantauNotificationNavigation(dataPayload = {}) {
         navigateTo('utilitas', 'p2h');
     } else if (dataPayload.targetSection === 'informasi') {
         navigateTo('informasi');
-        if (dataPayload.infoId && typeof openInformasiChatView === 'function') {
-            setTimeout(() => openInformasiChatView(Number(dataPayload.infoId)), 150);
+        if (dataPayload.infoId && typeof openInfoChatRoom === 'function') {
+            setTimeout(() => openInfoChatRoom(Number(dataPayload.infoId)), 150);
         }
     }
+}
+
+function consumePantauNotifHashOnBoot() {
+    try {
+        const rawHash = String(window.location.hash || '');
+        if (!rawHash.startsWith('#notif=')) return;
+        const encoded = rawHash.slice(7);
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        if (!encoded) return;
+        const parsed = JSON.parse(decodeURIComponent(encoded));
+        if (parsed && typeof parsed === 'object') {
+            setTimeout(() => handlePantauNotificationNavigation(parsed), 250);
+        }
+    } catch (_) { /* abaikan hash tidak valid */ }
+}
+if (typeof window !== 'undefined') {
+    window.addEventListener('DOMContentLoaded', () => setTimeout(consumePantauNotifHashOnBoot, 600), { once: true });
+    window.addEventListener('hashchange', consumePantauNotifHashOnBoot);
 }
 
 function notifyMobileNewBerandaPost(post) {
@@ -5256,10 +5326,11 @@ function togglePureAdminOnlineDropdown(ev) {
     renderPureAdminOnlineDropdownContent();
     if (typeof requestPantauPresencePing === 'function') requestPantauPresencePing();
 
-    window._pureAdminOnlineDocClickBound = () => closePureAdminOnlineDropdown();
+    const docClickHandler = () => closePureAdminOnlineDropdown();
+    window._pureAdminOnlineDocClickBound = docClickHandler;
     setTimeout(() => {
-        if (window._pureAdminOnlineDocClickBound) {
-            document.addEventListener('click', window._pureAdminOnlineDocClickBound);
+        if (window._pureAdminOnlineDocClickBound === docClickHandler) {
+            document.addEventListener('click', docClickHandler);
         }
     }, 0);
 }

@@ -636,7 +636,7 @@
     </style>
 
     <!-- Stylesheet Tema Glassmorphism PANTAU SE -->
-    <link rel="stylesheet" href="css/glass-theme.css?v=440">
+    <link rel="stylesheet" href="css/glass-theme.css?v=441">
 </head>
 
 <body
@@ -654,6 +654,16 @@
                 alt="PANTAU SE" class="pantau-splash-logo" draggable="false">
         </div>
     </div>
+
+    <script>
+        setTimeout(function () {
+            var sp = document.getElementById('pantau-splash-screen');
+            if (sp && !sp.classList.contains('is-hidden')) {
+                sp.classList.add('is-hidden', 'pointer-events-none');
+                sp.style.display = 'none';
+            }
+        }, 5000);
+    </script>
 
     <!-- ===================================================================== -->
     <!-- APP SHELL WRAPPER                                                     -->
@@ -1628,6 +1638,7 @@
                                     <select id="doc-analisis-priority-filter" onchange="handleDocAnalisisFilterChange()"
                                         class="rounded-xl border border-gray-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                                         <option value="ALL">Semua Prioritas</option>
+                                        <option value="exp_crit">Expired &amp; Kritis (Urgent + High)</option>
                                         <option value="urgent">Urgent (Expired)</option>
                                         <option value="high">High (Kritis)</option>
                                         <option value="normal">Normal (Warning)</option>
@@ -5044,7 +5055,7 @@
     <!-- 4A2. MODAL PILIHAN SUMBER UPLOAD DOKUMEN DI HP (KAMERA / DOKUMEN)     -->
     <!-- ===================================================================== -->
     <div id="modal-mp-doc-source" onclick="if (event.target === this) closeManpowerDocSourceSheet()"
-        class="fixed inset-0 z-[70] hidden items-end sm:items-center justify-center p-2 sm:p-4 bg-gray-900/55 backdrop-blur-sm">
+        class="fixed inset-0 z-[110] hidden items-end sm:items-center justify-center p-2 sm:p-4 bg-gray-900/55 backdrop-blur-sm">
         <div
             class="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden">
             <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -5101,7 +5112,7 @@
     <!-- 4B. MODAL KONFIRMASI HAPUS DATA (REUSABLE UNTUK SEMUA FITUR HAPUS)    -->
     <!-- ===================================================================== -->
     <div id="modal-confirm-delete" onclick="if (event.target === this) closeConfirmDeleteModal()"
-        class="fixed inset-0 z-[120] hidden items-center justify-center p-4 bg-gray-900/55 backdrop-blur-sm">
+        class="fixed inset-0 z-[150] hidden items-center justify-center p-4 bg-gray-900/55 backdrop-blur-sm">
         <div class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-sm overflow-hidden">
             <div class="p-5">
                 <div id="confirm-delete-row" class="flex items-start gap-3.5">
@@ -6541,11 +6552,18 @@
                     <div id="roster-upload-warnings"
                         class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] text-amber-800">
                     </div>
-                    <div class="rounded-xl border border-gray-200 overflow-hidden">
-                        <div
-                            class="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
-                            <span class="text-[10.5px] font-bold text-gray-700 flex items-center gap-1.5">
-                                <i class="fa-solid fa-eye text-teal-600"></i>
+                                <span>Pratinjau Data Roster</span>
+                            </span>
+                            <span id="roster-upload-preview-meta" class="text-[10px] text-gray-500 font-medium"></span>
+                        </div>
+                        <div id="roster-upload-preview" class="max-h-52 overflow-auto"></div>
+                    </div>
+                </div>
+
+                <!-- Tahap 3: Mode Simpan Data -->
+                <div>
+                    <label for="roster-upload-save-mode" class="block text-xs font-bold text-gray-800 mb-1.5">3. Mode Simpan Data</label>
+                    <select id="roster-upload-save-mode" onchange="renderRosterUploadPreview()"
                         class="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
                         <option value="overwrite">Timpa Data Lama (Update personil sama + Tambah baru)</option>
                         <option value="append">Tambah Data Baru Saja (Personil lama dipertahankan)</option>
@@ -6606,6 +6624,7 @@
                             data-lpignore="true" data-1p-ignore="true" data-form-type="other" required
                             placeholder="Masukkan password..."
                             class="pantau-masked-input w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-xs text-gray-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white">
+                        <button type="button" onclick="toggleRosterPicPwdVisibility()"
                             aria-label="Tampilkan atau sembunyikan password"
                             class="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-teal-600 hover:bg-teal-50/70 transition-colors">
                             <i id="roster-pic-pwd-eye" class="fa-regular fa-eye text-xs"></i>
@@ -6696,7 +6715,7 @@
                         <select id="punish-kategori" required onchange="syncPunishModalRecommendation()"
                             class="w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-teal-500">
                             <option value="ATR">ATR</option>
-                            <option value="Non-ATR">Non-ATR</option>
+                            <option value="NON_ATR">Non-ATR</option>
                         </select>
                     </div>
                     <div>
@@ -7514,19 +7533,19 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js?v=440"></script>
-    <script src="js/app-manpower-performa.js?v=440"></script>
-    <script src="js/app-atr-punishment.js?v=440"></script>
-    <script src="js/app-roster-info-master.js?v=440"></script>
-    <script src="js/app-info-master.js?v=440"></script>
-    <script src="js/app-roster-views.js?v=440"></script>
-    <script src="js/app-operasional-se.js?v=440"></script>
-    <script src="js/app-kpi-dashboards.js?v=440"></script>
-    <script src="js/app-table-bulk-select.js?v=440"></script>
-    <script src="js/app-recycle-bin.js?v=440"></script>
-    <script src="js/app-cloud-sync.js?v=440"></script>
-    <script src="js/app-access-nav.js?v=440"></script>
-    <script src="js/app-auth.js?v=440"></script>
+    <script src="js/app-core.js?v=441"></script>
+    <script src="js/app-manpower-performa.js?v=441"></script>
+    <script src="js/app-atr-punishment.js?v=441"></script>
+    <script src="js/app-roster-info-master.js?v=441"></script>
+    <script src="js/app-info-master.js?v=441"></script>
+    <script src="js/app-roster-views.js?v=441"></script>
+    <script src="js/app-operasional-se.js?v=441"></script>
+    <script src="js/app-kpi-dashboards.js?v=441"></script>
+    <script src="js/app-table-bulk-select.js?v=441"></script>
+    <script src="js/app-recycle-bin.js?v=441"></script>
+    <script src="js/app-cloud-sync.js?v=441"></script>
+    <script src="js/app-access-nav.js?v=441"></script>
+    <script src="js/app-auth.js?v=441"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));

@@ -378,6 +378,13 @@ function updateAtrPunishmentBadges(year = null) {
  * status Pembinaan Bertingkat, riwayat pemutihan, dan tombol cepat catat punishment.
  */
 function openAtrMonthlyCellDetail(mpId, year, monthIdx) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        const mpCheck = manpowerState.find(m => Number(m.id) === Number(mpId));
+        if (mpCheck && typeof isManpowerSrjCompany === 'function' && !isManpowerSrjCompany(mpCheck)) return;
+    } else if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) {
+        const ownMp = typeof getLoggedInManpowerRecord === 'function' ? getLoggedInManpowerRecord() : null;
+        if (!ownMp || Number(ownMp.id) !== Number(mpId)) return;
+    }
     const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     seedInitialPunishmentHistory();
     const rec = atrMonthlyState[`${mpId}::${year}-${monthIdx}`] || { atr: 0, nc: 0, s: 0, i: 0, a: 0 };
@@ -700,6 +707,11 @@ function upsertPunishmentHistoryRecord(payload) {
 }
 
 function renderPunishmentHistoryTable() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) {
+        const tbody = document.getElementById('punishment-history-tbody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="py-10 text-center text-xs text-gray-400">Akses terbatas.</td></tr>';
+        return;
+    }
     seedInitialPunishmentHistory();
     const tbody = document.getElementById('punishment-history-tbody');
     const countEl = document.getElementById('punishment-history-count');
@@ -745,7 +757,13 @@ function renderPunishmentHistoryTable() {
             ? '<span class="px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[9px] font-bold">Non-ATR</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-700 text-[9px] font-bold">ATR</span>';
 
-        const photoSrc = item._localEvidenPreview || item.evidenPhoto || '';
+        const safePhotoUrl = (u) => {
+            const s = String(u || '').trim();
+            if (!s) return '';
+            if (typeof sanitizeSafeMediaUrl === 'function') return sanitizeSafeMediaUrl(s);
+            return (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) ? s : '';
+        };
+        const photoSrc = safePhotoUrl(item._localEvidenPreview) || safePhotoUrl(item.evidenPhoto) || '';
         const evidenHtml = photoSrc
             ? `<button type="button" onclick="openPunishmentEvidenPreview(${Number(item.id)})" title="Klik untuk memperbesar eviden foto"
                             class="inline-flex items-center gap-1.5 group cursor-pointer">
@@ -790,6 +808,7 @@ function renderPunishmentHistoryTable() {
 }
 
 function openPunishmentRowKebabMenu(btn, event, recordId) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof togglePantauKebabMenu !== 'function') return;
     togglePantauKebabMenu(btn, event, [
         {
@@ -809,8 +828,25 @@ function openPunishmentRowKebabMenu(btn, event, recordId) {
 window.openPunishmentRowKebabMenu = openPunishmentRowKebabMenu;
 
 function openPunishmentEvidenPreview(recordId) {
+    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
+        showToast('Akses SRJ tidak memiliki izin membuka eviden punishment.', 'warning');
+        return;
+    }
     const rec = punishmentHistoryState.find(p => Number(p.id) === Number(recordId));
-    const previewSrc = rec ? (rec._localEvidenPreview || rec.evidenPhoto || '') : '';
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) {
+        const ownMp = typeof getLoggedInManpowerRecord === 'function' ? getLoggedInManpowerRecord() : null;
+        if (!rec || !ownMp || String(rec.nrp || '').trim().toUpperCase() !== String(ownMp.nrp || '').trim().toUpperCase()) {
+            showToast('Anda hanya dapat melihat eviden milik sendiri.', 'warning');
+            return;
+        }
+    }
+    const safeSrc = (u) => {
+        const s = String(u || '').trim();
+        if (!s) return '';
+        if (typeof sanitizeSafeMediaUrl === 'function') return sanitizeSafeMediaUrl(s);
+        return (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) ? s : '';
+    };
+    const previewSrc = rec ? (safeSrc(rec._localEvidenPreview) || safeSrc(rec.evidenPhoto) || '') : '';
     if (!rec || !previewSrc) {
         showToast('Eviden foto belum diunggah pada riwayat ini.', 'info');
         return;
@@ -893,8 +929,8 @@ function closePunishmentEvidenPreview() {
 }
 
 function openPunishmentModal(recordId = null, prefill = null) {
-    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) {
-        if (typeof showToast === 'function') showToast('Akses SRJ bersifat view-only pada Data ATR & Punishment.', 'warning');
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) {
+        if (typeof showToast === 'function') showToast('Akses terbatas: hanya Admin/GL/Section yang dapat mengelola Punishment.', 'warning');
         return;
     }
     seedInitialPunishmentHistory();
@@ -960,7 +996,7 @@ function closePunishmentModal() {
 
 async function handlePunishmentFormSubmit(event) {
     event.preventDefault();
-    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const formEl = document.getElementById('form-punishment-manual');
     const submitBtn = formEl?.querySelector('button[type="submit"]') || null;
     if (submitBtn?.disabled) return;
@@ -1042,14 +1078,18 @@ async function handlePunishmentFormSubmit(event) {
         }
     }
 
+    const removedOldDriveId = (!finalPhotoUrl && existingRec?.evidenDriveFileId) ? String(existingRec.evidenDriveFileId).trim() : '';
     const mode = upsertPunishmentHistoryRecord({
         editId, mp, year, monthIdx, tanggal, kategori, tingkat, noSurat, keterangan,
         evidenPhoto: finalPhotoUrl,
         _localEvidenPreview: localOnlyPreview,
         evidenPhotoName: finalPhotoName,
-        evidenMediaCode: finalMediaCode || undefined,
-        evidenDriveFileId: finalDriveFileId || undefined
+        evidenMediaCode: finalMediaCode,
+        evidenDriveFileId: finalDriveFileId
     });
+    if (removedOldDriveId && typeof deleteMediaFromGas === 'function' && typeof isGasConfigured === 'function' && isGasConfigured()) {
+        deleteMediaFromGas({ fileId: removedOldDriveId, mediaCode: existingRec?.evidenMediaCode || '' }).catch(() => { });
+    }
 
     if (typeof pushPunishmentRecordToSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
         const savedRec = (editId ? punishmentHistoryState.find(p => Number(p.id) === Number(editId)) : null)
@@ -1091,19 +1131,30 @@ async function handlePunishmentFormSubmit(event) {
 }
 
 function confirmDeletePunishmentRecord(recordId) {
-    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const rec = punishmentHistoryState.find(p => Number(p.id) === Number(recordId));
     if (!rec) return;
     openConfirmDeleteModal({
         title: 'Hapus Riwayat Punishment?',
-        message: `Riwayat ${rec.tingkat} (${rec.kategori === 'NON_ATR' ? 'Non-ATR' : 'ATR'}) milik ${rec.nama} periode ${formatPunishmentPeriodLabel(rec.year, rec.monthIdx)} akan dihapus.`,
+        message: `Riwayat ${escapeHtml(rec.tingkat)} (${rec.kategori === 'NON_ATR' ? 'Non-ATR' : 'ATR'}) milik ${escapeHtml(rec.nama)} periode ${escapeHtml(formatPunishmentPeriodLabel(rec.year, rec.monthIdx))} akan dihapus.`,
         confirmText: 'Ya, Hapus',
-        onConfirm: () => {
+        onConfirm: async () => {
+            const numRecId = Number(recordId);
+            const isCloudRecord = numRecId > 0 && numRecId < 1e12;
+            if (isCloudRecord && typeof deletePunishmentRecordFromSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+                try {
+                    const delRes = await deletePunishmentRecordFromSupabase(recordId);
+                    if (delRes === false || delRes === null) {
+                        showToast('Gagal menghapus riwayat punishment di Supabase. Periksa koneksi Anda.', 'error');
+                        return;
+                    }
+                } catch (_) {
+                    showToast('Gagal menghapus riwayat punishment di Supabase. Periksa koneksi Anda.', 'error');
+                    return;
+                }
+            }
             if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('punishment', [rec]);
             punishmentHistoryState = punishmentHistoryState.filter(p => Number(p.id) !== Number(recordId));
-            if (typeof deletePunishmentRecordFromSupabase === 'function') {
-                deletePunishmentRecordFromSupabase(recordId).catch(() => { });
-            }
             renderPunishmentHistoryTable();
             renderAtrMonthlyTable();
             renderPerformaManpower();

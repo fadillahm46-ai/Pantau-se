@@ -1012,6 +1012,7 @@ function syncRosterPersonalNextButtonsForUser(year, monthIdx) {
 }
 
 function changeRosterPersonalMonth(delta) {
+    if (typeof _rosterPersonalForceSelf !== 'undefined') _rosterPersonalForceSelf = false;
     const monthSel = document.getElementById('roster-personal-month');
     const yearSel = document.getElementById('roster-personal-year');
     if (!monthSel || !yearSel) return;
@@ -1364,10 +1365,11 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
     };
     let rosterLokasiMatch = '';
     const targetUnitNorm = typeof normalizeHullKey === 'function'
-        ? normalizeHullKey(String(targetRow.unit || '').trim().toUpperCase())
-        : String(targetRow.unit || '').trim().toUpperCase();
+        ? normalizeHullKey(String(targetBaseUnit || '').trim().toUpperCase())
+        : String(targetBaseUnit || '').trim().toUpperCase();
     if (targetUnitNorm && targetUnitNorm === primaryNorm) {
-        rosterLokasiMatch = cleanRosterLokasi(targetRow.lokasi);
+        const targetMonthLok = typeof getRosterRowLokasiForMonth === 'function' ? getRosterRowLokasiForMonth(targetRow, ymKey) : targetRow.lokasi;
+        rosterLokasiMatch = cleanRosterLokasi(targetMonthLok);
     }
 
     const selfNrp = String(targetRow.nrp || '').trim().toUpperCase();
@@ -1377,6 +1379,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
         const seenKeys = new Set();
         allRows.forEach((r) => {
             if (!r || !isPersonalRosterTeamLtWtOrLifting(r)) return;
+            if (typeof isRosterRowInMonth === 'function' && !isRosterRowInMonth(r, ymKey)) return;
 
             const rIsWash = isWashmanRole(r.jabatan);
             const rIsOil = isOilmanRole(r.jabatan);
@@ -1389,12 +1392,14 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
             if (!isUnitTarget && isOilman !== rIsOil) return;
 
             // Ambil referensi kolom Lokasi dari Roster ALL untuk unit/area & peran yang sama (meski beda shift)
+            const rBaseUnit = getRosterRowUnitForMonth(r, ymKey);
+            const rMonthLok = typeof getRosterRowLokasiForMonth === 'function' ? getRosterRowLokasiForMonth(r, ymKey) : r.lokasi;
             if (!rosterLokasiMatch) {
                 const rBaseUnitNorm = typeof normalizeHullKey === 'function'
-                    ? normalizeHullKey(String(r.unit || '').trim().toUpperCase())
-                    : String(r.unit || '').trim().toUpperCase();
+                    ? normalizeHullKey(String(rBaseUnit || '').trim().toUpperCase())
+                    : String(rBaseUnit || '').trim().toUpperCase();
                 if (rBaseUnitNorm && rBaseUnitNorm === primaryNorm) {
-                    const lokCandidate = cleanRosterLokasi(r.lokasi);
+                    const lokCandidate = cleanRosterLokasi(rMonthLok);
                     if (lokCandidate) rosterLokasiMatch = lokCandidate;
                 }
             }
@@ -1402,7 +1407,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
             // Jangan tampilkan nama sendiri
             const rNrp = String(r.nrp || '').trim().toUpperCase();
             const rName = String(r.nama || '').trim().toUpperCase().replace(/\s+/g, ' ');
-            if (String(r.id) === String(targetRow.id) || (selfNrp && rNrp && rNrp === selfNrp) || (selfName && rName && rName === selfName)) {
+            if (Number(r.id) === Number(targetRow.id) || (selfNrp && rNrp && rNrp === selfNrp) || (selfName && rName && rName === selfName)) {
                 return;
             }
 
@@ -1412,7 +1417,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
 
             const rAssign = typeof getRosterUnitAssignmentForDate === 'function'
                 ? getRosterUnitAssignmentForDate(r, ymKey, dayNum)
-                : { unit: r.unit || 'SPARE', isSpare: !r.unit || /^SPARE$/i.test(r.unit), code: rCode };
+                : { unit: rBaseUnit || 'SPARE', isSpare: !rBaseUnit || /^SPARE$/i.test(rBaseUnit), code: rCode };
             const rDisp = resolvePersonalCalendarDisplayUnit(r, ymKey, dayNum, rAssign);
             const rTargets = String(rDisp.label || '')
                 .split(/[\/,&]+/)
@@ -1456,7 +1461,7 @@ function openPersonalRosterDayDetailModal(rowKey, year, monthIdx, dayNum) {
     }
 
     const existing = document.getElementById('modal-roster-day-job-detail');
-    if (existing) existing.remove();
+    if (existing) closePersonalRosterDayDetailModal();
 
     const isDark = document.documentElement.getAttribute('data-pantau-theme') === 'obsidian-glass';
     const cardBg = isDark
@@ -5003,7 +5008,7 @@ function ensureRosterDownloadOptionsModalDom() {
 
     modal = document.createElement('div');
     modal.id = 'modal-roster-download-options';
-    modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
+    modal.className = 'fixed inset-0 z-[90] hidden items-center justify-center bg-black/50 backdrop-blur-[2px] p-3 sm:p-4';
     modal.innerHTML = `
         <div role="dialog" aria-modal="true" class="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden" onclick="event.stopPropagation()">
             <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -5325,7 +5330,13 @@ function handleRosterTrainingFileChange(event) {
         } catch (err) {
             console.error('Gagal membaca Excel training:', err);
             showToast('File Excel training gagal dibaca. Gunakan template yang tersedia.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        if (event?.target) event.target.value = '';
+        showToast('Gagal membaca file Excel training.', 'error');
     };
     reader.readAsArrayBuffer(file);
 }

@@ -58,7 +58,7 @@ function readPasswordOverrides() {
 
 function savePasswordOverride(nrp, newPassword) {
     const key = String(nrp || '').trim().toLowerCase();
-    if (!key) return;
+    if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') return;
     try {
         const map = readPasswordOverrides();
         map[key] = String(newPassword || '');
@@ -230,8 +230,8 @@ function deriveRoleTypeFromJabatan(jabatan) {
     if (!j) return 'karyawan';
     if (j.includes('srj')) return 'srj';
     if (j.includes('admin')) return 'admin';
-    if (j.includes('section')) return 'section';
-    if (j.includes('group leader') || j === 'gl' || j.startsWith('gl ') || j.includes('pengawas')) return 'gl';
+    if (j.includes('section') || /\bsec\.?\s*head\b/.test(j)) return 'section';
+    if (j.includes('group leader') || /^gl(?:\.|\s|$)/.test(j) || /\bgl\b/.test(j) || j.includes('pengawas')) return 'gl';
     return 'karyawan';
 }
 
@@ -348,20 +348,21 @@ async function authenticatePantauCredentials(rawIdentity, rawPassword) {
         };
 
         try {
-            // 2a. Pencarian exact berdasarkan NRP tanpa wildcard (* / %)
+            // 2a. Pencarian exact berdasarkan NRP tanpa wildcard (* / % / _)
             const hasWildcard = /[*%]/.test(identity);
-            let remoteRows = !hasWildcard
-                ? await supabaseSelect('manpower', `${selectCols}&nrp=eq.${encodeURIComponent(identity)}&limit=1`)
+            const safeNrp = identity.replace(/["\\,()*%_]/g, '').trim();
+            let remoteRows = (!hasWildcard && safeNrp)
+                ? await supabaseSelect('manpower', `${selectCols}&nrp=ilike.${encodeURIComponent(safeNrp)}&limit=1`)
                 : [];
 
-            // 2b. Jika belum cocok exact case NRP (atau input Nama/Email), cari via filter OR yang disanitasi
+            // 2b. Jika belum cocok NRP (atau input Nama/Email), cari via filter OR yang disanitasi
             if (!hasWildcard && (!Array.isArray(remoteRows) || remoteRows.length === 0)) {
-                const safeVal = identity.replace(/["\\,()*%]/g, '').trim();
+                const safeVal = identity.replace(/["\\,()*%_]/g, '').trim();
                 if (safeVal) {
                     const enc = encodeURIComponent(safeVal);
                     remoteRows = await supabaseSelect(
                         'manpower',
-                        `${selectCols}&or=(nrp.eq.${enc},nama.ilike.%22${enc}%22,email.ilike.%22${enc}%22)&limit=1`
+                        `${selectCols}&or=(nrp.ilike.${enc},nama.ilike.%22${enc}%22,email.ilike.%22${enc}%22)&limit=1`
                     );
                 }
             }
@@ -885,10 +886,13 @@ async function handlePantauVerifyResetNrp(event) {
         let matched = null;
         if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseSelect === 'function') {
             try {
-                const remoteRows = await supabaseSelect(
-                    'manpower',
-                    `select=id,nrp,nama,jabatan,perusahaan,email,password&nrp=eq.${encodeURIComponent(rawNrp)}&limit=1`
-                );
+                const safeResetNrp = rawNrp.replace(/["\\,()*%_]/g, '').trim();
+                const remoteRows = safeResetNrp
+                    ? await supabaseSelect(
+                        'manpower',
+                        `select=id,nrp,nama,jabatan,perusahaan,email,password&nrp=ilike.${encodeURIComponent(safeResetNrp)}&limit=1`
+                    )
+                    : [];
                 if (Array.isArray(remoteRows) && remoteRows.length > 0) {
                     matched = remoteRows[0];
                 }
@@ -1028,6 +1032,9 @@ async function handlePantauSaveResetPassword(event) {
         if (eyeIcon) eyeIcon.className = 'fa-regular fa-eye text-[15px]';
 
         setPantauLoginSuccess(`Password untuk ${targetName} (${targetNrp}) berhasil direset. Silakan masuk dengan password baru.`);
+    } catch (err) {
+        console.warn('Reset password error:', err);
+        setPantauResetError('Gagal menghubungi server. Periksa koneksi internet Anda lalu coba lagi.');
     } finally {
         if (btn) btn.disabled = false;
         if (lbl) lbl.textContent = 'Simpan Password Baru';
@@ -1108,11 +1115,21 @@ function closePantauLogoutModal() {
 
 async function executePantauLogout() {
     closePantauLogoutModal();
-    if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
-    if (typeof window.cancelPendingCloudWorkForLogout === 'function') window.cancelPendingCloudWorkForLogout();
-    if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
-    if (typeof resetAllAppSearchInputsOnAccountSwitch === 'function') resetAllAppSearchInputsOnAccountSwitch();
-    if (typeof resetLastAppliedAccessUserSig === 'function') resetLastAppliedAccessUserSig();
+    try {
+        if (typeof stopPantauSupabaseRealtime === 'function') stopPantauSupabaseRealtime();
+        if (typeof window.cancelPendingCloudWorkForLogout === 'function') window.cancelPendingCloudWorkForLogout();
+        if (typeof clearRosterPicUnlockedGrants === 'function') clearRosterPicUnlockedGrants();
+        if (typeof resetAllAppSearchInputsOnAccountSwitch === 'function') resetAllAppSearchInputsOnAccountSwitch();
+        if (typeof resetLastAppliedAccessUserSig === 'function') resetLastAppliedAccessUserSig();
+        // Tutup semua modal / drawer yang mungkin sedang terbuka
+        document.querySelectorAll('div[id^="modal-"].fixed.inset-0:not(.hidden)').forEach((el) => {
+            if (el.id === 'pantau-auth-gate') return;
+            el.classList.add('hidden');
+            el.classList.remove('flex');
+        });
+        if (typeof closePantauNotifDrawer === 'function') closePantauNotifDrawer();
+        if (typeof closeProfilMenu === 'function') closeProfilMenu();
+    } catch (_) { }
     try {
         [
             'pantau_se_cloud_cache_v2',
@@ -1145,41 +1162,54 @@ async function executePantauLogout() {
             delReq.onblocked = () => { };
         }
     } catch (_) { }
-    if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) manpowerState.length = 0;
-    if (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) informasiState.length = 0;
-    if (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) rosterState.length = 0;
-    if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) komisioningState.length = 0;
-    if (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) opsLtWtState.length = 0;
-    if (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) opsLiftingState.length = 0;
-    if (typeof punishmentHistoryState !== 'undefined' && Array.isArray(punishmentHistoryState)) punishmentHistoryState.length = 0;
-    if (typeof hmUaRecordsState !== 'undefined' && Array.isArray(hmUaRecordsState)) hmUaRecordsState.length = 0;
-    if (typeof rentalBibState !== 'undefined' && Array.isArray(rentalBibState)) rentalBibState.length = 0;
-    if (typeof bigCraneTimeframeState !== 'undefined' && Array.isArray(bigCraneTimeframeState)) bigCraneTimeframeState.length = 0;
-    if (typeof absensiRecordsState === 'object' && absensiRecordsState) absensiRecordsState = {};
-    if (typeof atrWeeklyState === 'object' && atrWeeklyState) atrWeeklyState = {};
-    if (typeof atrMonthlyState === 'object' && atrMonthlyState) atrMonthlyState = {};
-    if (typeof uaWeeklyUploadState === 'object' && uaWeeklyUploadState) uaWeeklyUploadState = {};
-    if (typeof uaMtdUploadState === 'object' && uaMtdUploadState) uaMtdUploadState = {};
-    if (typeof kpiPengawasStore === 'object' && kpiPengawasStore) kpiPengawasStore = {};
-    if (typeof masterJabatanState !== 'undefined' && Array.isArray(masterJabatanState)) masterJabatanState.length = 0;
-    if (typeof masterPerusahaanState !== 'undefined' && Array.isArray(masterPerusahaanState)) masterPerusahaanState.length = 0;
-    if (typeof masterKodeRosterState !== 'undefined' && Array.isArray(masterKodeRosterState)) masterKodeRosterState.length = 0;
-    if (typeof masterKodeSpiState !== 'undefined' && Array.isArray(masterKodeSpiState)) masterKodeSpiState.length = 0;
-    if (typeof masterTglMerahState !== 'undefined' && Array.isArray(masterTglMerahState)) masterTglMerahState.length = 0;
-    if (typeof recycleBinState !== 'undefined' && Array.isArray(recycleBinState)) recycleBinState.length = 0;
-    if (typeof p2hRecordsState !== 'undefined' && Array.isArray(p2hRecordsState)) p2hRecordsState.length = 0;
-    if (typeof formSeState !== 'undefined' && Array.isArray(formSeState)) formSeState.length = 0;
-    if (typeof formSeItemsState !== 'undefined' && Array.isArray(formSeItemsState)) formSeItemsState.length = 0;
-    if (typeof formSeResponsesState !== 'undefined' && Array.isArray(formSeResponsesState)) formSeResponsesState.length = 0;
-    if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
-    if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
     try {
-        await persistAuthSession(null);
-    } catch (_) {
-        pantauAuthCurrentSession = null;
-        writeAuthToLocalStorage(null);
+        const clearPlainObject = (obj) => {
+            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+            Object.keys(obj).forEach((k) => { delete obj[k]; });
+        };
+        if (typeof manpowerState !== 'undefined' && Array.isArray(manpowerState)) manpowerState.length = 0;
+        if (typeof informasiState !== 'undefined' && Array.isArray(informasiState)) informasiState.length = 0;
+        if (typeof rosterState !== 'undefined' && Array.isArray(rosterState)) rosterState.length = 0;
+        if (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) komisioningState.length = 0;
+        if (typeof opsLtWtState !== 'undefined' && Array.isArray(opsLtWtState)) opsLtWtState.length = 0;
+        if (typeof opsLiftingState !== 'undefined' && Array.isArray(opsLiftingState)) opsLiftingState.length = 0;
+        if (typeof punishmentHistoryState !== 'undefined' && Array.isArray(punishmentHistoryState)) punishmentHistoryState.length = 0;
+        if (typeof hmUaRecordsState !== 'undefined') clearPlainObject(hmUaRecordsState);
+        if (typeof rentalBibState !== 'undefined' && Array.isArray(rentalBibState)) rentalBibState.length = 0;
+        if (typeof bigCraneTimeframeState !== 'undefined' && Array.isArray(bigCraneTimeframeState)) bigCraneTimeframeState.length = 0;
+        if (typeof absensiRecordsState !== 'undefined') clearPlainObject(absensiRecordsState);
+        if (typeof atrWeeklyState !== 'undefined') clearPlainObject(atrWeeklyState);
+        if (typeof atrMonthlyState !== 'undefined') clearPlainObject(atrMonthlyState);
+        if (typeof uaWeeklyUploadState !== 'undefined') clearPlainObject(uaWeeklyUploadState);
+        if (typeof uaMtdUploadState !== 'undefined') clearPlainObject(uaMtdUploadState);
+        if (typeof kpiPengawasStore !== 'undefined') clearPlainObject(kpiPengawasStore);
+        if (typeof masterJabatanState !== 'undefined' && Array.isArray(masterJabatanState)) masterJabatanState.length = 0;
+        if (typeof masterPerusahaanState !== 'undefined' && Array.isArray(masterPerusahaanState)) masterPerusahaanState.length = 0;
+        if (typeof masterKodeRosterState !== 'undefined' && Array.isArray(masterKodeRosterState)) masterKodeRosterState.length = 0;
+        if (typeof masterKodeSpiState !== 'undefined' && Array.isArray(masterKodeSpiState)) masterKodeSpiState.length = 0;
+        if (typeof masterTglMerahState !== 'undefined' && Array.isArray(masterTglMerahState)) masterTglMerahState.length = 0;
+        if (typeof recycleBinState !== 'undefined' && Array.isArray(recycleBinState)) recycleBinState.length = 0;
+        if (typeof p2hRecordsState !== 'undefined' && Array.isArray(p2hRecordsState)) p2hRecordsState.length = 0;
+        if (typeof formSeState !== 'undefined' && Array.isArray(formSeState)) formSeState.length = 0;
+        if (typeof formSeItemsState !== 'undefined' && Array.isArray(formSeItemsState)) formSeItemsState.length = 0;
+        if (typeof formSeResponsesState !== 'undefined' && Array.isArray(formSeResponsesState)) formSeResponsesState.length = 0;
+        if (typeof expandedInfoCommentIds !== 'undefined' && expandedInfoCommentIds instanceof Set) expandedInfoCommentIds.clear();
+        if (typeof activeInfoChatId !== 'undefined') activeInfoChatId = null;
+        if (typeof pendingConfirmDeleteAction !== 'undefined') pendingConfirmDeleteAction = null;
+        if (typeof activeUserProfileKey !== 'undefined') activeUserProfileKey = 'karyawan';
+        if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
+        if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('all');
+    } catch (err) {
+        console.warn('Pembersihan state logout sebagian gagal:', err);
+    } finally {
+        try {
+            await persistAuthSession(null);
+        } catch (_) {
+            pantauAuthCurrentSession = null;
+            writeAuthToLocalStorage(null);
+        }
+        showPantauLoginScreen();
     }
-    showPantauLoginScreen();
 }
 
 function getPantauAuthSession() {
@@ -1194,32 +1224,51 @@ async function initPantauAuthGate() {
     // Cek cepat sinkron dari localStorage agar ZERO flash bagi user yang sudah pernah login
     const localSession = readAuthFromLocalStorage();
     if (localSession) {
-        applyAuthenticatedSessionToApp(localSession);
-        if (typeof playPantauSplashIntro === 'function') {
-            playPantauSplashIntro({ source: 'boot' });
+        try {
+            applyAuthenticatedSessionToApp(localSession);
+            writeAuthToIndexedDb(localSession).catch(() => { });
+            requestDurableBrowserStorage();
+        } catch (err) {
+            console.warn('Gagal menerapkan sesi lokal saat boot:', err);
+            showPantauLoginScreen();
+        } finally {
+            if (typeof playPantauSplashIntro === 'function') {
+                playPantauSplashIntro({ source: 'boot' });
+            }
         }
-        // Pastikan salinan cadangan di IndexedDB juga selalu sinkron + storage persistent
-        writeAuthToIndexedDb(localSession).catch(() => { });
-        requestDurableBrowserStorage();
         return;
     }
 
     // Jika localStorage kosong, cek cadangan permanen di IndexedDB sebelum menampilkan Sign in
-    const idbSession = await readAuthFromIndexedDb();
+    let idbSession = null;
+    try {
+        idbSession = await readAuthFromIndexedDb();
+    } catch (_) {
+        idbSession = null;
+    }
     if (idbSession) {
-        writeAuthToLocalStorage(idbSession);
-        applyAuthenticatedSessionToApp(idbSession);
-        if (typeof playPantauSplashIntro === 'function') {
-            playPantauSplashIntro({ source: 'boot' });
+        try {
+            writeAuthToLocalStorage(idbSession);
+            applyAuthenticatedSessionToApp(idbSession);
+            requestDurableBrowserStorage();
+        } catch (err) {
+            console.warn('Gagal menerapkan sesi IDB saat boot:', err);
+            showPantauLoginScreen();
+        } finally {
+            if (typeof playPantauSplashIntro === 'function') {
+                playPantauSplashIntro({ source: 'boot' });
+            }
         }
-        requestDurableBrowserStorage();
         return;
     }
 
     // Belum pernah login -> siapkan layar Sign in di balik splash, lalu putar splash 1x saat buka aplikasi
-    showPantauLoginScreen();
-    if (typeof playPantauSplashIntro === 'function') {
-        playPantauSplashIntro({ source: 'boot' });
+    try {
+        showPantauLoginScreen();
+    } finally {
+        if (typeof playPantauSplashIntro === 'function') {
+            playPantauSplashIntro({ source: 'boot' });
+        }
     }
 }
 

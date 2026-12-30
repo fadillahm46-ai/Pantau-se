@@ -286,7 +286,7 @@ function renderManpowerReconcileModalList() {
         listEl.innerHTML = bulkBarHtml + filtered.map((r, idx) => {
             const cleanNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
             const nrpSafe = escapeHtml(String(r.nrp || '-').trim());
-            const nrpJs = String(r.nrp || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const nrpJs = typeof escapeJsString === 'function' ? escapeJsString(r.nrp || '') : String(r.nrp || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const unitTxt = r.unit && r.unit !== '-' ? ` • Unit ${escapeHtml(r.unit)}` : '';
             return `
                 <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-amber-50/50 border border-amber-200/70 hover:bg-amber-50 transition-colors">
@@ -370,6 +370,11 @@ function prefillManpowerFromRoster(nrp) {
 }
 
 async function registerAllUnregisteredRosterToManpower() {
+    const role = typeof getNormalizedAccessRole === 'function' ? String(getNormalizedAccessRole() || '').toLowerCase() : '';
+    if (role !== 'admin') {
+        if (typeof showToast === 'function') showToast('Akses terbatas: hanya Admin yang dapat mendaftarkan massal dari Roster.', 'warning');
+        return;
+    }
     const data = typeof getManpowerRosterReconcileData === 'function'
         ? getManpowerRosterReconcileData()
         : { unregistered: [] };
@@ -382,55 +387,70 @@ async function registerAllUnregisteredRosterToManpower() {
         return;
     }
 
-    let nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
-    const createdRows = [];
-    list.forEach(r => {
-        const nrp = String(r.nrp || '').trim();
-        const exists = manpowerState.some(m => String(m?.nrp || '').trim().toLowerCase() === nrp.toLowerCase());
-        if (exists) return;
-        const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
-        const jabatan = String(r.jabatan || 'Oilman').trim() || 'Oilman';
-        const perusahaan = inferDefaultPerusahaanForJabatan(jabatan);
-        const created = {
-            id: nextId++,
-            nrp,
-            nama,
-            jabatan,
-            perusahaan,
-            domisili: 'Mess',
-            kontak: '',
-            email: '',
-            password: nrp,
-            bapak_asuh: '',
-            mcu_awal: '',
-            mcu_ulang: '',
-            atr: 100.0,
-            docs: {
-                PERMIT_BIB: '',
-                PERMIT_TIA: '',
-                PERMIT_TIA_JENIS: '',
-                MCU: '',
-                LOTOTO: '',
-                SIMPOL: '',
-                SIO: '',
-                KETINGGIAN: ''
-            },
-            media_links: {}
-        };
-        manpowerState.push(created);
-        createdRows.push(created);
-    });
+    const executeRegister = async () => {
+        let nextId = manpowerState.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1;
+        const createdRows = [];
+        list.forEach(r => {
+            const nrp = String(r.nrp || '').trim();
+            const exists = manpowerState.some(m => String(m?.nrp || '').trim().toLowerCase() === nrp.toLowerCase());
+            if (exists) return;
+            const nama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+            const jabatan = String(r.jabatan || 'Oilman').trim() || 'Oilman';
+            const perusahaan = inferDefaultPerusahaanForJabatan(jabatan);
+            const created = {
+                id: nextId++,
+                nrp,
+                nama,
+                jabatan,
+                perusahaan,
+                domisili: 'Mess',
+                kontak: '',
+                email: '',
+                password: nrp,
+                bapak_asuh: '',
+                mcu_awal: '',
+                mcu_ulang: '',
+                atr: 100.0,
+                docs: {
+                    PERMIT_BIB: '',
+                    PERMIT_TIA: '',
+                    PERMIT_TIA_JENIS: '',
+                    MCU: '',
+                    LOTOTO: '',
+                    SIMPOL: '',
+                    SIO: '',
+                    KETINGGIAN: ''
+                },
+                media_links: {}
+            };
+            manpowerState.push(created);
+            createdRows.push(created);
+        });
 
-    if (!createdRows.length) return;
-    if (typeof pushManpowerRowsToSupabase === 'function') {
-        await pushManpowerRowsToSupabase(createdRows).catch(() => { });
+        if (!createdRows.length) return;
+        if (typeof pushManpowerRowsToSupabase === 'function') {
+            await pushManpowerRowsToSupabase(createdRows).catch(() => { });
+        }
+        if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
+        else renderManpowerTable();
+        closeManpowerReconcileModal();
+        if (typeof showToast === 'function') {
+            showToast(`${createdRows.length} karyawan dari Roster berhasil didaftarkan ke Data Manpower.`, 'success');
+        }
+    };
+
+    if (typeof openConfirmDeleteModal === 'function') {
+        openConfirmDeleteModal({
+            title: 'Daftarkan Semua dari Roster?',
+            message: `Daftarkan <strong>${list.length}</strong> karyawan dari Roster yang belum tercatat ke Data Manpower?`,
+            confirmText: 'Ya, Daftarkan Semua',
+            confirmIcon: 'fa-users-gear',
+            danger: false,
+            onConfirm: executeRegister
+        });
+        return;
     }
-    if (typeof syncAllMasterConnections === 'function') syncAllMasterConnections(false);
-    else renderManpowerTable();
-    closeManpowerReconcileModal();
-    if (typeof showToast === 'function') {
-        showToast(`${createdRows.length} karyawan dari Roster berhasil didaftarkan ke Data Manpower.`, 'success');
-    }
+    await executeRegister();
 }
 window.registerAllUnregisteredRosterToManpower = registerAllUnregisteredRosterToManpower;
 
@@ -1183,7 +1203,7 @@ function renderBapakAsuhDisplayHtml(mpId, val, scope = 'monitoring') {
 }
 
 function startEditBapakAsuhCell(mpId, scope = 'monitoring') {
-    if (typeof isSrjAdminRole === 'function' && isSrjAdminRole()) return;
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const cellEl = document.getElementById(getBapakAsuhCellId(mpId, scope));
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
     if (!cellEl || !mp) return;
@@ -1240,6 +1260,7 @@ function handleBapakAsuhKeydown(event, mpId, scope = 'monitoring') {
 }
 
 function commitBapakAsuhEdit(mpId, scope = 'monitoring') {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const inputId = getBapakAsuhInputId(mpId, scope);
     const inputEl = document.getElementById(inputId);
     if (!inputEl || inputEl.dataset.cancelled === '1' || inputEl.dataset.committed === '1') return;
@@ -2449,6 +2470,7 @@ const ATR_TEMPLATE_HEADERS = [
 ];
 
 function downloadSampleRawAtrExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -2484,6 +2506,7 @@ function downloadActiveAtrExcel() {
 }
 
 function downloadAtrMonitoringExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     seedInitialPerformaHistory();
     if (typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
 
@@ -2605,6 +2628,7 @@ function downloadAtrMonitoringExcel() {
 }
 
 function downloadAtrWeeklyExcel() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     seedInitialPerformaHistory();
     const query = (document.getElementById('atr-weekly-search')?.value || '').trim().toLowerCase();
     const monthFilter = document.getElementById('atr-weekly-month')?.value ?? '10';
@@ -2677,6 +2701,7 @@ function downloadAtrWeeklyExcel() {
 }
 
 function downloadAtrMonthlyExcel() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     seedInitialPerformaHistory();
     if (!isSrj && typeof seedInitialPunishmentHistory === 'function') seedInitialPunishmentHistory();
@@ -3020,7 +3045,13 @@ function handleAtrRawFileUpload(event) {
         } catch (err) {
             console.error('Gagal membaca file mentah ATR:', err);
             showToast('Format file ATR tidak dapat dibaca.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File ATR gagal dibaca.', 'error');
+        if (event?.target) event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -3153,7 +3184,8 @@ async function applyPendingAtrUpload() {
                 await pushManpowerRowsToSupabase(updatedMps).catch(() => { });
             }
             if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                alert(`Peringatan: Data ${mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly'} gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.`);
+                showToast(`Data ${mode === 'weekly' ? 'ATR Weekly' : 'ATR Monthly'} gagal tersimpan ke Supabase. Periksa koneksi Anda.`, 'error');
+                return false;
             }
         }
 
@@ -3276,6 +3308,7 @@ function isAbsensiTelatOrNcStatus(status) {
 }
 
 function downloadActiveAbsensiExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -3765,6 +3798,7 @@ function evaluateAbsensiRule(codeStr, cekinStr) {
 }
 
 function downloadSampleRawAbsensiExcel() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -3941,7 +3975,13 @@ function handleAbsensiRawFileUpload(event) {
         } catch (err) {
             console.error('Gagal membaca file mentah Absensi:', err);
             showToast('Format file Absensi tidak dapat dibaca.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File Absensi gagal dibaca.', 'error');
+        if (event?.target) event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -4029,7 +4069,8 @@ async function applyPendingAbsensiUpload() {
         if (rowsToSync.length > 0 && typeof pushAbsensiRecordsToSupabase === 'function') {
             const ok = await pushAbsensiRecordsToSupabase(rowsToSync);
             if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                alert('Peringatan: Data Absensi gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.');
+                showToast('Data Absensi gagal tersimpan ke Supabase. Periksa koneksi internet Anda lalu coba upload ulang.', 'error');
+                return false;
             }
         }
 
@@ -4796,9 +4837,11 @@ function downloadManpowerDocPhoto(event, rawUrl, rawFileId = '', rawFileName = '
     }
     const cleanUrl = String(rawUrl || '').trim();
     if (!cleanUrl) return;
+    if (!/^(https?:\/\/|data:image\/|blob:)/i.test(cleanUrl)) return;
     const fileId = String(rawFileId || '').trim() || extractDriveFileIdFromUrl(cleanUrl);
-    const dlUrl = fileId
-        ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`
+    const safeFileId = /^[A-Za-z0-9_-]{6,128}$/.test(fileId) ? fileId : '';
+    const dlUrl = safeFileId
+        ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(safeFileId)}`
         : cleanUrl;
 
     const a = document.createElement('a');
@@ -4823,6 +4866,40 @@ function canAccessManpowerDocMedia(docKey) {
     return role === 'admin' || role === 'gl' || role === 'section';
 }
 window.canAccessManpowerDocMedia = canAccessManpowerDocMedia;
+
+function canViewManpowerRecord(mp) {
+    if (!mp) return false;
+    const role = typeof getNormalizedAccessRole === 'function'
+        ? String(getNormalizedAccessRole() || '').trim().toLowerCase()
+        : '';
+    if (role === 'admin' || role === 'gl' || role === 'section') return true;
+    if (role === 'srj') {
+        return typeof isSrjCompanyManpower === 'function'
+            ? isSrjCompanyManpower(mp)
+            : String(mp.perusahaan || '').trim().toUpperCase().includes('SRJ');
+    }
+    const ownMp = typeof getLoggedInManpowerRecord === 'function' ? getLoggedInManpowerRecord() : null;
+    if (!ownMp) return false;
+    return String(ownMp.nrp || '').trim().toUpperCase() === String(mp.nrp || '').trim().toUpperCase();
+}
+window.canViewManpowerRecord = canViewManpowerRecord;
+
+function canUploadManpowerDocPhoto(mp, docKey) {
+    if (!canViewManpowerRecord(mp)) return false;
+    if (!canAccessManpowerDocMedia(docKey)) return false;
+    if (_manpowerModalForceReadOnly) return false;
+    const role = typeof getNormalizedAccessRole === 'function'
+        ? String(getNormalizedAccessRole() || '').trim().toLowerCase()
+        : '';
+    if (role === 'admin' || role === 'gl' || role === 'section') return true;
+    if (role === 'srj') {
+        return typeof isSrjCompanyManpower === 'function'
+            ? isSrjCompanyManpower(mp)
+            : String(mp.perusahaan || '').trim().toUpperCase().includes('SRJ');
+    }
+    return false;
+}
+window.canUploadManpowerDocPhoto = canUploadManpowerDocPhoto;
 
 function buildDocPhotoAccordionContentHtml(mp, docKey, docLabel, docDate, contextScope = 'mp-detail') {
     if (!canAccessManpowerDocMedia(docKey)) return '';
@@ -5101,9 +5178,9 @@ function closeManpowerDocSourceSheet() {
 
 function triggerManpowerDocPhotoUpload(event, mpId, docKey, inputId = '') {
     if (event) event.preventDefault();
-    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    const hasExisting = mp ? getDocMediaPhotosList(mp.media_links?.[docKey]).length > 0 : false;
+    if (!mp || !canUploadManpowerDocPhoto(mp, docKey)) return;
+    const hasExisting = getDocMediaPhotosList(mp.media_links?.[docKey]).length > 0;
     if (isMobileUploadDevice() && openManpowerDocSourceSheet(mpId, docKey)) {
         return;
     }
@@ -5123,7 +5200,7 @@ function triggerManpowerDocPhotoUpload(event, mpId, docKey, inputId = '') {
 function openManpowerDocPreview(mpId, docKey) {
     if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (!mp) return;
+    if (!mp || !canViewManpowerRecord(mp)) return;
     const nextKey = activeManpowerDetailDocKey === docKey ? null : docKey;
     activeManpowerDetailDocKey = nextKey;
 
@@ -5383,9 +5460,8 @@ function removeManpowerDocReviewItem(idx) {
 window.removeManpowerDocReviewItem = removeManpowerDocReviewItem;
 
 async function openManpowerDocReviewModal(mpId, docKey, initialFiles = []) {
-    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (!mp) return;
+    if (!mp || !canUploadManpowerDocPhoto(mp, docKey)) return;
     const prevList = getDocMediaPhotosList(mp.media_links?.[docKey]);
     _mpDocReviewState = {
         mpId: Number(mp.id),
@@ -5411,13 +5487,13 @@ async function confirmManpowerDocReviewUpload() {
 window.confirmManpowerDocReviewUpload = confirmManpowerDocReviewUpload;
 
 async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
-    if (!canAccessManpowerDocMedia(docKey)) {
+    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
+    if (!mp || !canUploadManpowerDocPhoto(mp, docKey)) {
         if (event?.target) event.target.value = '';
         return;
     }
     const rawFiles = Array.from(event.target?.files || []);
-    const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (!rawFiles.length || !mp) return;
+    if (!rawFiles.length) return;
 
     const validFiles = rawFiles.filter(isValidManpowerDocFile);
     if (event.target) event.target.value = '';
@@ -5437,11 +5513,14 @@ async function handleManpowerDocPhotoUpload(event, mpId, docKey) {
     await openManpowerDocReviewModal(mpId, docKey, validFiles);
 }
 
+const _mpDocUploadInFlight = new Set();
 async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
-    if (!canAccessManpowerDocMedia(docKey)) return;
     const mp = manpowerState.find(m => Number(m.id) === Number(mpId));
-    if (!mp || !Array.isArray(prepared) || !prepared.length) return;
+    if (!mp || !canUploadManpowerDocPhoto(mp, docKey) || !Array.isArray(prepared) || !prepared.length) return;
     if (!mp.media_links || typeof mp.media_links !== 'object') mp.media_links = {};
+    const uploadKey = `${Number(mp.id)}::${docKey}`;
+    if (_mpDocUploadInFlight.has(uploadKey)) return;
+    _mpDocUploadInFlight.add(uploadKey);
 
     const prevList = getDocMediaPhotosList(mp.media_links[docKey]);
     const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
@@ -5455,7 +5534,6 @@ async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
         }
     };
 
-    const uploadKey = `${Number(mp.id)}::${docKey}`;
     const setUploadProgress = (label, percent) => {
         if (!window.__mpDocUploadProgressMap) window.__mpDocUploadProgressMap = {};
         window.__mpDocUploadProgressMap[uploadKey] = { active: true, label, percent };
@@ -5528,6 +5606,14 @@ async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
             await pushManpowerRowsToSupabase([mp]);
         }
 
+        // Hapus file Drive lama yang tidak lagi dipakai setelah penggantian berhasil
+        const newIds = new Set(uploadedPhotos.map(x => String(x.fileId || '')).filter(Boolean));
+        prevList.forEach(oldItem => {
+            if (oldItem?.fileId && !newIds.has(String(oldItem.fileId)) && typeof deleteMediaFromGas === 'function') {
+                Promise.resolve(deleteMediaFromGas({ fileId: oldItem.fileId, mediaCode: oldItem.mediaCode || '' })).catch(() => { });
+            }
+        });
+
         clearUploadProgress();
         refreshDocViews();
         showToast(`${uploadedPhotos.length} dokumen ${docKey} tersimpan di Google Drive & tersinkron.`, 'success');
@@ -5537,6 +5623,7 @@ async function executeManpowerDocPhotoUpload(mpId, docKey, prepared) {
         refreshDocViews();
         showToast('Upload ke Google Drive gagal · coba lagi beberapa saat.', 'error');
     } finally {
+        _mpDocUploadInFlight.delete(uploadKey);
         clearUploadProgress();
     }
 }
@@ -6147,6 +6234,7 @@ function removeKomisioningDocReviewItem(idx) {
 window.removeKomisioningDocReviewItem = removeKomisioningDocReviewItem;
 
 async function openKomisioningDocReviewModal(unitId, mediaKey, initialFiles = [], mode = 'replace') {
+    if (isKomisioningPhotoReadOnly()) return;
     const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
     if (!unit) return;
     const cfg = getKomisioningMediaConfig(mediaKey);
@@ -6179,6 +6267,10 @@ async function confirmKomisioningDocReviewUpload() {
 window.confirmKomisioningDocReviewUpload = confirmKomisioningDocReviewUpload;
 
 async function handleKomisioningPhotoFileSelect(event, unitId, mediaKey, mode = 'replace') {
+    if (isKomisioningPhotoReadOnly()) {
+        if (event?.target) event.target.value = '';
+        return;
+    }
     const rawFiles = Array.from(event?.target?.files || []);
     if (event?.target) event.target.value = '';
     const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
@@ -6202,7 +6294,9 @@ async function handleKomisioningPhotoFileSelect(event, unitId, mediaKey, mode = 
 }
 window.handleKomisioningPhotoFileSelect = handleKomisioningPhotoFileSelect;
 
+const _komDocUploadInFlight = new Set();
 async function executeKomisioningPhotoUpload(unitId, mediaKey, prepared, mode = 'replace') {
+    if (isKomisioningPhotoReadOnly()) return;
     const unit = komisioningState.find(u => Number(u.id) === Number(unitId));
     if (!unit || !Array.isArray(prepared) || !prepared.length) return;
     if (!unit.media_links || typeof unit.media_links !== 'object') unit.media_links = {};
@@ -6212,6 +6306,8 @@ async function executeKomisioningPhotoUpload(unitId, mediaKey, prepared, mode = 
     const isAppend = mode === 'append';
     const cleanUrl = (u) => (typeof sanitizeSafeMediaUrl === 'function' ? sanitizeSafeMediaUrl(u) : (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : ''));
     const uploadKey = `${Number(unit.id)}::${mediaKey}`;
+    if (_komDocUploadInFlight.has(uploadKey)) return;
+    _komDocUploadInFlight.add(uploadKey);
 
     const setProg = (label, percent) => {
         if (!window.__komDocUploadProgressMap) window.__komDocUploadProgressMap = {};
@@ -6281,6 +6377,14 @@ async function executeKomisioningPhotoUpload(unitId, mediaKey, prepared, mode = 
         }
         if (typeof schedulePersistLocalCache === 'function') schedulePersistLocalCache();
 
+        if (!isAppend) {
+            const newIds = new Set(uploadedPhotos.map(x => String(x.fileId || '')).filter(Boolean));
+            prevList.forEach(oldItem => {
+                if (oldItem?.fileId && !newIds.has(String(oldItem.fileId)) && typeof deleteMediaFromGas === 'function') {
+                    Promise.resolve(deleteMediaFromGas({ fileId: oldItem.fileId, mediaCode: oldItem.mediaCode || '' })).catch(() => { });
+                }
+            });
+        }
         clearProg();
         if (mediaKey !== 'FOTO_UNIT') activeKomisioningDetailDocKey = mediaKey;
         renderKomisioningPhotoSection(unit);
@@ -6291,6 +6395,7 @@ async function executeKomisioningPhotoUpload(unitId, mediaKey, prepared, mode = 
         renderKomisioningPhotoSection(unit);
         showToast('Upload foto ke Google Drive gagal · coba lagi beberapa saat.', 'error');
     } finally {
+        _komDocUploadInFlight.delete(uploadKey);
         clearProg();
     }
 }
@@ -6320,7 +6425,7 @@ function confirmDeleteKomisioningSinglePhoto(unitId, mediaKey, photoIdx) {
                 delete unit.media_links[mediaKey];
             }
             if (removed?.fileId && typeof deleteMediaFromGas === 'function') {
-                Promise.resolve(deleteMediaFromGas(removed.fileId)).catch(() => { });
+                Promise.resolve(deleteMediaFromGas({ fileId: removed.fileId, mediaCode: removed.mediaCode || '' })).catch(() => { });
             }
             if (typeof pushKomisioningRowsToSupabase === 'function') {
                 await pushKomisioningRowsToSupabase([unit]);
@@ -6362,7 +6467,7 @@ function setManpowerSelectValueSmart(elId, rawVal) {
     opt.textContent = normalizedClean;
     opt.setAttribute('data-temp-opt', '1');
     sel.appendChild(opt);
-    sel.value = clean;
+    sel.value = normalizedClean;
 }
 
 function editManpowerDocExpiry(docKey) {
@@ -6460,8 +6565,8 @@ function switchManpowerDetailTab(tab) {
 function openManpowerDetailModal(id, initialTab = 'detail', opts = {}) {
     const mp = manpowerState.find(m => Number(m.id) === Number(id));
     if (!mp) return;
-    if (isSrjManpowerEditor() && typeof isSrjCompanyManpower === 'function' && !isSrjCompanyManpower(mp)) {
-        if (typeof showToast === 'function') showToast('Akses SRJ hanya dapat membuka data karyawan perusahaan SRJ.', 'warning');
+    if (!canViewManpowerRecord(mp)) {
+        if (typeof showToast === 'function') showToast('Akses terbatas: Anda tidak memiliki izin membuka data karyawan ini.', 'warning');
         return;
     }
     _manpowerModalForceReadOnly = Boolean(opts && opts.readOnly);
@@ -6748,6 +6853,7 @@ function deleteManpowerFromModal() {
  * Mengunduh Template Excel Manpower KOSONG (hanya judul kolom yang diperlukan).
  */
 function downloadManpowerExcelTemplate() {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -6766,6 +6872,7 @@ function downloadManpowerExcelTemplate() {
 }
 
 function downloadManpowerExcel() {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) return;
     if (typeof XLSX === 'undefined') {
         showToast('Library Excel (SheetJS) belum termuat.', 'error');
         return;
@@ -6932,7 +7039,13 @@ function handleManpowerExcelFileChange(event) {
         } catch (err) {
             console.error('Gagal membaca Excel Manpower:', err);
             showToast('File Excel Manpower gagal dibaca.', 'error');
+        } finally {
+            if (event?.target) event.target.value = '';
         }
+    };
+    reader.onerror = () => {
+        showToast('File Excel Manpower gagal dibaca.', 'error');
+        if (event?.target) event.target.value = '';
     };
     reader.readAsArrayBuffer(file);
 }
@@ -7046,7 +7159,8 @@ async function handleManpowerExcelImport() {
                 if (affected.length) {
                     const ok = await pushManpowerRowsToSupabase(affected);
                     if (ok === null && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
-                        showToast('Peringatan: Data Manpower gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
+                        showToast('Data Manpower gagal tersimpan ke Supabase. Periksa koneksi Anda.', 'error');
+                        return false;
                     }
                 }
             }

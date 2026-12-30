@@ -16,7 +16,7 @@ let _pendingKpiGlPhotoMpKey = '';
 let kpiPengawasBoardState = null;
 let kpiGlReorderMode = false;
 let _kpiGlDraggingKey = '';
-let _kpiGlUploadingPhotoKey = '';
+const _kpiGlUploadingPhotoKeys = new Set();
 let _kpiGlOrderPushTimer = null;
 let _kpiGlCardPointerDrag = null;
 let _kpiGlPhotoPressState = null;
@@ -675,7 +675,7 @@ function renderKpiSeLiftingDashboard() {
         };
     };
     const mtdDeptShare = calcDeptShare(mtdRows);
-    const lwDeptShare = calcDeptShare(prevRows.length ? prevRows : weekRows);
+    const lwDeptShare = calcDeptShare(prevRows);
 
     // 5. Distribusi & Total Unit
     const unitTypeMap = {};
@@ -2354,6 +2354,10 @@ function renderKpiSeUaHmDashboard() {
 function renderKpiSeAtrDashboard() {
     const host = document.getElementById('kpi-se-panel-atr');
     if (!host) return;
+    if ((typeof isSrjAdminRole === 'function' && isSrjAdminRole()) || (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser())) {
+        host.innerHTML = '<div class="p-6 text-center text-xs text-gray-500">Akses terbatas untuk akun Anda.</div>';
+        return;
+    }
 
     const { allWeeks, idx, selectedWeek } = kpiGetSelectedWeekContext();
     const rollingWeeks = allWeeks.length
@@ -2512,9 +2516,9 @@ function normalizeKpiGlBoardKey(raw) {
 function sanitizeKpiGlPhotoUrl(url) {
     const s = String(url || '').trim();
     if (!s) return '';
-    if (typeof sanitizeSafeMediaUrl === 'function') return sanitizeSafeMediaUrl(s);
-    if (/^(data:|blob:)/i.test(s)) return '';
-    if (/^https?:\/\//i.test(s)) return s;
+    if (/^(data:|blob:|javascript:|vbscript:)/i.test(s)) return '';
+    const cleaned = (typeof sanitizeSafeMediaUrl === 'function') ? String(sanitizeSafeMediaUrl(s) || '').trim() : s;
+    if (/^https?:\/\//i.test(cleaned)) return cleaned;
     return '';
 }
 
@@ -2869,6 +2873,7 @@ function handleKpiGlPhotoPointerDown(event, mpKey, hasPhoto) {
 }
 
 function triggerKpiGlPhotoUpload(mpKey) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (kpiGlReorderMode) return;
     _pendingKpiGlPhotoMpKey = normalizeKpiGlBoardKey(mpKey);
     const inp = document.getElementById('kpi-gl-photo-input');
@@ -2878,9 +2883,23 @@ function triggerKpiGlPhotoUpload(mpKey) {
 }
 
 async function handleKpiGlPhotoSelected(event) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) {
+        if (event?.target) event.target.value = '';
+        return;
+    }
     const file = event?.target?.files?.[0];
     const targetKey = _pendingKpiGlPhotoMpKey;
     if (!file || !targetKey) return;
+    if (!/^image\//i.test(String(file.type || ''))) {
+        if (typeof showToast === 'function') showToast('Harap pilih file gambar (JPG, PNG, WEBP).', 'error');
+        if (event?.target) event.target.value = '';
+        return;
+    }
+    if (_kpiGlUploadingPhotoKeys.has(targetKey)) {
+        if (event?.target) event.target.value = '';
+        return;
+    }
+    _kpiGlUploadingPhotoKeys.add(targetKey);
     try {
         let dataUrl = '';
         if (typeof compressProfileImageFile === 'function') {
@@ -2896,7 +2915,6 @@ async function handleKpiGlPhotoSelected(event) {
 
         // 1. Preview instan lokal agar tidak terasa menunggu
         saveKpiGlPhotoLocal(targetKey, dataUrl);
-        _kpiGlUploadingPhotoKey = targetKey;
         if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
 
         // 2. Upload foto permanen ke Google Drive via GAS (code.gs) & simpan link Drive ke Supabase
@@ -2935,14 +2953,26 @@ async function handleKpiGlPhotoSelected(event) {
                 map[targetKey] = entry;
                 saveKpiPengawasBoardLocal();
                 if (typeof pushKpiPengawasBoardToSupabase === 'function') {
-                    await pushKpiPengawasBoardToSupabase(entry);
+                    const pushed = await pushKpiPengawasBoardToSupabase(entry);
+                    if (pushed === null && typeof showToast === 'function') {
+                        showToast('Foto terunggah ke Drive, namun sinkronisasi Supabase gagal.', 'warning');
+                    } else if (typeof showToast === 'function') {
+                        showToast('Foto pengawas berhasil diperbarui.', 'success');
+                    }
+                } else if (typeof showToast === 'function') {
+                    showToast('Foto pengawas berhasil diperbarui.', 'success');
                 }
+            } else if (typeof showToast === 'function') {
+                showToast('Upload foto ke Google Drive gagal (link tidak diterima).', 'error');
             }
+        } else if (typeof showToast === 'function') {
+            showToast('GAS Drive belum aktif · foto hanya tampil sementara di perangkat ini.', 'warning');
         }
     } catch (err) {
         console.warn('Upload foto GL gagal:', err);
+        if (typeof showToast === 'function') showToast('Gagal mengunggah foto pengawas.', 'error');
     } finally {
-        _kpiGlUploadingPhotoKey = '';
+        _kpiGlUploadingPhotoKeys.delete(targetKey);
         _pendingKpiGlPhotoMpKey = '';
         if (event?.target) event.target.value = '';
         if (typeof renderDashboardKpiPengawas === 'function') renderDashboardKpiPengawas();
@@ -2974,6 +3004,7 @@ function updateKpiGlReorderButtonUi() {
 }
 
 function toggleKpiGlReorderMode(forceState) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     kpiGlReorderMode = typeof forceState === 'boolean' ? forceState : !kpiGlReorderMode;
     _kpiGlDraggingKey = '';
     updateKpiGlReorderButtonUi();
@@ -3079,6 +3110,7 @@ function syncKpiGlBoardDomOrder(orderedKeys, animate = true, skipFlipKey = '') {
 }
 
 function commitKpiGlOrderFast(orderedKeys) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     const members = getKpiGlBoardMembers();
     const byKey = new Map(members.map(mp => [normalizeKpiGlBoardKey(mp.nrp || mp.id), mp]));
     const orderedMps = [];
@@ -3134,6 +3166,7 @@ function commitKpiGlOrderFast(orderedKeys) {
 }
 
 function applyNewKpiGlOrder(orderedMps) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!Array.isArray(orderedMps) || !orderedMps.length) return;
     const keys = orderedMps.map(mp => normalizeKpiGlBoardKey(mp.nrp || mp.id)).filter(Boolean);
     const synced = syncKpiGlBoardDomOrder(keys, true);
@@ -3144,6 +3177,7 @@ function applyNewKpiGlOrder(orderedMps) {
 }
 
 function handleKpiGlCardPointerDown(event, mpKey) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!kpiGlReorderMode) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (event.target && event.target.closest('button, a, input, select, textarea')) return;
@@ -3350,6 +3384,7 @@ function handleKpiGlDragEnd() {
 }
 
 function moveKpiGlCardByStep(mpKey, delta) {
+    if (typeof isPantauStaffRoleAllowed === 'function' && !isPantauStaffRoleAllowed()) return;
     if (!kpiGlReorderMode) return;
     const key = normalizeKpiGlBoardKey(mpKey);
     const domKeys = getKpiGlCurrentDomOrderKeys();
@@ -3415,7 +3450,7 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
     const boardRec = boardMap[mpKey] || null;
     const cloudPhotoUrl = sanitizeKpiGlPhotoUrl(boardRec?.photo_url || '');
     const localPhotoUrl = glPhotosMap[mpKey] || (typeof readLocalProfilePhotoSync === 'function' ? readLocalProfilePhotoSync(`nrp:${mpKey}`) : '');
-    const isUploading = _kpiGlUploadingPhotoKey === mpKey;
+    const isUploading = _kpiGlUploadingPhotoKeys.has(mpKey);
     const photoUrl = isUploading ? (localPhotoUrl || cloudPhotoUrl) : (cloudPhotoUrl || localPhotoUrl);
     const initials = typeof buildInitialsFromName === 'function' ? buildInitialsFromName(mp.nama || 'GL') : String(mp.nama || 'GL').slice(0, 2).toUpperCase();
 
@@ -3511,7 +3546,7 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
                     class="kpi-gl-photo-frame w-[78px] sm:w-[84px] shrink-0 rounded-lg p-1 flex flex-col items-center ${kpiGlReorderMode ? 'pointer-events-none' : ''} transition-all group focus:outline-none">
                     <div class="kpi-gl-photo-box relative w-full aspect-square rounded-md overflow-hidden flex items-center justify-center">
                         ${photoUrl
-            ? `<img src="${photoUrl}" alt="${escapeHtml(mp.nama)}" loading="lazy" referrerpolicy="no-referrer" draggable="false" class="w-full h-full object-cover" style="object-position: ${photoPos.x}% ${photoPos.y}%;">`
+            ? `<img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(mp.nama)}" loading="lazy" referrerpolicy="no-referrer" draggable="false" class="w-full h-full object-cover" style="object-position: ${photoPos.x}% ${photoPos.y}%;">`
             : `<div class="kpi-gl-photo-placeholder flex flex-col items-center justify-center">
                                    <i class="fa-solid fa-user-tie text-2xl"></i>
                                    <span class="text-[8px] font-extrabold mt-0.5">${escapeHtml(initials)}</span>
@@ -3541,6 +3576,7 @@ function renderKpiGlSingleCardHtml(mp, rec, glPhotosMap, slotIdx = 0, totalMembe
 }
 
 function renderKpiGlVisualBoard(rows, weekObj) {
+    if (window._kpiGlCardDragActive) return;
     const board = document.getElementById('kpi-gl-visual-board');
     if (!board) return;
     updateKpiGlReorderButtonUi();
@@ -3951,6 +3987,9 @@ const DOC_TYPE_VISUAL_META = {
 
 function buildDokumenAnalisisDataset() {
     const records = [];
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) {
+        return { records, mpCount: 0, unitCount: 0 };
+    }
     const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     const rawMpList = Array.isArray(typeof manpowerState !== 'undefined' ? manpowerState : []) ? manpowerState : [];
     const mpList = isSrj
@@ -4149,6 +4188,11 @@ function renderDocPriorityFlagHtml(priority) {
 }
 
 function renderDokumenAnalisisDashboard(rebuildCharts = true) {
+    if (typeof isManpowerViewOnlyUser === 'function' && isManpowerViewOnlyUser()) {
+        const listEl = document.getElementById('dokumen-warning-list');
+        if (listEl) listEl.innerHTML = '<div class="p-6 text-center text-xs text-gray-500">Akses terbatas untuk akun Anda.</div>';
+        return;
+    }
     const isSrj = typeof isSrjAdminRole === 'function' && isSrjAdminRole();
     if (isSrj && docAnalisisScope === 'unit') {
         docAnalisisScope = 'all';
@@ -4448,7 +4492,11 @@ function renderDokumenAnalisisDashboard(rebuildCharts = true) {
         if (docAnalisisScope === 'unit' && r.source !== 'unit') return false;
         if (docAnalisisScope === 'attention' && !r.isAttention) return false;
         if (typeFilter !== 'ALL' && r.docKey !== typeFilter) return false;
-        if (prioFilter !== 'ALL' && r.priority !== prioFilter) return false;
+        if (prioFilter === 'exp_crit') {
+            if (r.priority !== 'urgent' && r.priority !== 'high') return false;
+        } else if (prioFilter !== 'ALL' && r.priority !== prioFilter) {
+            return false;
+        }
         if (searchQ) {
             const hay = `${r.title} ${r.code} ${r.meta} ${r.docLabel} ${r.sourceLabel} ${r.subText}`.toLowerCase();
             if (!hay.includes(searchQ)) return false;

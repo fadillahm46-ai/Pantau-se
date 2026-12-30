@@ -3894,10 +3894,14 @@ function openFormSeEvidenceLightbox(itemId) {
     }
     const rawUrl = String(item.evidence_url || item.evidence_drive_url || '').trim();
     if (!rawUrl) return;
-    const displayUrl = (typeof toDisplayableMediaUrl === 'function')
+    const safeHttp = (u) => {
+        const s = String(u || '').trim();
+        return /^https?:\/\//i.test(s) ? s : '';
+    };
+    const displayUrl = safeHttp((typeof toDisplayableMediaUrl === 'function')
         ? (toDisplayableMediaUrl(rawUrl, item.evidence_file_id) || rawUrl)
-        : rawUrl;
-    const driveOpenUrl = String(item.evidence_drive_url || rawUrl).trim();
+        : rawUrl);
+    const driveOpenUrl = safeHttp(item.evidence_drive_url || rawUrl) || '#';
     const fileIdClean = String(item.evidence_file_id || '').replace(/[^a-zA-Z0-9_-]/g, '');
     const fbAttr = fileIdClean
         ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='https://drive.google.com/thumbnail?id=${fileIdClean}&sz=w1600';}"`
@@ -3991,10 +3995,14 @@ function openFormSeTakenDetailModal(itemId) {
     const boxBg = isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC';
 
     const rawUrl = String(item.evidence_url || item.evidence_drive_url || '').trim();
+    const safeHttp = (u) => {
+        const s = String(u || '').trim();
+        return /^https?:\/\//i.test(s) ? s : '';
+    };
     const displayUrl = rawUrl
-        ? ((typeof toDisplayableMediaUrl === 'function') ? (toDisplayableMediaUrl(rawUrl, item.evidence_file_id) || rawUrl) : rawUrl)
+        ? safeHttp((typeof toDisplayableMediaUrl === 'function') ? (toDisplayableMediaUrl(rawUrl, item.evidence_file_id) || rawUrl) : rawUrl)
         : '';
-    const driveOpenUrl = String(item.evidence_drive_url || rawUrl).trim();
+    const driveOpenUrl = safeHttp(item.evidence_drive_url || rawUrl) || '#';
     const itemIdSafe = escapeJsString(item.id);
     const noteText = item.item_note || formObj?.nama_barang || '-';
     const statusText = item.is_taken_by_other && item.taken_by_name
@@ -4110,6 +4118,15 @@ function openFormSeTakeModal(itemId, skipOtherConfirm = false) {
 
     // Jika mengambilkan barang atas nama orang lain, tampilkan peringatan Ya / Tidak terlebih dahulu
     const actor = getFormSeLoginActor();
+    if (!isFormSeAdmin()) {
+        const isActorInList = getFormSeItemsForForm(formObj.id).some(it =>
+            isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+        );
+        if (!isActorInList) {
+            if (typeof showToast === 'function') showToast('Anda tidak terdaftar pada daftar penerima form ini.', 'warning');
+            return;
+        }
+    }
     const isOwnItem = isFormSeSamePerson(item.recipient_nrp, item.recipient_nama, actor.nrp, actor.nama);
     if (!skipOtherConfirm && !isOwnItem) {
         openFormSeConfirmDialog({
@@ -4305,11 +4322,28 @@ async function confirmFormSeTakeSubmit(itemId) {
     if (_formSeTakeSubmitting) return;
     ensureFormSeLoaded();
     const item = formSeItemsState.find(it => it.id === String(itemId));
-    if (!item) return;
+    if (!item || item.status === 'sudah') {
+        if (typeof showToast === 'function') showToast('Item ini sudah tercatat diambil.', 'info');
+        return;
+    }
     const formObj = formSeState.find(f => f.id === item.form_id);
+    if (!formObj) return;
+    if (formObj.status === 'closed' && !isFormSeAdmin()) {
+        if (typeof showToast === 'function') showToast('Form ini sudah ditutup oleh Admin.', 'info');
+        return;
+    }
 
     // Pengambil otomatis membaca identitas akun yang sedang login
     const actor = getFormSeLoginActor();
+    if (!isFormSeAdmin()) {
+        const isActorInList = getFormSeItemsForForm(formObj.id).some(it =>
+            isFormSeSamePerson(it.recipient_nrp, it.recipient_nama, actor.nrp, actor.nama)
+        );
+        if (!isActorInList) {
+            if (typeof showToast === 'function') showToast('Anda tidak terdaftar pada daftar penerima form ini.', 'warning');
+            return;
+        }
+    }
     const takenByNrp = actor.nrp;
     const takenByName = actor.nama;
 
@@ -4391,6 +4425,9 @@ async function confirmFormSeTakeSubmit(itemId) {
         if (!pushRes.ok && !pushRes.localOnly && !_formSeCloudTableMissing) {
             Object.assign(item, prevItemSnapshot);
             saveFormSeCacheLocal();
+            if (evidenceFileId && typeof deleteMediaFromGas === 'function') {
+                Promise.resolve(deleteMediaFromGas({ fileId: evidenceFileId, mediaCode: evidenceMediaCode || '' })).catch(() => { });
+            }
             throw new Error('Gagal menyimpan status pengambilan ke server. Periksa koneksi internet lalu coba lagi.');
         }
 
@@ -4607,7 +4644,11 @@ function exportFormSeToCsv(formId) {
     const items = getFormSeItemsForForm(formObj.id);
     const todayParts = getFormSeTodayWitaParts();
     const rosterIndex = buildFormSeRosterLookupIndex();
-    const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const escCsv = (v) => {
+        const s = String(v ?? '');
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return `"${safe.replace(/"/g, '""')}"`;
+    };
     const headers = ['No', 'NRP', 'Nama Penerima', 'Jabatan', `Shift (${todayParts.fullLabel})`, 'Keterangan Barang', 'Status', 'Diambil Oleh', 'NRP Pengambil', 'Waktu Ambil (WITA)', 'Link Eviden (Google Drive)'];
     const lines = [headers.map(escCsv).join(',')];
     items.forEach((it, idx) => {

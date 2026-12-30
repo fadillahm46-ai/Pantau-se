@@ -286,7 +286,8 @@ function purgeExpiredRecycleBinItems({ syncCloud = true, rerender = true } = {})
     saveRecycleBinLocal();
     updateRecycleBinSidebarBadge();
 
-    if (syncCloud && !_recycleBinPurgeInFlight && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseDelete === 'function') {
+    const isRecycleAdmin = (typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '') === 'admin';
+    if (syncCloud && isRecycleAdmin && !_recycleBinPurgeInFlight && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured() && typeof supabaseDelete === 'function') {
         const nowIso = new Date(nowMs).toISOString();
         _recycleBinPurgeInFlight = true;
         supabaseDelete('recycle_bin', `expires_at=lte.${encodeURIComponent(nowIso)}`)
@@ -489,6 +490,9 @@ window.hydrateRecycleBinRealtimeEvent = hydrateRecycleBinRealtimeEvent;
 let _rbRestoreIdSeq = 0;
 
 function restoreSingleRecyclePayload(item, opts = {}) {
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '') !== 'admin') {
+        return { ok: false, msg: 'Hanya Admin yang dapat memulihkan data dari Tong Sampah.' };
+    }
     const deferSync = Boolean(opts && opts.deferSync);
     const type = item.source_type;
     const rawData = item.payload?.data || {};
@@ -557,7 +561,7 @@ function restoreSingleRecyclePayload(item, opts = {}) {
             return { ok: true };
         }
         case 'rental_bib': {
-            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || nextFallbackId() };
             if (!rentalBibState.some(r => Number(r.id) === Number(restored.id))) {
                 rentalBibState.unshift(restored);
             }
@@ -566,7 +570,7 @@ function restoreSingleRecyclePayload(item, opts = {}) {
             return { ok: true };
         }
         case 'crane_timeframe': {
-            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || Date.now() };
+            const restored = { ...cloneRecycleValue(rawData), id: Number(rawData.id) || nextFallbackId() };
             delete restored._persistedToCloud;
             if (!bigCraneTimeframeState.some(c => Number(c.id) === Number(restored.id))) {
                 bigCraneTimeframeState.unshift(restored);
@@ -1003,11 +1007,14 @@ function renderRecycleBinRowsOnly() {
 window.renderRecycleBinRowsOnly = renderRecycleBinRowsOnly;
 
 function renderRecycleBinSection() {
+    const host = document.getElementById('recycle-bin-host');
+    if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '') !== 'admin') {
+        if (host) host.innerHTML = '<div class="p-6 text-center text-xs text-gray-500">Akses Tong Sampah hanya tersedia untuk Admin.</div>';
+        return;
+    }
     ensureRecycleBinLoaded();
     purgeExpiredRecycleBinItems({ syncCloud: true, rerender: false });
     pullRecycleBinFromSupabase(true, true);
-
-    const host = document.getElementById('recycle-bin-host');
     if (!host) return;
 
     if (!document.getElementById('recycle-bin-tbody')) {
@@ -1071,6 +1078,7 @@ window.renderRecycleBinSection = renderRecycleBinSection;
 
 if (typeof document !== 'undefined') {
     const bootRecycle = () => {
+        if ((typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '') !== 'admin') return;
         ensureRecycleBinLoaded(true);
         updateRecycleBinSidebarBadge();
         // Hemat egress: data penuh (termasuk kolom JSONB payload) hanya ditarik saat Admin membuka menu Tong Sampah
