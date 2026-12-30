@@ -7295,21 +7295,6 @@ body.theme-glass .mob-flt-trigger svg {
         text-overflow: ellipsis;
     }
 
-    /* Mode HP: Roster ALL — lepas freeze kolom kiri agar bisa full geser kiri-kanan untuk Admin/GL/Section & Karyawan */
-    #table-roster th[data-bulk-col],
-    #table-roster td[data-bulk-col],
-    #table-roster th[data-roster-col="no"],
-    #table-roster td[data-roster-col="no"],
-    #table-roster th[data-roster-col="nrp"],
-    #table-roster td[data-roster-col="nrp"],
-    #table-roster th[data-roster-col="nama"],
-    #table-roster td[data-roster-col="nama"],
-    #table-roster tfoot td {
-        position: static !important;
-        left: auto !important;
-        box-shadow: none !important;
-    }
-
     /* Mode HP khusus Karyawan (non Admin/GL/Section): sembunyikan NO, NRP, & JABATAN -> tampilkan NAMA, UNIT, LOKASI, OFF, & tgl 1–30/31 */
     #table-roster[data-roster-view-only="1"] [data-roster-col="no"],
     #table-roster[data-roster-view-only="1"] [data-roster-col="nrp"],
@@ -8175,25 +8160,10 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass main #table-roster tfo
     font-size: var(--rz-font-badge) !important;
 }
 
-@media (min-width: 1024px) {
-    #table-roster[data-roster-zoomed="1"] [data-bulk-col="1"] {
-        left: 0px !important;
-    }
-    #table-roster[data-roster-zoomed="1"] [data-roster-col="no"] {
-        left: var(--rz-left-no) !important;
-    }
-    #table-roster[data-roster-zoomed="1"] [data-roster-col="nrp"] {
-        left: var(--rz-left-nrp) !important;
-    }
-    #table-roster[data-roster-zoomed="1"] [data-roster-col="nama"] {
-        left: var(--rz-left-nama) !important;
-    }
-    #table-roster[data-roster-zoomed="1"] tfoot#roster-table-foot td[class*="sm:sticky"] {
-        left: var(--rz-left-nama) !important;
-        width: var(--rz-nama-w) !important;
-        min-width: var(--rz-nama-w) !important;
-        max-width: var(--rz-nama-w) !important;
-    }
+#table-roster[data-roster-zoomed="1"][data-rf-foot-sub="1"] tfoot#roster-table-foot td[data-roster-foot-sub="1"] {
+    width: var(--rz-nama-w) !important;
+    min-width: var(--rz-nama-w) !important;
+    max-width: var(--rz-nama-w) !important;
 }
 html[data-pantau-theme="obsidian-glass"] #table-roster tbody td.roster-cell-unregistered {
     background-color: rgba(185, 28, 28, 0.36) !important;
@@ -8560,15 +8530,263 @@ html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive > td:first-
     background-color: var(--glass-sticky-bg, #FFFFFF);
 }
 
-#table-roster [data-roster-col="nama"],
-#table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
-    box-shadow: none !important;
-    border-right: 1px solid rgba(15, 23, 42, 0.14) !important;
+/* =========================================================================
+ * ROSTER ALL — CUSTOM FREEZE KOLOM FLEKSIBEL & BADGE FREEZE
+ * ========================================================================= */
+#table-roster:not([data-rf-bulk="1"]) [data-bulk-col="1"] {
+    position: static !important;
+    left: auto !important;
 }
 
-html[data-pantau-theme="obsidian-glass"] #table-roster [data-roster-col="nama"],
-html[data-pantau-theme="obsidian-glass"] #table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
-    border-right-color: rgba(255, 255, 255, 0.16) !important;
+#table-roster[data-rf-bulk="1"] [data-bulk-col="1"] {
+    position: sticky !important;
+    left: var(--rf-left-bulk, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-no="1"] [data-roster-col="no"] {
+    position: sticky !important;
+    left: var(--rf-left-no, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-nrp="1"] [data-roster-col="nrp"] {
+    position: sticky !important;
+    left: var(--rf-left-nrp, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-nama="1"] [data-roster-col="nama"] {
+    position: sticky !important;
+    left: var(--rf-left-nama, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-jabatan="1"] [data-roster-col="jabatan"] {
+    position: sticky !important;
+    left: var(--rf-left-jabatan, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-unit="1"] [data-roster-col="unit"] {
+    position: sticky !important;
+    left: var(--rf-left-unit, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-lokasi="1"] [data-roster-col="lokasi"] {
+    position: sticky !important;
+    left: var(--rf-left-lokasi, 0px) !important;
+    z-index: 15;
+}
+#table-roster[data-rf-off="1"] [data-roster-col="off"] {
+    position: sticky !important;
+    left: var(--rf-left-off, 0px) !important;
+    z-index: 15;
+}
+
+#table-roster thead#roster-table-head th[data-roster-frozen="1"],
+#table-roster[data-rf-bulk="1"] thead#roster-table-head th[data-bulk-col="1"] {
+    z-index: 36 !important;
+    box-shadow: inset 0 2px 0 #0D9488;
+}
+
+#table-roster tbody#roster-table-body td:focus-within {
+    z-index: 18;
+}
+
+/* Latar belakang 100% solid opaque agar tidak tembus saat scroll horizontal */
+#table-roster[data-rf-bulk="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-bulk-col="1"],
+#table-roster[data-rf-no="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-roster-col="no"],
+#table-roster[data-rf-nrp="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-roster-col="nrp"],
+#table-roster[data-rf-nama="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-roster-col="nama"],
+#table-roster[data-rf-jabatan="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-roster-col="jabatan"],
+#table-roster[data-rf-unit="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-roster-col="unit"],
+#table-roster[data-rf-lokasi="1"] tbody#roster-table-body tr:nth-child(odd) > td[data-roster-col="lokasi"] {
+    background-color: var(--glass-sticky-bg, #FFFFFF) !important;
+    background-clip: border-box !important;
+}
+
+#table-roster[data-rf-bulk="1"] tbody#roster-table-body tr:nth-child(even) > td[data-bulk-col="1"],
+#table-roster[data-rf-no="1"] tbody#roster-table-body tr:nth-child(even) > td[data-roster-col="no"],
+#table-roster[data-rf-nrp="1"] tbody#roster-table-body tr:nth-child(even) > td[data-roster-col="nrp"],
+#table-roster[data-rf-nama="1"] tbody#roster-table-body tr:nth-child(even) > td[data-roster-col="nama"],
+#table-roster[data-rf-jabatan="1"] tbody#roster-table-body tr:nth-child(even) > td[data-roster-col="jabatan"],
+#table-roster[data-rf-unit="1"] tbody#roster-table-body tr:nth-child(even) > td[data-roster-col="unit"],
+#table-roster[data-rf-lokasi="1"] tbody#roster-table-body tr:nth-child(even) > td[data-roster-col="lokasi"] {
+    background-color: var(--glass-sticky-alt-bg, #F9FAFB) !important;
+    background-clip: border-box !important;
+}
+
+#table-roster[data-rf-off="1"] tbody#roster-table-body td[data-roster-col="off"] {
+    background-color: #FEF2F2 !important;
+    background-clip: border-box !important;
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-off="1"] tbody#roster-table-body td[data-roster-col="off"] {
+    background-color: #3B1E24 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-off="1"] thead#roster-table-head th[data-roster-col="off"] {
+    background-color: #6E242B !important;
+}
+
+/* Bulk-selected row tetap solid teal pada sel frozen */
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-bulk-col="1"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="no"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="nrp"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="nama"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="jabatan"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="unit"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="lokasi"],
+#table-roster tbody#roster-table-body tr.\!bg-teal-50\/70 > td[data-roster-col="off"] {
+    background-color: var(--theme-accent-100, #CCFBF1) !important;
+}
+
+/* Footer Shift 1 / Shift 2 / Total Hari sticky adaptif */
+#table-roster[data-rf-foot-label="1"] tfoot#roster-table-foot td[data-roster-foot-label="1"] {
+    position: sticky !important;
+    left: 0px !important;
+    z-index: 22 !important;
+    border-right: 1px solid rgba(15, 23, 42, 0.14) !important;
+}
+#table-roster[data-rf-foot-sub="1"] tfoot#roster-table-foot td[data-roster-foot-label="1"] {
+    border-right: 0 !important;
+}
+#table-roster[data-rf-foot-sub="1"] tfoot#roster-table-foot td[data-roster-foot-sub="1"] {
+    position: sticky !important;
+    left: var(--rf-foot-sub-left, 188px) !important;
+    z-index: 22 !important;
+    border-right: 2px solid rgba(13, 148, 136, 0.45) !important;
+}
+#table-roster[data-rf-foot-label="1"] tfoot#roster-table-foot tr.roster-summary-s1 td[data-roster-foot-label="1"],
+#table-roster[data-rf-foot-sub="1"] tfoot#roster-table-foot tr.roster-summary-s1 td[data-roster-foot-sub="1"] {
+    background-color: var(--glass-sticky-bg, #FFFFFF) !important;
+}
+#table-roster[data-rf-foot-label="1"] tfoot#roster-table-foot tr.roster-summary-s2 td[data-roster-foot-label="1"],
+#table-roster[data-rf-foot-sub="1"] tfoot#roster-table-foot tr.roster-summary-s2 td[data-roster-foot-sub="1"] {
+    background-color: #006740 !important;
+}
+#table-roster[data-rf-foot-label="1"] tfoot#roster-table-foot tr.roster-summary-total td[data-roster-foot-label="1"],
+#table-roster[data-rf-foot-sub="1"] tfoot#roster-table-foot tr.roster-summary-total td[data-roster-foot-sub="1"] {
+    background-color: var(--glass-sticky-alt-bg, #F8FAFC) !important;
+}
+
+/* Garis pembatas kanan pada kolom freeze paling kanan */
+#table-roster[data-rf-last="no"] [data-roster-col="no"],
+#table-roster[data-rf-last="nrp"] [data-roster-col="nrp"],
+#table-roster[data-rf-last="nama"] [data-roster-col="nama"],
+#table-roster[data-rf-last="jabatan"] [data-roster-col="jabatan"],
+#table-roster[data-rf-last="unit"] [data-roster-col="unit"],
+#table-roster[data-rf-last="lokasi"] [data-roster-col="lokasi"],
+#table-roster[data-rf-last="off"] [data-roster-col="off"] {
+    box-shadow: none !important;
+    border-right: 2px solid rgba(13, 148, 136, 0.45) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="no"] [data-roster-col="no"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="nrp"] [data-roster-col="nrp"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="nama"] [data-roster-col="nama"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="jabatan"] [data-roster-col="jabatan"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="unit"] [data-roster-col="unit"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="lokasi"] [data-roster-col="lokasi"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-last="off"] [data-roster-col="off"],
+html[data-pantau-theme="obsidian-glass"] #table-roster[data-rf-foot-sub="1"] tfoot#roster-table-foot td[data-roster-foot-sub="1"] {
+    border-right-color: rgba(45, 212, 191, 0.48) !important;
+}
+
+/* Ikon Freeze simpel (icon-only, tanpa teks & tanpa kotak) di header setiap kolom Roster */
+.roster-freeze-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 9999px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: rgba(100, 116, 139, 0.36);
+    line-height: 1 !important;
+    cursor: pointer;
+    transition: color 0.14s ease, transform 0.14s ease, opacity 0.14s ease;
+    flex-shrink: 0;
+}
+.roster-freeze-badge i {
+    font-size: 9.5px;
+    line-height: 1;
+    transform: rotate(35deg);
+    transition: transform 0.14s ease;
+}
+#table-roster thead th:hover .roster-freeze-badge:not(.is-frozen) {
+    color: rgba(13, 148, 136, 0.72);
+    background: transparent !important;
+    border: 0 !important;
+}
+.roster-freeze-badge.is-frozen {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: #0D9488 !important;
+}
+.roster-freeze-badge.is-frozen i {
+    font-size: 10.5px;
+    transform: rotate(0deg);
+}
+.roster-freeze-badge.is-frozen:hover {
+    color: #0F766E !important;
+    transform: scale(1.12);
+}
+#table-roster[data-roster-zoomed="1"] .roster-freeze-badge {
+    width: 13px !important;
+    height: 13px !important;
+    min-width: 13px !important;
+    min-height: 13px !important;
+    padding: 0 !important;
+}
+#table-roster[data-roster-zoomed="1"] .roster-freeze-badge i {
+    font-size: var(--rz-font-badge) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] .roster-freeze-badge:not(.is-frozen) {
+    color: rgba(203, 213, 225, 0.34);
+}
+html[data-pantau-theme="obsidian-glass"] #table-roster thead th:hover .roster-freeze-badge:not(.is-frozen) {
+    color: rgba(94, 234, 212, 0.78);
+    background: transparent !important;
+    border: 0 !important;
+}
+html[data-pantau-theme="obsidian-glass"] .roster-freeze-badge.is-frozen {
+    background: transparent !important;
+    border: 0 !important;
+    color: #2DD4BF !important;
+}
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu {
+    background-color: rgba(30, 29, 36, 0.98) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    color: #F1F5F9 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu .text-gray-800,
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu .text-gray-700 {
+    color: #E2E8F0 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu .border-gray-100 {
+    border-color: rgba(255, 255, 255, 0.10) !important;
+}
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu .bg-gray-100,
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu .bg-gray-50\/70 {
+    background-color: rgba(255, 255, 255, 0.06) !important;
+    color: #CBD5E1 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #roster-freeze-menu .bg-teal-50\/90 {
+    background-color: rgba(20, 184, 166, 0.18) !important;
+    border-color: rgba(45, 212, 191, 0.42) !important;
+    color: #99F6E4 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #btn-roster-freeze-cols {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+    color: #E2E8F0 !important;
+}
+html[data-pantau-theme="obsidian-glass"] #btn-roster-freeze-cols.border-teal-300 {
+    border-color: rgba(45, 212, 191, 0.55) !important;
+    background-color: rgba(20, 184, 166, 0.16) !important;
 }
 
 #roster-table-scroll-wrap::-webkit-scrollbar,

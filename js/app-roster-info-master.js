@@ -1821,13 +1821,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
         </tr>
     ` : `
         <tr class="roster-summary-s1 bg-white">
-            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-white border-r-0 whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" data-roster-foot-label="1" class="py-1.5 px-3 bg-white border-r-0 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white border border-gray-500 shrink-0"></span>
                     <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
                 </div>
             </td>
-            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white text-right whitespace-nowrap">
+            <td data-roster-foot-sub="1" class="py-1.5 px-2.5 bg-white text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
             </td>
             <td colspan="4" class="py-1.5 px-2.5 bg-white whitespace-nowrap">
@@ -1836,13 +1836,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
             ${shift1Cells}
         </tr>
         <tr class="roster-summary-s2 bg-[#006740] text-white">
-            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-[#006740] border-r-0 whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" data-roster-foot-label="1" class="py-1.5 px-3 bg-[#006740] border-r-0 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white shrink-0"></span>
                     <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
                 </div>
             </td>
-            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] text-right whitespace-nowrap">
+            <td data-roster-foot-sub="1" class="py-1.5 px-2.5 bg-[#006740] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
             </td>
             <td colspan="4" class="py-1.5 px-2.5 bg-[#006740] whitespace-nowrap">
@@ -1851,13 +1851,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
             ${shift2Cells}
         </tr>
         <tr class="roster-summary-total bg-slate-50">
-            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-slate-50 border-r-0 whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" data-roster-foot-label="1" class="py-1.5 px-3 bg-slate-50 border-r-0 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
                     <span class="font-bold tracking-wide text-slate-900 text-[10px]">TOTAL HARI</span>
                 </div>
             </td>
-            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-slate-50 text-right whitespace-nowrap">
+            <td data-roster-foot-sub="1" class="py-1.5 px-2.5 bg-slate-50 text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-slate-500">Siang + Malam</span>
             </td>
             <td colspan="4" class="py-1.5 px-2.5 bg-slate-50 whitespace-nowrap">
@@ -4522,26 +4522,27 @@ function renderRosterTable() {
     const didRebuildHead = !(thead.dataset.rosterHeadSig === headSig && thead.children.length === 2);
     if (didRebuildHead) {
         thead.dataset.rosterHeadSig = headSig;
+        const fz = (k) => (typeof renderRosterFreezeHeaderControl === 'function' ? renderRosterFreezeHeaderControl(k) : '');
         thead.innerHTML = `
                 <tr class="bg-gray-50 text-[10px] font-semibold text-gray-600">
-                    <th rowspan="2" data-roster-col="no" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
-                    <th rowspan="2" data-roster-col="nrp" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
-                        <div class="flex items-center justify-between gap-1"><span>NRP</span><i class="fa-solid ${getIconCls('nrp')} text-[8px]"></i></div>
+                    <th rowspan="2" data-roster-col="no" class="py-1.5 px-1 text-center bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap"><div class="flex flex-col items-center justify-center gap-0.5"><span>NO</span>${fz('no')}</div></th>
+                    <th rowspan="2" data-roster-col="nrp" onclick="toggleRosterSort('nrp')" class="py-1.5 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>NRP</span><span class="inline-flex items-center gap-1">${fz('nrp')}<i class="fa-solid ${getIconCls('nrp')} text-[8px]"></i></span></div>
                     </th>
-                    <th rowspan="2" data-roster-col="nama" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] whitespace-nowrap">
-                        <div class="flex items-center justify-between gap-1"><span>NAMA</span><i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></div>
+                    <th rowspan="2" data-roster-col="nama" onclick="toggleRosterSort('nama')" class="py-1.5 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>NAMA</span><span class="inline-flex items-center gap-1">${fz('nama')}<i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></span></div>
                     </th>
-                    <th rowspan="2" data-roster-col="jabatan" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
-                        <div class="flex items-center justify-between gap-1"><span>JABATAN</span><i class="fa-solid ${getIconCls('jabatan')} text-[8px]"></i></div>
+                    <th rowspan="2" data-roster-col="jabatan" onclick="toggleRosterSort('jabatan')" class="py-1.5 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>JABATAN</span><span class="inline-flex items-center gap-1">${fz('jabatan')}<i class="fa-solid ${getIconCls('jabatan')} text-[8px]"></i></span></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('unit')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[92px] whitespace-nowrap">
-                        <div class="flex items-center justify-between gap-1"><span>UNIT</span><i class="fa-solid ${getIconCls('unit')} text-[8px]"></i></div>
+                    <th rowspan="2" data-roster-col="unit" onclick="toggleRosterSort('unit')" class="py-1.5 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[92px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>UNIT</span><span class="inline-flex items-center gap-1">${fz('unit')}<i class="fa-solid ${getIconCls('unit')} text-[8px]"></i></span></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('lokasi')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[116px] whitespace-nowrap">
-                        <div class="flex items-center justify-between gap-1"><span>LOKASI</span><i class="fa-solid ${getIconCls('lokasi')} text-[8px]"></i></div>
+                    <th rowspan="2" data-roster-col="lokasi" onclick="toggleRosterSort('lokasi')" class="py-1.5 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[116px] whitespace-nowrap">
+                        <div class="flex items-center justify-between gap-1"><span>LOKASI</span><span class="inline-flex items-center gap-1">${fz('lokasi')}<i class="fa-solid ${getIconCls('lokasi')} text-[8px]"></i></span></div>
                     </th>
-                    <th rowspan="2" onclick="toggleRosterSort('off')" class="roster-th-off py-2 px-2 text-center cursor-pointer select-none hover:bg-red-100 bg-red-50 text-red-700 min-w-[78px] whitespace-nowrap">
-                        <div class="flex items-center justify-center gap-1"><span>OFF</span><i class="fa-solid ${getIconCls('off')} text-[8px]"></i></div>
+                    <th rowspan="2" data-roster-col="off" onclick="toggleRosterSort('off')" class="roster-th-off py-1.5 px-2 text-center cursor-pointer select-none hover:bg-red-100 bg-red-50 text-red-700 min-w-[78px] whitespace-nowrap">
+                        <div class="flex items-center justify-center gap-1"><span>OFF</span>${fz('off')}<i class="fa-solid ${getIconCls('off')} text-[8px]"></i></div>
                     </th>
                     ${days.map(d => {
         const dow = new Date(year, monthIdx, d).getDay();
@@ -4784,19 +4785,19 @@ function renderRosterTable() {
 
         return `
                     <tr data-roster-row-id="${Number(r.id)}" data-roster-nrp="${escapeHtml(r.nrp || '')}" class="${rowBg}">
-                        <td data-roster-col="no" class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
+                        <td data-roster-col="no" class="py-2 px-0.5 text-center ${rowBg} w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
                             ${noCellHtml}
                         </td>
-                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="${isViewOnlyUser ? 'py-2 px-2.5' : 'p-0'} sticky left-[44px] z-10 ${rowBg} w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="${isViewOnlyUser ? 'py-2 px-2.5' : 'p-0'} ${rowBg} w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                             ${nrpCellHtml}
                         </td>
-                        <td data-roster-col="nama" id="roster-nama-cell-${r.id}" class="p-0 sm:sticky sm:left-[188px] z-10 ${rowBg} w-[196px] min-w-[196px] max-w-[196px] whitespace-nowrap">
+                        <td data-roster-col="nama" id="roster-nama-cell-${r.id}" class="p-0 ${rowBg} w-[196px] min-w-[196px] max-w-[196px] whitespace-nowrap">
                             ${namaCellHtml}
                         </td>
                         <td data-roster-col="jabatan" id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
                             ${jabatanCellHtml}
                         </td>
-                        <td id="roster-unit-cell-${r.id}" class="p-0 whitespace-nowrap">
+                        <td data-roster-col="unit" id="roster-unit-cell-${r.id}" class="p-0 whitespace-nowrap">
                             <input
                                 type="text"
                                 id="roster-unit-input-${r.id}"
@@ -4815,7 +4816,7 @@ function renderRosterTable() {
                                 class="roster-grid-input w-full min-w-[88px] h-full min-h-[28px] px-2.5 py-1.5 font-mono text-[10px] uppercase bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text select-text' : lockedCursorCls}"
                             >
                         </td>
-                        <td id="roster-lokasi-cell-${r.id}" class="p-0 whitespace-nowrap">
+                        <td data-roster-col="lokasi" id="roster-lokasi-cell-${r.id}" class="p-0 whitespace-nowrap">
                             <input
                                 type="text"
                                 id="roster-lokasi-input-${r.id}"
@@ -4833,7 +4834,7 @@ function renderRosterTable() {
                                 class="roster-grid-input w-full min-w-[112px] h-full min-h-[28px] px-2.5 py-1.5 text-[10px] bg-transparent text-gray-700 border-0 focus:outline-none ${canEditRow ? 'focus:bg-white focus:text-gray-900 focus:ring-2 focus:ring-inset focus:ring-teal-500 cursor-text select-text' : lockedCursorCls}"
                             >
                         </td>
-                        <td id="roster-off-cell-${r.id}" class="py-2 px-2 text-center whitespace-nowrap ${offDisplay !== '-' ? 'bg-red-50/70' : ''}">
+                        <td data-roster-col="off" id="roster-off-cell-${r.id}" class="py-2 px-2 text-center whitespace-nowrap ${offDisplay !== '-' ? 'bg-red-50/70' : ''}">
                             ${offCellHtml}
                         </td>
                         ${days.map(d => {
@@ -4908,6 +4909,7 @@ function renderRosterTable() {
     clearRosterGridSelection(false);
     updateRosterUndoButton();
     if (didRebuildHead) syncRosterStickyHeaderHeight();
+    if (typeof window.syncRosterFrozenColumns === 'function') window.syncRosterFrozenColumns();
     // Tunda kalkulasi berat panel info ke idle setelah tabel tergambar
     if (typeof _rosterInfoIdleTimer !== 'undefined' && _rosterInfoIdleTimer) clearTimeout(_rosterInfoIdleTimer);
     window._rosterInfoIdleTimer = setTimeout(() => {
@@ -9363,7 +9365,7 @@ document.addEventListener('mousedown', (event) => {
     if (rosterGridSelection.size === 0 && rosterCopiedCells.size === 0) return;
     const t = event.target;
     if (!t || typeof t.closest !== 'function') return;
-    if (t.closest('#table-roster, #roster-selection-status, #btn-roster-undo, #roster-legend-wrap, #roster-zoom-controls')) return;
+    if (t.closest('#table-roster, #roster-selection-status, #btn-roster-undo, #roster-legend-wrap, #roster-zoom-controls, #roster-freeze-controls')) return;
     rosterCopiedCells.clear();
     clearRosterGridSelection(false);
 });

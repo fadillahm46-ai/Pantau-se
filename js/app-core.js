@@ -12,7 +12,7 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=444';
+    p2hScript.src = 'js/app-p2h.js?v=446';
     p2hScript.async = false;
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
@@ -25,7 +25,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=444';
+    formSeScript.src = 'js/app-form-se.js?v=446';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -39,7 +39,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=444';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=446';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');

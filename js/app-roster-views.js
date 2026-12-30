@@ -5567,6 +5567,9 @@ function applyRosterTableLayoutVars(tableEl, scale) {
         if (typeof syncRosterStickyHeaderHeight === 'function') {
             syncRosterStickyHeaderHeight();
         }
+        if (typeof syncRosterFrozenColumns === 'function') {
+            requestAnimationFrame(syncRosterFrozenColumns);
+        }
         return;
     }
     if (tableEl.dataset.rosterZoomAppliedSig === appliedSig && tableEl.dataset.rosterZoomed === '1') {
@@ -5620,6 +5623,9 @@ function applyRosterTableLayoutVars(tableEl, scale) {
     st.setProperty('--rz-left-nama', `${bulkW + noW + nrpW}px`);
     st.setProperty('--roster-thead-r1-h', `${headR1H}px`);
     tableEl.dataset.rosterZoomed = '1';
+    if (typeof syncRosterFrozenColumns === 'function') {
+        requestAnimationFrame(syncRosterFrozenColumns);
+    }
 }
 
 function renderRosterZoomGpuPreview() {
@@ -5916,6 +5922,300 @@ window.applyRosterTableZoom = applyRosterTableZoom;
 window.adjustRosterTableZoom = adjustRosterTableZoom;
 window.resetRosterTableZoom = resetRosterTableZoom;
 window.initRosterTableZoomControls = initRosterTableZoomControls;
+
+/* ----- CUSTOM FREEZE KOLOM FLEKSIBEL TABEL ROSTER ALL ----- */
+const ROSTER_FREEZE_COLS_LS_KEY = 'pantau_se_roster_freeze_cols_v1';
+const ROSTER_FREEZE_COLUMNS_META = [
+    { key: 'no', label: 'NO', compactBadge: true },
+    { key: 'nrp', label: 'NRP' },
+    { key: 'nama', label: 'NAMA' },
+    { key: 'jabatan', label: 'JABATAN' },
+    { key: 'unit', label: 'UNIT' },
+    { key: 'lokasi', label: 'LOKASI' },
+    { key: 'off', label: 'OFF' }
+];
+const ROSTER_FREEZE_VALID_KEYS = new Set(ROSTER_FREEZE_COLUMNS_META.map(c => c.key));
+const ROSTER_FREEZE_DEFAULT_COLS = ['no', 'nrp', 'nama'];
+let _rosterFreezeCols = [...ROSTER_FREEZE_DEFAULT_COLS];
+let _rosterFreezeCustomized = false;
+let _rosterFreezeOutsideBound = false;
+let _rosterFreezeResizeBound = false;
+let _rosterFreezeResizeTimer = 0;
+
+function loadRosterFreezeColsPreference() {
+    try {
+        const raw = localStorage.getItem(ROSTER_FREEZE_COLS_LS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.cols)) {
+            _rosterFreezeCols = ROSTER_FREEZE_COLUMNS_META
+                .map(c => c.key)
+                .filter(k => parsed.cols.includes(k));
+            _rosterFreezeCustomized = Boolean(parsed.customized);
+        }
+    } catch (_) {
+        _rosterFreezeCols = [...ROSTER_FREEZE_DEFAULT_COLS];
+        _rosterFreezeCustomized = false;
+    }
+}
+loadRosterFreezeColsPreference();
+
+function saveRosterFreezeColsPreference() {
+    try {
+        localStorage.setItem(ROSTER_FREEZE_COLS_LS_KEY, JSON.stringify({
+            cols: _rosterFreezeCols,
+            customized: _rosterFreezeCustomized
+        }));
+    } catch (_) {
+        // Abaikan jika penyimpanan browser tidak tersedia
+    }
+}
+
+function getActiveRosterFrozenColsSet() {
+    const isSmallScreen = typeof window !== 'undefined' && window.innerWidth < 1024;
+    if (isSmallScreen && !_rosterFreezeCustomized) {
+        return new Set();
+    }
+    const tableEl = document.getElementById('table-roster');
+    const isViewOnlyMobile = isSmallScreen && tableEl?.dataset?.rosterViewOnly === '1';
+    const allowed = new Set();
+    ROSTER_FREEZE_COLUMNS_META.forEach(c => {
+        if (!_rosterFreezeCols.includes(c.key)) return;
+        if (isViewOnlyMobile && (c.key === 'no' || c.key === 'nrp' || c.key === 'jabatan')) return;
+        allowed.add(c.key);
+    });
+    return allowed;
+}
+
+function renderRosterFreezeHeaderControl(colKey, label = '') {
+    if (!ROSTER_FREEZE_VALID_KEYS.has(colKey)) return '';
+    const meta = ROSTER_FREEZE_COLUMNS_META.find(c => c.key === colKey);
+    const colLabel = label || meta?.label || colKey.toUpperCase();
+    const isFrozen = getActiveRosterFrozenColsSet().has(colKey);
+    const titleTxt = isFrozen
+        ? `Kolom ${colLabel} sedang di-Freeze · Klik untuk lepas`
+        : `Klik untuk Freeze kolom ${colLabel}`;
+    return `<button type="button" data-roster-freeze-btn="${colKey}" onclick="toggleRosterFreezeColumn('${colKey}', event)" onmousedown="event.stopPropagation()" aria-pressed="${isFrozen ? 'true' : 'false'}" title="${escapeHtml(titleTxt)}" class="roster-freeze-badge${isFrozen ? ' is-frozen' : ''}"><i class="fa-solid fa-thumbtack"></i></button>`;
+}
+
+function renderRosterFreezeMenu() {
+    const listEl = document.getElementById('roster-freeze-menu-list');
+    if (!listEl) return;
+    const frozenSet = getActiveRosterFrozenColsSet();
+    listEl.innerHTML = ROSTER_FREEZE_COLUMNS_META.map(col => {
+        const isFrozen = frozenSet.has(col.key);
+        return `<button type="button" onclick="toggleRosterFreezeColumn('${col.key}', event)" class="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${isFrozen ? 'bg-teal-50/90 border-teal-200 text-teal-800 hover:bg-teal-100/70' : 'bg-gray-50/70 border-transparent text-gray-700 hover:bg-gray-100'}">
+            <span class="flex items-center gap-2 text-[10.5px] font-semibold">
+                <i class="fa-solid fa-thumbtack text-[9px] ${isFrozen ? 'text-teal-600' : 'text-gray-300'}"></i>
+                <span>${escapeHtml(col.label)}</span>
+            </span>
+            ${isFrozen
+                ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-teal-600 text-white text-[8px] font-bold tracking-wide uppercase leading-none">FREEZE</span>'
+                : '<span class="text-[8.5px] text-gray-400 font-medium">Lepas</span>'}
+        </button>`;
+    }).join('');
+}
+
+function syncRosterFrozenColumns() {
+    const tableEl = document.getElementById('table-roster');
+    const thead = document.getElementById('roster-table-head');
+    if (!tableEl || !thead) return;
+
+    if (!_rosterFreezeResizeBound) {
+        _rosterFreezeResizeBound = true;
+        window.addEventListener('resize', () => {
+            if (_rosterFreezeResizeTimer) clearTimeout(_rosterFreezeResizeTimer);
+            _rosterFreezeResizeTimer = setTimeout(() => {
+                _rosterFreezeResizeTimer = 0;
+                syncRosterFrozenColumns();
+            }, 120);
+        }, { passive: true });
+    }
+
+    const frozenSet = getActiveRosterFrozenColsSet();
+
+    // Perbarui ikon pin di header terlebih dahulu sebelum mengukur offsetWidth
+    ROSTER_FREEZE_COLUMNS_META.forEach(col => {
+        const btn = thead.querySelector(`button[data-roster-freeze-btn="${col.key}"]`);
+        if (!btn) return;
+        const isFrozen = frozenSet.has(col.key);
+        btn.classList.toggle('is-frozen', isFrozen);
+        btn.setAttribute('aria-pressed', isFrozen ? 'true' : 'false');
+        btn.title = isFrozen
+            ? `Kolom ${col.label} sedang di-Freeze · Klik untuk lepas`
+            : `Klik untuk Freeze kolom ${col.label}`;
+        btn.innerHTML = '<i class="fa-solid fa-thumbtack"></i>';
+    });
+
+    const bulkTh = thead.querySelector('th[data-bulk-col="1"]');
+    const bulkVisible = Boolean(bulkTh && bulkTh.offsetWidth > 0);
+    const freezeBulk = Boolean(bulkVisible && frozenSet.has('no'));
+
+    let accLeft = 0;
+    const widths = {};
+    if (freezeBulk) {
+        const bw = bulkTh.offsetWidth || 36;
+        widths.bulk = bw;
+        tableEl.dataset.rfBulk = '1';
+        tableEl.style.setProperty('--rf-left-bulk', '0px');
+        accLeft += bw;
+    } else {
+        delete tableEl.dataset.rfBulk;
+        tableEl.style.removeProperty('--rf-left-bulk');
+    }
+
+    let lastFrozen = '';
+    const activeLabels = [];
+    ROSTER_FREEZE_COLUMNS_META.forEach(col => {
+        const th = thead.querySelector(`th[data-roster-col="${col.key}"]`);
+        const dsKey = `rf${col.key.charAt(0).toUpperCase()}${col.key.slice(1)}`;
+        const isVis = Boolean(th && th.offsetWidth > 0);
+        if (frozenSet.has(col.key) && isVis) {
+            const w = th.offsetWidth;
+            widths[col.key] = w;
+            tableEl.dataset[dsKey] = '1';
+            tableEl.style.setProperty(`--rf-left-${col.key}`, `${accLeft}px`);
+            th.dataset.rosterFrozen = '1';
+            accLeft += w;
+            lastFrozen = col.key;
+            activeLabels.push(col.label);
+        } else {
+            delete tableEl.dataset[dsKey];
+            tableEl.style.removeProperty(`--rf-left-${col.key}`);
+            if (th) delete th.dataset.rosterFrozen;
+        }
+    });
+
+    if (lastFrozen) {
+        tableEl.dataset.rfLast = lastFrozen;
+    } else {
+        delete tableEl.dataset.rfLast;
+    }
+
+    if (frozenSet.size > 0 && lastFrozen) {
+        tableEl.dataset.rfFootLabel = '1';
+    } else {
+        delete tableEl.dataset.rfFootLabel;
+    }
+    if (frozenSet.has('no') && frozenSet.has('nrp') && frozenSet.has('nama') && widths.nama) {
+        const subLeft = (widths.bulk || 0) + (widths.no || 0) + (widths.nrp || 0);
+        tableEl.dataset.rfFootSub = '1';
+        tableEl.style.setProperty('--rf-foot-sub-left', `${subLeft}px`);
+    } else {
+        delete tableEl.dataset.rfFootSub;
+        tableEl.style.removeProperty('--rf-foot-sub-left');
+    }
+
+    // Perbarui tombol toolbar & popover
+    const tbBtn = document.getElementById('btn-roster-freeze-cols');
+    const badgeEl = document.getElementById('roster-freeze-count-badge');
+    if (badgeEl) {
+        badgeEl.textContent = activeLabels.length > 0 ? String(activeLabels.length) : 'Off';
+        badgeEl.classList.toggle('bg-teal-600', activeLabels.length > 0);
+        badgeEl.classList.toggle('bg-gray-400', activeLabels.length === 0);
+    }
+    if (tbBtn) {
+        tbBtn.title = activeLabels.length > 0
+            ? `Kolom di-Freeze: ${activeLabels.join(', ')} · Klik untuk ubah`
+            : 'Tidak ada kolom di-Freeze · Klik untuk memilih';
+        tbBtn.classList.toggle('border-teal-300', activeLabels.length > 0);
+        tbBtn.classList.toggle('bg-teal-50/50', activeLabels.length > 0);
+    }
+
+    const menuEl = document.getElementById('roster-freeze-menu');
+    if (menuEl && !menuEl.classList.contains('hidden')) {
+        renderRosterFreezeMenu();
+    }
+}
+
+function toggleRosterFreezeColumn(colKey, ev = null) {
+    if (ev) {
+        ev.stopPropagation();
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+    }
+    if (!ROSTER_FREEZE_VALID_KEYS.has(colKey)) return;
+    const currentSet = getActiveRosterFrozenColsSet();
+    const meta = ROSTER_FREEZE_COLUMNS_META.find(c => c.key === colKey);
+    const label = meta?.label || colKey.toUpperCase();
+    const willFreeze = !currentSet.has(colKey);
+    if (willFreeze) currentSet.add(colKey);
+    else currentSet.delete(colKey);
+    _rosterFreezeCols = ROSTER_FREEZE_COLUMNS_META.map(c => c.key).filter(k => currentSet.has(k));
+    _rosterFreezeCustomized = true;
+    saveRosterFreezeColsPreference();
+    syncRosterFrozenColumns();
+    if (typeof showToast === 'function') {
+        showToast(willFreeze ? `Kolom ${label} di-Freeze.` : `Freeze kolom ${label} dilepas.`, 'info');
+    }
+}
+
+function applyRosterFreezePreset(presetKey) {
+    if (presetKey === 'default') _rosterFreezeCols = [...ROSTER_FREEZE_DEFAULT_COLS];
+    else if (presetKey === 'nama') _rosterFreezeCols = ['nama'];
+    else if (presetKey === 'nama_unit') _rosterFreezeCols = ['nama', 'unit'];
+    else if (presetKey === 'none') _rosterFreezeCols = [];
+    else return;
+    _rosterFreezeCustomized = true;
+    saveRosterFreezeColsPreference();
+    syncRosterFrozenColumns();
+    renderRosterFreezeMenu();
+    if (typeof showToast === 'function') {
+        const labels = ROSTER_FREEZE_COLUMNS_META.filter(c => _rosterFreezeCols.includes(c.key)).map(c => c.label);
+        showToast(labels.length ? `Freeze aktif: ${labels.join(', ')}.` : 'Semua Freeze kolom dilepas.', 'info');
+    }
+}
+
+function closeRosterFreezeMenu() {
+    const menuEl = document.getElementById('roster-freeze-menu');
+    const btnEl = document.getElementById('btn-roster-freeze-cols');
+    if (menuEl) menuEl.classList.add('hidden');
+    if (btnEl) btnEl.setAttribute('aria-expanded', 'false');
+    if (_rosterFreezeOutsideBound) {
+        _rosterFreezeOutsideBound = false;
+        document.removeEventListener('mousedown', handleRosterFreezeOutsideClick, true);
+        document.removeEventListener('keydown', handleRosterFreezeMenuKeydown, true);
+    }
+}
+
+function handleRosterFreezeOutsideClick(e) {
+    const wrap = document.getElementById('roster-freeze-controls');
+    if (!wrap || wrap.contains(e.target)) return;
+    closeRosterFreezeMenu();
+}
+
+function handleRosterFreezeMenuKeydown(e) {
+    if (e.key === 'Escape') closeRosterFreezeMenu();
+}
+
+function toggleRosterFreezeMenu(ev = null) {
+    if (ev) {
+        ev.stopPropagation();
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+    }
+    const menuEl = document.getElementById('roster-freeze-menu');
+    const btnEl = document.getElementById('btn-roster-freeze-cols');
+    if (!menuEl) return;
+    const willOpen = menuEl.classList.contains('hidden');
+    if (!willOpen) {
+        closeRosterFreezeMenu();
+        return;
+    }
+    renderRosterFreezeMenu();
+    menuEl.classList.remove('hidden');
+    if (btnEl) btnEl.setAttribute('aria-expanded', 'true');
+    if (!_rosterFreezeOutsideBound) {
+        _rosterFreezeOutsideBound = true;
+        document.addEventListener('mousedown', handleRosterFreezeOutsideClick, true);
+        document.addEventListener('keydown', handleRosterFreezeMenuKeydown, true);
+    }
+}
+
+window.renderRosterFreezeHeaderControl = renderRosterFreezeHeaderControl;
+window.syncRosterFrozenColumns = syncRosterFrozenColumns;
+window.toggleRosterFreezeColumn = toggleRosterFreezeColumn;
+window.applyRosterFreezePreset = applyRosterFreezePreset;
+window.toggleRosterFreezeMenu = toggleRosterFreezeMenu;
+window.closeRosterFreezeMenu = closeRosterFreezeMenu;
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {

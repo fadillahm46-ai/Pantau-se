@@ -25,7 +25,7 @@ function getBulkTableState(tableEl) {
 }
 
 function shiftStickyLeftOffset(cellEl) {
-    if (!cellEl || cellEl.dataset.bulkStickyShifted === '1') return;
+    if (!cellEl || cellEl.dataset.bulkStickyShifted === '1' || cellEl.closest('#table-roster')) return;
     const cls = cellEl.className || '';
     if (typeof cls !== 'string' || cls.indexOf('sticky') === -1) return;
     if (!/\b(?:sm:)?sticky\b/.test(cls)) return;
@@ -1161,11 +1161,17 @@ function refreshBulkSelectForTable(tableEl) {
         || (typeof isSrjAdminRole === 'function' && isSrjAdminRole())
         || (isAdminOnlyTable && activeRole !== 'admin')) {
         stripBulkSelectFromTable(tableEl);
+        if (tableEl.id === 'table-roster' && typeof window.syncRosterFrozenColumns === 'function') {
+            window.syncRosterFrozenColumns();
+        }
         return;
     }
     decorateTableHeaderWithBulkSelect(tableEl);
     decorateTableBodyWithBulkSelect(tableEl);
     decorateTableFooterWithBulkSelect(tableEl);
+    if (tableEl.id === 'table-roster' && typeof window.syncRosterFrozenColumns === 'function') {
+        window.syncRosterFrozenColumns();
+    }
     if (tableEl.dataset.bulkSelectAttached !== '1' && typeof window._pantauAttachBulkSelectTable === 'function') {
         window._pantauAttachBulkSelectTable(tableEl);
     }

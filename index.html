@@ -375,6 +375,11 @@
             border-bottom: 1px solid rgba(15, 23, 42, 0.18);
         }
 
+        #table-roster thead#roster-table-head th[data-roster-frozen="1"] {
+            z-index: 36 !important;
+            background-color: var(--glass-sticky-head-bg, #F3F4F7);
+        }
+
         #table-roster thead#roster-table-head th.sticky {
             z-index: 35 !important;
             background-color: var(--glass-sticky-head-bg, #F3F4F7);
@@ -384,15 +389,6 @@
             #table-roster thead#roster-table-head th[class*="sm:sticky"] {
                 z-index: 35 !important;
                 background-color: var(--glass-sticky-head-bg, #F3F4F7);
-            }
-        }
-
-        @media (max-width: 639px) {
-
-            #table-roster thead#roster-table-head th[class*="sm:sticky"],
-            #table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
-                left: auto !important;
-                box-shadow: none !important;
             }
         }
 
@@ -675,7 +671,7 @@
     </style>
 
     <!-- Stylesheet Tema Glassmorphism PANTAU SE -->
-    <link rel="stylesheet" href="css/glass-theme.css?v=444">
+    <link rel="stylesheet" href="css/glass-theme.css?v=446">
 </head>
 
 <body
@@ -3716,6 +3712,39 @@
                                             <i class="fa-solid fa-rotate-left text-teal-600"></i>
                                             <span>Undo</span>
                                         </button>
+                                        <div id="roster-freeze-controls" class="relative inline-flex items-center">
+                                            <button type="button" id="btn-roster-freeze-cols"
+                                                onclick="toggleRosterFreezeMenu(event)"
+                                                aria-haspopup="true" aria-expanded="false"
+                                                title="Pilih kolom yang ingin di-Freeze saat geser tabel Roster"
+                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-gray-200 hover:bg-teal-50 hover:border-teal-300 text-gray-700 text-[9px] font-semibold transition-colors cursor-pointer">
+                                                <i class="fa-solid fa-thumbtack text-teal-600 text-[8.5px]"></i>
+                                                <span>Freeze</span>
+                                                <span id="roster-freeze-count-badge"
+                                                    class="inline-flex items-center px-1.5 py-0.2 rounded-full bg-teal-600 text-white text-[8px] font-bold leading-tight tabular-nums">3</span>
+                                            </button>
+                                            <div id="roster-freeze-menu"
+                                                class="hidden absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-white border border-gray-200 shadow-xl p-2 z-50 text-left">
+                                                <div class="px-1.5 pb-1.5 border-b border-gray-100">
+                                                    <div class="flex items-center gap-1.5 text-[10px] font-bold text-gray-800">
+                                                        <i class="fa-solid fa-thumbtack text-teal-600 text-[9px]"></i>
+                                                        <span>Freeze Kolom Roster</span>
+                                                    </div>
+                                                    <p class="text-[9px] text-gray-400 mt-0.5">Pilih kolom yang tetap terkunci saat geser kiri/kanan.</p>
+                                                </div>
+                                                <div id="roster-freeze-menu-list" class="space-y-1 my-1.5"></div>
+                                                <div class="pt-1.5 border-t border-gray-100 flex flex-wrap gap-1">
+                                                    <button type="button" onclick="applyRosterFreezePreset('default')"
+                                                        class="flex-1 px-1.5 py-1 rounded-md bg-gray-100 hover:bg-teal-50 hover:text-teal-700 text-[8.5px] font-semibold text-gray-600 transition-colors whitespace-nowrap cursor-pointer">Default</button>
+                                                    <button type="button" onclick="applyRosterFreezePreset('nama')"
+                                                        class="flex-1 px-1.5 py-1 rounded-md bg-gray-100 hover:bg-teal-50 hover:text-teal-700 text-[8.5px] font-semibold text-gray-600 transition-colors whitespace-nowrap cursor-pointer">Hanya NAMA</button>
+                                                    <button type="button" onclick="applyRosterFreezePreset('nama_unit')"
+                                                        class="flex-1 px-1.5 py-1 rounded-md bg-gray-100 hover:bg-teal-50 hover:text-teal-700 text-[8.5px] font-semibold text-gray-600 transition-colors whitespace-nowrap cursor-pointer">NAMA+UNIT</button>
+                                                    <button type="button" onclick="applyRosterFreezePreset('none')"
+                                                        class="flex-1 px-1.5 py-1 rounded-md bg-gray-100 hover:bg-red-50 hover:text-red-600 text-[8.5px] font-semibold text-gray-600 transition-colors whitespace-nowrap cursor-pointer">Lepas Semua</button>
+                                                </div>
+                                            </div>
+                                        </div>
                                         <div id="roster-zoom-controls"
                                             class="inline-flex items-center rounded-lg bg-white border border-gray-200 overflow-hidden shadow-2xs"
                                             title="Zoom khusus tabel Roster ALL (Ctrl + Scroll / Ctrl + +/- / Ctrl + 0)">
@@ -6516,64 +6545,6 @@
                         <option value="Minggu 1">Minggu (Awal Bulan)</option>
                         <option value="Minggu 2">Minggu (Pertengahan)</option>
                     </select>
-                    <p class="text-[9px] text-gray-400 mt-1">Sistem otomatis mengisi jadwal default <strong>6 hari DWS
-                            (Siang) + 7 hari NWS (Malam) + OFF</strong>. Cuti, Induksi, MCU, dan Training dapat diubah
-                        manual per tanggal.</p>
-                </div>
-                <div class="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeAddRosterRowModal()"
-                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50">Batal</button>
-                    <button type="submit"
-                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-plus"></i>
-                        <span>Tambahkan ke Roster</span>
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- ===================================================================== -->
-    <!-- 4K. MODAL UPLOAD ROSTER SE (3 TAHAP: TEMPLATE, FILE+REVIEW, MODE)     -->
-    <!-- ===================================================================== -->
-    <div id="modal-roster-upload" onclick="if (event.target === this) closeRosterUploadModal()"
-        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
-        <div
-            class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
-                <div class="min-w-0">
-                    <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2">
-                        <i class="fa-solid fa-file-excel text-teal-600"></i>
-                        <span>Upload Roster SE</span>
-                    </h3>
-                    <p class="text-[10px] text-gray-500 mt-0.5">Ikuti 3 tahap di bawah, review pratinjau data, lalu klik
-                        <strong>Import &amp; Simpan</strong>.</p>
-                </div>
-                <button type="button" onclick="closeRosterUploadModal()"
-                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-xmark text-xs"></i>
-                </button>
-            </div>
-            <div class="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
-                <!-- Tahap 1: Unduh Template Excel -->
-                <div
-                    class="p-3.5 rounded-xl bg-teal-50/70 border border-teal-100 flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <p class="text-xs font-bold text-teal-900">1. Unduh Template Excel</p>
-                        <p class="text-[10px] text-teal-700 mt-0.5">Kolom: NO, NRP, NAMA, JABATAN, UNIT, LOKASI, OFF,
-                            Tgl 1–31.</p>
-                    </div>
-                    <button type="button" onclick="downloadRosterExcelTemplate()"
-                        class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
-                        <i class="fa-solid fa-download"></i>
-                        <span>Template</span>
-                    </button>
-                </div>
-
-                <!-- Tahap 2: Pilih File Excel -->
-                <div>
-                    <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
-                    <label for="roster-excel-file"
                         class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
                         <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
                         <span id="roster-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
@@ -7576,19 +7547,19 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js?v=444"></script>
-    <script src="js/app-manpower-performa.js?v=444"></script>
-    <script src="js/app-atr-punishment.js?v=444"></script>
-    <script src="js/app-roster-info-master.js?v=444"></script>
-    <script src="js/app-info-master.js?v=444"></script>
-    <script src="js/app-roster-views.js?v=444"></script>
-    <script src="js/app-operasional-se.js?v=444"></script>
-    <script src="js/app-kpi-dashboards.js?v=444"></script>
-    <script src="js/app-table-bulk-select.js?v=444"></script>
-    <script src="js/app-recycle-bin.js?v=444"></script>
-    <script src="js/app-cloud-sync.js?v=444"></script>
-    <script src="js/app-access-nav.js?v=444"></script>
-    <script src="js/app-auth.js?v=444"></script>
+    <script src="js/app-core.js?v=446"></script>
+    <script src="js/app-manpower-performa.js?v=446"></script>
+    <script src="js/app-atr-punishment.js?v=446"></script>
+    <script src="js/app-roster-info-master.js?v=446"></script>
+    <script src="js/app-info-master.js?v=446"></script>
+    <script src="js/app-roster-views.js?v=446"></script>
+    <script src="js/app-operasional-se.js?v=446"></script>
+    <script src="js/app-kpi-dashboards.js?v=446"></script>
+    <script src="js/app-table-bulk-select.js?v=446"></script>
+    <script src="js/app-recycle-bin.js?v=446"></script>
+    <script src="js/app-cloud-sync.js?v=446"></script>
+    <script src="js/app-access-nav.js?v=446"></script>
+    <script src="js/app-auth.js?v=446"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
