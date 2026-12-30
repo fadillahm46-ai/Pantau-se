@@ -8582,7 +8582,6 @@ html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive > td:first-
 #table-roster thead#roster-table-head th[data-roster-frozen="1"],
 #table-roster[data-rf-bulk="1"] thead#roster-table-head th[data-bulk-col="1"] {
     z-index: 36 !important;
-    box-shadow: inset 0 2px 0 #0D9488;
 }
 
 #table-roster tbody#roster-table-body td:focus-within {
