@@ -671,7 +671,7 @@
     </style>
 
     <!-- Stylesheet Tema Glassmorphism PANTAU SE -->
-    <link rel="stylesheet" href="css/glass-theme.css?v=447">
+    <link rel="stylesheet" href="css/glass-theme.css?v=448">
 </head>
 
 <body
@@ -6545,6 +6545,59 @@
                         <option value="Minggu 1">Minggu (Awal Bulan)</option>
                         <option value="Minggu 2">Minggu (Pertengahan)</option>
                     </select>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                    <button type="button" onclick="closeAddRosterRowModal()"
+                        class="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">
+                        Batal
+                    </button>
+                    <button type="submit"
+                        class="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-semibold shadow-sm transition-colors inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus text-[10px]"></i>
+                        <span>Tambahkan</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4K. MODAL UPLOAD ROSTER SE (EXCEL)                                    -->
+    <!-- ===================================================================== -->
+    <div id="modal-roster-upload" onclick="if (event.target === this) closeRosterUploadModal()"
+        class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-gray-800 truncate flex items-center gap-2">
+                        <i class="fa-solid fa-file-excel text-emerald-600"></i>
+                        <span>Upload Roster SE (Excel)</span>
+                    </h3>
+                    <p class="text-[10px] text-gray-500 truncate mt-0.5">Import jadwal bulan aktif secara massal dari file .xlsx, .xls, atau .csv</p>
+                </div>
+                <button type="button" onclick="closeRosterUploadModal()"
+                    class="w-7 h-7 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+            <div class="p-5 overflow-y-auto space-y-4 flex-1">
+                <!-- Tahap 1: Download Template Excel Roster -->
+                <div class="p-3.5 rounded-xl bg-teal-50/60 border border-teal-100 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-teal-900">1. Download Template Excel Roster</p>
+                        <p class="text-[10px] text-teal-700 mt-0.5">Gunakan template resmi agar kolom NRP, Nama, Unit, Lokasi, OFF &amp; tanggal terbaca akurat.</p>
+                    </div>
+                    <button type="button" onclick="downloadRosterExcelTemplate()"
+                        class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-600 hover:text-white text-teal-700 text-xs font-semibold transition-colors inline-flex items-center gap-1.5">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Template</span>
+                    </button>
+                </div>
+
+                <!-- Tahap 2: Pilih File Excel -->
+                <div>
+                    <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
+                    <label for="roster-excel-file"
                         class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
                         <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
                         <span id="roster-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
@@ -7547,19 +7600,19 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js?v=447"></script>
-    <script src="js/app-manpower-performa.js?v=447"></script>
-    <script src="js/app-atr-punishment.js?v=447"></script>
-    <script src="js/app-roster-info-master.js?v=447"></script>
-    <script src="js/app-info-master.js?v=447"></script>
-    <script src="js/app-roster-views.js?v=447"></script>
-    <script src="js/app-operasional-se.js?v=447"></script>
-    <script src="js/app-kpi-dashboards.js?v=447"></script>
-    <script src="js/app-table-bulk-select.js?v=447"></script>
-    <script src="js/app-recycle-bin.js?v=447"></script>
-    <script src="js/app-cloud-sync.js?v=447"></script>
-    <script src="js/app-access-nav.js?v=447"></script>
-    <script src="js/app-auth.js?v=447"></script>
+    <script src="js/app-core.js?v=448"></script>
+    <script src="js/app-manpower-performa.js?v=448"></script>
+    <script src="js/app-atr-punishment.js?v=448"></script>
+    <script src="js/app-roster-info-master.js?v=448"></script>
+    <script src="js/app-info-master.js?v=448"></script>
+    <script src="js/app-roster-views.js?v=448"></script>
+    <script src="js/app-operasional-se.js?v=448"></script>
+    <script src="js/app-kpi-dashboards.js?v=448"></script>
+    <script src="js/app-table-bulk-select.js?v=448"></script>
+    <script src="js/app-recycle-bin.js?v=448"></script>
+    <script src="js/app-cloud-sync.js?v=448"></script>
+    <script src="js/app-access-nav.js?v=448"></script>
+    <script src="js/app-auth.js?v=448"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
