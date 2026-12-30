@@ -1258,7 +1258,9 @@ function ensureP2hUnitComboPortalEl() {
     return el;
 }
 
+let _p2hUnitComboOpen = false;
 function positionP2hUnitComboList() {
+    if (!_p2hUnitComboOpen) return;
     const listEl = document.getElementById('p2h-unit-combo-list');
     const inp = document.getElementById('p2h-unit-input');
     if (!listEl || !inp || listEl.classList.contains('hidden')) return;
@@ -1303,12 +1305,14 @@ function openP2hUnitComboList(filterText = '') {
     if (!listEl) return;
     renderP2hUnitComboOptions(filterText);
     listEl.classList.remove('hidden');
+    _p2hUnitComboOpen = true;
     positionP2hUnitComboList();
     if (chevEl) chevEl.style.transform = 'rotate(180deg)';
 }
 window.openP2hUnitComboList = openP2hUnitComboList;
 
 function closeP2hUnitComboList() {
+    _p2hUnitComboOpen = false;
     const listEl = document.getElementById('p2h-unit-combo-list');
     const chevEl = document.getElementById('p2h-unit-combo-chevron');
     if (listEl) listEl.classList.add('hidden');

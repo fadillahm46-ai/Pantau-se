@@ -3188,10 +3188,11 @@ function initMobileDockScrollGlass() {
     const scheduleSync = (ev) => {
         const target = ev && ev.target;
         if (target && target !== document && target !== window) {
-            // Abaikan scroll murni horizontal pada tabel agar geser tabel tetap 60fps tanpa memicu blur
-            if (target.scrollTop === 0 && target.classList && target.classList.contains('overflow-x-auto')) {
-                return;
-            }
+            if (target.id === 'roster-table-scroll-wrap') return;
+            const prevTop = target._pantauLastScrollTop || 0;
+            const curTop = typeof target.scrollTop === 'number' ? target.scrollTop : 0;
+            if (curTop === prevTop) return;
+            target._pantauLastScrollTop = curTop;
             if (target.closest && target.closest('div[id^="modal-"], #mobile-submenu-drawer, #mob-filter-sheet-portal')) {
                 return;
             }
@@ -3319,6 +3320,7 @@ function initDesktopHoverSidebar() {
 
     // Proximity trigger instan tanpa delay: langsung buka saat mendekat & langsung tutup saat menjauh
     document.addEventListener('mousemove', (e) => {
+        if (e.buttons) return;
         if (!isDesktopViewport() || !_desktopSidebarAutoHover) return;
         if (document.body.classList.contains('table-drag-panning')) return;
         if (Date.now() < suppressExpandUntil) return;

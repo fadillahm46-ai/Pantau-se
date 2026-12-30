@@ -1716,7 +1716,7 @@ function initUniversalTableDragScroll() {
 
     // Cek kursor grab hanya saat masuk ke container tabel BARU (menghindari layout read di setiap sel td/th)
     document.addEventListener('mouseover', (e) => {
-        if (dragState) return;
+        if (dragState || e.buttons) return;
         const wrap = e.target?.closest?.('.overflow-x-auto, .overflow-auto');
         if (!wrap) {
             lastCheckedWrap = null;

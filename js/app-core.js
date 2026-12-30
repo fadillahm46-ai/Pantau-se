@@ -12,7 +12,7 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=442';
+    p2hScript.src = 'js/app-p2h.js?v=444';
     p2hScript.async = false;
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
@@ -25,7 +25,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=442';
+    formSeScript.src = 'js/app-form-se.js?v=444';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -39,7 +39,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=442';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=444';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -72,12 +72,14 @@ if (typeof document !== 'undefined') {
  * ===================================================================== */
 let _pantauKebabTriggerEl = null;
 let _pantauKebabListenersBound = false;
+let _pantauKebabOpen = false;
 
 function closePantauKebabMenu() {
-    if (typeof document === 'undefined') return;
+    if (!_pantauKebabOpen || typeof document === 'undefined') return;
     const menuEl = document.getElementById('pantau-floating-kebab-menu');
     if (menuEl) menuEl.remove();
     _pantauKebabTriggerEl = null;
+    _pantauKebabOpen = false;
 }
 window.closePantauKebabMenu = closePantauKebabMenu;
 
@@ -192,6 +194,7 @@ function togglePantauKebabMenu(triggerEl, event, items = []) {
     menuEl.style.left = `${Math.round(left)}px`;
     menuEl.style.top = `${Math.round(top)}px`;
     menuEl.style.visibility = 'visible';
+    _pantauKebabOpen = true;
 
     if (!_pantauKebabListenersBound) {
         _pantauKebabListenersBound = true;
@@ -206,7 +209,7 @@ function togglePantauKebabMenu(triggerEl, event, items = []) {
             if (e.key === 'Escape') closePantauKebabMenu();
         });
         window.addEventListener('resize', closePantauKebabMenu);
-        window.addEventListener('scroll', closePantauKebabMenu, true);
+        window.addEventListener('scroll', closePantauKebabMenu, { capture: true, passive: true });
     }
 }
 window.togglePantauKebabMenu = togglePantauKebabMenu;

@@ -2001,7 +2001,12 @@ async function pushAbsensiRecordsToSupabase(entries = null) {
     );
     if (!payload.length) return [];
 
+    let bulkMarked = false;
     try {
+        if (payload.length > 5) {
+            markLocalBulkWriteActive('absensi_harian', true);
+            bulkMarked = true;
+        }
         for (let i = 0; i < payload.length; i += 100) {
             const batch = payload.slice(i, i + 100);
             await upsertBatchWithMpIdFkFallback('absensi_harian', batch, 'record_key', {
@@ -2012,13 +2017,15 @@ async function pushAbsensiRecordsToSupabase(entries = null) {
         if (payload.length <= 15) {
             payload.forEach((row) => emitPantauRealtimeBroadcast('absensi_harian', 'UPSERT', row));
         } else {
-            emitPantauRealtimeBroadcast('absensi_harian', 'REFRESH', { count: payload.length });
+            emitPantauRealtimeBroadcast('absensi_harian', 'REFRESH', { count: payload.length, mode: 'upsert' });
         }
         schedulePersistLocalCache();
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan data absensi ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('absensi_harian', false, 12000);
     }
 }
 
@@ -2039,7 +2046,7 @@ async function deleteAbsensiRecordsFromSupabase(recordKeys = []) {
         if (cleanKeys.length <= 15) {
             cleanKeys.forEach((k) => emitPantauRealtimeBroadcast('absensi_harian', 'DELETE', { record_key: k }));
         } else {
-            emitPantauRealtimeBroadcast('absensi_harian', 'REFRESH', { count: cleanKeys.length });
+            emitPantauRealtimeBroadcast('absensi_harian', 'REFRESH', { count: cleanKeys.length, mode: 'delete' });
         }
         schedulePersistLocalCache();
         return true;
@@ -2084,16 +2091,23 @@ async function pushAtrWeeklyToSupabase(entries = null) {
         'record_key'
     );
     if (!payload.length) return [];
+    let bulkMarked = false;
     try {
+        if (payload.length > 5) {
+            markLocalBulkWriteActive('atr_weekly', true);
+            bulkMarked = true;
+        }
         for (let i = 0; i < payload.length; i += 100) {
             await upsertBatchWithMpIdFkFallback('atr_weekly', payload.slice(i, i + 100), 'record_key', { returnData: false });
         }
-        emitPantauRealtimeBroadcast('atr_weekly', 'REFRESH', { count: payload.length });
+        emitPantauRealtimeBroadcast('atr_weekly', 'REFRESH', { count: payload.length, mode: 'upsert' });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan atr_weekly ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('atr_weekly', false, 12000);
     }
 }
 
@@ -2106,7 +2120,7 @@ async function deleteAtrWeeklyFromSupabase(recordKeys = []) {
             const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
             await supabaseDelete('atr_weekly', `record_key=in.(${encodeURIComponent(inExpr)})`);
         }
-        emitPantauRealtimeBroadcast('atr_weekly', 'REFRESH', { count: cleanKeys.length });
+        emitPantauRealtimeBroadcast('atr_weekly', 'REFRESH', { count: cleanKeys.length, mode: 'delete' });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
@@ -2148,16 +2162,23 @@ async function pushAtrMonthlyToSupabase(entries = null) {
         'record_key'
     );
     if (!payload.length) return [];
+    let bulkMarked = false;
     try {
+        if (payload.length > 5) {
+            markLocalBulkWriteActive('atr_monthly', true);
+            bulkMarked = true;
+        }
         for (let i = 0; i < payload.length; i += 100) {
             await upsertBatchWithMpIdFkFallback('atr_monthly', payload.slice(i, i + 100), 'record_key', { returnData: false });
         }
-        emitPantauRealtimeBroadcast('atr_monthly', 'REFRESH', { count: payload.length });
+        emitPantauRealtimeBroadcast('atr_monthly', 'REFRESH', { count: payload.length, mode: 'upsert' });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan atr_monthly ke Supabase:', err);
         return null;
+    } finally {
+        if (bulkMarked) markLocalBulkWriteActive('atr_monthly', false, 12000);
     }
 }
 
@@ -2170,7 +2191,7 @@ async function deleteAtrMonthlyFromSupabase(recordKeys = []) {
             const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
             await supabaseDelete('atr_monthly', `record_key=in.(${encodeURIComponent(inExpr)})`);
         }
-        emitPantauRealtimeBroadcast('atr_monthly', 'REFRESH', { count: cleanKeys.length });
+        emitPantauRealtimeBroadcast('atr_monthly', 'REFRESH', { count: cleanKeys.length, mode: 'delete' });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
@@ -2247,7 +2268,7 @@ async function pushHmUaDailyToSupabase(entries = null) {
                 throw err;
             }
         }
-        emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: payload.length });
+        emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: payload.length, mode: 'upsert' });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
@@ -2267,7 +2288,7 @@ async function deleteHmUaDailyFromSupabase(recordKeys = []) {
             const inExpr = cleanKeys.slice(i, i + 50).map(k => `"${k.replace(/"/g, '\\"')}"`).join(',');
             await supabaseDelete('hm_ua_daily', `record_key=in.(${encodeURIComponent(inExpr)})`);
         }
-        emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: cleanKeys.length });
+        emitPantauRealtimeBroadcast('hm_ua_daily', 'REFRESH', { count: cleanKeys.length, mode: 'delete' });
         schedulePersistLocalCache();
         return true;
     } catch (err) {
@@ -3341,7 +3362,7 @@ function openPantauCacheIdb() {
             clearTimeout(timer);
             resolve(db);
         };
-        const timer = setTimeout(() => finish(null), 1500);
+        const timer = setTimeout(() => finish(null), 5000);
         try {
             const req = indexedDB.open(PANTAU_IDB_CACHE_NAME, 1);
             req.onupgradeneeded = () => {
@@ -3380,7 +3401,7 @@ async function writePantauCacheIdb(key, value) {
                 try { db.close(); } catch (_) { /* ignore */ }
                 resolve(ok);
             };
-            const timer = setTimeout(() => finish(false), 1500);
+            const timer = setTimeout(() => finish(false), 5000);
             try {
                 const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readwrite');
                 tx.objectStore(PANTAU_IDB_CACHE_STORE).put(value, key);
@@ -3413,7 +3434,7 @@ async function readPantauCacheIdb(key) {
                 try { db.close(); } catch (_) { /* ignore */ }
                 resolve(val);
             };
-            const timer = setTimeout(() => finish(null), 1500);
+            const timer = setTimeout(() => finish(null), 5000);
             try {
                 const tx = db.transaction(PANTAU_IDB_CACHE_STORE, 'readonly');
                 const req = tx.objectStore(PANTAU_IDB_CACHE_STORE).get(key);
@@ -3642,6 +3663,9 @@ function cancelPendingCloudWorkForLogout() {
         _pantauRtPullTimers.forEach((t) => { try { clearTimeout(t); } catch (_) { } });
         _pantauRtPullTimers.clear();
     }
+    if (typeof _pantauRtPullForceTables !== 'undefined' && _pantauRtPullForceTables?.clear) {
+        _pantauRtPullForceTables.clear();
+    }
     if (typeof _pantauCoreBurstTimers === 'object' && _pantauCoreBurstTimers) {
         Object.keys(_pantauCoreBurstTimers).forEach((k) => {
             if (_pantauCoreBurstTimers[k]) {
@@ -3797,30 +3821,30 @@ const TABLE_SELECT_QUERIES = {
     pusat_informasi_fallback: 'select=id,kategori,judul,deskripsi,audiens_all,audiens,links,chat_enabled,chat_cooldown_value,chat_cooldown_unit,created_by,created_at,created_at_label,edited_by,updated_at&order=id.desc&limit=120',
     pusat_informasi_komentar: 'select=id,informasi_id,author_key,author_name,author_role,author_type,text,time_label,media_code,media_url&order=id.asc&limit=500',
     // Core (Semua role)
-    manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=updated_at.desc,id.desc&limit=2000',
-    manpower_public: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=updated_at.desc,id.desc&limit=2000',
-    roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
-    roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=2000',
+    manpower: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,password,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=updated_at.desc,id.desc&limit=5000',
+    manpower_public: 'select=id,nrp,nama,jabatan,perusahaan,domisili,kontak,email,bapak_asuh,mcu_awal,mcu_ulang,atr,docs,media_links,updated_at&order=updated_at.desc,id.desc&limit=5000',
+    roster_bulanan: 'select=id,nrp,nama,jabatan,unit,lokasi,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=5000',
+    roster_bulanan_fallback: 'select=id,nrp,nama,jabatan,unit,off_day,schedule_by_month,unit_by_month,updated_at&order=id.asc&limit=5000',
     roster_pic: 'select=id,submenu_key,pic_nrp,pic_nama,updated_by,updated_at&order=id.asc',
     master_link_dokumen: 'select=id,doc_key,label,url,note,updated_by,updated_at&order=id.asc',
-    pengajuan_permit: 'select=id,sub_key,mp_id,nrp,nama,doc_key,doc_date_at_submit,step,link_clicked_at,proof_uploaded_at,proof_timestamp_text,proof_url,proof_drive_file_id,proof_media_code,updated_at&order=updated_at.desc&limit=500',
+    pengajuan_permit: 'select=id,sub_key,mp_id,nrp,nama,doc_key,doc_date_at_submit,step,link_clicked_at,proof_uploaded_at,proof_timestamp_text,proof_url,proof_drive_file_id,proof_media_code,updated_at&order=updated_at.desc&limit=5000',
     // Lazy Group: Performa
-    absensi_harian: 'select=record_key,mp_id,tanggal,code,shift,cekin,status,note,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
-    atr_weekly: 'select=record_key,atr,nc,s,i,a,periode,updated_at&order=record_key.asc&limit=3000',
-    atr_monthly: 'select=record_key,atr,nc,s,i,a,updated_at&order=record_key.asc&limit=3000',
-    atr_punishment_history: 'select=id,mp_id,nrp,nama,year,month_idx,tanggal,kategori,tingkat,no_surat,keterangan,eviden_media_code,eviden_photo_url,eviden_drive_file_id,eviden_photo_name,updated_at&order=id.desc&limit=500',
-    kpi_pengawas: 'select=record_key,sap,closing_rate,sqi,atr_individu,atr_anak_asuh,status,updated_at_label,updated_at&limit=800',
+    absensi_harian: 'select=record_key,mp_id,tanggal,code,shift,cekin,status,note,updated_at&order=tanggal.desc,id.asc&limit=100000',
+    atr_weekly: 'select=record_key,atr,nc,s,i,a,periode,updated_at&order=id.asc&limit=100000',
+    atr_monthly: 'select=record_key,atr,nc,s,i,a,updated_at&order=id.asc&limit=50000',
+    atr_punishment_history: 'select=id,mp_id,nrp,nama,year,month_idx,tanggal,kategori,tingkat,no_surat,keterangan,eviden_media_code,eviden_photo_url,eviden_drive_file_id,eviden_photo_name,updated_at&order=id.desc&limit=5000',
+    kpi_pengawas: 'select=record_key,sap,closing_rate,sqi,atr_individu,atr_anak_asuh,status,updated_at_label,updated_at&order=id.asc&limit=10000',
     kpi_pengawas_board: 'select=id,mp_id,nrp,nama,display_order,is_visible,photo_media_code,photo_url,photo_drive_file_id,updated_by,updated_at&order=display_order.asc,id.asc',
     // Lazy Group: Utilitas
     komisioning_unit: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,hm_tambahan,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
     komisioning_unit_fallback: 'select=id,no_unit,model_tipe,kategori_unit,hm_rate,rental_rate,komisioning_bib,komisioning_tia,komisioning_tma,media_links,updated_at&order=id.asc',
-    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,status_note,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
-    hm_ua_daily_fallback: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,record_key.asc&limit=5000',
-    ua_weekly_upload: 'select=record_key,total,shift_count,day_hm,night_hm,updated_at&order=record_key.asc&limit=3000',
-    ua_weekly_upload_fallback: 'select=record_key,total,shift_count,updated_at&order=record_key.asc&limit=3000',
-    ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&order=record_key.asc&limit=3000',
-    rental_bib: 'select=id,tanggal,no_unit,shift,hm_awal,hm_akhir,total_hm,hm_charge,rental_rate,total,job,operator,pic_dept,updated_at&order=tanggal.desc,id.desc&limit=500',
-    big_crane_timeframe: 'select=id,no_unit,user_dept,pekerjaan,lokasi,status,month_idx,year,planning,aktual,updated_at&order=id.asc&limit=400',
+    hm_ua_daily: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,status_note,updated_at&order=tanggal.desc,id.asc&limit=50000',
+    hm_ua_daily_fallback: 'select=record_key,unit,tanggal,shift,nrp,hm_start,hm_stop,hm_diff,hm_aktual,updated_at&order=tanggal.desc,id.asc&limit=50000',
+    ua_weekly_upload: 'select=record_key,total,shift_count,day_hm,night_hm,updated_at&order=id.asc&limit=20000',
+    ua_weekly_upload_fallback: 'select=record_key,total,shift_count,updated_at&order=id.asc&limit=20000',
+    ua_mtd_upload: 'select=record_key,total,days,shifts,updated_at&order=id.asc&limit=20000',
+    rental_bib: 'select=id,tanggal,no_unit,shift,hm_awal,hm_akhir,total_hm,hm_charge,rental_rate,total,job,operator,pic_dept,updated_at&order=tanggal.desc,id.desc&limit=5000',
+    big_crane_timeframe: 'select=id,no_unit,user_dept,pekerjaan,lokasi,status,month_idx,year,planning,aktual,updated_at&order=id.asc&limit=5000',
     // Lazy Group: Operasional
     operasional_lt_wt: 'select=id,dedup_key,no_id,timestamp_raw,jenis_job,plan,waktu,shift,type_unit,no_unit,cluster,lokasi,hm_start,hm_end,tgl_action,start_time,end_time,durasi,status,temuan_kendala,armada,opt,mp_1,mp_2,source_sheet,updated_at&order=id.desc&limit=50000',
     operasional_lifting: 'select=id,dedup_key,no_wo,timestamp_raw,kategori,nrp_pemohon,nama_pemohon,perusahaan,departemen,section,no_wa,tgl_pelaksanaan,jam_pelaksanaan,shift,durasi_request,lokasi_asal,lokasi_tujuan,deskripsi,status,gl,unit,operator,rigger_1,rigger_2,jam_start_aktual,jam_end_aktual,durasi_aktual,final_inspeksi,kendala_lapangan,updated_at&order=id.desc&limit=50000'
@@ -4010,7 +4034,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 Object.keys(absensiRecordsState).forEach(k => delete absensiRecordsState[k]);
             }
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 absensiRecordsState[r.record_key] = {
                     mpId: r.mp_id, date: r.tanggal, code: r.code || '-',
                     shift: r.shift || '-', cekin: r.cekin || '', status: r.status || '-', note: r.note || ''
@@ -4022,7 +4046,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 Object.keys(atrWeeklyState).forEach(k => delete atrWeeklyState[k]);
             }
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 atrWeeklyState[r.record_key] = {
                     atr: Number(r.atr ?? 100), nc: Number(r.nc ?? 0),
                     s: Number(r.s ?? 0), i: Number(r.i ?? 0), a: Number(r.a ?? 0),
@@ -4035,7 +4059,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 Object.keys(atrMonthlyState).forEach(k => delete atrMonthlyState[k]);
             }
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 atrMonthlyState[r.record_key] = {
                     atr: Number(r.atr ?? 100), nc: Number(r.nc ?? 0),
                     s: Number(r.s ?? 0), i: Number(r.i ?? 0), a: Number(r.a ?? 0)
@@ -4054,7 +4078,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 Object.keys(kpiPengawasStore).forEach(k => delete kpiPengawasStore[k]);
             }
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 kpiPengawasStore[r.record_key] = {
                     sap: r.sap !== null ? Number(r.sap) : null,
                     closing_rate: r.closing_rate !== null ? Number(r.closing_rate) : null,
@@ -4076,7 +4100,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                 Object.keys(hmUaRecordsState).forEach(k => delete hmUaRecordsState[k]);
             }
             rows.forEach((r) => {
-                if (!r.record_key) return;
+                if (!r.record_key || r.record_key === '__proto__' || r.record_key === 'constructor' || r.record_key === 'prototype') return;
                 const prev = hmUaRecordsState[r.record_key];
                 const rawNote = r.status_note !== undefined
                     ? String(r.status_note || '').trim().toUpperCase()
@@ -4433,12 +4457,74 @@ async function syncBerandaFromSupabase({ deltaOnly = true, silent = true } = {})
     }
 }
 
-async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster = false } = {}) {
+const RECORD_COUNT_RECONCILE_TABLES = new Set([
+    'atr_weekly', 'atr_monthly', 'absensi_harian',
+    'hm_ua_daily', 'ua_weekly_upload', 'ua_mtd_upload'
+]);
+
+function resolveBaseQueryForTable(tbl) {
+    const isManpowerNonAdmin = tbl === 'manpower' && getActiveRoleTypeForSync() !== 'admin';
+    if (isManpowerNonAdmin) {
+        return getActiveRoleTypeForSync() === 'srj'
+            ? `${TABLE_SELECT_QUERIES.manpower_public}&perusahaan=ilike.*SRJ*`
+            : TABLE_SELECT_QUERIES.manpower_public;
+    }
+    if (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported) return TABLE_SELECT_QUERIES.roster_bulanan_fallback;
+    if (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported) return TABLE_SELECT_QUERIES.master_kode_roster_fallback;
+    if (tbl === 'komisioning_unit' && !_pantauKomisioningHmTambahanSupported) return TABLE_SELECT_QUERIES.komisioning_unit_fallback;
+    if (tbl === 'ua_weekly_upload' && !_pantauUaWeeklyShiftColsSupported) return TABLE_SELECT_QUERIES.ua_weekly_upload_fallback;
+    if (tbl === 'hm_ua_daily' && !_pantauHmUaDailyStatusNoteSupported) return TABLE_SELECT_QUERIES.hm_ua_daily_fallback;
+    return TABLE_SELECT_QUERIES[tbl] || 'select=*';
+}
+
+function getLocalRecordMapCount(tbl) {
+    if (tbl === 'atr_weekly' && typeof atrWeeklyState === 'object' && atrWeeklyState) return Object.keys(atrWeeklyState).length;
+    if (tbl === 'atr_monthly' && typeof atrMonthlyState === 'object' && atrMonthlyState) return Object.keys(atrMonthlyState).length;
+    if (tbl === 'absensi_harian' && typeof absensiRecordsState === 'object' && absensiRecordsState) return Object.keys(absensiRecordsState).length;
+    if (tbl === 'hm_ua_daily' && typeof hmUaRecordsState === 'object' && hmUaRecordsState) return Object.keys(hmUaRecordsState).length;
+    if (tbl === 'ua_weekly_upload' && typeof uaWeeklyUploadState === 'object' && uaWeeklyUploadState) return Object.keys(uaWeeklyUploadState).length;
+    if (tbl === 'ua_mtd_upload' && typeof uaMtdUploadState === 'object' && uaMtdUploadState) return Object.keys(uaMtdUploadState).length;
+    return null;
+}
+
+async function fetchTableRowsWithFallback(tbl, baseQuery, useDelta) {
+    const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
+    try {
+        return await supabaseSelect(tbl, qs);
+    } catch (err) {
+        const msg = String(err?.message || '');
+        if (tbl === 'roster_bulanan' && _pantauRosterLokasiSupported && (msg.includes('lokasi') || msg.includes('42703') || msg.includes('(400)'))) {
+            _pantauRosterLokasiSupported = false;
+            return supabaseSelect(tbl, buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.roster_bulanan_fallback, useDelta));
+        }
+        if (tbl === 'master_kode_roster' && _pantauMasterKodeUnitTargetSupported && (msg.includes('unit_target') || msg.includes('42703') || msg.includes('(400)'))) {
+            _pantauMasterKodeUnitTargetSupported = false;
+            return supabaseSelect(tbl, buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.master_kode_roster_fallback, useDelta));
+        }
+        if (tbl === 'komisioning_unit' && _pantauKomisioningHmTambahanSupported && (msg.includes('hm_tambahan') || msg.includes('42703') || msg.includes('(400)'))) {
+            _pantauKomisioningHmTambahanSupported = false;
+            return supabaseSelect(tbl, buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.komisioning_unit_fallback, useDelta));
+        }
+        if (tbl === 'ua_weekly_upload' && _pantauUaWeeklyShiftColsSupported && (msg.includes('day_hm') || msg.includes('night_hm') || msg.includes('42703') || msg.includes('(400)'))) {
+            _pantauUaWeeklyShiftColsSupported = false;
+            return supabaseSelect(tbl, buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.ua_weekly_upload_fallback, useDelta));
+        }
+        if (tbl === 'hm_ua_daily' && _pantauHmUaDailyStatusNoteSupported && (msg.includes('status_note') || msg.includes('42703') || msg.includes('(400)'))) {
+            _pantauHmUaDailyStatusNoteSupported = false;
+            return supabaseSelect(tbl, buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.hm_ua_daily_fallback, useDelta));
+        }
+        throw err;
+    }
+}
+
+async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster = false, forceFullTables = null } = {}) {
     if (!isSupabaseConfigured()) return { ok: false, updated: 0 };
     if (!isRoleAllowedForSyncGroup(group)) return { ok: true, updated: 0, skipped: true };
     if (group === 'beranda') return syncBerandaFromSupabase({ deltaOnly });
 
-    const inflightKey = `${group}:${deltaOnly ? 'delta' : 'full'}:${forceMaster ? 'fm' : 'nm'}`;
+    const forceFullSet = new Set(Array.isArray(forceFullTables) ? forceFullTables.filter(Boolean) : []);
+    const ffKey = forceFullSet.size ? Array.from(forceFullSet).sort().join(',') : '';
+    const inflightKey = `${group}:${deltaOnly ? 'delta' : 'full'}:${forceMaster ? 'fm' : 'nm'}:${ffKey}`;
     if (_pantauInFlightGroups.has(inflightKey)) return _pantauInFlightGroups.get(inflightKey);
 
     const run = (async () => {
@@ -4474,7 +4560,7 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
         if ((group === 'operasional' || group === 'utilitas') && typeof initOperasionalSeState === 'function') {
             initOperasionalSeState();
         }
-        if ((group === 'operasional' || group === 'utilitas') && typeof hydrateLazyCacheFromIdb === 'function') {
+        if ((group === 'operasional' || group === 'utilitas' || group === 'performa') && typeof hydrateLazyCacheFromIdb === 'function') {
             await hydrateLazyCacheFromIdb();
         }
         if (group === 'core' && typeof ensureDocLinksAndPermitLoaded === 'function') {
@@ -4531,66 +4617,44 @@ async function syncTableGroupFromSupabase(group, { deltaOnly = true, forceMaster
             const isMaster = tbl.startsWith('master_');
             // True Delta Sync: selama snapshot lokal & watermark sudah ada (dan belum melewati 12 jam rekonsiliasi penuh),
             // hanya tarik baris yang berubah (updated_at > watermark) -> hemat Egress & Log Ingestion 80%+.
-            const forceFullTable = !deltaOnly || Boolean(forceFullOpsTables[tbl]) || (isMaster ? forceMaster : needPeriodicFullCore);
+            const forceFullTable = !deltaOnly || forceFullSet.has(tbl) || Boolean(forceFullOpsTables[tbl]) || (isMaster ? forceMaster : needPeriodicFullCore);
             const useDelta = Boolean(!forceFullTable && hasLocalDataForTable(tbl) && _pantauWatermarks[tbl]);
-            const isManpowerNonAdmin = tbl === 'manpower' && getActiveRoleTypeForSync() !== 'admin';
-            const baseQuery = isManpowerNonAdmin
-                ? (getActiveRoleTypeForSync() === 'srj' ? `${TABLE_SELECT_QUERIES.manpower_public}&perusahaan=ilike.*SRJ*` : TABLE_SELECT_QUERIES.manpower_public)
-                : (tbl === 'roster_bulanan' && !_pantauRosterLokasiSupported)
-                    ? TABLE_SELECT_QUERIES.roster_bulanan_fallback
-                    : (tbl === 'master_kode_roster' && !_pantauMasterKodeUnitTargetSupported)
-                        ? TABLE_SELECT_QUERIES.master_kode_roster_fallback
-                        : (tbl === 'komisioning_unit' && !_pantauKomisioningHmTambahanSupported)
-                            ? TABLE_SELECT_QUERIES.komisioning_unit_fallback
-                            : (tbl === 'ua_weekly_upload' && !_pantauUaWeeklyShiftColsSupported)
-                                ? TABLE_SELECT_QUERIES.ua_weekly_upload_fallback
-                                : (tbl === 'hm_ua_daily' && !_pantauHmUaDailyStatusNoteSupported)
-                                    ? TABLE_SELECT_QUERIES.hm_ua_daily_fallback
-                                    : (TABLE_SELECT_QUERIES[tbl] || 'select=*');
-            const qs = buildDeltaQuery(tbl, baseQuery, useDelta);
-            return supabaseSelect(tbl, qs)
-                .catch(async (err) => {
-                    const msg = String(err?.message || '');
-                    if (tbl === 'roster_bulanan' && _pantauRosterLokasiSupported && (msg.includes('lokasi') || msg.includes('42703') || msg.includes('(400)'))) {
-                        _pantauRosterLokasiSupported = false;
-                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.roster_bulanan_fallback, useDelta);
-                        return supabaseSelect(tbl, fbQs);
-                    }
-                    if (tbl === 'master_kode_roster' && _pantauMasterKodeUnitTargetSupported && (msg.includes('unit_target') || msg.includes('42703') || msg.includes('(400)'))) {
-                        _pantauMasterKodeUnitTargetSupported = false;
-                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.master_kode_roster_fallback, useDelta);
-                        return supabaseSelect(tbl, fbQs);
-                    }
-                    if (tbl === 'komisioning_unit' && _pantauKomisioningHmTambahanSupported && (msg.includes('hm_tambahan') || msg.includes('42703') || msg.includes('(400)'))) {
-                        _pantauKomisioningHmTambahanSupported = false;
-                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.komisioning_unit_fallback, useDelta);
-                        return supabaseSelect(tbl, fbQs);
-                    }
-                    if (tbl === 'ua_weekly_upload' && _pantauUaWeeklyShiftColsSupported && (msg.includes('day_hm') || msg.includes('night_hm') || msg.includes('42703') || msg.includes('(400)'))) {
-                        _pantauUaWeeklyShiftColsSupported = false;
-                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.ua_weekly_upload_fallback, useDelta);
-                        return supabaseSelect(tbl, fbQs);
-                    }
-                    if (tbl === 'hm_ua_daily' && _pantauHmUaDailyStatusNoteSupported && (msg.includes('status_note') || msg.includes('42703') || msg.includes('(400)'))) {
-                        _pantauHmUaDailyStatusNoteSupported = false;
-                        const fbQs = buildDeltaQuery(tbl, TABLE_SELECT_QUERIES.hm_ua_daily_fallback, useDelta);
-                        return supabaseSelect(tbl, fbQs);
-                    }
-                    throw err;
-                })
+            const baseQuery = resolveBaseQueryForTable(tbl);
+            return fetchTableRowsWithFallback(tbl, baseQuery, useDelta)
                 .then((rows) => ({ tbl, rows, useDelta }));
         });
 
         const settled = await Promise.allSettled(jobs);
         let updated = 0;
         let masterSynced = false;
+        const deltaReconcileTables = [];
 
         settled.forEach((st) => {
             if (st.status !== 'fulfilled') return;
             const { tbl, rows, useDelta } = st.value;
             if (applyFetchedTableRows(tbl, rows, useDelta)) updated++;
             if (tbl.startsWith('master_') && Array.isArray(rows)) masterSynced = true;
+            if (useDelta && (group === 'performa' || group === 'utilitas') && RECORD_COUNT_RECONCILE_TABLES.has(tbl)) {
+                deltaReconcileTables.push(tbl);
+            }
         });
+
+        // Two-Phase Delta-Then-Exact-Count Auto-Reconcile:
+        // Menyembuhkan otomatis cache IndexedDB yang terpotong (mis. 3.000 baris pada versi lama)
+        // dan menangkap penghapusan bulk tanpa memaksa full pull saat jumlah baris sudah sinkron.
+        if (deltaOnly && deltaReconcileTables.length > 0) {
+            await Promise.allSettled(deltaReconcileTables.map(async (tbl) => {
+                const remoteCnt = await supabaseSelectExactCount(tbl);
+                const localCnt = getLocalRecordMapCount(tbl);
+                const baseQuery = resolveBaseQueryForTable(tbl);
+                const limitMatch = String(baseQuery).match(/(?:^|&)limit=(\d+)/i);
+                const maxLimit = limitMatch ? parseInt(limitMatch[1], 10) : 100000;
+                if (remoteCnt !== null && localCnt !== null && localCnt !== Math.min(remoteCnt, maxLimit)) {
+                    const fullRows = await fetchTableRowsWithFallback(tbl, baseQuery, false);
+                    if (applyFetchedTableRows(tbl, fullRows, false)) updated++;
+                }
+            }));
+        }
 
         if (masterSynced) {
             _pantauWatermarks._masterSavedAt = Date.now();
@@ -4852,6 +4916,7 @@ let _pantauRtStoppedManually = false;
 let _pantauRtLifecycleBound = false;
 let _pantauPresenceState = {};
 const _pantauRtPullTimers = new Map();
+const _pantauRtPullForceTables = new Map();
 const _pantauRtClientId = `pse_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
 function isPantauFormSeRealtimeHealthy() {
@@ -5189,7 +5254,7 @@ async function syncKomisioningUnitQuickFromSupabase() {
 /**
  * Trigger penarikan data otoritatif ter-debounce saat Supabase Realtime / Broadcast memberi sinyal perubahan.
  */
-function scheduleRealtimeTablePull(table, needFullCheck = false) {
+function scheduleRealtimeTablePull(table, needFullCheck = false, targetFullTable = '') {
     if (!table || !isSupabaseConfigured()) return;
     let bucket = table;
     if (table === 'pusat_informasi' || table === 'pusat_informasi_komentar') bucket = needFullCheck ? 'beranda_full' : 'beranda';
@@ -5207,21 +5272,38 @@ function scheduleRealtimeTablePull(table, needFullCheck = false) {
         bucket = grp;
     }
 
+    if (needFullCheck) {
+        if (targetFullTable) {
+            const cur = _pantauRtPullForceTables.get(bucket);
+            if (cur !== '*') {
+                const set = cur instanceof Set ? cur : new Set();
+                set.add(targetFullTable);
+                _pantauRtPullForceTables.set(bucket, set);
+            }
+        } else {
+            _pantauRtPullForceTables.set(bucket, '*');
+        }
+    }
+
     if (_pantauRtPullTimers.has(bucket)) {
         clearTimeout(_pantauRtPullTimers.get(bucket));
     }
     const timer = setTimeout(() => {
         _pantauRtPullTimers.delete(bucket);
+        const forceSpec = _pantauRtPullForceTables.get(bucket);
+        _pantauRtPullForceTables.delete(bucket);
+        const forceAll = forceSpec === '*';
+        const forceList = (forceSpec instanceof Set && forceSpec.size > 0) ? Array.from(forceSpec) : null;
         if (bucket === 'beranda' || bucket === 'beranda_full') {
-            syncBerandaFromSupabase({ deltaOnly: bucket !== 'beranda_full' }).catch(() => { });
+            syncBerandaFromSupabase({ deltaOnly: bucket !== 'beranda_full' && !forceAll }).catch(() => { });
         } else if (bucket === 'core_master') {
             _pantauWatermarks._masterSavedAt = 0;
-            syncTableGroupFromSupabase('core', { deltaOnly: true, forceMaster: true }).catch(() => { });
+            syncTableGroupFromSupabase('core', { deltaOnly: true, forceMaster: true, ...(forceList ? { forceFullTables: forceList } : {}) }).catch(() => { });
         } else if (bucket === 'core') {
-            syncTableGroupFromSupabase('core', { deltaOnly: !needFullCheck, forceMaster: false }).catch(() => { });
+            syncTableGroupFromSupabase('core', { deltaOnly: !forceAll, forceMaster: false, ...(forceList ? { forceFullTables: forceList } : {}) }).catch(() => { });
         } else if (bucket === 'komisioning_unit') {
             if (_pantauSyncedGroups.has('utilitas')) {
-                syncTableGroupFromSupabase('utilitas', { deltaOnly: !needFullCheck }).catch(() => { });
+                syncTableGroupFromSupabase('utilitas', { deltaOnly: !forceAll, ...(forceList ? { forceFullTables: forceList } : {}) }).catch(() => { });
             } else {
                 syncKomisioningUnitQuickFromSupabase().catch(() => { });
             }
@@ -5230,7 +5312,7 @@ function scheduleRealtimeTablePull(table, needFullCheck = false) {
                 ensureRosterDailyCloudHydrated(true).catch(() => { });
             }
         } else {
-            syncTableGroupFromSupabase(bucket, { deltaOnly: !needFullCheck }).catch(() => { });
+            syncTableGroupFromSupabase(bucket, { deltaOnly: !forceAll, ...(forceList ? { forceFullTables: forceList } : {}) }).catch(() => { });
         }
     }, 320);
     _pantauRtPullTimers.set(bucket, timer);
@@ -5735,7 +5817,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
 
     if (table === 'absensi_harian') {
         if (cleanOp === 'REFRESH') {
-            scheduleRealtimeTablePull(table, true);
+            if (record?.mode === 'upsert') scheduleRealtimeTablePull(table, false);
+            else scheduleRealtimeTablePull(table, true, table);
             return;
         }
         if (cleanOp === 'DELETE') {
@@ -5786,7 +5869,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             return;
         }
         if (cleanOp === 'REFRESH') {
-            scheduleRealtimeTablePull(table, true);
+            if (record?.mode === 'upsert') scheduleRealtimeTablePull(table, false);
+            else scheduleRealtimeTablePull(table, true, table);
             return;
         }
         if (record && record.record_key) {
@@ -5810,7 +5894,8 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             return;
         }
         if (cleanOp === 'REFRESH') {
-            scheduleRealtimeTablePull(table, true);
+            if (record?.mode === 'upsert') scheduleRealtimeTablePull(table, false);
+            else scheduleRealtimeTablePull(table, true, table);
             return;
         }
         if (record && record.record_key) {

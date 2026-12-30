@@ -8548,6 +8548,27 @@ html[data-pantau-theme="obsidian-glass"] tr.master-unit-row-inactive > td:first-
     overflow-y: auto !important;
     scrollbar-gutter: stable;
     scrollbar-width: auto;
+    background-color: var(--glass-sticky-bg, #FFFFFF);
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    contain: layout style paint;
+    will-change: scroll-position;
+    isolation: isolate;
+}
+
+#table-roster {
+    background-color: var(--glass-sticky-bg, #FFFFFF);
+}
+
+#table-roster [data-roster-col="nama"],
+#table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
+    box-shadow: none !important;
+    border-right: 1px solid rgba(15, 23, 42, 0.14) !important;
+}
+
+html[data-pantau-theme="obsidian-glass"] #table-roster [data-roster-col="nama"],
+html[data-pantau-theme="obsidian-glass"] #table-roster tfoot#roster-table-foot td[class*="sm:sticky"] {
+    border-right-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 #roster-table-scroll-wrap::-webkit-scrollbar,

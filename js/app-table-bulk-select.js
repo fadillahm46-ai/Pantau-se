@@ -1031,7 +1031,8 @@ function decorateTableBodyWithBulkSelect(tableEl) {
 
         const isAlt = gIdx % 2 === 1;
         const stickyBg = isSticky ? (isAlt ? 'bg-gray-50' : 'bg-white') : '';
-        td.className = `py-2 px-2 text-center align-middle w-[36px] min-w-[36px] max-w-[36px] border-b border-r border-gray-100 select-none ${isSticky ? `sticky left-0 z-10 ${stickyBg} group-hover:bg-teal-50 transition-colors` : ''}`;
+        const hoverCls = tbodyId === 'roster-table-body' ? '' : ' group-hover:bg-teal-50 transition-colors';
+        td.className = `py-2 px-2 text-center align-middle w-[36px] min-w-[36px] max-w-[36px] border-b border-r border-gray-100 select-none ${isSticky ? `sticky left-0 z-10 ${stickyBg}${hoverCls}` : ''}`;
         td.innerHTML = `<input type="checkbox" class="bulk-row-cb w-4 h-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500 cursor-pointer accent-teal-600 align-middle" data-bulk-key="${escapeHtml(rowKey)}" title="Pilih baris ini">`;
         firstTr.insertBefore(td, firstTr.firstChild);
     });

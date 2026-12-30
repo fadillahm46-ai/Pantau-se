@@ -1821,13 +1821,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
         </tr>
     ` : `
         <tr class="roster-summary-s1 bg-white">
-            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-white border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-white border-r-0 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white border border-gray-500 shrink-0"></span>
                     <span class="font-bold tracking-wide text-gray-900 text-[10px]">SHIFT 1</span>
                 </div>
             </td>
-            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-white text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-gray-500">Siang (DWS)</span>
             </td>
             <td colspan="4" class="py-1.5 px-2.5 bg-white whitespace-nowrap">
@@ -1836,13 +1836,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
             ${shift1Cells}
         </tr>
         <tr class="roster-summary-s2 bg-[#006740] text-white">
-            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-[#006740] border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-[#006740] border-r-0 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-white shrink-0"></span>
                     <span class="font-bold tracking-wide text-white text-[10px]">SHIFT 2</span>
                 </div>
             </td>
-            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-[#006740] text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-white/85">Malam (NWS)</span>
             </td>
             <td colspan="4" class="py-1.5 px-2.5 bg-[#006740] whitespace-nowrap">
@@ -1851,13 +1851,13 @@ function renderRosterShiftSummaryFooter(displayRows = null) {
             ${shift2Cells}
         </tr>
         <tr class="roster-summary-total bg-slate-50">
-            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-slate-50 border-r-0 shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] sm:shadow-none whitespace-nowrap">
+            <td colspan="2" data-bulk-merge-col="1" class="py-1.5 px-3 sticky left-0 z-20 bg-slate-50 border-r-0 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                     <span class="w-2 h-2 rounded-full bg-slate-600 shrink-0"></span>
                     <span class="font-bold tracking-wide text-slate-900 text-[10px]">TOTAL HARI</span>
                 </div>
             </td>
-            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-slate-50 sm:shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] text-right whitespace-nowrap">
+            <td class="py-1.5 px-2.5 sm:sticky sm:left-[188px] z-20 bg-slate-50 text-right whitespace-nowrap">
                 <span class="text-[8.5px] font-medium text-slate-500">Siang + Malam</span>
             </td>
             <td colspan="4" class="py-1.5 px-2.5 bg-slate-50 whitespace-nowrap">
@@ -4528,7 +4528,7 @@ function renderRosterTable() {
                     <th rowspan="2" data-roster-col="nrp" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NRP</span><i class="fa-solid ${getIconCls('nrp')} text-[8px]"></i></div>
                     </th>
-                    <th rowspan="2" data-roster-col="nama" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] whitespace-nowrap">
+                    <th rowspan="2" data-roster-col="nama" onclick="toggleRosterSort('nama')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sm:sticky sm:left-[188px] z-20 bg-gray-50 w-[196px] min-w-[196px] max-w-[196px] whitespace-nowrap">
                         <div class="flex items-center justify-between gap-1"><span>NAMA</span><i class="fa-solid ${getIconCls('nama')} text-[8px]"></i></div>
                     </th>
                     <th rowspan="2" data-roster-col="jabatan" onclick="toggleRosterSort('jabatan')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 bg-gray-50 min-w-[130px] whitespace-nowrap">
@@ -4783,14 +4783,14 @@ function renderRosterTable() {
             : `<button type="button" onclick="openRosterOffInlineEdit(${Number(r.id)})" title="${escapeHtml(canEditRow ? `${offTitle} · Klik untuk ubah Hari OFF (Awal Bulan / Pertengahan). Otomatis membentuk 6 hari DWS + 7 hari NWS + OFF.` : lockedHint)}" class="text-[10px] font-semibold ${offDisplay !== '-' ? 'text-red-700' : 'text-gray-400'} ${canEditRow ? 'hover:text-teal-700 hover:underline cursor-pointer' : 'cursor-not-allowed'} focus:outline-none">${escapeHtml(offDisplay)}</button>`;
 
         return `
-                    <tr data-roster-row-id="${Number(r.id)}" data-roster-nrp="${escapeHtml(r.nrp || '')}" class="group ${rowBg} hover:bg-teal-50/40 transition-colors">
-                        <td data-roster-col="no" class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} group-hover:bg-teal-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
+                    <tr data-roster-row-id="${Number(r.id)}" data-roster-nrp="${escapeHtml(r.nrp || '')}" class="${rowBg}">
+                        <td data-roster-col="no" class="py-2 px-0.5 text-center sticky left-0 z-10 ${rowBg} w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">
                             ${noCellHtml}
                         </td>
-                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="${isViewOnlyUser ? 'py-2 px-2.5' : 'p-0'} sticky left-[44px] z-10 ${rowBg} group-hover:bg-teal-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
+                        <td data-roster-col="nrp" id="roster-nrp-cell-${r.id}" class="${isViewOnlyUser ? 'py-2 px-2.5' : 'p-0'} sticky left-[44px] z-10 ${rowBg} w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
                             ${nrpCellHtml}
                         </td>
-                        <td data-roster-col="nama" id="roster-nama-cell-${r.id}" class="p-0 sm:sticky sm:left-[188px] z-10 ${rowBg} group-hover:bg-teal-50 w-[196px] min-w-[196px] max-w-[196px] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.06)] whitespace-nowrap">
+                        <td data-roster-col="nama" id="roster-nama-cell-${r.id}" class="p-0 sm:sticky sm:left-[188px] z-10 ${rowBg} w-[196px] min-w-[196px] max-w-[196px] whitespace-nowrap">
                             ${namaCellHtml}
                         </td>
                         <td data-roster-col="jabatan" id="roster-jabatan-cell-${r.id}" class="py-2 px-2.5 whitespace-nowrap max-w-[170px]">
@@ -6393,6 +6393,7 @@ function finishRosterDrag() {
     isRosterGridDragging = false;
     rosterDragState.active = false;
     rosterDragState.viaTouch = false;
+    if (typeof setRosterTouchDragMoveActive === 'function') setRosterTouchDragMoveActive(false);
     rosterDragState.mode = null;
     rosterDragState.moved = false;
     setRosterDraggingVisual(false);
@@ -6451,25 +6452,35 @@ document.addEventListener('mouseup', () => {
     finishRosterDrag();
 });
 
-document.addEventListener('touchmove', (event) => {
-    const touch = event.touches && event.touches[0];
-    if (!touch) return;
-    rosterLastPointerPos = { x: touch.clientX, y: touch.clientY };
-
-    // Jika sedang menunggu long-press 250ms pada sel dan jari bergeser -> batalkan hold agar scroll tabel tetap lancar
-    if (rosterTouchPending && !rosterDragState.active) {
-        const dist = Math.hypot(touch.clientX - rosterTouchPending.startX, touch.clientY - rosterTouchPending.startY);
-        if (dist > 10) cancelRosterTouchHoldTimer();
-        return;
-    }
-
-    if (!rosterDragState.active || !rosterDragState.viaTouch) return;
-    event.preventDefault();
+let _rTouchMoveOn = false;
+function onRosterActiveTouchDragMove(e) {
+    const t = e.touches && e.touches[0];
+    if (!t || !rosterDragState.active || !rosterDragState.viaTouch) return;
+    rosterLastPointerPos = { x: t.clientX, y: t.clientY };
+    e.preventDefault();
     rosterDragState.moved = true;
     setRosterDraggingVisual(true, rosterDragState.mode);
-    autoScrollRosterContainer(touch.clientX, touch.clientY);
-    scheduleRosterDragPoint(touch.clientX, touch.clientY);
-}, { passive: false });
+    autoScrollRosterContainer(t.clientX, t.clientY);
+    scheduleRosterDragPoint(t.clientX, t.clientY);
+}
+function setRosterTouchDragMoveActive(on) {
+    if (on && !_rTouchMoveOn) {
+        _rTouchMoveOn = true;
+        document.addEventListener('touchmove', onRosterActiveTouchDragMove, { passive: false });
+    } else if (!on && _rTouchMoveOn) {
+        _rTouchMoveOn = false;
+        document.removeEventListener('touchmove', onRosterActiveTouchDragMove);
+    }
+}
+
+document.addEventListener('touchmove', (event) => {
+    if (!rosterTouchPending || rosterDragState.active) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    if (Math.hypot(touch.clientX - rosterTouchPending.startX, touch.clientY - rosterTouchPending.startY) > 10) {
+        cancelRosterTouchHoldTimer();
+    }
+}, { passive: true });
 
 document.addEventListener('touchend', () => {
     finishRosterDrag();
@@ -6791,6 +6802,7 @@ function handleRosterColHeaderTouchStart(event, dayNum) {
     rosterDragState.active = true;
     rosterDragState.viaTouch = true;
     rosterDragState.mode = 'col';
+    setRosterTouchDragMoveActive(true);
     rosterDragState.moved = false;
     rosterDragState.startX = touch.clientX;
     rosterDragState.startY = touch.clientY;
@@ -6868,6 +6880,7 @@ function handleRosterRowHeaderTouchStart(event, rowIdx) {
     rosterDragState.active = true;
     rosterDragState.viaTouch = true;
     rosterDragState.mode = 'row';
+    setRosterTouchDragMoveActive(true);
     rosterDragState.moved = false;
     rosterDragState.startX = touch.clientX;
     rosterDragState.startY = touch.clientY;
@@ -7015,6 +7028,7 @@ function handleRosterGridTouchStart(event, inputEl) {
         rosterDragState.active = true;
         rosterDragState.viaTouch = true;
         rosterDragState.mode = 'cell';
+        setRosterTouchDragMoveActive(true);
         rosterDragState.moved = true;
         rosterDragState.startX = touch.clientX;
         rosterDragState.startY = touch.clientY;

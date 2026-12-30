@@ -5788,9 +5788,14 @@ function initRosterTableZoomControls() {
     if (window._rosterTableZoomListenersBound) return;
     window._rosterTableZoomListenersBound = true;
 
-    // 1. Ctrl + Mouse Wheel / Trackpad Pinch (GPU preview instan, 1x commit setelah idle 120ms)
-    window.addEventListener('wheel', (e) => {
-        if (!(e.ctrlKey || e.metaKey)) return;
+    // 1. Ctrl + Mouse Wheel / Trackpad Pinch: listener wheel non-passive HANYA dipasang saat Ctrl/Meta ditekan
+    //    agar scroll normal berjalan 100% di GPU compositor thread tanpa memblokir main thread.
+    let ctrlWheelBound = false;
+    const onRosterCtrlWheel = (e) => {
+        if (!(e.ctrlKey || e.metaKey)) {
+            setRosterCtrlWheelActive(false);
+            return;
+        }
         if (!isRosterAllZoomTargetActive()) return;
         e.preventDefault();
         if (e.deltaY === 0) return;
@@ -5801,10 +5806,22 @@ function initRosterTableZoomControls() {
             anchorClientX: e.clientX,
             anchorClientY: e.clientY
         });
-    }, { passive: false });
+    };
+    const setRosterCtrlWheelActive = (active) => {
+        if (active && !ctrlWheelBound) {
+            ctrlWheelBound = true;
+            window.addEventListener('wheel', onRosterCtrlWheel, { passive: false });
+        } else if (!active && ctrlWheelBound) {
+            ctrlWheelBound = false;
+            window.removeEventListener('wheel', onRosterCtrlWheel);
+        }
+    };
 
-    // 2. Shortcut Keyboard: Ctrl + (+ / =), Ctrl + (- / _), Ctrl + 0
+    // 2. Shortcut Keyboard: Ctrl + (+ / =), Ctrl + (- / _), Ctrl + 0 + aktivasi Ctrl-Wheel on-demand
     window.addEventListener('keydown', (e) => {
+        if (e.key === 'Control' || e.key === 'Meta' || e.ctrlKey || e.metaKey) {
+            if (isRosterAllZoomTargetActive()) setRosterCtrlWheelActive(true);
+        }
         if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
         if (!isRosterAllZoomTargetActive()) return;
         const key = e.key;
@@ -5820,9 +5837,17 @@ function initRosterTableZoomControls() {
             resetRosterTableZoom();
         }
     });
+    window.addEventListener('keyup', (e) => {
+        if (e.key === 'Control' || e.key === 'Meta' || (!e.ctrlKey && !e.metaKey)) {
+            setRosterCtrlWheelActive(false);
+        }
+    });
+    window.addEventListener('blur', () => setRosterCtrlWheelActive(false));
 
-    // 3. Pinch 2 jari pada area tabel Roster ALL (mobile/tablet) — GPU preview mulus, commit saat jari dilepas
+    // 3. Pinch 2 jari pada area tabel Roster ALL (mobile/tablet) — listener touchmove non-passive
+    //    HANYA aktif saat pinch 2 jari dimulai agar swipe/scroll 1 jari tetap 60fps di compositor thread.
     let pinchActive = false;
+    let pinchTouchMoveBound = false;
     let pinchStartDist = 0;
     let pinchStartZoom = 1;
 
@@ -5836,22 +5861,10 @@ function initRosterTableZoomControls() {
         return Boolean(target && typeof target.closest === 'function' && target.closest('#roster-table-scroll-wrap'));
     };
 
-    document.addEventListener('touchstart', (e) => {
-        if (!e.touches || e.touches.length !== 2) return;
-        if (!isRosterAllZoomTargetActive()) return;
-        if (!isTouchInsideRosterScroll(e.target)) return;
-        const dist = getTouchDistance(e.touches[0], e.touches[1]);
-        if (dist <= 10) return;
-        pinchActive = true;
-        pinchStartDist = dist;
-        pinchStartZoom = pendingRosterTableZoom;
-    }, { passive: true });
-
-    document.addEventListener('touchmove', (e) => {
+    const onRosterPinchTouchMove = (e) => {
         if (!pinchActive || !e.touches || e.touches.length !== 2) return;
         if (!isRosterAllZoomTargetActive()) {
-            pinchActive = false;
-            commitRosterTableZoom(true);
+            endRosterPinch();
             return;
         }
         e.preventDefault();
@@ -5868,14 +5881,33 @@ function initRosterTableZoomControls() {
             anchorClientX: midX,
             anchorClientY: midY
         });
-    }, { passive: false });
+    };
 
     const endRosterPinch = () => {
+        if (pinchTouchMoveBound) {
+            pinchTouchMoveBound = false;
+            document.removeEventListener('touchmove', onRosterPinchTouchMove);
+        }
         if (!pinchActive) return;
         pinchActive = false;
         pinchStartDist = 0;
         commitRosterTableZoom(true);
     };
+
+    document.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length !== 2) return;
+        if (!isRosterAllZoomTargetActive()) return;
+        if (!isTouchInsideRosterScroll(e.target)) return;
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        if (dist <= 10) return;
+        pinchActive = true;
+        pinchStartDist = dist;
+        pinchStartZoom = pendingRosterTableZoom;
+        if (!pinchTouchMoveBound) {
+            pinchTouchMoveBound = true;
+            document.addEventListener('touchmove', onRosterPinchTouchMove, { passive: false });
+        }
+    }, { passive: true });
     document.addEventListener('touchend', endRosterPinch, { passive: true });
     document.addEventListener('touchcancel', endRosterPinch, { passive: true });
 }
