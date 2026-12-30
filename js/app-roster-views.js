@@ -443,33 +443,143 @@ function setRosterUnitForDate(row, ymKey, dayNum, unitVal) {
     }
 }
 
+const _rosterAlertResultCache = new Map();
+window._rosterAlertCacheBump = 0;
+window.invalidateRosterAlertCache = function () {
+    window._rosterAlertCacheBump = (window._rosterAlertCacheBump || 0) + 1;
+    _rosterAlertResultCache.clear();
+};
+window.getCachedRosterSettingAlerts = function (key) {
+    return _rosterAlertResultCache.get(key) || null;
+};
+window.setCachedRosterSettingAlerts = function (key, val) {
+    if (_rosterAlertResultCache.size > 24) _rosterAlertResultCache.clear();
+    _rosterAlertResultCache.set(key, val);
+};
+
+window.syncRosterDatalistsCached = function (ymKey, subMenuKey) {
+    const revNow = (typeof window !== 'undefined' && window._pantauDataRev) ? window._pantauDataRev : 0;
+    const mpArr = Array.isArray(manpowerState) ? manpowerState : [];
+    const rArr = Array.isArray(rosterState) ? rosterState : [];
+    const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (s) => String(s || '');
+
+    const nrpDatalist = document.getElementById('roster-nrp-datalist');
+    if (nrpDatalist) {
+        const nrpSig = `${revNow}|${mpArr.length}`;
+        if (nrpDatalist.dataset.dlSig !== nrpSig) {
+            const seenNrps = new Set();
+            const nrpEntries = [];
+            for (let i = 0; i < mpArr.length; i++) {
+                const mp = mpArr[i];
+                const nrp = String(mp?.nrp || '').trim();
+                if (!nrp || nrp === '-') continue;
+                const key = nrp.toLowerCase();
+                if (seenNrps.has(key)) continue;
+                seenNrps.add(key);
+                nrpEntries.push({ nrp, nama: stripFn(mp?.nama).trim() || '-', jabatan: String(mp?.jabatan || '').trim() });
+            }
+            nrpEntries.sort((a, b) => a.nrp.localeCompare(b.nrp, 'id', { numeric: true }));
+            nrpDatalist.innerHTML = nrpEntries.map(p => `<option value="${escapeHtml(p.nrp)}">${escapeHtml([p.nama, p.jabatan].filter(Boolean).join(' · '))}</option>`).join('');
+            nrpDatalist.dataset.dlSig = nrpSig;
+        }
+    }
+
+    const namaDatalist = document.getElementById('roster-nama-datalist');
+    if (namaDatalist) {
+        const scopedRows = typeof getActiveScopeRosterRows === 'function' ? getActiveScopeRosterRows() : rArr;
+        const namaSig = `${revNow}|${ymKey}|${subMenuKey}|${scopedRows.length}`;
+        if (namaDatalist.dataset.dlSig !== namaSig) {
+            const seenNames = new Set();
+            const nameEntries = [];
+            for (let i = 0; i < scopedRows.length; i++) {
+                const r = scopedRows[i];
+                const clean = stripFn(r?.nama).trim();
+                if (!clean || clean === '-') continue;
+                const key = clean.toLowerCase();
+                if (seenNames.has(key)) continue;
+                seenNames.add(key);
+                const linkedMp = findManpowerForRosterRow(r);
+                nameEntries.push({ nama: clean, nrp: String(r?.nrp || '').trim(), jabatan: String(linkedMp?.jabatan || r?.jabatan || '').trim() });
+            }
+            nameEntries.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+            namaDatalist.innerHTML = nameEntries.map(p => `<option value="${escapeHtml(p.nama)}">${escapeHtml([p.nrp, p.jabatan].filter(Boolean).join(' · '))}</option>`).join('');
+            namaDatalist.dataset.dlSig = namaSig;
+        }
+    }
+
+    const lokasiDatalist = document.getElementById('roster-lokasi-datalist');
+    if (lokasiDatalist) {
+        const lokSig = `${revNow}|${rArr.length}`;
+        if (lokasiDatalist.dataset.dlSig !== lokSig) {
+            const uniqLokasi = Array.from(new Set(
+                rArr.map(r => String(r?.lokasi || '').trim()).filter(v => v && v !== '-')
+            )).sort((a, b) => a.localeCompare(b, 'id'));
+            lokasiDatalist.innerHTML = uniqLokasi.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+            lokasiDatalist.dataset.dlSig = lokSig;
+        }
+    }
+};
+
+const _mpRowLookupCache = {
+    ref: null,
+    len: -1,
+    rev: -1,
+    byNrp: new Map(),
+    byNameNoNrp: new Map(),
+    byNameAny: new Map()
+};
+
+function ensureMpRowLookupCache() {
+    const arr = Array.isArray(manpowerState) ? manpowerState : [];
+    const rev = (typeof window !== 'undefined' && window._pantauDataRev) ? window._pantauDataRev : 0;
+    if (_mpRowLookupCache.ref === arr && _mpRowLookupCache.len === arr.length && _mpRowLookupCache.rev === rev) {
+        return _mpRowLookupCache;
+    }
+    const byNrp = new Map();
+    const byNameNoNrp = new Map();
+    const byNameAny = new Map();
+    const stripFn = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix : (s) => String(s || '');
+    for (let i = 0; i < arr.length; i++) {
+        const m = arr[i];
+        if (!m) continue;
+        const mNrp = String(m.nrp || '').trim().toLowerCase();
+        const hasNrp = Boolean(mNrp && mNrp !== '-');
+        if (hasNrp && !byNrp.has(mNrp)) byNrp.set(mNrp, m);
+        const mName = stripFn(m.nama).trim().toLowerCase();
+        if (mName) {
+            if (!byNameAny.has(mName)) byNameAny.set(mName, m);
+            if (!hasNrp && !byNameNoNrp.has(mName)) byNameNoNrp.set(mName, m);
+        }
+    }
+    _mpRowLookupCache.ref = arr;
+    _mpRowLookupCache.len = arr.length;
+    _mpRowLookupCache.rev = rev;
+    _mpRowLookupCache.byNrp = byNrp;
+    _mpRowLookupCache.byNameNoNrp = byNameNoNrp;
+    _mpRowLookupCache.byNameAny = byNameAny;
+    return _mpRowLookupCache;
+}
+
 function findManpowerForRosterRow(row) {
     if (!row || !Array.isArray(manpowerState)) return null;
+    const cache = ensureMpRowLookupCache();
     const nrpKey = String(row.nrp || '').trim().toLowerCase();
     const hasRowNrp = Boolean(nrpKey && nrpKey !== '-');
     const rawName = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(row.nama) : String(row.nama || '');
     const nameKey = rawName.trim().toLowerCase();
 
     if (hasRowNrp) {
-        const byNrp = manpowerState.find(m => String(m?.nrp || '').trim().toLowerCase() === nrpKey);
+        const byNrp = cache.byNrp.get(nrpKey);
         if (byNrp) return byNrp;
         // Jika NRP tidak ketemu, hanya cocokkan nama bila data manpower pembanding tidak punya NRP valid
         if (nameKey) {
-            return manpowerState.find(m => {
-                const mNrp = String(m?.nrp || '').trim().toLowerCase();
-                if (mNrp && mNrp !== '-') return false;
-                const mName = (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m?.nama) : String(m?.nama || '')).trim().toLowerCase();
-                return mName === nameKey;
-            }) || null;
+            return cache.byNameNoNrp.get(nameKey) || null;
         }
         return null;
     }
 
     if (!nameKey) return null;
-    return manpowerState.find(m => {
-        const mName = (typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(m?.nama) : String(m?.nama || '')).trim().toLowerCase();
-        return mName === nameKey;
-    }) || null;
+    return cache.byNameAny.get(nameKey) || null;
 }
 
 function findManpowerByName(rawName) {
@@ -947,18 +1057,26 @@ function populateRosterPersonalSelect(triggerRender = false) {
     _rosterPersonalComboRows = filtered;
 
     const isDefaultAdmin = isBuiltInAdminAccount();
+    const optSig = `${(typeof window !== 'undefined' && window._pantauDataRev) ? window._pantauDataRev : 0}|${ymKey}|${isDefaultAdmin ? 1 : 0}|${filtered.length}|${teamInfo?.isManpower ? 1 : 0}`;
+
+    if (sel.dataset.optSig !== optSig) {
+        if (!filtered.length) {
+            sel.innerHTML = '<option value="">Tidak ada personil pada bulan ini</option>';
+        } else {
+            const placeholderOpt = isDefaultAdmin
+                ? '<option value="">Pilih Manpower...</option>'
+                : '';
+            sel.innerHTML = placeholderOpt + filtered.map(r => {
+                const cleanOptNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
+                return `<option value="${Number(r.id)}">${escapeHtml(cleanOptNama)} (${escapeHtml(r.nrp)}) · ${escapeHtml(r.jabatan || '-')}</option>`;
+            }).join('');
+        }
+        sel.dataset.optSig = optSig;
+    }
 
     if (!filtered.length) {
-        sel.innerHTML = '<option value="">Tidak ada personil pada bulan ini</option>';
         sel.value = '';
     } else {
-        const placeholderOpt = isDefaultAdmin
-            ? '<option value="">Pilih Manpower...</option>'
-            : '';
-        sel.innerHTML = placeholderOpt + filtered.map(r => {
-            const cleanOptNama = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(r.nama) : String(r.nama || '').trim();
-            return `<option value="${Number(r.id)}">${escapeHtml(cleanOptNama)} (${escapeHtml(r.nrp)}) · ${escapeHtml(r.jabatan || '-')}</option>`;
-        }).join('');
         const ownInFiltered = ownRow ? filtered.find(r => Number(r.id) === Number(ownRow.id)) : null;
         if (isDefaultAdmin) {
             if (!_rosterPersonalAdminNeedsSearch && prevVal && filtered.some(r => String(r.id) === String(prevVal))) {
@@ -5435,9 +5553,15 @@ function persistRosterTableZoom(scale) {
 function applyRosterTableLayoutVars(tableEl, scale) {
     if (!tableEl) return;
     // Pastikan tidak pernah memakai CSS zoom pecahan agar tidak muncul garis putih subpixel
-    tableEl.style.zoom = '';
+    if (tableEl.style.zoom) tableEl.style.zoom = '';
+    const hasBulk = Boolean(tableEl.querySelector('thead th[data-bulk-col="1"]'));
+    const appliedSig = `${Math.round(scale * 1000)}|${hasBulk ? 1 : 0}`;
     if (Math.abs(scale - 1) < 0.001) {
+        if (tableEl.dataset.rosterZoomed !== '1' && tableEl.dataset.rosterZoomAppliedSig === '1000|0') {
+            return;
+        }
         tableEl.dataset.rosterZoomed = '0';
+        tableEl.dataset.rosterZoomAppliedSig = '1000|0';
         ROSTER_ZOOM_VAR_NAMES.forEach((name) => tableEl.style.removeProperty(name));
         tableEl.style.removeProperty('--roster-thead-r1-h');
         if (typeof syncRosterStickyHeaderHeight === 'function') {
@@ -5445,9 +5569,12 @@ function applyRosterTableLayoutVars(tableEl, scale) {
         }
         return;
     }
+    if (tableEl.dataset.rosterZoomAppliedSig === appliedSig && tableEl.dataset.rosterZoomed === '1') {
+        return;
+    }
+    tableEl.dataset.rosterZoomAppliedSig = appliedSig;
 
     const ipx = (base, min = 1) => Math.max(min, Math.round(base * scale));
-    const hasBulk = Boolean(tableEl.querySelector('thead th[data-bulk-col="1"]'));
     const bulkW = hasBulk ? ipx(36, 22) : 0;
     const noW = ipx(44, 26);
     const nrpW = ipx(144, 82);

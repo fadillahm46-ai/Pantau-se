@@ -12,7 +12,7 @@ const APP_CONFIG = {
 // Muat modul P2H Siaga & Form SE secara otomatis tanpa mengubah index.html
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-p2h="1"]')) {
     const p2hScript = document.createElement('script');
-    p2hScript.src = 'js/app-p2h.js?v=441';
+    p2hScript.src = 'js/app-p2h.js?v=442';
     p2hScript.async = false;
     p2hScript.defer = true;
     p2hScript.setAttribute('data-pantau-p2h', '1');
@@ -25,7 +25,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 }
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se="1"]')) {
     const formSeScript = document.createElement('script');
-    formSeScript.src = 'js/app-form-se.js?v=441';
+    formSeScript.src = 'js/app-form-se.js?v=442';
     formSeScript.async = false;
     formSeScript.defer = true;
     formSeScript.setAttribute('data-pantau-form-se', '1');
@@ -39,7 +39,7 @@ if (typeof document !== 'undefined' && !document.querySelector('script[data-pant
 
 if (typeof document !== 'undefined' && !document.querySelector('script[data-pantau-form-se-types="1"]')) {
     const formSeTypesScript = document.createElement('script');
-    formSeTypesScript.src = 'js/app-form-se-types.js?v=441';
+    formSeTypesScript.src = 'js/app-form-se-types.js?v=442';
     formSeTypesScript.async = false;
     formSeTypesScript.defer = true;
     formSeTypesScript.setAttribute('data-pantau-form-se-types', '1');
@@ -2214,17 +2214,6 @@ function navigateTo(section, subSection = null, opts = {}) {
         } else if (section === 'operasional') {
             if (typeof renderOperasionalSeSection === 'function') renderOperasionalSeSection(currentSubSection);
         } else if (section === 'roster') {
-            if (typeof syncRosterCategoryBarForUser === 'function') {
-                syncRosterCategoryBarForUser();
-            } else {
-                document.querySelectorAll('.roster-subtab-btn').forEach(btn => {
-                    const isAct = btn.getAttribute('data-roster-subtab') === activeRosterSubMenu;
-                    btn.className = isAct
-                        ? 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-teal-600 shadow-sm transition-all'
-                        : 'roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 hover:text-gray-800 transition-all';
-                });
-            }
-
             if (activeRosterViewMode === 'roster-personal') {
                 if (typeof renderRosterPersonalCalendar === 'function') renderRosterPersonalCalendar();
             } else if (activeRosterViewMode === 'roster-daily') {
@@ -7842,6 +7831,7 @@ function handleKomisioningSubmit(event) {
             ...payload
         };
         komisioningState.push(created);
+        if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
         if (typeof pushKomisioningRowsToSupabase === 'function') {
             pushKomisioningRowsToSupabase([created]);
         }
@@ -7864,6 +7854,7 @@ function deleteKomisioningFromModal() {
         onConfirm: () => {
             if (typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('komisioning', [unit]);
             komisioningState = komisioningState.filter(u => Number(u.id) !== Number(editId));
+            if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
             if (typeof deleteKomisioningFromSupabase === 'function') {
                 deleteKomisioningFromSupabase(unit.no_unit);
             }
@@ -8150,6 +8141,7 @@ async function handleKomisioningExcelImport() {
                 added++;
             }
         });
+        if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
 
         pendingExcelKomisioning = [];
         if (affectedUnits.length && typeof pushKomisioningRowsToSupabase === 'function') {

@@ -267,23 +267,65 @@
             cursor: cell !important;
         }
 
+        @keyframes rosterInfoSlideIn {
+            from { opacity: 0; transform: translate3d(20px, 0, 0); }
+            to { opacity: 1; transform: translate3d(0, 0, 0); }
+        }
+
+        #roster-table-card {
+            contain: layout style;
+        }
+
         #roster-info-panel-clip {
-            transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1), max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.24s ease;
+            transition: none;
         }
 
         #roster-info-panel {
-            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            contain: layout style paint;
+            will-change: transform, opacity;
         }
 
-        #roster-info-drawer-wrap.is-collapsed #roster-info-panel-clip {
+        #roster-info-drawer-wrap:not(.is-collapsed):not([data-collapsed="1"]) #roster-info-panel {
+            animation: rosterInfoSlideIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        #roster-info-drawer-wrap.is-collapsed #roster-info-panel-clip,
+        #roster-info-drawer-wrap[data-collapsed="1"] #roster-info-panel-clip {
             width: 0 !important;
             max-height: 0 !important;
             opacity: 0;
+            visibility: hidden;
             pointer-events: none;
         }
 
-        #roster-info-drawer-wrap.is-collapsed #roster-info-panel {
-            transform: translateX(100%);
+        #roster-info-drawer-wrap.is-collapsed #roster-info-slide-icon,
+        #roster-info-drawer-wrap[data-collapsed="1"] #roster-info-slide-icon {
+            transform: rotate(180deg);
+        }
+
+        #roster-info-drawer-wrap.is-collapsed #roster-info-slide-handle,
+        #roster-info-drawer-wrap[data-collapsed="1"] #roster-info-slide-handle {
+            background-color: #FFFBEB;
+            border-color: #FCD34D;
+            color: #B45309;
+        }
+
+        #roster-info-handle-badge {
+            display: none;
+        }
+
+        #roster-info-drawer-wrap[data-collapsed="1"][data-has-alert="1"] #roster-info-handle-badge,
+        #roster-info-drawer-wrap.is-collapsed[data-has-alert="1"] #roster-info-handle-badge {
+            display: inline-flex;
+        }
+
+        #roster-info-alert-list {
+            contain: layout style;
+        }
+
+        .roster-alert-card {
+            content-visibility: auto;
+            contain-intrinsic-size: auto 74px;
         }
 
         #roster-info-slide-handle {
@@ -636,7 +678,7 @@
     </style>
 
     <!-- Stylesheet Tema Glassmorphism PANTAU SE -->
-    <link rel="stylesheet" href="css/glass-theme.css?v=441">
+    <link rel="stylesheet" href="css/glass-theme.css?v=442">
 </head>
 
 <body
@@ -3733,7 +3775,7 @@
                                     <i id="roster-info-slide-icon"
                                         class="fa-solid fa-chevron-right text-[10px] transition-transform duration-300"></i>
                                     <span id="roster-info-handle-badge"
-                                        class="hidden px-1 py-0.5 rounded-full bg-red-500 text-white text-[8px] font-bold leading-none">0</span>
+                                        class="px-1 py-0.5 rounded-full bg-red-500 text-white text-[8px] font-bold leading-none">0</span>
                                 </button>
 
                                 <div id="roster-info-panel-clip"
@@ -6535,23 +6577,10 @@
                 <div>
                     <p class="text-xs font-bold text-gray-800 mb-1.5">2. Pilih File Excel (.xlsx / .xls / .csv)</p>
                     <label for="roster-excel-file"
-                        class="flex flex-col items-center justify-center p-5 rounded-xl border-2 border-dashed border-teal-300 bg-teal-50/30 hover:bg-teal-50/70 cursor-pointer transition-colors text-center">
-                        <i class="fa-solid fa-file-excel text-2xl text-teal-500 mb-2"></i>
-                        <span id="roster-excel-filename" class="text-xs font-semibold text-gray-700">Pilih file Excel
-                            (.xlsx, .xls, .csv)</span>
-                        <span id="roster-excel-summary"
-                            class="hidden mt-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold"></span>
-                    </label>
-                    <input id="roster-excel-file" type="file" accept=".xlsx,.xls,.csv"
-                        onchange="handleRosterExcelUpload(event)" class="hidden">
-                </div>
-
-                <!-- Ringkasan Review Sebelum Konfirmasi -->
-                <div id="roster-upload-review-wrap" class="hidden space-y-2.5">
-                    <div id="roster-upload-stats" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-                    <div id="roster-upload-warnings"
-                        class="hidden px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] text-amber-800">
-                    </div>
+                    <div class="rounded-xl border border-gray-200 overflow-hidden bg-white">
+                        <div class="px-3 py-2 bg-gray-50 border-b border-gray-100 flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-gray-700 inline-flex items-center gap-1.5">
+                                <i class="fa-solid fa-table text-teal-600 text-[10px]"></i>
                                 <span>Pratinjau Data Roster</span>
                             </span>
                             <span id="roster-upload-preview-meta" class="text-[10px] text-gray-500 font-medium"></span>
@@ -7533,19 +7562,19 @@
     </script>
 
     <!-- Aplikasi JS Terpisah (Modular agar ringan di editor & bebas batas ukuran diff preview) -->
-    <script src="js/app-core.js?v=441"></script>
-    <script src="js/app-manpower-performa.js?v=441"></script>
-    <script src="js/app-atr-punishment.js?v=441"></script>
-    <script src="js/app-roster-info-master.js?v=441"></script>
-    <script src="js/app-info-master.js?v=441"></script>
-    <script src="js/app-roster-views.js?v=441"></script>
-    <script src="js/app-operasional-se.js?v=441"></script>
-    <script src="js/app-kpi-dashboards.js?v=441"></script>
-    <script src="js/app-table-bulk-select.js?v=441"></script>
-    <script src="js/app-recycle-bin.js?v=441"></script>
-    <script src="js/app-cloud-sync.js?v=441"></script>
-    <script src="js/app-access-nav.js?v=441"></script>
-    <script src="js/app-auth.js?v=441"></script>
+    <script src="js/app-core.js?v=442"></script>
+    <script src="js/app-manpower-performa.js?v=442"></script>
+    <script src="js/app-atr-punishment.js?v=442"></script>
+    <script src="js/app-roster-info-master.js?v=442"></script>
+    <script src="js/app-info-master.js?v=442"></script>
+    <script src="js/app-roster-views.js?v=442"></script>
+    <script src="js/app-operasional-se.js?v=442"></script>
+    <script src="js/app-kpi-dashboards.js?v=442"></script>
+    <script src="js/app-table-bulk-select.js?v=442"></script>
+    <script src="js/app-recycle-bin.js?v=442"></script>
+    <script src="js/app-cloud-sync.js?v=442"></script>
+    <script src="js/app-access-nav.js?v=442"></script>
+    <script src="js/app-auth.js?v=442"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'http:' || location.protocol === 'https:')) {
             window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));

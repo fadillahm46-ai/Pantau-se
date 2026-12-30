@@ -1631,6 +1631,7 @@ async function pushRosterRowsToSupabase(rows = null, options = {}) {
             emitPantauRealtimeBroadcast('roster_bulanan', 'REFRESH', { count: payload.length });
         }
         schedulePersistLocalCache({ scope: 'roster', skipBeranda: true });
+        if (typeof window.invalidateRosterAlertCache === 'function') window.invalidateRosterAlertCache();
         return true;
     } catch (err) {
         console.warn('Gagal menyinkronkan roster_bulanan ke Supabase:', err);
@@ -1656,6 +1657,7 @@ async function deleteRosterRowsFromSupabase(nrpList = []) {
             emitPantauRealtimeBroadcast('roster_bulanan', 'REFRESH', { count: cleanNrps.length });
         }
         schedulePersistLocalCache({ scope: 'roster', skipBeranda: true });
+        if (typeof window.invalidateRosterAlertCache === 'function') window.invalidateRosterAlertCache();
         return true;
     } catch (err) {
         console.warn('Gagal menghapus baris roster_bulanan di Supabase:', err);
@@ -3446,6 +3448,7 @@ function applySnapshotToClientState(snap, { allowOverwriteCore = true } = {}) {
     }
     if ((allowOverwriteCore || !masterKodeRosterState?.length) && Array.isArray(snap.masterKodeRosterState) && snap.masterKodeRosterState.length) {
         masterKodeRosterState = snap.masterKodeRosterState;
+        if (typeof window.invalidateRosterMasterCodeCache === 'function') window.invalidateRosterMasterCodeCache();
         hydratedAny = true;
     }
     if ((allowOverwriteCore || !masterKodeSpiState?.length) && Array.isArray(snap.masterKodeSpiState) && snap.masterKodeSpiState.length) {
@@ -3984,6 +3987,7 @@ function applyFetchedTableRows(table, rows, isDelta = false) {
                     rosterState = applySavedRosterCustomOrder(rosterState);
                 }
                 if (typeof window.invalidatePantauRenderCache === 'function') window.invalidatePantauRenderCache('roster');
+                if (typeof window.invalidateRosterAlertCache === 'function') window.invalidateRosterAlertCache();
             }
             return true;
         case 'roster_pic':
@@ -5464,6 +5468,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             const delId = Number(record?.id || oldRecord?.id);
             if (nrp || delId) {
                 rosterState = rosterState.filter(r => nrp ? String(r.nrp || '').trim() !== nrp : Number(r.id) !== delId);
+                if (typeof window.invalidateRosterAlertCache === 'function') window.invalidateRosterAlertCache();
                 safeCallView('renderRosterTable');
                 safeCallView('renderRosterPersonalCalendar');
                 safeCallView('renderRosterDailyView');
@@ -5478,6 +5483,7 @@ function applyRealtimeTableEvent(table, op, record, oldRecord = null, sourceChan
             advanceWatermarkFromRows('roster_bulanan', [record]);
             const mapped = mapSupabaseToRoster(record);
             rosterState = mergeArrayByKey(rosterState, [mapped], x => String(x.nrp || x.id));
+            if (typeof window.invalidateRosterAlertCache === 'function') window.invalidateRosterAlertCache();
             if (typeof applySavedRosterCustomOrder === 'function') {
                 rosterState = applySavedRosterCustomOrder(rosterState);
             }

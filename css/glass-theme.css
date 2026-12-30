@@ -1000,9 +1000,9 @@ body.theme-glass #profil-content-host .bg-gradient-to-r {
 
 /* Roster Info Slide Handle */
 body.theme-glass #roster-info-slide-handle {
-    background: rgba(255, 255, 255, 0.88);
-    backdrop-filter: var(--glass-blur-sm);
-    -webkit-backdrop-filter: var(--glass-blur-sm);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-color: rgba(24, 24, 27, 0.08);
     box-shadow: -4px 4px 16px -6px rgba(15, 23, 42, 0.12);
 }
@@ -3940,6 +3940,13 @@ html[data-pantau-theme="obsidian-glass"] body.theme-glass #roster-info-slide-han
     background: rgba(255, 255, 255, 0.07) !important;
     border-color: rgba(255, 255, 255, 0.12) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+html[data-pantau-theme="obsidian-glass"] #roster-info-drawer-wrap.is-collapsed #roster-info-slide-handle,
+html[data-pantau-theme="obsidian-glass"] #roster-info-drawer-wrap[data-collapsed="1"] #roster-info-slide-handle {
+    background: rgba(120, 53, 15, 0.42) !important;
+    border-color: rgba(251, 191, 36, 0.45) !important;
+    color: #FCD34D !important;
 }
 
 html[data-pantau-theme="obsidian-glass"] body.theme-glass main .bg-gray-100:not(div.inline-flex.rounded-xl):not(div.grid.rounded-xl):not(#master-subtab-bar),

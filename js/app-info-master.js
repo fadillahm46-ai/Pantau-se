@@ -2947,7 +2947,13 @@ const ROSTER_SYSTEM_ACTION_META = {
  * 3) Fallback awalan bawaan (OFF/OOFF, CCUTI/CUTI, INDK, MCU, TR, D, N)
  */
 let _rosterMasterCacheBump = 0;
-let _rosterMasterCacheSig = '';
+let _rosterMasterCacheValid = false;
+let _rosterMasterCacheRefMk = null;
+let _rosterMasterCacheRefKom = null;
+let _rosterMasterCacheLenMk = -1;
+let _rosterMasterCacheLenKom = -1;
+let _rosterMasterCacheLastBump = -1;
+let _rosterMasterCacheLastRev = -1;
 let _rosterExactRuleMap = new Map();
 let _rosterKomUnitMap = new Map();
 let _rosterOilBaySetCache = null;
@@ -2955,41 +2961,50 @@ let _rosterWashBaySetCache = null;
 let _rosterAllowedItemsCache = new Map();
 let _rosterAllowedCodesCache = new Map();
 let _rosterScopedValidateCache = new Map();
+let _rosterResolvedRuleCache = new Map();
+let _rosterCodeTargetUnitCache = new Map();
 
 function invalidateRosterMasterCodeCache() {
     _rosterMasterCacheBump++;
-    _rosterMasterCacheSig = '';
+    _rosterMasterCacheValid = false;
+    if (typeof window !== 'undefined' && typeof window.invalidateRosterAlertCache === 'function') {
+        window.invalidateRosterAlertCache();
+    }
 }
 window.invalidateRosterMasterCodeCache = invalidateRosterMasterCodeCache;
 
 function ensureRosterMasterLookupCache() {
     const mk = Array.isArray(masterKodeRosterState) ? masterKodeRosterState : [];
     const kom = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState : [];
-    const mkLen = mk.length;
-    const komLen = kom.length;
-    let mkHash = mkLen * 31;
-    for (let i = 0; i < mkLen; i++) {
-        const it = mk[i];
-        mkHash = `${mkHash}|${it?.kode || ''}:${it?.unitTarget || ''}:${it?.artiSistem || ''}`;
+    const rev = (typeof window !== 'undefined' && window._pantauDataRev) ? window._pantauDataRev : 0;
+    if (
+        _rosterMasterCacheValid &&
+        _rosterMasterCacheRefMk === mk &&
+        _rosterMasterCacheRefKom === kom &&
+        _rosterMasterCacheLenMk === mk.length &&
+        _rosterMasterCacheLenKom === kom.length &&
+        _rosterMasterCacheLastBump === _rosterMasterCacheBump &&
+        _rosterMasterCacheLastRev === rev
+    ) {
+        return;
     }
-    let komHash = komLen * 31;
-    for (let i = 0; i < komLen; i++) {
-        const u = kom[i];
-        const act = (typeof isKomisioningUnitActive === 'function' ? (isKomisioningUnitActive(u) ? 1 : 0) : 1);
-        komHash = `${komHash}|${u?.no_unit || ''}:${u?.model_tipe || ''}:${u?.kategori_unit || ''}:${act}`;
-    }
-    const sig = `${_rosterMasterCacheBump}#${mkHash}#${komHash}`;
-    if (sig === _rosterMasterCacheSig) return;
-    _rosterMasterCacheSig = sig;
+    _rosterMasterCacheValid = true;
+    _rosterMasterCacheRefMk = mk;
+    _rosterMasterCacheRefKom = kom;
+    _rosterMasterCacheLenMk = mk.length;
+    _rosterMasterCacheLenKom = kom.length;
+    _rosterMasterCacheLastBump = _rosterMasterCacheBump;
+    _rosterMasterCacheLastRev = rev;
+
     _rosterExactRuleMap = new Map();
-    for (let i = 0; i < mkLen; i++) {
+    for (let i = 0; i < mk.length; i++) {
         const it = mk[i];
         const k = String(it?.kode || '').trim().toUpperCase();
         if (k && !_rosterExactRuleMap.has(k)) _rosterExactRuleMap.set(k, it);
     }
     const nk = (v) => (typeof normalizeUnitKey === 'function' ? normalizeUnitKey(v) : String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, ''));
     _rosterKomUnitMap = new Map();
-    for (let i = 0; i < komLen; i++) {
+    for (let i = 0; i < kom.length; i++) {
         const u = kom[i];
         const uk = nk(u?.no_unit);
         if (uk && !_rosterKomUnitMap.has(uk)) _rosterKomUnitMap.set(uk, u);
@@ -2999,6 +3014,8 @@ function ensureRosterMasterLookupCache() {
     _rosterAllowedItemsCache.clear();
     _rosterAllowedCodesCache.clear();
     _rosterScopedValidateCache.clear();
+    _rosterResolvedRuleCache.clear();
+    _rosterCodeTargetUnitCache.clear();
 }
 
 function resolveRosterCodeExactRule(rawCode) {
@@ -3135,50 +3152,70 @@ function pickUnitTargetByJabatan(rawTarget, jabatan = '') {
 function resolveRosterCodeTargetUnit(rawCode, jabatan = '') {
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean) return '';
-    const exact = resolveRosterCodeExactRule(clean);
+    ensureRosterMasterLookupCache();
+    const jabStr = String(jabatan || '').trim().toLowerCase();
+    const cacheKey = `${clean}|${jabStr}`;
+    if (_rosterCodeTargetUnitCache.has(cacheKey)) {
+        return _rosterCodeTargetUnitCache.get(cacheKey);
+    }
+    let result = '';
+    const exact = _rosterExactRuleMap.get(clean) || null;
     if (exact) {
         const rawTarget = String(exact.unitTarget || '').trim().toUpperCase();
         if (rawTarget && rawTarget !== '-') {
             const picked = pickUnitTargetByJabatan(rawTarget, jabatan);
             // Tetap hormati disambiguasi lintas jabatan bila master diisi 1 unit saja untuk kode bersama (D514/D515/DS07)
-            const role = String(jabatan || '').trim().toLowerCase();
-            if (/^[DN]S07$/.test(clean) && /driver/.test(role)) return 'TS07';
-            if (/^[DN]S07$/.test(clean) && /telehandler|forklift/.test(role)) return 'THDS07';
-            if (/^[DN]514$/.test(clean) && /crane|rigger|lowboy|helper/.test(role)) return 'CT2514';
-            if (/^[DN]515$/.test(clean) && /crane|rigger|lowboy|helper/.test(role)) return 'CT2515';
-            if (picked) return picked;
+            if (/^[DN]S07$/.test(clean) && /driver/.test(jabStr)) result = 'TS07';
+            else if (/^[DN]S07$/.test(clean) && /telehandler|forklift/.test(jabStr)) result = 'THDS07';
+            else if (/^[DN]514$/.test(clean) && /crane|rigger|lowboy|helper/.test(jabStr)) result = 'CT2514';
+            else if (/^[DN]515$/.test(clean) && /crane|rigger|lowboy|helper/.test(jabStr)) result = 'CT2515';
+            else if (picked) result = picked;
         }
     }
-    if (/^FL\d{2}$/.test(clean)) return clean;
-    return inferUnitTargetFromRosterCode(clean, jabatan);
+    if (!result) {
+        if (/^FL\d{2}$/.test(clean)) result = clean;
+        else result = inferUnitTargetFromRosterCode(clean, jabatan);
+    }
+    _rosterCodeTargetUnitCache.set(cacheKey, result);
+    return result;
 }
 
 function resolveRosterCodeRule(rawCode) {
     const clean = String(rawCode || '').trim().toUpperCase();
     if (!clean) return null;
+    ensureRosterMasterLookupCache();
+    if (_rosterResolvedRuleCache.has(clean)) {
+        return _rosterResolvedRuleCache.get(clean);
+    }
 
-    const exact = resolveRosterCodeExactRule(clean);
-    if (exact) return exact;
-
-    if (/^DMC(?:U)?(?:\d*)?$/.test(clean)) return { kode: 'DMC', artiSistem: 'MCU', keterangan: 'MCU Shift 1 / Siang' };
-    if (/^NMC(?:U)?(?:\d*)?$/.test(clean)) return { kode: 'NMC', artiSistem: 'MCU', keterangan: 'MCU Shift 2 / Malam' };
-
-    const byPrefix = [...masterKodeRosterState]
-        .filter(item => {
-            const k = String(item.kode || '').trim().toUpperCase();
-            return k.length > 0 && clean.startsWith(k);
-        })
-        .sort((a, b) => String(b.kode || '').length - String(a.kode || '').length);
-    if (byPrefix.length > 0) return byPrefix[0];
-
-    if (/^O+FF/.test(clean)) return { kode: 'OFF', artiSistem: 'LIBUR', keterangan: 'LIBUR' };
-    if (clean.startsWith('CCUTI') || clean.startsWith('CUTI')) return { kode: 'CCUTI', artiSistem: 'CUTI', keterangan: 'CUTI' };
-    if (clean.startsWith('INDK') || clean.startsWith('INDUKSI')) return { kode: 'INDK', artiSistem: 'INDUKSI', keterangan: 'INDUKSI' };
-    if (clean.startsWith('MCU')) return { kode: 'MCU', artiSistem: 'MCU', keterangan: 'MCU' };
-    if (clean.startsWith('TR')) return { kode: 'TR', artiSistem: 'TRAINING', keterangan: 'TRAINING' };
-    if (clean.startsWith('N') || clean === 'S2') return { kode: 'N', artiSistem: 'SHIFT_2', keterangan: 'MALAM / SHIFT 2' };
-    if (clean.startsWith('D') || clean === 'S1') return { kode: 'D', artiSistem: 'SHIFT_1', keterangan: 'SIANG / SHIFT 1' };
-    return null;
+    let res = _rosterExactRuleMap.get(clean) || null;
+    if (!res) {
+        if (/^DMC(?:U)?(?:\d*)?$/.test(clean)) res = { kode: 'DMC', artiSistem: 'MCU', keterangan: 'MCU Shift 1 / Siang' };
+        else if (/^NMC(?:U)?(?:\d*)?$/.test(clean)) res = { kode: 'NMC', artiSistem: 'MCU', keterangan: 'MCU Shift 2 / Malam' };
+        else {
+            const mk = Array.isArray(masterKodeRosterState) ? masterKodeRosterState : [];
+            let bestItem = null;
+            let bestLen = 0;
+            for (let i = 0; i < mk.length; i++) {
+                const it = mk[i];
+                const k = String(it?.kode || '').trim().toUpperCase();
+                if (k.length > bestLen && clean.startsWith(k)) {
+                    bestLen = k.length;
+                    bestItem = it;
+                }
+            }
+            if (bestItem) res = bestItem;
+            else if (/^O+FF/.test(clean)) res = { kode: 'OFF', artiSistem: 'LIBUR', keterangan: 'LIBUR' };
+            else if (clean.startsWith('CCUTI') || clean.startsWith('CUTI')) res = { kode: 'CCUTI', artiSistem: 'CUTI', keterangan: 'CUTI' };
+            else if (clean.startsWith('INDK') || clean.startsWith('INDUKSI')) res = { kode: 'INDK', artiSistem: 'INDUKSI', keterangan: 'INDUKSI' };
+            else if (clean.startsWith('MCU')) res = { kode: 'MCU', artiSistem: 'MCU', keterangan: 'MCU' };
+            else if (clean.startsWith('TR')) res = { kode: 'TR', artiSistem: 'TRAINING', keterangan: 'TRAINING' };
+            else if (clean.startsWith('N') || clean === 'S2') res = { kode: 'N', artiSistem: 'SHIFT_2', keterangan: 'MALAM / SHIFT 2' };
+            else if (clean.startsWith('D') || clean === 'S1') res = { kode: 'D', artiSistem: 'SHIFT_1', keterangan: 'SIANG / SHIFT 1' };
+        }
+    }
+    _rosterResolvedRuleCache.set(clean, res);
+    return res;
 }
 
 function resolveRosterScopeKeyForValidation(rowOrScope = null) {
@@ -3294,7 +3331,9 @@ function doesUnitTargetMatchRosterScope(unitTarget, scopeKey, rowUnit = '', item
 
 function getScopedValidationRowUnit(rowOrScope) {
     if (!rowOrScope || typeof rowOrScope !== 'object') return '';
-    const ym = (typeof getRosterActiveMonthYear === 'function') ? getRosterActiveMonthYear().ymKey : '';
+    const ym = (typeof window !== 'undefined' && window._rosterActiveRenderYmKey)
+        ? window._rosterActiveRenderYmKey
+        : ((typeof getRosterActiveMonthYear === 'function') ? getRosterActiveMonthYear().ymKey : '');
     return (typeof getRosterRowUnitForMonth === 'function' && ym)
         ? String(getRosterRowUnitForMonth(rowOrScope, ym) || '')
         : String(rowOrScope.unit || '');
@@ -3394,25 +3433,38 @@ window.formatRosterCodeRejectionToast = formatRosterCodeRejectionToast;
 function renderRosterLegend() {
     renderRosterPicBar();
 
+    const scopeNow = typeof activeRosterSubMenu !== 'undefined' ? activeRosterSubMenu : 'all';
+    const mkLen = Array.isArray(masterKodeRosterState) ? masterKodeRosterState.length : 0;
+    const komLen = (typeof komisioningState !== 'undefined' && Array.isArray(komisioningState)) ? komisioningState.length : 0;
+    const revNow = (typeof window !== 'undefined' && window._pantauDataRev) ? window._pantauDataRev : 0;
+
     const datalist = document.getElementById('roster-kode-datalist');
     if (datalist) {
-        const allowedItems = getAllowedMasterRosterItemsForScope(typeof activeRosterSubMenu !== 'undefined' ? activeRosterSubMenu : 'all');
-        datalist.innerHTML = allowedItems
-            .map(item => {
-                const ut = String(item.unitTarget || '').trim().toUpperCase();
-                const desc = ut ? `Unit ${ut} · ${item.keterangan || ''}` : (item.keterangan || '');
-                return `<option value="${escapeHtml(item.kode)}">${escapeHtml(desc)}</option>`;
-            })
-            .join('');
+        const kodeSig = `${_rosterMasterCacheBump}|${scopeNow}|${mkLen}`;
+        if (datalist.dataset.dlSig !== kodeSig) {
+            const allowedItems = getAllowedMasterRosterItemsForScope(scopeNow);
+            datalist.innerHTML = allowedItems
+                .map(item => {
+                    const ut = String(item.unitTarget || '').trim().toUpperCase();
+                    const desc = ut ? `Unit ${ut} · ${item.keterangan || ''}` : (item.keterangan || '');
+                    return `<option value="${escapeHtml(item.kode)}">${escapeHtml(desc)}</option>`;
+                })
+                .join('');
+            datalist.dataset.dlSig = kodeSig;
+        }
     }
     const unitDatalist = document.getElementById('roster-unit-datalist');
     if (unitDatalist) {
-        unitDatalist.innerHTML = [
-            '<option value="-">Tanpa Unit / Kosong</option>',
-            '<option value="SPARE">SPARE (MP Cadangan / Standby)</option>'
-        ].concat(
-            getActiveKomisioningUnits().map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe || '')}</option>`)
-        ).join('');
+        const unitSig = `${_rosterMasterCacheBump}|${revNow}|${komLen}`;
+        if (unitDatalist.dataset.dlSig !== unitSig) {
+            unitDatalist.innerHTML = [
+                '<option value="-">Tanpa Unit / Kosong</option>',
+                '<option value="SPARE">SPARE (MP Cadangan / Standby)</option>'
+            ].concat(
+                getActiveKomisioningUnits().map(u => `<option value="${escapeHtml(u.no_unit)}">${escapeHtml(u.model_tipe || '')}</option>`)
+            ).join('');
+            unitDatalist.dataset.dlSig = unitSig;
+        }
     }
 }
 
@@ -6273,6 +6325,7 @@ function handleMasterItemSubmit(event) {
             masterKodeRosterState.push(savedItem);
             showToast(`Kode roster "${kode}"${unitTarget ? ` → Unit ${unitTarget}` : ''} ditambahkan ke Master Data & Roster Daily.`, 'success');
         }
+        if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
         if (oldKodeToDelete && typeof deleteMasterKodeRosterFromSupabase === 'function') {
             deleteMasterKodeRosterFromSupabase([oldKodeToDelete]);
         }
@@ -6860,6 +6913,7 @@ async function handleMasterItemExcelImport() {
                 });
             }
 
+            if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
             if (removedKodes.length && typeof deleteMasterKodeRosterFromSupabase === 'function') {
                 await deleteMasterKodeRosterFromSupabase(removedKodes).catch(() => { });
             }
@@ -7012,6 +7066,7 @@ function confirmDeleteMasterItem(type, id) {
                 const delKode = delObj?.kode;
                 if (delObj && typeof pushItemsToRecycleBin === 'function') pushItemsToRecycleBin('master_kode_roster', [delObj]);
                 masterKodeRosterState = masterKodeRosterState.filter(k => Number(k.id) !== Number(id));
+                if (typeof invalidateRosterMasterCodeCache === 'function') invalidateRosterMasterCodeCache();
                 if (delKode && typeof deleteMasterKodeRosterFromSupabase === 'function') {
                     deleteMasterKodeRosterFromSupabase([delKode]);
                 }

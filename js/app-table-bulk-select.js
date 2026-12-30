@@ -27,6 +27,7 @@ function getBulkTableState(tableEl) {
 function shiftStickyLeftOffset(cellEl) {
     if (!cellEl || cellEl.dataset.bulkStickyShifted === '1') return;
     const cls = cellEl.className || '';
+    if (typeof cls !== 'string' || cls.indexOf('sticky') === -1) return;
     if (!/\b(?:sm:)?sticky\b/.test(cls)) return;
 
     if (/\b(?:sm:)?left-0\b/.test(cls)) {
@@ -102,6 +103,7 @@ function extractBulkRowKey(tbodyId, tr, groupIndex) {
             return m ? m[1] : '';
         }
         case 'roster-table-body': {
+            if (tr.dataset.rosterRowId) return String(tr.dataset.rosterRowId);
             const nrpEl = tr.querySelector('[id^="roster-nrp-cell-"]');
             if (nrpEl) return nrpEl.id.replace('roster-nrp-cell-', '');
             const m = getActionStr().match(/openRosterPersonInlineEdit\((\d+)\)/);
@@ -746,11 +748,14 @@ function updateBulkActionBarUi(tableEl) {
     const count = st.selected.size;
 
     if (count === 0) {
+        if (bar.dataset.bulkVis === '0') return;
+        bar.dataset.bulkVis = '0';
         bar.classList.add('hidden');
         bar.classList.remove('flex');
         bar.innerHTML = '';
         return;
     }
+    bar.dataset.bulkVis = '1';
 
     const allKeys = getAllSelectableKeysForTable(tableEl);
     const visibleCount = typeof getVisibleRowCheckboxes === 'function' ? getVisibleRowCheckboxes(tableEl).length : TABLE_PAGE_SIZE;
@@ -871,14 +876,18 @@ function syncBulkCheckboxesState(tableEl) {
     tbody.querySelectorAll('input.bulk-row-cb').forEach(cb => {
         const key = cb.dataset.bulkKey || '';
         const checked = st.selected.has(key);
-        cb.checked = checked;
+        if (cb.checked !== checked) cb.checked = checked;
         const tr = cb.closest('tr');
         if (tr) {
-            tr.classList.toggle('!bg-teal-50/70', checked);
-            const span = parseInt(cb.closest('td')?.getAttribute('rowspan') || '1', 10);
-            let sib = tr.nextElementSibling;
-            for (let i = 1; i < span && sib; i++, sib = sib.nextElementSibling) {
-                sib.classList.toggle('!bg-teal-50/70', checked);
+            const prevChecked = tr.dataset.bulkChecked === '1';
+            if (prevChecked !== checked) {
+                tr.dataset.bulkChecked = checked ? '1' : '0';
+                tr.classList.toggle('!bg-teal-50/70', checked);
+                const span = parseInt(cb.closest('td')?.getAttribute('rowspan') || '1', 10);
+                let sib = tr.nextElementSibling;
+                for (let i = 1; i < span && sib; i++, sib = sib.nextElementSibling) {
+                    sib.classList.toggle('!bg-teal-50/70', checked);
+                }
             }
         }
     });

@@ -645,6 +645,10 @@ function renderRosterPicBar() {
     const actor = getCurrentRosterActor();
     const isViewOnlyUser = actor.type === 'karyawan';
     const isAllTab = activeRosterSubMenu === 'all';
+    const accessForSig = isViewOnlyUser ? { reason: 'view', pic: null } : (isAllTab ? { reason: 'all', pic: null } : hasRosterEditAccess(activeRosterSubMenu));
+    const picSig = `${actor.type}|${actor.isAdmin ? 1 : 0}|${actor.nrp || ''}|${activeRosterSubMenu}|${accessForSig?.pic?.nama || ''}|${accessForSig?.reason || ''}|${typeof _rosterChangeLogCache !== 'undefined' && Array.isArray(_rosterChangeLogCache) ? _rosterChangeLogCache.length : 0}`;
+    if (wrap.dataset.picBarSig === picSig && wrap.children.length > 0) return;
+    wrap.dataset.picBarSig = picSig;
     const logBtnHtml = buildRosterChangeLogBadgeHtml();
 
     if (isViewOnlyUser) {
@@ -790,8 +794,12 @@ function syncRosterCategoryBarForUser() {
     document.querySelectorAll('.roster-subtab-btn[data-roster-subtab]').forEach(btn => {
         const key = btn.getAttribute('data-roster-subtab');
         const visible = !isScoped || teamInfo.allowedRosterSubTabs.includes(key);
-        btn.classList.toggle('hidden', !visible);
         const isAct = key === activeRosterSubMenu;
+        const nextVis = visible ? '1' : '0';
+        const nextAct = isAct ? '1' : '0';
+        if (btn.dataset.rosterVis === nextVis && btn.dataset.rosterAct === nextAct) return;
+        btn.dataset.rosterVis = nextVis;
+        btn.dataset.rosterAct = nextAct;
         btn.className = `${visible ? '' : 'hidden '}roster-subtab-btn shrink-0 px-3 py-1.5 rounded-lg text-xs ${isAct ? 'font-semibold bg-white text-teal-600 shadow-sm' : 'font-medium text-gray-600 hover:text-gray-800'} transition-all`;
     });
 }
@@ -4482,73 +4490,18 @@ function renderRosterTable() {
         syncRosterMonthYearControlsForUser('roster-filter-month', 'roster-filter-year', { notifyOnClamp: true });
     }
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
+    window._rosterActiveRenderYmKey = ymKey;
     const periodHeadingEl = document.getElementById('roster-all-period-text');
     if (periodHeadingEl) {
-        periodHeadingEl.textContent = `${(MONTH_NAMES_ID[monthIdx] || '').toUpperCase()} ${year}`.trim();
+        const nextPeriodTxt = `${(MONTH_NAMES_ID[monthIdx] || '').toUpperCase()} ${year}`.trim();
+        if (periodHeadingEl.textContent !== nextPeriodTxt) periodHeadingEl.textContent = nextPeriodTxt;
     }
     ensureRosterDayFilterSelect(daysInMonth, monthIdx, year);
     const days = getRosterVisibleDays(daysInMonth);
 
     renderRosterLegend();
-
-    const nrpDatalist = document.getElementById('roster-nrp-datalist');
-    if (nrpDatalist) {
-        const seenNrps = new Set();
-        const nrpEntries = [];
-        (Array.isArray(manpowerState) ? manpowerState : []).forEach(mp => {
-            const nrp = String(mp?.nrp || '').trim();
-            if (!nrp || nrp === '-') return;
-            const key = nrp.toLowerCase();
-            if (seenNrps.has(key)) return;
-            seenNrps.add(key);
-            const clean = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(mp?.nama) : String(mp?.nama || '').trim();
-            nrpEntries.push({
-                nrp,
-                nama: clean || '-',
-                jabatan: String(mp?.jabatan || '').trim()
-            });
-        });
-        nrpEntries.sort((a, b) => a.nrp.localeCompare(b.nrp, 'id', { numeric: true }));
-        nrpDatalist.innerHTML = nrpEntries.map(p => {
-            const meta = [p.nama, p.jabatan].filter(Boolean).join(' · ');
-            return `<option value="${escapeHtml(p.nrp)}">${escapeHtml(meta)}</option>`;
-        }).join('');
-    }
-
-    const namaDatalist = document.getElementById('roster-nama-datalist');
-    if (namaDatalist) {
-        const seenNames = new Set();
-        const nameEntries = [];
-        const addPersonOption = (rawNama, rawNrp, rawJab) => {
-            const clean = typeof stripLegacyTiaSuffix === 'function' ? stripLegacyTiaSuffix(rawNama) : String(rawNama || '').trim();
-            if (!clean || clean === '-') return;
-            const key = clean.toLowerCase();
-            if (seenNames.has(key)) return;
-            seenNames.add(key);
-            nameEntries.push({
-                nama: clean,
-                nrp: String(rawNrp || '').trim(),
-                jabatan: String(rawJab || '').trim()
-            });
-        };
-        const scopedRows = getActiveScopeRosterRows();
-        scopedRows.forEach(r => {
-            const linkedMp = typeof findManpowerForRosterRow === 'function' ? findManpowerForRosterRow(r) : null;
-            addPersonOption(r?.nama, r?.nrp, linkedMp?.jabatan || r?.jabatan);
-        });
-        nameEntries.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-        namaDatalist.innerHTML = nameEntries.map(p => {
-            const meta = [p.nrp, p.jabatan].filter(Boolean).join(' · ');
-            return `<option value="${escapeHtml(p.nama)}">${escapeHtml(meta)}</option>`;
-        }).join('');
-    }
-
-    const lokasiDatalist = document.getElementById('roster-lokasi-datalist');
-    if (lokasiDatalist) {
-        const uniqLokasi = Array.from(new Set(
-            rosterState.map(r => String(r.lokasi || '').trim()).filter(v => v && v !== '-')
-        )).sort((a, b) => a.localeCompare(b, 'id'));
-        lokasiDatalist.innerHTML = uniqLokasi.map(v => `<option value="${escapeHtml(v)}"></option>`).join('');
+    if (typeof window.syncRosterDatalistsCached === 'function') {
+        window.syncRosterDatalistsCached(ymKey, activeRosterSubMenu);
     }
 
     const getIconCls = (col) => {
@@ -4558,10 +4511,18 @@ function renderRosterTable() {
     };
 
     const isViewOnlyUser = getCurrentRosterActor().type === 'karyawan';
-    if (tableEl) tableEl.dataset.rosterViewOnly = isViewOnlyUser ? '1' : '0';
+    if (tableEl && tableEl.dataset.rosterViewOnly !== (isViewOnlyUser ? '1' : '0')) {
+        tableEl.dataset.rosterViewOnly = isViewOnlyUser ? '1' : '0';
+    }
     syncRosterCategoryBarForUser();
 
-    thead.innerHTML = `
+    const daySigHead = days.length === 1 ? `d${days[0]}` : `all${days.length}`;
+    const roleHead = typeof getNormalizedAccessRole === 'function' ? getNormalizedAccessRole() : '';
+    const headSig = `${ymKey}|${daySigHead}|${isViewOnlyUser ? 1 : 0}|${roleHead}|${rosterSortState.column || ''}|${rosterSortState.direction || ''}`;
+    const didRebuildHead = !(thead.dataset.rosterHeadSig === headSig && thead.children.length === 2);
+    if (didRebuildHead) {
+        thead.dataset.rosterHeadSig = headSig;
+        thead.innerHTML = `
                 <tr class="bg-gray-50 text-[10px] font-semibold text-gray-600">
                     <th rowspan="2" data-roster-col="no" class="py-2 px-2 text-center sticky left-0 z-20 bg-gray-50 w-[44px] min-w-[44px] max-w-[44px] whitespace-nowrap">NO</th>
                     <th rowspan="2" data-roster-col="nrp" onclick="toggleRosterSort('nrp')" class="py-2 px-2.5 cursor-pointer select-none hover:bg-gray-100 sticky left-[44px] z-20 bg-gray-50 w-[144px] min-w-[144px] max-w-[144px] whitespace-nowrap">
@@ -4602,6 +4563,7 @@ function renderRosterTable() {
     }).join('')}
                 </tr>
             `;
+    }
 
     if (!_rosterCustomOrderBootApplied && Array.isArray(rosterState) && rosterState.length > 1) {
         _rosterCustomOrderBootApplied = true;
@@ -4945,12 +4907,15 @@ function renderRosterTable() {
     rebuildRosterGridCellIndex();
     clearRosterGridSelection(false);
     updateRosterUndoButton();
-    syncRosterStickyHeaderHeight();
-    // Tunda kalkulasi berat panel info (double settingan 385x31 sel) ke idle setelah tabel tergambar
+    if (didRebuildHead) syncRosterStickyHeaderHeight();
+    // Tunda kalkulasi berat panel info ke idle setelah tabel tergambar
     if (typeof _rosterInfoIdleTimer !== 'undefined' && _rosterInfoIdleTimer) clearTimeout(_rosterInfoIdleTimer);
     window._rosterInfoIdleTimer = setTimeout(() => {
-        if (!isViewOnlyUser) renderRosterInfoPanel();
-        if (typeof updateManpowerSyncBadges === 'function') updateManpowerSyncBadges();
+        if (!isViewOnlyUser) renderRosterInfoPanel(!rosterInfoPanelOpen);
+        const mpSec = document.getElementById('section-manpower');
+        if (mpSec && !mpSec.classList.contains('hidden') && typeof updateManpowerSyncBadges === 'function') {
+            updateManpowerSyncBadges();
+        }
     }, 35);
 }
 
@@ -5251,35 +5216,22 @@ const rosterInfoSwipeState = { active: false, startX: 0, moved: false, suppressC
 function setRosterInfoPanelOpen(isOpen) {
     rosterInfoPanelOpen = Boolean(isOpen);
     const wrap = document.getElementById('roster-info-drawer-wrap');
-    const icon = document.getElementById('roster-info-slide-icon');
     const handle = document.getElementById('roster-info-slide-handle');
-    const handleBadge = document.getElementById('roster-info-handle-badge');
     const toggleBtn = document.getElementById('btn-toggle-roster-info');
-
     if (wrap) {
-        wrap.classList.toggle('is-collapsed', !rosterInfoPanelOpen);
-    }
-    if (icon) {
-        icon.classList.toggle('rotate-180', !rosterInfoPanelOpen);
+        wrap.dataset.collapsed = rosterInfoPanelOpen ? '0' : '1';
+        wrap.classList.remove('is-collapsed');
     }
     if (handle) {
         handle.title = rosterInfoPanelOpen
             ? 'Klik atau geser ke kanan untuk menutup Layar Informasi Settingan'
             : 'Klik atau geser ke kiri untuk membuka Layar Informasi Settingan';
-        handle.classList.toggle('bg-amber-50', !rosterInfoPanelOpen);
-        handle.classList.toggle('border-amber-300', !rosterInfoPanelOpen);
-        handle.classList.toggle('text-amber-700', !rosterInfoPanelOpen);
     }
-    if (handleBadge) {
-        const count = Number(handleBadge.textContent || '0') || 0;
-        handleBadge.classList.toggle('hidden', rosterInfoPanelOpen || count <= 0);
-    }
-    if (toggleBtn) {
-        toggleBtn.classList.toggle('bg-amber-50', rosterInfoPanelOpen);
-    }
+    if (toggleBtn) toggleBtn.setAttribute('data-open', rosterInfoPanelOpen ? '1' : '0');
     if (rosterInfoPanelOpen && _rosterInfoPanelDirty) {
-        _rosterInfoPanelDirty = false;
-        renderRosterInfoPanel();
+        requestAnimationFrame(() => {
+            if (rosterInfoPanelOpen && _rosterInfoPanelDirty) renderRosterInfoPanel(false);
+        });
     }
 }
 
@@ -5456,9 +5408,15 @@ function syncRosterAlertFilterOptions(year, monthIdx, daysInMonth, scopedUnits =
 }
 
 function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuKey = activeRosterSubMenu) {
+    window._rosterActiveRenderYmKey = ymKey;
+    const scopeKey = ROSTER_SUBMENU_CONFIG[subMenuKey] ? subMenuKey : 'all';
+    const alertCacheKey = `${(typeof window !== 'undefined' && window._rosterAlertCacheBump) || 0}|${(typeof window !== 'undefined' && window._pantauDataRev) || 0}|${ymKey}|${scopeKey}|${rosterState.length}|${manpowerState.length}|${komisioningState.length}|${masterKodeRosterState.length}`;
+    if (typeof window !== 'undefined' && typeof window.getCachedRosterSettingAlerts === 'function') {
+        const cachedAlerts = window.getCachedRosterSettingAlerts(alertCacheKey);
+        if (cachedAlerts) return cachedAlerts;
+    }
     const alerts = [];
     const monthShort = MONTH_SHORT_ID[monthIdx] || '';
-    const scopeKey = ROSTER_SUBMENU_CONFIG[subMenuKey] ? subMenuKey : 'all';
     const cfg = ROSTER_SUBMENU_CONFIG[scopeKey];
     const isAll = scopeKey === 'all';
     const roleWord = cfg.roleWord || cfg.label;
@@ -5495,12 +5453,18 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         };
     }
 
-    // 1. Cek personil pada kategori aktif di Master Manpower yang belum masuk daftar Roster bulan aktif
+    // 1. Cek personil pada kategori aktif di Master Manpower yang belum masuk daftar Roster bulan aktif (O(1) Set)
+    const rosterNrpSet = new Set();
+    const rosterNameSet = new Set();
+    monthRoster.forEach(r => {
+        const nk = String(r.nrp || '').trim().toLowerCase();
+        const nm = String(r.nama || '').trim().toLowerCase();
+        if (nk) rosterNrpSet.add(nk);
+        if (nm) rosterNameSet.add(nm);
+    });
     scopedManpower.forEach(mp => {
-        const inRoster = monthRoster.some(r =>
-            String(r.nrp).trim().toLowerCase() === String(mp.nrp).trim().toLowerCase() ||
-            String(r.nama).trim().toLowerCase() === String(mp.nama).trim().toLowerCase()
-        );
+        const inRoster = rosterNrpSet.has(String(mp.nrp || '').trim().toLowerCase()) ||
+            rosterNameSet.has(String(mp.nama || '').trim().toLowerCase());
         if (!inRoster) {
             alerts.push({
                 key: `${ymKey}::${scopeKey}::belum_roster::${mp.nrp}`,
@@ -5742,17 +5706,46 @@ function computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, subMenuK
         });
     }
 
-    return { alerts, scopedUnits, cfg, isRosterEmpty: false };
+    const alertRes = { alerts, scopedUnits, cfg, isRosterEmpty: false };
+    if (typeof window !== 'undefined' && typeof window.setCachedRosterSettingAlerts === 'function') {
+        window.setCachedRosterSettingAlerts(alertCacheKey, alertRes);
+    }
+    return alertRes;
 }
 
-function renderRosterInfoPanel() {
-    _rosterInfoPanelDirty = false;
+function renderRosterInfoPanel(badgesOnly = false) {
     const listEl = document.getElementById('roster-info-alert-list');
-    if (!listEl) return;
+    const wrapEl = document.getElementById('roster-info-drawer-wrap');
+    if (!listEl && !badgesOnly) return;
 
     const { monthIdx, year, ymKey, daysInMonth } = getRosterActiveMonthYear();
     const scopeKey = ROSTER_SUBMENU_CONFIG[activeRosterSubMenu] ? activeRosterSubMenu : 'all';
     const { alerts: allAlerts, scopedUnits, cfg, isRosterEmpty } = computeRosterSettingAlerts(year, monthIdx, ymKey, daysInMonth, scopeKey);
+
+    const activeAlerts = allAlerts.filter(a => !dismissedRosterAlertKeys.has(a.key));
+    const dismissedCountForMonth = allAlerts.length - activeAlerts.length;
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el && el.textContent !== String(v)) el.textContent = String(v); };
+    setTxt('roster-info-total-badge', activeAlerts.length);
+    setTxt('roster-info-toggle-badge', activeAlerts.length);
+    const kebabBadgeEl = document.getElementById('roster-all-kebab-badge');
+    if (kebabBadgeEl) {
+        const isViewOnly = getCurrentRosterActor().type === 'karyawan';
+        const kbTxt = activeAlerts.length > 99 ? '99+' : String(activeAlerts.length);
+        if (kebabBadgeEl.textContent !== kbTxt) kebabBadgeEl.textContent = kbTxt;
+        const showKebabBadge = !isViewOnly && activeAlerts.length > 0;
+        kebabBadgeEl.classList.toggle('hidden', !showKebabBadge);
+        kebabBadgeEl.classList.toggle('inline-flex', showKebabBadge);
+    }
+    setTxt('roster-info-handle-badge', activeAlerts.length);
+    if (wrapEl) wrapEl.dataset.hasAlert = activeAlerts.length > 0 ? '1' : '0';
+
+    if (badgesOnly || !rosterInfoPanelOpen) {
+        _rosterInfoPanelDirty = true;
+        return;
+    }
+    _rosterInfoPanelDirty = false;
+    if (!listEl) return;
 
     syncRosterAlertFilterOptions(year, monthIdx, daysInMonth, scopedUnits, cfg);
 
@@ -5761,32 +5754,13 @@ function renderRosterInfoPanel() {
         periodLabelEl.textContent = `${cfg.label} • Tgl 1–${daysInMonth} ${MONTH_NAMES_ID[monthIdx]} ${year}`;
     }
 
-    const activeAlerts = allAlerts.filter(a => !dismissedRosterAlertKeys.has(a.key));
-    const dismissedCountForMonth = allAlerts.length - activeAlerts.length;
-
     const countKosong = activeAlerts.filter(a => a.type === 'unit_kosong').length;
     const countDouble = activeAlerts.filter(a => a.type === 'double_setting').length;
     const countBelum = activeAlerts.filter(a => a.type === 'belum_setting').length;
 
-    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
     setTxt('roster-alert-count-kosong', countKosong);
     setTxt('roster-alert-count-double', countDouble);
     setTxt('roster-alert-count-belum', countBelum);
-    setTxt('roster-info-total-badge', activeAlerts.length);
-    setTxt('roster-info-toggle-badge', activeAlerts.length);
-    const kebabBadgeEl = document.getElementById('roster-all-kebab-badge');
-    if (kebabBadgeEl) {
-        const isViewOnly = getCurrentRosterActor().type === 'karyawan';
-        kebabBadgeEl.textContent = activeAlerts.length > 99 ? '99+' : String(activeAlerts.length);
-        const showKebabBadge = !isViewOnly && activeAlerts.length > 0;
-        kebabBadgeEl.classList.toggle('hidden', !showKebabBadge);
-        kebabBadgeEl.classList.toggle('inline-flex', showKebabBadge);
-    }
-    setTxt('roster-info-handle-badge', activeAlerts.length);
-    const handleBadgeEl = document.getElementById('roster-info-handle-badge');
-    if (handleBadgeEl) {
-        handleBadgeEl.classList.toggle('hidden', rosterInfoPanelOpen || activeAlerts.length <= 0);
-    }
     setTxt('roster-dismissed-count', dismissedCountForMonth);
 
     const restoreBtn = document.getElementById('btn-restore-roster-alerts');
@@ -5884,7 +5858,7 @@ function renderRosterInfoPanel() {
                 ? `<p class="text-[9.5px] ${st.sub} truncate">${escapeHtml(a.subInfo)}</p>`
                 : '');
         return `
-                    <div title="${escapeHtml(a.desc || '')}" class="p-2 rounded-xl border border-l-4 ${st.card} shadow-xs space-y-1">
+                    <div title="${escapeHtml(a.desc || '')}" class="roster-alert-card p-2 rounded-xl border border-l-4 ${st.card} shadow-xs space-y-1">
                         <div class="flex items-start justify-between gap-1.5">
                             <div class="flex flex-wrap items-center gap-1 min-w-0">
                                 <span class="px-1.5 py-0.5 rounded text-[8.5px] font-bold ${st.badge}">${badgeLabel}</span>
@@ -7067,6 +7041,7 @@ function handleRosterGridTouchStart(event, inputEl) {
 }
 
 function scheduleRosterPostEditRefresh() {
+    if (typeof window.invalidateRosterAlertCache === 'function') window.invalidateRosterAlertCache();
     if (rosterFooterRefreshTimer) clearTimeout(rosterFooterRefreshTimer);
     rosterFooterRefreshTimer = setTimeout(() => {
         rosterFooterRefreshTimer = 0;
